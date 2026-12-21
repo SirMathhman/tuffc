@@ -1,0 +1,59 @@
+import { expect, test } from "bun:test";
+import { interpretTuff, MAX_SOURCE_LENGTH } from "./interpret-tuff.ts";
+import { InterpretTuffError } from "../diagnostics/interpret-tuff-error.ts";
+
+test('interpretTuff("1") returns 1', () => {
+  expect(interpretTuff("1")).toBe(1);
+});
+
+test("interpretTuff accepts leading zeros", () => {
+  expect(interpretTuff("007")).toBe(7);
+});
+
+test("interpretTuff returns the largest safe integer exactly", () => {
+  expect(interpretTuff("9007199254740991")).toBe(Number.MAX_SAFE_INTEGER);
+});
+
+test.each(["", "-3", "1.5", "1\n", "abc"])("interpretTuff rejects %p as not a decimal integer", (input) => {
+  expect(() => interpretTuff(input)).toThrow(InterpretTuffError);
+  try {
+    interpretTuff(input);
+  } catch (error) {
+    expect((error as InterpretTuffError).reason).toBe("not-decimal-integer");
+  }
+});
+
+test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
+  expect(() => interpretTuff("abc")).toThrow(
+    /src\/interpret\/interpret-tuff\.ts.*Cause: found "a" at index 0.*Fix:/,
+  );
+});
+
+test("interpretTuff rejects integers above the safe range instead of rounding them", () => {
+  try {
+    interpretTuff("9007199254740993");
+    expect.unreachable("expected an error");
+  } catch (error) {
+    expect(error).toBeInstanceOf(InterpretTuffError);
+    expect((error as InterpretTuffError).reason).toBe("too-large");
+  }
+});
+
+test("interpretTuff rejects input longer than MAX_SOURCE_LENGTH", () => {
+  try {
+    interpretTuff("1".repeat(MAX_SOURCE_LENGTH + 1));
+    expect.unreachable("expected an error");
+  } catch (error) {
+    expect(error).toBeInstanceOf(InterpretTuffError);
+    expect((error as InterpretTuffError).reason).toBe("too-long");
+  }
+});
+
+test("the diagnostic for a very long input stays under 200 characters", () => {
+  try {
+    interpretTuff("5".repeat(5000));
+    expect.unreachable("expected an error");
+  } catch (error) {
+    expect((error as Error).message.length).toBeLessThan(200);
+  }
+});
