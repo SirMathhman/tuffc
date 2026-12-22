@@ -7,7 +7,7 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "../../syntax/ast.ts";
-import { sameStruct } from "../../syntax/types/same-type.ts";
+import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
 import { fitKind, isElements, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
@@ -106,7 +106,7 @@ function retag(value: Value, type: TypeExpr): Value {
       ? { kind: { referent: value.kind.referent, writable: type.writable }, target: value.target }
       : value;
   }
-  // A struct's fields took their declared types when it was built.
+  // A struct's fields took their declared types when it was built, and a type parameter never gets here.
   if (type.kind !== TypeKind.Array || !isElements(value)) return value;
 
   return {
@@ -120,6 +120,19 @@ function retag(value: Value, type: TypeExpr): Value {
  * takes a sized type when its value fits. Otherwise the let is an error.
  */
 export function annotate(source: string, type: TypeExpr, value: Value): Result<Value, InterpretTuffError> {
+  // The type tests answer false for a type parameter, so one that reaches here is reported, not matched.
+  if (containsParam(type)) {
+    return err(
+      interpretError(
+        InterpretTuffReason.MalformedExpression,
+        FILES.evaluate,
+        echoInput(source),
+        `a type parameter reached a check, in the annotation of the let, which names the type ${typeName(type)}`,
+        "every use of a generic struct replaces its parameters before any check, so a parameter reaching one means the substitution missed a field.",
+        "report this program, since the substitution missed a field of a generic struct.",
+      ),
+    );
+  }
   if (matchesType(value, type)) return ok(retag(value, type));
 
   if (type.kind === TypeKind.Union) return err(unionMismatch(source, value, type));

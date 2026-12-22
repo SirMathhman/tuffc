@@ -15,6 +15,9 @@ test.each<[string, number]>([
   [`${BOX}let b: Box<U8 | Bool> = Box<U8 | Bool> { v : true }; b.v is Bool`, 1],
   [`${BOX}type B = Box<U8>; let b: B = Box<U8> { v : 1U8 }; b.v`, 1],
   [`${BOX}let b: Box<U8> = Box<U8> { v : 1U8 }; b.v`, 1],
+  [`${BOX}let Box = 3; Box < 4`, 1],
+  [`${BOX}let Box = 5; Box < 4`, 0],
+  [`${BOX}let b = Box<U8> { v : 1U8 }; b.v`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
@@ -22,12 +25,14 @@ test.each<[string, number]>([
 test.each<[string, InterpretTuffReason, string]>([
   [`${BOX}let b = Box { v : 1U8 }; 1`, InterpretTuffReason.MalformedExpression, "takes type arguments, but the literal gives none"],
   [`${BOX}let b: Box = Box<U8> { v : 1U8 }; 1`, InterpretTuffReason.MalformedExpression, "the type arguments of \"Box\" are required"],
-  [`${BOX}let b: Box<U8, Bool> = Box<U8> { v : 1U8 }; 1`, InterpretTuffReason.MalformedExpression, "takes 1 type arguments, but 2 are given"],
+  [`${BOX}let b: Box<U8, Bool> = Box<U8> { v : 1U8 }; 1`, InterpretTuffReason.MalformedExpression, "takes 1 type argument, but 2 are given"],
   [`${BOX}let b: Box<U8> = Box<Bool> { v : true }; 1`, InterpretTuffReason.TypeMismatch, "but the annotation says a struct Box<U8>"],
   [`${BOX}let b = Box<U8> { v : true }; 1`, InterpretTuffReason.TypeMismatch, "the field \"v\" holds a u8"],
   ["struct Box<T> { v : T | Bool } 1", InterpretTuffReason.MalformedExpression, "has a member that is a type parameter"],
   ["struct P<T, T> { v : T } 1", InterpretTuffReason.MalformedExpression, "is declared twice"],
   ["struct Box<T> { v : U } 1", InterpretTuffReason.MalformedExpression, "where a type is required"],
+  [`${BOX}let b: Box<U8, U8> = Box<U8> { v : 1U8 }; 1`, InterpretTuffReason.MalformedExpression, "takes 1 type argument,"],
+  ["struct P<A, B> { a : A, b : B } let p: P<U8> = P<U8, Bool> { a : 1U8, b : true }; 1", InterpretTuffReason.MalformedExpression, "takes 2 type arguments"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
   const result = interpretTuff(input);
 

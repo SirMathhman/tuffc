@@ -210,6 +210,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - **Unknown kinds:** a value whose kind or length is not known before running is checked when it runs. The borrow checker must treat an unknown kind as holding references.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **Unreachable no-case diagnostic:** exhaustiveness makes the runtime match failure a backstop only.
+- **Parameter sentinel:** a type parameter has no kind. Its kind is an empty union, which fits no union, and the type tests return false for it. Both rely on no parameter reaching a check, which holds only because every use substitutes first. A let annotation that still holds a parameter is reported as a malformed expression. A parameter reaching a type test or a kind elsewhere would still be answered false, not reported.
 
 ### Runtime and tooling
 

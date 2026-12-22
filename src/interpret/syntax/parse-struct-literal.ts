@@ -1,5 +1,5 @@
 import { err } from "../../diagnostics/result.ts";
-import { Operator, TokenKind } from "./tokenize.ts";
+import { TokenKind } from "./tokenize.ts";
 import { ExprKind, TypeKind, type Expr, type FieldValue, type StructType } from "./ast.ts";
 import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
 import { parseInstance } from "./types/parse-type.ts";
@@ -19,13 +19,19 @@ export function opensStructLiteral(ctx: Context, pos: number): boolean {
   return ctx.tokens[pos + 1]?.kind === TokenKind.Identifier && ctx.tokens[pos + 2]?.kind === TokenKind.Colon;
 }
 
-/** Whether the "<" at pos follows the name of a generic struct, which starts a literal with type arguments. */
+/**
+ * Whether the "<" at pos starts the type arguments of a generic struct literal. The arguments are
+ * read as a lookahead, and only a list followed by "{" counts, so "Name < value" stays a comparison
+ * when Name is also a variable.
+ */
 export function opensGenericLiteral(ctx: Context, pos: number): boolean {
   const name = ctx.tokens[pos - 1];
   const generic = name?.kind === TokenKind.Identifier ? ctx.types.get(name.text) : undefined;
-  const open = ctx.tokens[pos];
+  if (generic?.kind !== TypeKind.Struct || generic.params.length === 0) return false;
 
-  return generic?.kind === TypeKind.Struct && generic.params.length > 0 && open?.kind === TokenKind.Operator && open.op === Operator.Less;
+  const instance = parseInstance(ctx, generic, pos);
+
+  return instance.ok && ctx.tokens[instance.value.next]?.kind === TokenKind.OpenBrace;
 }
 
 function problem<T>(ctx: Context, cause: string, why: string, fix: string): Step<T> {

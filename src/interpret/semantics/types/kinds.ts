@@ -128,7 +128,8 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
   if (isStructKind(target)) return isStructKind(value) && sameStruct(target.struct, value.struct);
   if (isUnionKind(target)) {
     // A union value fits when each of its members fits some member of the target.
-    if (isUnionKind(value)) return value.members.every((member) => fits(target, member, rule));
+    // An empty union holds no member, so it fits nothing: a vacuous fit would hide a missing type.
+    if (isUnionKind(value)) return value.members.length > 0 && value.members.every((member) => fits(target, member, rule));
 
     return target.members.some((member) => fits(member, value, rule));
   }

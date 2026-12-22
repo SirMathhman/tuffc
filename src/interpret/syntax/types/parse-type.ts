@@ -85,13 +85,15 @@ export function parseInstance(ctx: Context, generic: StructType, pos: number): S
   const args = parseArguments(ctx, pos + 1, []);
   if (!args.ok) return args;
 
-  if (args.value.node.length !== generic.params.length) {
+  const wanted = generic.params.length;
+  const given = args.value.node.length;
+  if (given !== wanted) {
     return err(
       malformed(
         ctx.source,
-        `"${generic.name}" takes ${generic.params.length} type arguments, but ${args.value.node.length} are given`,
-        "a generic struct needs exactly one type argument for each parameter it declares.",
-        `give ${generic.params.length} type arguments, such as ${generic.name}<${generic.params.map(() => "U8").join(", ")}>.`,
+        `"${generic.name}" takes ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, but ${given} ${given === 1 ? "is" : "are"} given`,
+        `a generic struct needs exactly one type argument for each parameter it declares, and this use gives ${given === 1 ? "one" : given}.`,
+        `give ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, such as ${generic.name}<${generic.params.map(() => "U8").join(", ")}>.`,
       ),
     );
   }

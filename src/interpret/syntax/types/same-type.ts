@@ -1,5 +1,16 @@
 import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
 
+/** Whether a type still has a type parameter in it, which no checked type may have. */
+export function containsParam(type: TypeExpr): boolean {
+  if (type.kind === TypeKind.Param) return true;
+  if (type.kind === TypeKind.Ref) return containsParam(type.referent);
+  if (type.kind === TypeKind.Array) return containsParam(type.element);
+  if (type.kind === TypeKind.Union) return type.members.some(containsParam);
+  if (type.kind === TypeKind.Struct) return type.params.length > 0 || type.args.some(containsParam);
+
+  return false;
+}
+
 /**
  * Whether two struct types are the same type: the same declaration, with the same type
  * arguments. Two instances of one generic struct differ when their arguments differ.
@@ -11,7 +22,11 @@ export function sameStruct(a: StructType, b: StructType): boolean {
   });
 }
 
-/** Whether two declared types are the same type, comparing the parts of each. */
+/**
+ * Whether two declared types are the same type, comparing the parts of each. A type parameter is
+ * never the same as another type, including another parameter, so comparing the fields of a
+ * generic declaration is not supported. Callers compare instances, whose parameters are substituted.
+ */
 export function sameType(a: TypeExpr, b: TypeExpr): boolean {
   if (a.kind === TypeKind.Struct || b.kind === TypeKind.Struct) {
     return a.kind === TypeKind.Struct && b.kind === TypeKind.Struct && sameStruct(a, b);
