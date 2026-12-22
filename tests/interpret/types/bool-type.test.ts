@@ -11,6 +11,8 @@ test.each<[string, number]>([
   ["true == true is Bool", 1],
   ["[true, false] is [Bool; 2]", 1],
   ["[true, false, true] is [Bool; 2]", 0],
+  ["[true, false] is [U8; 2]", 0],
+  ["let x: Bool = true; let r = &x; *r is Bool", 1],
   ["[[true], [false]] is [[Bool; 1]; 2]", 1],
   ["let x: Bool = true; x is Bool", 1],
   ["let x: Bool = true; x", 1],
@@ -21,7 +23,7 @@ test.each<[string, number]>([
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
 
-test.each<string>(["let x: Bool = 1; x", "let x: Bool = 1U8; x", "let x: U8 = true; x", "let x: [Bool; 2] = [true, 1]; x"])(
+test.each<string>(["let x: Bool = 1; x", "let x: Bool = 1U8; x", "let x: U8 = true; x", "let x: [Bool; 2] = [true, 1]; x", "let x: [Bool; 2] = [1U8, 2U8]; x[0]"])(
   "interpretTuff(%p) is a type mismatch",
   (input) => {
     expect(interpretTuff(input)).toMatchObject({
