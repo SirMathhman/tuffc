@@ -42,34 +42,168 @@ export function checked(
   return ok(value);
 }
 
-/** Computes one of + - * / on two numbers. */
-export function arithmetic(
-  op: Operator,
+export function booleanValue(value: boolean): Typed {
+  return { kind: ValueKind.Boolean, value: value ? 1n : 0n };
+}
+
+function typeMismatch(
+  source: string,
+  cause: string,
+  fix: string,
+): Result<Typed, InterpretTuffError> {
+  return err(
+    interpretError(InterpretTuffReason.TypeMismatch, FILES.operate, echoInput(source), cause, fix),
+  );
+}
+
+/** Computes + - * / on two numbers with compute. */
+function numeric(
+  source: string,
+  left: Typed,
+  right: Typed,
+  compute: () => Result<bigint, InterpretTuffError>,
+): Result<Typed, InterpretTuffError> {
+  if (left.kind === ValueKind.Boolean || right.kind === ValueKind.Boolean) {
+    return typeMismatch(
+      source,
+      "a boolean is used with an arithmetic operator, where a number is required",
+      "use numbers with + - * /, such as 1 + 1; combine booleans with && || or !.",
+    );
+  }
+
+  const result = compute();
+  if (!result.ok) return result;
+
+  return ok({ kind: ValueKind.Number, value: result.value });
+}
+
+function divide(
+  source: string,
   left: bigint,
   right: bigint,
-  source: string,
 ): Result<bigint, InterpretTuffError> {
+  if (right === 0n) {
+    return err(
+      interpretError(
+        InterpretTuffReason.DivisionByZero,
+        FILES.operate,
+        echoInput(source),
+        "the divisor after / is 0",
+        "use a non-zero divisor.",
+      ),
+    );
+  }
+
+  // BigInt division truncates toward zero.
+  return checked(left / right, source);
+}
+
+/** Returns result, the outcome of < > <= or >=, if both operands are numbers. */
+function ordering(
+  source: string,
+  op: Operator,
+  left: Typed,
+  right: Typed,
+  result: boolean,
+): Result<Typed, InterpretTuffError> {
+  if (left.kind !== ValueKind.Number || right.kind !== ValueKind.Number) {
+    return typeMismatch(
+      source,
+      `${op} compares a ${left.kind} with a ${right.kind}, where two numbers are required`,
+      `use numbers on both sides of ${op}, such as 1 ${op} 2; booleans can only be compared with == or !=.`,
+    );
+  }
+
+  return ok(booleanValue(result));
+}
+
+/** Returns result, the outcome of == or !=, if both operands have the same type. */
+function equality(
+  source: string,
+  op: Operator,
+  left: Typed,
+  right: Typed,
+  result: boolean,
+): Result<Typed, InterpretTuffError> {
+  if (left.kind !== right.kind) {
+    return typeMismatch(
+      source,
+      `${op} compares a ${left.kind} with a ${right.kind}, where both sides must have the same type`,
+      `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
+    );
+  }
+
+  return ok(booleanValue(result));
+}
+
+/** Returns result, the outcome of && or ||, if both operands are booleans. */
+function logical(
+  source: string,
+  op: Operator,
+  left: Typed,
+  right: Typed,
+  result: boolean,
+): Result<Typed, InterpretTuffError> {
+  if (left.kind !== ValueKind.Boolean || right.kind !== ValueKind.Boolean) {
+    return typeMismatch(
+      source,
+      `${op} is used with a ${left.kind} and a ${right.kind}, where two booleans are required`,
+      `use booleans on both sides of ${op}, such as true ${op} false, or compare the numbers first, such as 1 < 2.`,
+    );
+  }
+
+  return ok(booleanValue(result));
+}
+
+/** Applies a binary operator to two values that have already been evaluated. */
+export function applyBinary(
+  source: string,
+  op: Operator,
+  left: Typed,
+  right: Typed,
+): Result<Typed, InterpretTuffError> {
+  const a = left.value;
+  const b = right.value;
   switch (op) {
     case Operator.Plus:
-      return checked(left + right, source);
+      return numeric(source, left, right, () => checked(a + b, source));
     case Operator.Minus:
-      return checked(left - right, source);
+      return numeric(source, left, right, () => checked(a - b, source));
     case Operator.Times:
-      return checked(left * right, source);
+      return numeric(source, left, right, () => checked(a * b, source));
     case Operator.Divide:
-      if (right === 0n) {
-        return err(
-          interpretError(
-            InterpretTuffReason.DivisionByZero,
-            FILES.operate,
-            echoInput(source),
-            "the divisor after / is 0",
-            "use a non-zero divisor.",
-          ),
-        );
-      }
-
-      // BigInt division truncates toward zero.
-      return checked(left / right, source);
+      return numeric(source, left, right, () => divide(source, a, b));
+    case Operator.Equal:
+      return equality(source, op, left, right, a === b);
+    case Operator.NotEqual:
+      return equality(source, op, left, right, a !== b);
+    case Operator.Less:
+      return ordering(source, op, left, right, a < b);
+    case Operator.Greater:
+      return ordering(source, op, left, right, a > b);
+    case Operator.LessEqual:
+      return ordering(source, op, left, right, a <= b);
+    case Operator.GreaterEqual:
+      return ordering(source, op, left, right, a >= b);
+    case Operator.And:
+      return logical(source, op, left, right, a !== 0n && b !== 0n);
+    case Operator.Or:
+      return logical(source, op, left, right, a !== 0n || b !== 0n);
   }
+}
+
+/** Applies ! to a value that has already been evaluated. */
+export function applyNot(
+  source: string,
+  operand: Typed,
+): Result<Typed, InterpretTuffError> {
+  if (operand.kind !== ValueKind.Boolean) {
+    return typeMismatch(
+      source,
+      `! is used with a ${operand.kind}, where a boolean is required`,
+      "use ! on a boolean, such as !true or !(1 < 2).",
+    );
+  }
+
+  return ok(booleanValue(operand.value === 0n));
 }

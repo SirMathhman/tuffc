@@ -30,6 +30,7 @@ export enum ExprKind {
   Boolean = "boolean",
   Identifier = "identifier",
   Binary = "binary",
+  Not = "not",
   Block = "block",
 }
 
@@ -112,6 +113,13 @@ export interface BinaryExpr {
   readonly right: Expr;
 }
 
+/** !operand. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
+export interface NotExpr {
+  readonly kind: ExprKind.Not;
+  readonly operand: Expr;
+}
+
 // eslint-disable-next-line functional/type-declaration-immutability -- the statements of a block are built once by the parser and never mutated
 export interface BlockExpr {
   readonly kind: ExprKind.Block;
@@ -126,6 +134,7 @@ export type Expr =
   | IdentifierExpr
   | DerefExpr
   | BinaryExpr
+  | NotExpr
   | BlockExpr;
 
 /**
@@ -148,7 +157,7 @@ export interface Parsed<T> {
 
 export type Step<T> = Result<Parsed<T>, InterpretTuffError>;
 
-const DEFAULT_FIX = `write numbers separated by + - * /, names, and let statements, with a number or name on each side of every operator, and balance any parentheses or braces.`;
+const DEFAULT_FIX = `write numbers, true, false, or names separated by + - * / && || == != < > <= >=, with a value on each side of every one of these operators and after every !, and balance any parentheses or braces.`;
 
 /** Builds a malformed-expression error. The fix defaults to the general rule. */
 export function malformed(
@@ -192,7 +201,7 @@ export function countStars(ctx: Context, pos: number): number {
   return count;
 }
 
-/** Parses one operand: a number, a name, a parenthesized expression, or a braced block. */
+/** Parses one operand: a number, a boolean, a name, a parenthesized expression, a braced block, or ! before an operand. */
 export function parseOperand(ctx: Context, pos: number): Step<Expr> {
   const token = ctx.tokens[pos];
   if (token === undefined) {
@@ -212,6 +221,12 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
     }
 
     return parsed({ kind: ExprKind.Deref, name: name.text, levels }, pos + levels + 1);
+  }
+  if (token.kind === TokenKind.Not) {
+    const operand = parseOperand(ctx, pos + 1);
+    if (!operand.ok) return operand;
+
+    return parsed({ kind: ExprKind.Not, operand: operand.value.node }, operand.value.next);
   }
   if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
@@ -266,21 +281,35 @@ function parseParenthesized(
   return parsed(inner.value.node, inner.value.next + 1);
 }
 
-/** Parses * and / operators, which bind tighter than + and -. */
-function parseTerm(ctx: Context, pos: number): Step<Expr> {
-  const first = parseOperand(ctx, pos);
-  if (!first.ok) return first;
+/* The operators of each precedence level, from the tightest to the loosest. */
+const TERM_OPERATORS = [Operator.Times, Operator.Divide];
+const SUM_OPERATORS = [Operator.Plus, Operator.Minus];
+const COMPARISON_OPERATORS = [
+  Operator.Equal,
+  Operator.NotEqual,
+  Operator.Less,
+  Operator.Greater,
+  Operator.LessEqual,
+  Operator.GreaterEqual,
+];
+const AND_OPERATORS = [Operator.And];
+const OR_OPERATORS = [Operator.Or];
 
-  return continueTerm(ctx, first.value);
-}
-
-/** Continues * and / after an operand that has already been parsed. */
-function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+/**
+ * Continues one precedence level after its left operand. Each right operand is
+ * parsed by parseRight, the next tighter level. Operators associate to the left.
+ */
+function continueLevel(
+  ctx: Context,
+  first: Parsed<Expr>,
+  operators: readonly Operator[],
+  parseRight: (ctx: Context, pos: number) => Step<Expr>,
+): Step<Expr> {
   let node = first.node;
   let next = first.next;
   let token = ctx.tokens[next];
-  while (token?.kind === TokenKind.Operator && (token.op === Operator.Times || token.op === Operator.Divide)) {
-    const right = parseOperand(ctx, next + 1);
+  while (token?.kind === TokenKind.Operator && operators.includes(token.op)) {
+    const right = parseRight(ctx, next + 1);
     if (!right.ok) return right;
 
     node = {
@@ -296,7 +325,68 @@ function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   return parsed(node, next);
 }
 
-/** Parses + and - over terms. Operators associate to the left. */
+/** Continues * and / after an operand that has already been parsed. */
+function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  return continueLevel(ctx, first, TERM_OPERATORS, parseOperand);
+}
+
+/** Parses * and / over operands. */
+function parseTerm(ctx: Context, pos: number): Step<Expr> {
+  const first = parseOperand(ctx, pos);
+  if (!first.ok) return first;
+
+  return continueTerm(ctx, first.value);
+}
+
+/** Continues + and - after an operand that has already been parsed. */
+function continueSum(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  const left = continueTerm(ctx, first);
+  if (!left.ok) return left;
+
+  return continueLevel(ctx, left.value, SUM_OPERATORS, parseTerm);
+}
+
+/** Parses + and - over terms. */
+function parseSum(ctx: Context, pos: number): Step<Expr> {
+  const first = parseOperand(ctx, pos);
+  if (!first.ok) return first;
+
+  return continueSum(ctx, first.value);
+}
+
+/** Continues == != < > <= >= after an operand that has already been parsed. */
+function continueComparison(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  const left = continueSum(ctx, first);
+  if (!left.ok) return left;
+
+  return continueLevel(ctx, left.value, COMPARISON_OPERATORS, parseSum);
+}
+
+/** Parses comparisons over sums. */
+function parseComparison(ctx: Context, pos: number): Step<Expr> {
+  const first = parseOperand(ctx, pos);
+  if (!first.ok) return first;
+
+  return continueComparison(ctx, first.value);
+}
+
+/** Continues && after an operand that has already been parsed. */
+function continueAnd(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  const left = continueComparison(ctx, first);
+  if (!left.ok) return left;
+
+  return continueLevel(ctx, left.value, AND_OPERATORS, parseComparison);
+}
+
+/** Parses && over comparisons. */
+function parseAnd(ctx: Context, pos: number): Step<Expr> {
+  const first = parseOperand(ctx, pos);
+  if (!first.ok) return first;
+
+  return continueAnd(ctx, first.value);
+}
+
+/** Parses a whole expression. || binds loosest. */
 export function parseExpression(ctx: Context, pos: number): Step<Expr> {
   const first = parseOperand(ctx, pos);
   if (!first.ok) return first;
@@ -309,25 +399,8 @@ export function continueExpression(
   ctx: Context,
   first: Parsed<Expr>,
 ): Step<Expr> {
-  const term = continueTerm(ctx, first);
-  if (!term.ok) return term;
+  const left = continueAnd(ctx, first);
+  if (!left.ok) return left;
 
-  let node = term.value.node;
-  let next = term.value.next;
-  let token = ctx.tokens[next];
-  while (token?.kind === TokenKind.Operator && (token.op === Operator.Plus || token.op === Operator.Minus)) {
-    const right = parseTerm(ctx, next + 1);
-    if (!right.ok) return right;
-
-    node = {
-      kind: ExprKind.Binary,
-      op: token.op,
-      left: node,
-      right: right.value.node,
-    };
-    next = right.value.next;
-    token = ctx.tokens[next];
-  }
-
-  return parsed(node, next);
+  return continueLevel(ctx, left.value, OR_OPERATORS, parseAnd);
 }

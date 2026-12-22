@@ -6,7 +6,14 @@ import {
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import { arithmetic, checked, ValueKind, type Typed } from "./operate.ts";
+import {
+  applyBinary,
+  applyNot,
+  booleanValue,
+  checked,
+  ValueKind,
+  type Typed,
+} from "./operate.ts";
 import {
   ExprKind,
   StatementKind,
@@ -349,7 +356,7 @@ export function evaluate(
     return ok({ kind: ValueKind.Number, value: number.value });
   }
   if (expr.kind === ExprKind.Boolean) {
-    return ok({ kind: ValueKind.Boolean, value: expr.value ? 1n : 0n });
+    return ok(booleanValue(expr.value));
   }
   if (expr.kind === ExprKind.Identifier) {
     const binding = lookup(scope, expr.name);
@@ -409,24 +416,18 @@ export function evaluate(
     return evaluate(source, expr.result, inner.value);
   }
 
+  if (expr.kind === ExprKind.Not) {
+    const operand = evaluate(source, expr.operand, scope);
+    if (!operand.ok) return operand;
+
+    return applyNot(source, operand.value);
+  }
+
   const left = evaluate(source, expr.left, scope);
   if (!left.ok) return left;
 
   const right = evaluate(source, expr.right, scope);
   if (!right.ok) return right;
 
-  if (left.value.kind === ValueKind.Boolean || right.value.kind === ValueKind.Boolean) {
-    return err(
-      typeMismatch(
-        source,
-        "a boolean is used with an arithmetic operator, where a number is required",
-        "use numbers with + - * /, such as 1 + 1; a boolean can only be stored, borrowed, or returned.",
-      ),
-    );
-  }
-
-  const result = arithmetic(expr.op, left.value.value, right.value.value, source);
-  if (!result.ok) return result;
-
-  return ok({ kind: ValueKind.Number, value: result.value });
+  return applyBinary(source, expr.op, left.value, right.value);
 }

@@ -13,6 +13,14 @@ export enum Operator {
   Minus = "-",
   Times = "*",
   Divide = "/",
+  And = "&&",
+  Or = "||",
+  Equal = "==",
+  NotEqual = "!=",
+  Less = "<",
+  Greater = ">",
+  LessEqual = "<=",
+  GreaterEqual = ">=",
 }
 
 /** The kind of each token. Each member's value is the kind's name. */
@@ -27,6 +35,7 @@ export enum TokenKind {
   OpenBrace = "open-brace",
   CloseBrace = "close-brace",
   Ampersand = "ampersand",
+  Not = "not",
 }
 
 export interface NumberToken {
@@ -55,7 +64,8 @@ export interface PunctuationToken {
     | TokenKind.CloseParen
     | TokenKind.OpenBrace
     | TokenKind.CloseBrace
-    | TokenKind.Ampersand;
+    | TokenKind.Ampersand
+    | TokenKind.Not;
   readonly index: number;
 }
 
@@ -70,8 +80,25 @@ function isLetter(c: string): boolean {
   return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_";
 }
 
-function isOperator(c: string): c is Operator {
-  return c === Operator.Plus || c === Operator.Minus || c === Operator.Times || c === Operator.Divide;
+/** Every operator. Longer ones come first, so "<=" is not read as "<". */
+const OPERATORS: readonly Operator[] = [
+  Operator.And,
+  Operator.Or,
+  Operator.Equal,
+  Operator.NotEqual,
+  Operator.LessEqual,
+  Operator.GreaterEqual,
+  Operator.Plus,
+  Operator.Minus,
+  Operator.Times,
+  Operator.Divide,
+  Operator.Less,
+  Operator.Greater,
+];
+
+/** The operator whose text starts at index, if any. */
+function operatorAt(source: string, index: number): Operator | undefined {
+  return OPERATORS.find((op) => source.startsWith(op, index));
 }
 
 /** Splits source text into tokens. Spaces and tabs separate tokens and are dropped. */
@@ -80,6 +107,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
   let i = 0;
   while (i < source.length) {
     const c = source.charAt(i);
+    const op = operatorAt(source, i);
     if (c === " " || c === "\t") {
       i++;
     } else if (isDigit(c)) {
@@ -104,8 +132,11 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
         text: source.slice(start, i),
         index: start,
       });
-    } else if (isOperator(c)) {
-      tokens.push({ kind: TokenKind.Operator, op: c, index: i });
+    } else if (op !== undefined) {
+      tokens.push({ kind: TokenKind.Operator, op, index: i });
+      i += op.length;
+    } else if (c === "!") {
+      tokens.push({ kind: TokenKind.Not, index: i });
       i++;
     } else if (c === "=") {
       tokens.push({ kind: TokenKind.Equals, index: i });
@@ -134,8 +165,8 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
           InterpretTuffReason.UnknownCharacter,
           FILES.tokenize,
           echoInput(source),
-          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "=", ";", "&", parenthesis, brace, or space`,
-          `use only digits 0-9, letters, the operators + - * /, "=", ";", "&", parentheses, braces, and spaces.`,
+          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "!", "=", ";", "&", parenthesis, brace, or space`,
+          `use only digits 0-9, letters, the operators + - * / && || ! == != < > <= >=, "=", ";", "&", parentheses, braces, and spaces.`,
         ),
       );
     }

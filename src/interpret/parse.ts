@@ -17,9 +17,13 @@ export type { Expr, Statement } from "./parse-expr.ts";
  *   LetRef       = "let" "mut"? NAME "=" "&" "mut"? NAME ";"   (the whole initializer)
  *   Assign       = NAME "=" Expression ";"
  *   AssignDeref  = "*" NAME "=" Expression ";"   (NAME must be a mutable reference)
- *   Expression   = Term (("+" | "-") Term)*  (left associative)
+ *   Expression   = And ("||" And)*           (every level is left associative)
+ *   And          = Comparison ("&&" Comparison)*
+ *   Comparison   = Sum (("==" | "!=" | "<" | ">" | "<=" | ">=") Sum)*
+ *   Sum          = Term (("+" | "-") Term)*
  *   Term         = Operand (("*" | "/") Operand)*
- *   Operand      = NUMBER | NAME | "*" NAME | "(" Expression ")" | BlockExpression
+ *   Operand      = NUMBER | "true" | "false" | NAME | "*"+ NAME | "!" Operand
+ *                | "(" Expression ")" | BlockExpression
  *   BlockExpression = "{" Statement* Expression "}"
  *
  * A block with a final expression is a block expression. It cannot start a
@@ -27,8 +31,9 @@ export type { Expr, Statement } from "./parse-expr.ts";
  */
 
 /**
- * Builds an expression tree from tokens. * and / bind tighter than + and -,
- * operators associate to the left, and parentheses group one expression.
+ * Builds an expression tree from tokens. Binding from tightest: !, then * /,
+ * + -, comparisons, &&, ||. Binary operators associate to the left, and
+ * parentheses group one expression.
  * The top level and braces hold statements followed by an optional final
  * expression. The top level must end in an expression. Every token must be
  * consumed.

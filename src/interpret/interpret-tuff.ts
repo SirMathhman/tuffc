@@ -17,7 +17,7 @@ import { tokenize } from "./tokenize.ts";
  */
 export const MAX_SOURCE_LENGTH = 1024;
 
-/** Evaluates a Tuff expression of decimal integers joined by + - * / and grouping symbols. Returns the value or the error. */
+/** Evaluates a Tuff program of numbers, booleans, operators, grouping symbols, and bindings. Returns the value or the error. */
 export function interpretTuff(
   tuffSourceCode: string,
 ): Result<number, InterpretTuffError> {
