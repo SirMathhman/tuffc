@@ -60,6 +60,11 @@ export default tseslint.config(
             "String literal types are banned, such as let foo: \"test\". Declare an enum instead, such as enum Greeting { Test = \"test\" }, and use its member as the type.",
         },
         {
+          selector: "TSLiteralType > TemplateLiteral",
+          message:
+            "Template literal types are banned, such as type A = `x`. Declare an enum instead, and use its member as the type.",
+        },
+        {
           selector: "TSAnyKeyword",
           message:
             "The any type is banned, because it bypasses the type checker. Use unknown, or declare a specific type.",

@@ -25,6 +25,7 @@ test.each([
   ["const angle = <number>1;", "no-restricted-syntax"],
   ["const anything: any = 1;", "no-restricted-syntax"],
   ['let foo: "test" = "test";', "no-restricted-syntax"],
+  ["type A = `x`;", "no-restricted-syntax"],
   ["// @ts-ignore\nconst ignored = 1;", "@typescript-eslint/ban-ts-comment"],
   [
     "// @ts-expect-error\nconst expected = 1;",
@@ -32,6 +33,15 @@ test.each([
   ],
 ])("the lint config reports %p with %p", async (code, ruleId) => {
   expect(await ruleIdsFor(code)).toContain(ruleId);
+});
+
+interface PackageJson {
+  readonly scripts: Readonly<Record<string, string>>;
+}
+
+test("the lint script runs lint:circular through bun run", async () => {
+  const pkg: PackageJson = await Bun.file("package.json").json();
+  expect(pkg.scripts.lint).toContain("bun run lint:circular");
 });
 
 test("padding requires a blank line after if before a non-control statement", async () => {

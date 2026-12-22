@@ -29,7 +29,7 @@
 - Every diagnostic carries all four parts listed above.
 - Every token of the source is consumed by the grammar. Input with leftover tokens is rejected as a whole, never partly evaluated.
 - No classes and no thrown exceptions in `src/`. Failures are values, and the lint configuration enforces both rules as errors.
-- Types are declared, never asserted. Object type literals, `as` and angle-bracket assertions, non-null assertions (`x!`), `any`, and `@ts-ignore` or `@ts-expect-error` comments are banned everywhere. The lint configuration enforces each as an error. Narrow a value with a type guard instead.
+- Types are declared, never asserted. Object type literals, `as` and angle-bracket assertions, non-null assertions (`x!`), `any`, and `@ts-ignore` or `@ts-expect-error` comments are banned everywhere. The lint configuration enforces each as an error. Narrow a value with a type guard instead. String literal types, including template literal types, are banned as well: a fixed string is an enum member, and a type position never holds a string value.
 - Blank lines separate control flow. A blank line follows each `if`, `while`, and `for` statement unless the next statement is also one of them. The lint configuration enforces this.
 
 ### Invariants: language
@@ -61,7 +61,6 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 ### Language and parsing
 
-- **Shared error reasons:** callers branch on the reason. Bad characters, malformed expressions, and leftover tokens need distinct reasons, or callers cannot tell them apart.
 - **Leading-brace scan:** a brace at the start of a statement is a block statement or a block expression, depending on whether a final expression follows its `}`. The parser must scan to the closing brace to decide. Blocks with no statements are stored as bare expressions, so a `;` after a block is checked on tokens rather than on the tree. Any statement containing a block is rejected if it ends in `;`.
 - **Nesting depth:** the parser and evaluator recurse once per grouping level (parenthesis or brace). Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
 
@@ -70,7 +69,7 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 - **Write rule through chains:** only the last reference of a `*` chain needs `&mut`, so a shared reference earlier in the chain does not block a write. A reader may expect the opposite, so the diagnostic must name the shared reference that blocks the write.
 - **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
-- **Two lint pipelines:** `bun run lint` chains `bun lint` (configured in `bunfig.toml`, which now holds only the plugin list) and the ESLint config, which holds every rule, including the size limits. Rules set in one do not reach the other, so a rule can look enabled and never fire.
+- **Dead lint configuration:** `bunfig.toml` still holds a `[lint]` plugin list that no script reads. A rule written there looks enabled and never fires.
 
 ## Future Work
 
@@ -85,8 +84,9 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 - Make `InterpretTuffError` a discriminated union on `reason`, so each reason carries only the fields it needs.
 - Keep each function and file within the project's size limits, enforced by a linter. Enforce a folder-size limit and a nesting-depth limit as well, since recursive descent makes nesting depth the main structural risk.
-- Run every lint rule through one pipeline, with the functional rules (no thrown statements, immutable types) set as errors. Immutable types are the basis for the Result type.
+- Run every lint check through the one `lint` script: ESLint with the functional rules (no thrown statements, immutable types) set as errors, and the madge circular-dependency check. Immutable types are the basis for the Result type.
 - Keep the immutability rule on for every file. Where a recursive type needs an exception, suppress that one declaration with a reason, not the rule for a whole file.
+- Ban string literal types, including template literal types, in every TypeScript file, with each banned form tested in `tests/config/`.
 - Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit, so the grammar is split across the three parser files.
 - Add a test for each grammar rule in the comment at the top of `parse.ts`, so each rule cites a test rather than being reverse-engineered from test cases.
 
