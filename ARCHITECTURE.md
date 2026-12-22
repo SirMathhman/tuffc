@@ -9,6 +9,7 @@
 - **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let` and `mut` are reserved and cannot be names.
 - **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
 - **Binding:** a name, its value, and whether it is `mut`. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name.
+- **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. It shares the cell of `x`, so reads through `*y` see later changes to `x`. Only `&mut` allows writes through `*y = ...;`.
 - **Block statement:** `{ statements }` with no final expression. It runs its statements in a child scope, takes no `;`, and can assign outer `mut` bindings.
 - **Block expression:** `{ statements; final-expression }`. It has a value and may be an operand, as in `{ 2 + 3 } * 4`. It cannot start a statement, so a `;` after one is malformed.
 - **Result:** a discriminated union of `{ ok: true, value }` and `{ ok: false, error }`. Every stage and the public entry return one; nothing is thrown.
@@ -20,6 +21,7 @@ Invariants:
 - Every diagnostic carries all four parts listed above.
 - Every token of the source is consumed by the grammar. Input with leftover tokens is rejected as a whole, never partly evaluated.
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
+- A reference is created only as the whole initializer of a let, and it is never read as a number. Its value is read or written only through `*name`.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
 - No classes and no thrown exceptions in `src/`. Failures are values, and the lint configuration enforces both rules as errors.
 - Types are declared, never asserted. Object type literals, `as` and angle-bracket assertions, non-null assertions (`x!`), `any`, and `@ts-ignore` or `@ts-expect-error` comments are banned everywhere. The lint configuration enforces each as an error. Narrow a value with a type guard instead.

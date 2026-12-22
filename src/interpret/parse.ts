@@ -11,13 +11,15 @@ export type { Expr, Statement } from "./parse-expr.ts";
  *
  *   Program      = Body                      (must end in a final expression)
  *   Body         = Statement* Expression?    (Expression? absent only in a block)
- *   Statement    = Let | Assign | Expression ";" | BlockStatement
+ *   Statement    = Let | LetRef | Assign | AssignDeref | Expression ";" | BlockStatement
  *   BlockStatement = "{" Statement* "}"      (no final expression)
  *   Let          = "let" "mut"? NAME "=" Expression ";"
+ *   LetRef       = "let" "mut"? NAME "=" "&" "mut"? NAME ";"   (the whole initializer)
  *   Assign       = NAME "=" Expression ";"
+ *   AssignDeref  = "*" NAME "=" Expression ";"   (NAME must be a mutable reference)
  *   Expression   = Term (("+" | "-") Term)*  (left associative)
  *   Term         = Operand (("*" | "/") Operand)*
- *   Operand      = NUMBER | NAME | "(" Expression ")" | BlockExpression
+ *   Operand      = NUMBER | NAME | "*" NAME | "(" Expression ")" | BlockExpression
  *   BlockExpression = "{" Statement* Expression "}"
  *
  * A block with a final expression is a block expression. It cannot start a

@@ -126,3 +126,62 @@ test("a program with 100 let statements evaluates the last name", () => {
   expect(source.length).toBeLessThanOrEqual(1024);
   expect(interpretTuff(source)).toEqual(ok(1));
 });
+
+test("a shared reference reads the value of the name it borrows", () => {
+  expect(interpretTuff("let x = 1; let y = &x; *y")).toEqual(ok(1));
+});
+
+test("a mutable reference writes through to the name it borrows", () => {
+  expect(interpretTuff("let mut x = 1; let y = &mut x; *y = 2; x")).toEqual(
+    ok(2),
+  );
+});
+
+test("a shared reference sees later assignments to the name it borrows", () => {
+  expect(interpretTuff("let mut x = 1; let y = &x; x = 5; *y")).toEqual(ok(5));
+});
+
+test("a reference can be used in arithmetic after dereferencing", () => {
+  expect(interpretTuff("let x = 2; let y = &x; *y * 3")).toEqual(ok(6));
+});
+
+test("&mut of an immutable name is rejected", () => {
+  expectInterpretError("let x = 1; let y = &mut x; y", "immutable-assignment");
+});
+
+test("writing through a shared reference is rejected", () => {
+  expectInterpretError(
+    "let mut x = 1; let y = &x; *y = 2; x",
+    "immutable-assignment",
+  );
+});
+
+test("dereferencing a number is rejected", () => {
+  expectInterpretError("let x = 1; *x", "reference-misuse");
+});
+
+test("reading a reference as a number is rejected", () => {
+  expectInterpretError("let x = 1; let y = &x; y", "reference-misuse");
+});
+
+test("borrowing a reference is rejected", () => {
+  expectInterpretError(
+    "let x = 1; let y = &x; let z = &y; z",
+    "reference-misuse",
+  );
+});
+
+test("assigning to a reference name directly is rejected", () => {
+  expectInterpretError(
+    "let x = 1; let mut y = &x; y = 3; x",
+    "reference-misuse",
+  );
+});
+
+test("dereferencing an unknown name is rejected", () => {
+  expectInterpretError("*q", "unknown-identifier");
+});
+
+test("& cannot be used inside an expression", () => {
+  expectInterpretError("let x = 1; &x + 1", "malformed-expression");
+});

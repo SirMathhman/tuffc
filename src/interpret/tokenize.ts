@@ -33,7 +33,8 @@ export interface PunctuationToken {
     | "open-paren"
     | "close-paren"
     | "open-brace"
-    | "close-brace";
+    | "close-brace"
+    | "ampersand";
   readonly index: number;
 }
 
@@ -100,6 +101,9 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (c === "{") {
       tokens.push({ kind: "open-brace", index: i });
       i++;
+    } else if (c === "&") {
+      tokens.push({ kind: "ampersand", index: i });
+      i++;
     } else if (c === "}") {
       tokens.push({ kind: "close-brace", index: i });
       i++;
@@ -109,8 +113,8 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
           "unknown-character",
           FILES.tokenize,
           echoInput(source),
-          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "=", ";", parenthesis, brace, or space`,
-          `use only digits 0-9, letters, the operators + - * /, "=", ";", parentheses, braces, and spaces.`,
+          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "=", ";", "&", parenthesis, brace, or space`,
+          `use only digits 0-9, letters, the operators + - * /, "=", ";", "&", parentheses, braces, and spaces.`,
         ),
       );
     }

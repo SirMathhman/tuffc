@@ -35,9 +35,36 @@ export interface BlockStatement {
   readonly statements: readonly Statement[];
 }
 
+/** let NAME = &[mut] TARGET ; binds NAME to a reference to TARGET. */
+export interface LetRefStatement {
+  readonly kind: "let-ref";
+  readonly name: string;
+  readonly mutable: boolean;
+  readonly target: string;
+  readonly writable: boolean;
+}
+
+/** *NAME = expression ; writes through the mutable reference NAME. */
+export interface AssignDerefStatement {
+  readonly kind: "assign-deref";
+  readonly name: string;
+  readonly value: Expr;
+}
+
 // eslint-disable-next-line functional/type-declaration-immutability -- the statement lists are built once by the parser and never mutated
 export type Statement =
-  LetStatement | AssignStatement | ExpressionStatement | BlockStatement;
+  | LetStatement
+  | AssignStatement
+  | ExpressionStatement
+  | BlockStatement
+  | LetRefStatement
+  | AssignDerefStatement;
+
+/** *NAME reads the value that the reference NAME points to. */
+export interface DerefExpr {
+  readonly kind: "deref";
+  readonly name: string;
+}
 
 export interface LiteralExpr {
   readonly kind: "literal";
@@ -64,7 +91,8 @@ export interface BlockExpr {
 }
 
 // eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
-export type Expr = LiteralExpr | IdentifierExpr | BinaryExpr | BlockExpr;
+export type Expr =
+  LiteralExpr | IdentifierExpr | DerefExpr | BinaryExpr | BlockExpr;
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
@@ -126,6 +154,17 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
       ctx,
       `input ends at index ${ctx.source.length}, where a number is required`,
     );
+  }
+  if (token.kind === "operator" && token.op === "*") {
+    const name = ctx.tokens[pos + 1];
+    if (name?.kind !== "identifier" || RESERVED.has(name.text)) {
+      return fail(
+        ctx,
+        `${describe(ctx.source, name)}, where a name is required after "*"`,
+      );
+    }
+
+    return parsed({ kind: "deref", name: name.text }, pos + 2);
   }
   if (token.kind === "open-paren") return parseParenthesized(ctx, token, pos);
   if (token.kind === "open-brace") return ctx.parseBlock(ctx, pos);

@@ -60,6 +60,10 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`);
   }
 
+  if (ctx.tokens[p + 2]?.kind === "ampersand") {
+    return parseRefInitializer(ctx, p + 2, nameTok.text, mutable);
+  }
+
   const value = parseExpression(ctx, p + 2);
   if (!value.ok) return value;
 
@@ -68,6 +72,63 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
 
   return parsed(
     { kind: "let", name: nameTok.text, mutable, value: value.value.node },
+    semi.value,
+  );
+}
+
+/**
+ * Parses "& [mut] TARGET ;" after the "=" of a let. The "&" is at amp, and the
+ * reference is the whole initializer, so nothing else may follow it.
+ */
+function parseRefInitializer(
+  ctx: Context,
+  amp: number,
+  name: string,
+  mutable: boolean,
+): Step<Statement> {
+  let p = amp + 1;
+  let writable = false;
+  const maybeMut = ctx.tokens[p];
+  if (maybeMut?.kind === "identifier" && maybeMut.text === "mut") {
+    writable = true;
+    p++;
+  }
+
+  const target = ctx.tokens[p];
+  if (target?.kind !== "identifier" || RESERVED.has(target.text)) {
+    return fail(
+      ctx,
+      `${describe(ctx.source, target)}, where a name is required after "&"`,
+    );
+  }
+
+  const semi = expectSemicolon(ctx, p + 1);
+  if (!semi.ok) return semi;
+
+  return parsed(
+    { kind: "let-ref", name, mutable, target: target.text, writable },
+    semi.value,
+  );
+}
+
+/** Parses "* NAME = expression ;". The "*" is at pos. */
+function parseAssignDeref(ctx: Context, pos: number): Step<Statement> {
+  const nameTok = ctx.tokens[pos + 1];
+  if (nameTok?.kind !== "identifier" || RESERVED.has(nameTok.text)) {
+    return fail(
+      ctx,
+      `${describe(ctx.source, nameTok)}, where a name is required after "*"`,
+    );
+  }
+
+  const value = parseExpression(ctx, pos + 3);
+  if (!value.ok) return value;
+
+  const semi = expectSemicolon(ctx, value.value.next);
+  if (!semi.ok) return semi;
+
+  return parsed(
+    { kind: "assign-deref", name: nameTok.text, value: value.value.node },
     semi.value,
   );
 }
@@ -187,6 +248,19 @@ export function parseBody(
   }
   if (token.kind === "identifier" && ctx.tokens[pos + 1]?.kind === "equals") {
     const stmt = parseAssign(ctx, pos);
+    if (!stmt.ok) return stmt;
+
+    return parseBody(ctx, opener, stmt.value.next, [
+      ...statements,
+      stmt.value.node,
+    ]);
+  }
+  if (
+    token.kind === "operator" &&
+    token.op === "*" &&
+    ctx.tokens[pos + 2]?.kind === "equals"
+  ) {
+    const stmt = parseAssignDeref(ctx, pos);
     if (!stmt.ok) return stmt;
 
     return parseBody(ctx, opener, stmt.value.next, [

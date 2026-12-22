@@ -6,7 +6,12 @@ import {
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import type { Operator } from "./tokenize.ts";
-import type { Expr, Statement } from "./parse.ts";
+import type {
+  AssignDerefStatement,
+  Expr,
+  LetRefStatement,
+  Statement,
+} from "./parse-expr.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -18,11 +23,18 @@ export interface MutableCell {
   value: bigint;
 }
 
+/**
+ * "value" holds its own number. "shared" and "mutable" are references: they
+ * use the cell of the binding they were borrowed from, so they see its changes.
+ */
+export type ReferenceKind = "value" | "shared" | "mutable";
+
 /** A named value. Only a mutable binding may be assigned after its let. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 export interface Binding {
   readonly mutable: boolean;
   readonly cell: MutableCell;
+  readonly reference: ReferenceKind;
 }
 
 /** Bindings visible at one nesting level, plus the scope they are nested in. */
@@ -98,6 +110,110 @@ function apply(
   }
 }
 
+/** Builds a reference-misuse error for a reference used where a number or a plain name is needed. */
+function misuse(
+  source: string,
+  cause: string,
+  fix: string,
+): InterpretTuffError {
+  return interpretError(
+    "reference-misuse",
+    FILES.evaluate,
+    echoInput(source),
+    cause,
+    fix,
+  );
+}
+
+/** Builds an unknown-identifier error for a name that is not in scope. */
+function unknownName(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    "unknown-identifier",
+    FILES.evaluate,
+    echoInput(source),
+    `no binding named "${name}" is in scope`,
+    `declare "${name}" with let before using it, such as let ${name} = 1;`,
+  );
+}
+
+/** Runs let NAME = &[mut] TARGET. The new name shares the cell of TARGET. */
+function runLetRef(
+  source: string,
+  stmt: LetRefStatement,
+  scope: Scope,
+): Result<Scope, InterpretTuffError> {
+  const target = lookup(scope, stmt.target);
+  if (target === undefined) {
+    return err(unknownName(source, stmt.target));
+  }
+  if (target.reference !== "value") {
+    return err(
+      misuse(
+        source,
+        `"${stmt.target}" is a reference, and a reference cannot be borrowed`,
+        `borrow the value it refers to, or read it with *${stmt.target}.`,
+      ),
+    );
+  }
+  if (stmt.writable && !target.mutable) {
+    return err(
+      interpretError(
+        "immutable-assignment",
+        FILES.evaluate,
+        echoInput(source),
+        `"${stmt.target}" was declared without mut, so it cannot be borrowed with &mut`,
+        `declare it as let mut ${stmt.target} = ...; to allow &mut ${stmt.target}.`,
+      ),
+    );
+  }
+
+  const bindings = new Map(scope.bindings);
+  bindings.set(stmt.name, {
+    mutable: stmt.mutable,
+    cell: target.cell,
+    reference: stmt.writable ? "mutable" : "shared",
+  });
+  return ok({ parent: scope.parent, bindings });
+}
+
+/** Runs *NAME = expression. Only a mutable reference can be written through. */
+function runAssignDeref(
+  source: string,
+  stmt: AssignDerefStatement,
+  scope: Scope,
+): Result<Scope, InterpretTuffError> {
+  const binding = lookup(scope, stmt.name);
+  if (binding === undefined) {
+    return err(unknownName(source, stmt.name));
+  }
+  if (binding.reference === "value") {
+    return err(
+      misuse(
+        source,
+        `"${stmt.name}" is not a reference, so it cannot be written through`,
+        `bind it with let ${stmt.name} = &mut x; to write through it.`,
+      ),
+    );
+  }
+  if (binding.reference === "shared") {
+    return err(
+      interpretError(
+        "immutable-assignment",
+        FILES.evaluate,
+        echoInput(source),
+        `"${stmt.name}" is a shared reference, which cannot be written through`,
+        `borrow with let ${stmt.name} = &mut x; to allow writes through ${stmt.name}.`,
+      ),
+    );
+  }
+
+  const value = evaluate(source, stmt.value, scope);
+  if (!value.ok) return value;
+
+  binding.cell.value = value.value;
+  return ok(scope);
+}
+
 /** Runs one statement and returns the scope the statements after it see. */
 function runStatement(
   source: string,
@@ -127,8 +243,15 @@ function runStatement(
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
       cell: { value: value.value },
+      reference: "value",
     });
     return ok({ parent: scope.parent, bindings });
+  }
+  if (stmt.kind === "let-ref") {
+    return runLetRef(source, stmt, scope);
+  }
+  if (stmt.kind === "assign-deref") {
+    return runAssignDeref(source, stmt, scope);
   }
 
   const binding = lookup(scope, stmt.name);
@@ -140,6 +263,15 @@ function runStatement(
         echoInput(source),
         `no binding named "${stmt.name}" is in scope`,
         `declare "${stmt.name}" with let before assigning to it.`,
+      ),
+    );
+  }
+  if (binding.reference !== "value") {
+    return err(
+      misuse(
+        source,
+        `"${stmt.name}" is a reference, which cannot be assigned directly`,
+        `write through it with *${stmt.name} = ...; instead.`,
       ),
     );
   }
@@ -201,6 +333,33 @@ export function evaluate(
           echoInput(source),
           `no binding named "${expr.name}" is in scope`,
           `declare "${expr.name}" with let before using it, such as let ${expr.name} = 1;`,
+        ),
+      );
+    }
+
+    if (binding.reference !== "value") {
+      return err(
+        misuse(
+          source,
+          `"${expr.name}" is a reference, not a number`,
+          `read the value it refers to with *${expr.name}.`,
+        ),
+      );
+    }
+
+    return ok(binding.cell.value);
+  }
+  if (expr.kind === "deref") {
+    const binding = lookup(scope, expr.name);
+    if (binding === undefined) {
+      return err(unknownName(source, expr.name));
+    }
+    if (binding.reference === "value") {
+      return err(
+        misuse(
+          source,
+          `"${expr.name}" is not a reference, so it cannot be dereferenced`,
+          `bind it with let ${expr.name} = &x; first, or remove the *.`,
         ),
       );
     }
