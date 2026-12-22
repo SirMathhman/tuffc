@@ -5,6 +5,7 @@ import { RESERVED, fail, malformed, moduleName, parsed, describe, type Context, 
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "../tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr } from "../ast.ts";
 import { parseTypeArguments } from "../types/parse-type.ts";
+import { PATH_SEPARATOR } from "../ast-kinds.ts";
 
 /** Parses a list of expressions after "(", through the ")". Passed in so the two modules do not import each other. */
 type ElementsParser = (ctx: Context, pos: number) => Step<readonly Expr[]>;
@@ -121,8 +122,21 @@ interface PathParsers {
 
 /** Parses a path into a namespace, which calls a function or builds a struct. A path is not a value by itself. */
 export function parsePathValue(ctx: Context, token: PathToken, pos: number, parsers: PathParsers): Step<Expr> {
-  // A method of a struct-fn is a function value, read by its path as a plain fn is.
-  if (ctx.methodPaths?.has(token.text)) return parsed({ kind: ExprKind.Identifier, name: token.text, alias: false }, pos + 1);
+  // A method that changes its struct is called on a value, so its path has no value and no call.
+  if (ctx.mutatingPaths?.has(token.text)) {
+    return err(
+      malformed(
+        ctx.source,
+        `"${echoInput(token.text)}" at index ${token.index} changes the struct it is called on, so it has no function value and no call by its path`,
+        "a method that changes its struct needs a struct to change, and a path names no struct.",
+        `call it on a value, such as p.${token.text.slice(token.text.lastIndexOf(PATH_SEPARATOR) + PATH_SEPARATOR.length)}(), where p holds the struct`,
+      ),
+    );
+  }
+  // A method of a struct-fn is a function value, read by its path as a plain fn is, or called with its receiver first.
+  if (ctx.methodPaths?.has(token.text)) {
+    return parseNamedCall(ctx, token.text, pos, parsers.elements) ?? parsed({ kind: ExprKind.Identifier, name: token.text, alias: false }, pos + 1);
+  }
   // An out module read without a member is the same error as a module of the top level, which a path shares.
   if (ctx.modules.has(token.text) && ctx.tokens[pos + 1]?.kind !== TokenKind.Dot) return err(moduleName(ctx, `"${echoInput(token.text)}" at index ${token.index} is a module, where a member or a reference is required`));
 

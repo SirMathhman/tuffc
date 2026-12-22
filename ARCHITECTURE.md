@@ -18,7 +18,8 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
 - **Drop:** a struct's own `fn drop(T.this) : Void`, which runs once on each value of that struct when its owner is done with it.
-- **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace: a fn, type, struct, namespace, or module. It is one token, so no declaration can take one.
+- **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace (a fn, type, struct, namespace, or module) or a method of a struct-fn. It is one token, so no declaration can take one.
+- **Struct-fn:** a fn whose body ends in `this`. It builds a struct of its `out` names, and its `out fn`s are the methods of that struct.
 - **Module:** a singleton. `module M { ... this }` builds one struct value, held under the name `M`.
 
 ## Invariants
@@ -103,6 +104,14 @@ Lint enforces the last three.
 - A closure body is checked where it is written, by the same rules as a fn body.
 - Call depth is bounded, so recursion through a value ends in a diagnostic, never a host stack overflow.
 
+### Method values
+
+- A method sees only its own parameters and the fields of its struct. A parameter of the struct-fn that a method reads, in any way, is a field of the struct.
+- The path of a method is a function value that takes the receiver first. It can be called directly, stored, or passed, wherever the struct-fn is declared, a namespace included.
+- A method value runs the method itself on the referenced struct. It copies and drops none of its fields, so calling by value or by name gives one result and one set of effects.
+- Its receiver is read only for the call. Its result keeps the loans of its arguments until its result type is known, see Borrow checker limits.
+- A method that changes its struct has no path, so reading it as a value is an error. It is called on a value, such as `p.inc()`.
+
 ### Operators that stand for calls
 
 `==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
@@ -162,6 +171,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `statements/`: blocks, assignments, `if`, `while`, and `for`.
 - `statements/declarations/`: `fn`, `struct` and `copy struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn with a braced body, and an out fn of a module with a braced body, takes an optional `;`. Every other fn needs one.
+- `statements/declarations/method-values.ts`: the parameters a struct-fn's out fns read, which become fields, and the function value each method has under its path. That value calls the method on its receiver.
+- `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
@@ -273,6 +284,7 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 
 ### Namespaces
 
+- **Synthetic names:** a method value's receiver and a module's builder are names no source can spell, and a diagnostic must never show one.
 - **Qualified names:** a path is stored as one name in the same maps as plain names, so any rule keyed on the shape of a name must handle both.
 - **Outer names:** a member reads and writes the bindings around its namespace. Whether a namespace should close over them is undecided.
 - **Module builders:** the hidden constructor of a module is a fn in the namespace's scope, kept unreachable only because no source can spell its name.
@@ -301,6 +313,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Pattern moves:** `let { x } = p;` leaves `p.y` unusable. A partial move would need per-field tracking.
 - **Borrowing patterns:** the subject cannot be written while a name is still used.
 - **Exclusivity is undecided:** `&mut x` can be written through while `&x` is still used later.
+- **Inferred results:** a fn with no declared result has no result kind, so a call of it keeps the loans of its arguments. `{ let p = P(3); P::g(&p) }` is a reference-misuse, though `P::g(&p) + 0I32` runs.
 
 ### Static and runtime split
 
@@ -344,6 +357,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Allow a drop on a generic struct.
 - Call any expression that gives a function, such as `pick()()`, `(f)(1)`, and `a[0](x)`.
 - Use a generic or receiver fn as a value, with its type arguments or receiver given.
+- Give a mutating method a value that takes `&mut` of the receiver first.
+- Let a generic struct-fn have methods, and give each instance's methods their paths.
 - Report the line and column of the failing character in every diagnostic.
 
 #### Copy types
@@ -360,6 +375,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Receivers
 
 - Choose a method by its receiver's type, so two types can each have a method of one name.
+- Let an out fn call a receiver fn on one of its fields, such as `q.get()`, which fails today with no function named `q.get`. A top-level fn is not visible inside an out fn either.
+- Give a method value a result kind from its body, so a block that ends in a call of it does not keep the loan on the receiver.
 - Allow generic receivers on structs, `fn get<T>(&Box<T>.this)`. Arrays of a bounded type parameter already work.
 
 #### Generics

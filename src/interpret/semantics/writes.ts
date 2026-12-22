@@ -37,23 +37,6 @@ export function collectWrites(node: unknown, written: Set<string>, callees: Set<
   for (const child of Object.values(node)) collectWrites(child, written, callees, seen);
 }
 
-/** Finds the names a tree refers to by an identifier, at any depth. */
-export function collectNames(node: unknown, names: Set<string>, seen: Set<object> = new Set()): void {
-  if (typeof node !== "object" || node === null || seen.has(node)) return;
-
-  seen.add(node);
-  if (Array.isArray(node)) {
-    for (const child of node) collectNames(child, names, seen);
-
-    return;
-  }
-
-  if ("kind" in node && node.kind === ExprKind.Identifier && "name" in node && typeof node.name === "string") names.add(node.name);
-  // NAME.f(...) names its receiver as text, not as an identifier.
-  if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") names.add(node.receiver);
-  for (const child of Object.values(node)) collectNames(child, names, seen);
-}
-
 /**
  * The names a tree writes, directly or through the fns it calls. calleeWrites gives the names that a called fn
  * writes, or undefined when it is not known.

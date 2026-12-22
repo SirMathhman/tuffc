@@ -40,6 +40,8 @@ export interface Context {
   readonly modules: ReadonlySet<string>;
   /** The paths, such as Point::manhattan, of the receiver-less out fns of the struct-fns declared so far, each a function value. */
   readonly methodPaths?: ReadonlySet<string>;
+  /** The paths of the out fns that change their struct. Such a method is called on a value, and has no path to read as one. */
+  readonly mutatingPaths?: ReadonlySet<string>;
 }
 
 /**

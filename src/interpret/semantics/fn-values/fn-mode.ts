@@ -1,6 +1,6 @@
 // The names a closure sees from outside, and whether it writes each one.
 import type { Expr } from "../../syntax/ast.ts";
-import { collectNames } from "../writes.ts";
+import { collectNames } from "../../syntax/names.ts";
 
 /**
  * The names that a closure with these parameters and this body sees from outside, each with whether it writes the

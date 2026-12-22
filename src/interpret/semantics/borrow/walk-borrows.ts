@@ -60,7 +60,18 @@ export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => 
  * the path of a part such as "1" or "0.x", whose fix reassigns that part. noun says what
  * the name holds.
  */
-export function useAfterMove(source: string, name: string, path: string, through: boolean, noun = "array"): InterpretTuffError {
+export function useAfterMove(source: string, name: string, path: string, through: boolean, noun = "array", field = false): InterpretTuffError {
+  if (field && path === "" && !through) {
+    return interpretError(
+      InterpretTuffReason.UseAfterMove,
+      FILES.moves,
+      echoInput(source),
+      `${echoInput(name)} was moved, but an out fn reads it, so it is a field of the struct that cannot be moved`,
+      "an out fn reads the name as a field of its struct, which the struct keeps while it lives, so moving the name would leave the field empty.",
+      `read ${echoInput(name)} in place instead of moving it, since an out fn reads it as a field.`,
+    );
+  }
+
   const example = noun === "struct" ? "Name { ... }" : noun === "function value" ? "<another function value>" : "[1]";
   if (through) {
     return interpretError(
@@ -108,7 +119,7 @@ export function nounFor(kind: Kind | undefined): string {
 
 /** The error when a name cannot be used because its value was moved, or a value it refers to was. */
 export function accessProblem(source: string, name: string, entry: Entry, flow: Flow): InterpretTuffError | undefined {
-  if (!usable(flow, entry.id)) return useAfterMove(source, name, firstPath(flow.moved.get(entry.id)), false, nounFor(entry.kind));
+  if (!usable(flow, entry.id)) return useAfterMove(source, name, firstPath(flow.moved.get(entry.id)), false, nounFor(entry.kind), entry.out === true);
 
   const gone = [...loansOf(flow, entry.id).keys()].find((owner) => !usable(flow, owner));
   if (gone === undefined) return undefined;

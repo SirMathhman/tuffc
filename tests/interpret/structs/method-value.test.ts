@@ -7,6 +7,15 @@ test.each<[string, number]>([
   ["fn Point(x : I32, y : I32) => { out fn manhattan() => x + y; this } let rawFunction : (&Point.this) => I32 = Point::manhattan; let pt = Point(3, 4); rawFunction(&pt)", 7],
   ["fn Point(x : I32, y : I32) => { out fn manhattan() => x + y; this } let pt = Point(3, 4); pt.manhattan()", 7],
   ["fn Point(x : I32) => { out let x2 = x; out fn get() => x2; this } let pt = Point(3); let f : (&Point.this) => I32 = Point::get; f(&pt) + pt.get()", 6],
+  // A method value runs the one method on the receiver, so it copies no field and drops nothing.
+  ["struct W { f : I32 } let mut n = 0I32; fn drop(W.this) : Void => { n = n + 1I32; }; fn P() => { out let w = W { f : 1I32 }; out fn g() => 1I32; this } let p = P(); p.g(); p.g(); n", 0],
+  ["struct W { f : I32 } let mut n = 0I32; fn drop(W.this) : Void => { n = n + 1I32; }; fn P() => { out let w = W { f : 1I32 }; out fn g() => 1I32; this } let p = P(); let f : &(&P.this) => I32 = P::g; f(&p); f(&p); n", 0],
+  // A parameter that an out fn reads through a reference is captured as a field.
+  ["fn P(x : I32) => { out fn g() => { let r = &x; *r }; this } let p = P(3); p.g()", 3],
+  // A method called by its path with its receiver first.
+  ["fn P(x : I32) => { out let x2 = x; out fn g() => x2; this } let p = P(3); P::g(&p)", 3],
+  // A method value inside a namespace, read by its path.
+  ["namespace N { fn P(x : I32) => { out fn g() => x; this } out fn h() => { let p = P(3I32); let f = P::g; f(&p) + 0I32 }; } N::h()", 3],
 ])("interpretTuff(%p) returns %p (a method as a function value)", (input, value) => {
   expect(interpretTuff(input)).toEqual(ok(value));
 });
@@ -14,6 +23,20 @@ test.each<[string, number]>([
 test.each<[string, InterpretTuffReason]>([
   ["fn Point(x : I32) => { out let x2 = x; out fn get() => x2; this } let pt = Point(3); let f : (&Point.this, I32) => I32 = Point::get; 1", InterpretTuffReason.TypeMismatch],
   ["fn Point(x : I32) => { out let x2 = x; out fn get() => x2; this } let f : (&Point.this) => I32 = Point::nope; 1", InterpretTuffReason.MalformedExpression],
+  // A method that changes its struct has no path to read as a value.
+  ["fn P(x : I32) => { out let mut n = x; out fn inc() : Void => { n += 1; }; this } let f : (&P.this) => I32 = P::inc; 1", InterpretTuffReason.MalformedExpression],
+  // An out fn reads the array as a field, so the array cannot be moved out of its name.
+  ["fn P(a : [I32; 2]) => { out fn g() => a[0]; let b = a; this } 1", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is rejected with %p (a method as a function value)", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test("a method that changes its struct says so in its path error", () => {
+  const result = interpretTuff("fn P(x : I32) => { out let mut n = x; out fn inc() : Void => { n += 1; }; this } let f : (&P.this) => I32 = P::inc; 1");
+  expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("changes") } });
+});
+
+test("a moved name that an out fn reads says that it is a field", () => {
+  const result = interpretTuff("fn P(a : [I32; 2]) => { out fn g() => a[0]; let b = a; this } 1");
+  expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("field") } });
 });

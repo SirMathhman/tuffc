@@ -6,7 +6,7 @@ import type { Context, Step } from "../../parse-expr.ts";
 import { malformed } from "../../parse-base.ts";
 import { err } from "../../../../diagnostics/result.ts";
 import { parseFn, parseOutFn } from "./parse-fn.ts";
-import { methodValues } from "./method-values.ts";
+import { declareMethods } from "./method-values.ts";
 import { parseAlias } from "./parse-alias.ts";
 import { parseStructDeclaration } from "./parse-struct.ts";
 import { parseNamespace } from "./parse-namespace.ts";
@@ -62,9 +62,9 @@ export function parseAfterFn(
 
   // The receiver-less out fns of a struct-fn follow it, each as a function value named by its path.
   const stmt = declared.value.node;
-  const values = stmt.kind === StatementKind.Fn ? methodValues(stmt) : { fns: [], paths: [] };
-  const inside: Context = { ...ctx, methodPaths: new Set([...(ctx.methodPaths ?? []), ...values.paths]) };
-  const fns = [stmt, ...values.fns];
+  const withMethods = declareMethods(ctx, stmt);
+  const fns = withMethods.statements;
+  const inside = withMethods.ctx;
   if (stmt.kind !== StatementKind.Fn || stmt.thisResult !== true || stmt.returnType.kind === TypeKind.Inferred) {
     return parseBody(inside, opener, declared.value.next, [...statements, ...fns]);
   }

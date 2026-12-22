@@ -1,0 +1,22 @@
+// The names that a tree of syntax reads: each identifier, each reference to a name, and the receiver of each method call.
+import { ExprKind } from "./ast.ts";
+
+/**
+ * Finds the names a tree reads, at any depth: an identifier, the name a reference takes, and the receiver of a method call,
+ * which is written as text. seen holds the objects already visited, so a struct that reaches itself ends the walk.
+ */
+export function collectNames(node: unknown, names: Set<string>, seen: Set<object> = new Set()): void {
+  if (typeof node !== "object" || node === null || seen.has(node)) return;
+
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const child of node) collectNames(child, names, seen);
+
+    return;
+  }
+
+  if ("kind" in node && (node.kind === ExprKind.Identifier || node.kind === ExprKind.Ref) && "name" in node && typeof node.name === "string") names.add(node.name);
+  // NAME.f(...) names its receiver as text, not as an identifier.
+  if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") names.add(node.receiver);
+  for (const child of Object.values(node)) collectNames(child, names, seen);
+}

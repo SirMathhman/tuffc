@@ -6,6 +6,7 @@ import { StatementKind, TypeKind, type NamespaceStatement, type Statement, type 
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { moduleName } from "../../parse-base.ts";
 import { parseFn, parseOutFn } from "./parse-fn.ts";
+import { declareMethods } from "./method-values.ts";
 import { opensStruct, parseStructDeclaration } from "./parse-struct.ts";
 import { parseAlias } from "./parse-alias.ts";
 import { opensModule, parseModuleDeclaration } from "./parse-module.ts";
@@ -149,9 +150,11 @@ function parsePrivateFn(members: Members, pos: number): Step<Members> {
 
   const node = declared.value.node;
   const named = node.kind === StatementKind.Fn && node.thisResult === true && node.returnType.kind === TypeKind.Struct;
-  const inside = named ? { ...ctx, types: new Map(ctx.types).set(node.returnType.name, node.returnType) } : ctx;
+  const typed = named ? { ...ctx, types: new Map(ctx.types).set(node.returnType.name, node.returnType) } : ctx;
+  // The receiver-less out fns of a struct-fn are read as function values by path, as they are in a block.
+  const withMethods = declareMethods(typed, node);
 
-  return parsed({ ...members, inside, statements: [...members.statements, node] }, declared.value.next);
+  return parsed({ ...members, inside: withMethods.ctx, statements: [...members.statements, ...withMethods.statements] }, declared.value.next);
 }
 
 /** Parses a struct, which may be a copy struct and leaves no statement behind. An out struct is also a type of the outer scope. */
