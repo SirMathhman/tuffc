@@ -553,7 +553,7 @@ x + y
 
 ### Receiver functions
 
-You can also add a method to any struct from outside. The first parameter, the **receiver**, is written `Name.this`. A receiver may also be a value of another type, such as an alias or an array type. A union type cannot be a receiver:
+You can also add a method to any struct from outside. The first parameter, the **receiver**, is written `Name.this`. A receiver may also be a value of another type, such as an alias or an array type, including an alias of a union such as `Option<T>`:
 
 <!-- expect: 3 -->
 ```tuff
@@ -618,7 +618,7 @@ array.computeSum<I32, 3>()
 
 A call may leave out its type arguments when the receiver and the arguments give every one. A sized argument decides a type parameter before a plain number does. When a type parameter appears only in the result, write the type arguments.
 
-A closure may write its result type, `(p : I32) : I32 => p + 1`. A generic struct with no fields is written without braces, such as `None<I32>`, both as a value and as a case. When the cases of a `match` give different structs, the `match` gives their union, which a declared type then checks:
+A closure may write its result type, `(p : I32) : I32 => p + 1`. A generic struct with no fields is written without braces, such as `None<I32>`, both as a value and as a case. When the cases of a `match` give different structs, the `match` gives their union, which a declared type then checks. The branches of an `if` do the same:
 
 <!-- expect: 2 -->
 ```tuff
