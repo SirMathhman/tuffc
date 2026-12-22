@@ -27,6 +27,39 @@ test('interpretTuff("1") returns 1', () => {
   expect(interpretTuff("1")).toEqual(ok(1));
 });
 
+test('interpretTuff("let x = true; x") returns 1', () => {
+  expect(interpretTuff("let x = true; x")).toEqual(ok(1));
+});
+
+test('interpretTuff("let x = false; x") returns 0', () => {
+  expect(interpretTuff("let x = false; x")).toEqual(ok(0));
+});
+
+test("a boolean can be read through a reference", () => {
+  expect(interpretTuff("let x = true; let y = &x; *y")).toEqual(ok(1));
+});
+
+test("boolean arithmetic returns a type-mismatch diagnostic", () => {
+  const error = expectInterpretError("true + 1", InterpretTuffReason.TypeMismatch);
+  expect(error.cause).toContain("boolean");
+});
+
+test("assignment preserves the binding's value kind", () => {
+  const error = expectInterpretError(
+    "let mut x = 1; x = true; x",
+    InterpretTuffReason.TypeMismatch,
+  );
+  expect(error.cause).toContain("x holds a number");
+});
+
+test("reference assignment identifies the value reached through the reference", () => {
+  const error = expectInterpretError(
+    "let mut x = 1; let y = &mut x; *y = true; x",
+    InterpretTuffReason.TypeMismatch,
+  );
+  expect(error.cause).toContain("the value reached through *y holds a number");
+});
+
 test("interpretTuff accepts leading zeros", () => {
   expect(interpretTuff("007")).toEqual(ok(7));
 });

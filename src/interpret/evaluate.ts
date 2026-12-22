@@ -30,7 +30,20 @@ export enum ReferenceKind {
  * in place, and the binding is shared by every scope that can see it.
  */
 export interface MutableCell {
+  kind: ValueKind;
   value: bigint;
+}
+
+/** The type of a value. Booleans are stored as 1 for true and 0 for false. */
+export enum ValueKind {
+  Number = "number",
+  Boolean = "boolean",
+}
+
+/** A value and its type, as returned by evaluate. */
+export interface Typed {
+  readonly kind: ValueKind;
+  readonly value: bigint;
 }
 
 /** A named number. Only a mutable binding may be assigned after its let. */
@@ -105,7 +118,19 @@ function checked(
   return ok(value);
 }
 
-function apply(
+function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
+  return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, fix);
+}
+
+function checkSameType(
+  source: string, target: string, cell: MutableCell, value: Typed,
+): InterpretTuffError | undefined {
+  if (cell.kind === value.kind) return undefined;
+
+  return typeMismatch(source, `${target} holds a ${cell.kind}, but the new value is a ${value.kind}`, `assign a value of type ${cell.kind}, or declare a new name with let.`);
+}
+
+function arithmetic(
   op: Operator,
   left: bigint,
   right: bigint,
@@ -260,7 +285,15 @@ function runAssignDeref(
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
 
-  place.cell.value = value.value;
+  const mismatch = checkSameType(
+    source,
+    `the value reached through ${"*".repeat(stmt.levels)}${stmt.name}`,
+    place.cell,
+    value.value,
+  );
+  if (mismatch !== undefined) return err(mismatch);
+
+  place.cell.value = value.value.value;
   return ok(scope);
 }
 
@@ -292,7 +325,7 @@ function runStatement(
     const bindings = new Map(scope.bindings);
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
-      cell: { value: value.value },
+      cell: { kind: value.value.kind, value: value.value.value },
       reference: ReferenceKind.Value,
     });
     return ok({ parent: scope.parent, bindings });
@@ -340,7 +373,10 @@ function runStatement(
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
 
-  binding.cell.value = value.value;
+  const mismatch = checkSameType(source, stmt.name, binding.cell, value.value);
+  if (mismatch !== undefined) return err(mismatch);
+
+  binding.cell.value = value.value.value;
   return ok(scope);
 }
 
@@ -369,9 +405,15 @@ export function evaluate(
   source: string,
   expr: Expr,
   scope: Scope,
-): Result<bigint, InterpretTuffError> {
+): Result<Typed, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal) {
-    return checked(expr.value, source);
+    const number = checked(expr.value, source);
+    if (!number.ok) return number;
+
+    return ok({ kind: ValueKind.Number, value: number.value });
+  }
+  if (expr.kind === ExprKind.Boolean) {
+    return ok({ kind: ValueKind.Boolean, value: expr.value ? 1n : 0n });
   }
   if (expr.kind === ExprKind.Identifier) {
     const binding = lookup(scope, expr.name);
@@ -397,7 +439,7 @@ export function evaluate(
       );
     }
 
-    return ok(binding.cell.value);
+    return ok({ kind: binding.cell.kind, value: binding.cell.value });
   }
   if (expr.kind === ExprKind.Deref) {
     const binding = lookup(scope, expr.name);
@@ -419,7 +461,7 @@ export function evaluate(
       );
     }
 
-    return ok(place.cell.value);
+    return ok({ kind: place.cell.kind, value: place.cell.value });
   }
   if (expr.kind === ExprKind.Block) {
     const inner = runStatements(source, expr.statements, {
@@ -437,5 +479,18 @@ export function evaluate(
   const right = evaluate(source, expr.right, scope);
   if (!right.ok) return right;
 
-  return apply(expr.op, left.value, right.value, source);
+  if (left.value.kind === ValueKind.Boolean || right.value.kind === ValueKind.Boolean) {
+    return err(
+      typeMismatch(
+        source,
+        "a boolean is used with an arithmetic operator, where a number is required",
+        "use numbers with + - * /, such as 1 + 1; a boolean can only be stored, borrowed, or returned.",
+      ),
+    );
+  }
+
+  const result = arithmetic(expr.op, left.value.value, right.value.value, source);
+  if (!result.ok) return result;
+
+  return ok({ kind: ValueKind.Number, value: result.value });
 }

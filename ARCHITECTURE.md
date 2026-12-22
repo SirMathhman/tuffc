@@ -4,10 +4,11 @@
 
 ### Values and bindings
 
-- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let` and `mut` are reserved and cannot be names.
+- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, and `false` are reserved and cannot be names.
+- **Value:** a typed number or boolean. Boolean values retain their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
 - **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
-- **Binding:** either a value binding or a reference binding. A value binding holds a name, its own number cell, and whether it is `mut`. A reference binding holds a name, whether it is `mut`, whether it is shared or `&mut`, the number cell at the end of its chain, and `target`, the binding it was borrowed from. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name.
-- **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. `x` may be a number or another reference, so `let z = &y;` borrows a reference. A reference shares the cell of the number at the end of its chain, so reads through `*y` see later changes. Only `&mut` allows writes.
+- **Binding:** either a value binding or a reference binding. A value binding holds a name, its own typed value cell, and whether it is `mut`. A reference binding holds a name, whether it is `mut`, whether it is shared or `&mut`, the value cell at the end of its chain, and `target`, the binding it was borrowed from. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name without changing its value kind.
+- **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. `x` may be a value or another reference, so `let z = &y;` borrows a reference. A reference shares the cell of the value at the end of its chain, so reads through `*y` see later changes. Only `&mut` allows writes.
 
 ### Blocks
 
@@ -35,7 +36,8 @@
 ### Invariants: language
 
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
-- A reference is created only as the whole initializer of a let, and it is never read as a number. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a number.
+- A reference is created only as the whole initializer of a let, and it is never read as a value. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a typed value.
+- Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
 - A write through a `*` chain is allowed only when the last reference the chain passes through is `&mut`. Shared references earlier in the chain do not block it: `let mut x = 1; let mut y = &mut x; let z = &y; **z = 2;` is valid.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
 

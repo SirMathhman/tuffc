@@ -8,6 +8,7 @@ export enum InterpretTuffReason {
   UnknownIdentifier = "unknown-identifier",
   ImmutableAssignment = "immutable-assignment",
   ReferenceMisuse = "reference-misuse",
+  TypeMismatch = "type-mismatch",
 }
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */

@@ -53,5 +53,5 @@ export function interpretTuff(
   const value = evaluate(tuffSourceCode, tree.value, rootScope());
   if (!value.ok) return value;
 
-  return ok(Number(value.value));
+  return ok(Number(value.value.value));
 }

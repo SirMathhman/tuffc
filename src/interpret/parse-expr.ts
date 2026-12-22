@@ -11,7 +11,7 @@ import { Operator, TokenKind, type Token } from "./tokenize.ts";
 /** The file that reports parser errors. */
 
 /** Words that cannot be used as names. */
-export const RESERVED = new Set(["let", "mut"]);
+export const RESERVED = new Set(["let", "mut", "true", "false"]);
 
 /** The kind of each statement. Each member's value is the kind's name. */
 export enum StatementKind {
@@ -27,6 +27,7 @@ export enum StatementKind {
 export enum ExprKind {
   Deref = "deref",
   Literal = "literal",
+  Boolean = "boolean",
   Identifier = "identifier",
   Binary = "binary",
   Block = "block",
@@ -93,6 +94,12 @@ export interface LiteralExpr {
   readonly value: bigint;
 }
 
+/** true or false. */
+export interface BooleanExpr {
+  readonly kind: ExprKind.Boolean;
+  readonly value: boolean;
+}
+
 export interface IdentifierExpr {
   readonly kind: ExprKind.Identifier;
   readonly name: string;
@@ -114,7 +121,12 @@ export interface BlockExpr {
 
 // eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
 export type Expr =
-  LiteralExpr | IdentifierExpr | DerefExpr | BinaryExpr | BlockExpr;
+  | LiteralExpr
+  | BooleanExpr
+  | IdentifierExpr
+  | DerefExpr
+  | BinaryExpr
+  | BlockExpr;
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
@@ -204,6 +216,12 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
   if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Identifier) {
+    if (token.text === "true" || token.text === "false") {
+      return parsed(
+        { kind: ExprKind.Boolean, value: token.text === "true" },
+        pos + 1,
+      );
+    }
     if (RESERVED.has(token.text)) {
       return fail(
         ctx,
