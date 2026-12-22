@@ -9,7 +9,9 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../checking/check.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { plainCallOnHeld, signatureKey, signatureOf, variableKind } from "../functions.ts";
+import { variableKind } from "../calls/signature.ts";
+import { plainCallOnHeld } from "../calls/check-call.ts";
+import { signatureKey, signatureOf } from "../calls/signature.ts";
 import {
   type Entry,
   type Flow,

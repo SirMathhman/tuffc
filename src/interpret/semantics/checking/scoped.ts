@@ -4,7 +4,8 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
 import { memberPath } from "../../syntax/ast-kinds.ts";
 import { StatementKind, type BlockStatement, type NamespaceStatement, type Statement } from "../../syntax/ast.ts";
-import { bindName, signatureKey, type NameKinds } from "../functions.ts";
+import { bindName } from "../functions.ts";
+import { signatureKey, type NameKinds } from "../calls/signature.ts";
 import type { Scope } from "../scope.ts";
 
 /** Checks statements in order, as checkStatements does in check.ts. Passed in so the two modules do not import each other. */

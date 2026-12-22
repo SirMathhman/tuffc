@@ -1,4 +1,5 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
 import { TypeKind, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
 import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
@@ -150,9 +151,36 @@ export function parseTypeArguments(ctx: Context, pos: number): Step<readonly Typ
   return parseArguments(ctx, pos + 1, []);
 }
 
+/** The error for a length parameter that is used where a type is required, or undefined when the name is not one. */
+function lengthAsTypeProblem(ctx: Context, word: string | undefined, named: TypeExpr | undefined): InterpretTuffError | undefined {
+  if (word === undefined || named?.kind !== TypeKind.Param || named.bound !== "USize") return undefined;
+
+  return malformed(
+    ctx.source,
+    `${word} is a length parameter, where a type is required`,
+    "a parameter with the bound USize stands for a length, such as the 3 in [I32; 3], and a length is not a type.",
+    `use ${word} as a length, such as [I32; ${word}], or declare it with the bound Int to make it a type.`,
+  );
+}
+
+/** The error for a type parameter that is the length of an array type without the bound USize, or undefined when it is not one. */
+function lengthBoundProblem(ctx: Context, word: string | undefined, entry: TypeExpr | undefined): InterpretTuffError | undefined {
+  if (word === undefined || entry?.kind !== TypeKind.Param || entry.bound === "USize") return undefined;
+
+  return malformed(
+    ctx.source,
+    `${word} is a type parameter ${entry.bound === undefined ? "with no bound" : `with the bound ${entry.bound}`}, where the length of an array type must be a plain number or a length parameter with the bound USize`,
+    "a length parameter stands for a length that a call gives, so it must be declared with the bound USize, and a struct or alias takes none.",
+    `declare ${word} with the bound USize in a fn, such as fn g<${word} : USize>(...), or write the length as a plain number.`,
+  );
+}
+
 /** Parses one type argument, or a length, which is a plain number such as 3 in computeSum<I32, 3>(). */
 function parseArgument(ctx: Context, pos: number): Step<TypeExpr> {
   const number = ctx.tokens[pos];
+  // A length parameter of the calling fn is passed on as a length, such as M in first<T, M>(x).
+  const word = number?.kind === TokenKind.Identifier ? ctx.types.get(number.text) : undefined;
+  if (word?.kind === TypeKind.Param && word.bound === "USize") return parsed(word, pos + 1);
   if (number?.kind !== TokenKind.Number || !/^[0-9]+$/.test(number.text)) return parseType(ctx, pos);
 
   const length: LengthType = { kind: TypeKind.Length, length: BigInt(number.text) };
@@ -203,6 +231,9 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   const aliasParams = word !== undefined ? ctx.aliasParams.get(word) : undefined;
   if (named?.kind === TypeKind.Struct && named.params.length > 0) return parseInstance(ctx, named, pos + 1);
   if (word !== undefined && named !== undefined && aliasParams !== undefined) return parseAliasUse(ctx, word, named, aliasParams, pos + 1);
+
+  const asType = lengthAsTypeProblem(ctx, word, named);
+  if (asType !== undefined) return err(asType);
   if (named !== undefined) return parsed(named, pos + 1);
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(
@@ -231,7 +262,12 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   }
 
   const lengthName = ctx.tokens[element.value.next + 1];
-  const lengthParam = lengthName?.kind === TokenKind.Identifier && ctx.types.get(lengthName.text)?.kind === TypeKind.Param ? lengthName.text : undefined;
+  const lengthWord = lengthName?.kind === TokenKind.Identifier ? lengthName.text : undefined;
+  const lengthEntry = lengthWord === undefined ? undefined : ctx.types.get(lengthWord);
+  const unbounded = lengthBoundProblem(ctx, lengthWord, lengthEntry);
+  if (unbounded !== undefined) return err(unbounded);
+
+  const lengthParam = lengthEntry?.kind === TypeKind.Param ? lengthWord : undefined;
   const length = ctx.tokens[element.value.next + 1];
   if (lengthParam === undefined && (length?.kind !== TokenKind.Number || !/^[0-9]+$/.test(length.text))) {
     return err(

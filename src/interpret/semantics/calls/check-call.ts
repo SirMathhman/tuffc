@@ -1,0 +1,150 @@
+import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
+import { compatibleKinds, isRefKind, isStructKind } from "../types/kinds.ts";
+import { mutableKey } from "../name-keys.ts";
+import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
+import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
+import { mutatingWithoutMut, arityMismatch, noMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { plainCall, takesReceiver } from "./receiver-call.ts";
+import { boundProblem, firstParam, receiverProblem } from "./type-bounds.ts";
+import { unknownName } from "../scope.ts";
+import { aKind, type Kind } from "../types/kinds.ts";
+import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
+import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isSignature } from "./signature.ts";
+
+/** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
+function localFunction(kinds: NameKinds, name: string): NameKind {
+  const entries = [...kinds];
+  const start = entries.reduce((found, [key], index) => (key === SCOPE_MARK ? index : found), -1);
+  return entries.slice(start + 1).find(([key]) => key === signatureKey(name))?.[1];
+}
+
+/**
+ * Checks a call without running it: the function is declared, the count of arguments
+ * matches, and each argument fits its parameter. The result is the declared return type.
+ */
+export function checkCall(
+  source: string,
+  expr: CallExpr,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
+  if (expr.receiver !== undefined) {
+    const plain = plainCallOnHeld(expr, kinds);
+    if (plain !== undefined) {
+      // The receiver is the first argument of the plain call, so the count the user wrote leaves it out.
+      const signature = kinds.get(signatureKey(expr.name));
+      if (isSignature(signature) && signature.params.length !== plain.args.length) {
+        return err(arityMismatch(FILES.check, source, expr.name, signature.params.length - 1, expr.args.length));
+      }
+
+      return checkCall(source, plain, kinds, inferKind);
+    }
+
+    const method = receiverMethod(source, expr.receiver, expr.name, kinds, expr);
+    if (!method.ok) return method;
+    if (method.value === undefined) return ok(undefined);
+
+    const held = variableKind(kinds, expr.receiver);
+    const writable = held !== undefined && isRefKind(held) ? held.writable : kinds.has(mutableKey(expr.receiver));
+    if (method.value.method?.mutates === true && !writable) return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name));
+
+    return checkSignedCall(source, expr, method.value, kinds, inferKind);
+  }
+
+  const signature = expr.local === true ? localFunction(kinds, expr.name) : kinds.get(signatureKey(expr.name));
+  if (!isSignature(signature)) return err(unknownFunction(FILES.check, source, expr.name));
+
+  return checkSignedCall(source, expr, signature, kinds, inferKind);
+}
+
+/**
+ * NAME.f(...) as the plain call f(&NAME, ...), when the struct that NAME holds has no method f and a fn f takes a
+ * reference to that struct first. Undefined when the call is a method, or when the kind of NAME is not known.
+ */
+export function plainCallOnHeld(expr: CallExpr, kinds: NameKinds): CallExpr | undefined {
+  const receiver = expr.receiver;
+  const held = receiver === undefined ? undefined : variableKind(kinds, receiver);
+  if (receiver === undefined || held === undefined) return undefined;
+  if (isStructKind(held) && held.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
+
+  const signature = kinds.get(signatureKey(expr.name));
+  const first = isSignature(signature) ? firstParam(signature.typeParams, signature.params, expr.typeArgs) : undefined;
+  return first !== undefined && takesReceiver(first, held) ? plainCall(expr, receiver, first) : undefined;
+}
+
+/** The method NAME.f of the struct that NAME holds, as a signature. Undefined when the kind of NAME is not known before running. */
+function receiverMethod(source: string, receiver: string, name: string, kinds: NameKinds, call: CallExpr): Result<FnSignature | undefined, InterpretTuffError> {
+  if (!kinds.has(receiver)) return err(unknownName(FILES.check, source, receiver));
+
+  const held = variableKind(kinds, receiver);
+  if (held === undefined) return ok(undefined);
+
+  // A name that holds a reference to a struct has the methods of the struct.
+  const struct = isRefKind(held) ? held.referent : held;
+  if (struct === undefined || !isStructKind(struct)) {
+    const signature = kinds.get(signatureKey(name));
+    const wanted = isSignature(signature) && signature.receiver ? signature.params[0] : undefined;
+    if (wanted !== undefined && isSignature(signature)) return err(receiverProblem(source, call, signature, held, wanted));
+
+    return err(noMethod(source, receiver, name, held));
+  }
+
+  const method = struct.struct.methods?.find((candidate) => candidate.name === name);
+  if (method === undefined) return err(unknownFunction(FILES.check, source, `${receiver}.${name}`));
+
+  return ok({ typeParams: [], params: method.params.map((param) => param.type), receiver: false, result: method.returnType, assigns: new Set<string>(), method });
+}
+
+/** Checks the arguments of a call against its signature, and gives the call's result kind. */
+function checkSignedCall(
+  source: string,
+  expr: CallExpr,
+  signature: FnSignature,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
+  if (expr.typeArgs.length !== signature.typeParams.length) {
+    return err(typeArityMismatch(FILES.check, source, expr.name, signature.typeParams.length, expr.typeArgs.length));
+  }
+  if (expr.args.length !== signature.params.length) {
+    return err(arityMismatch(FILES.check, source, expr.name, signature.params.length, expr.args.length));
+  }
+
+  const bounds = boundProblem(source, expr.name, signature.typeBounds ?? [], signature.typeParams, expr.typeArgs, signature.params);
+  if (bounds !== undefined) return err(bounds);
+
+  // Each parameter and the result are seen with the call's type arguments in place of the type parameters.
+  const typeArgs = bindTypes(signature.typeParams, expr.typeArgs);
+  for (const [index, parameter] of signature.params.entries()) {
+    const argument = expr.args[index];
+    if (argument === undefined) continue;
+
+    const type = substitute(parameter, typeArgs);
+    const kind = inferKind(source, argument, kinds);
+    if (!kind.ok) return kind;
+
+    const wanted = kindOfType(type);
+    const lengths = kind.value === undefined ? undefined : argumentLengthMismatch(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted, kind.value);
+    if (lengths !== undefined) return err(lengths);
+
+    if (kind.value !== undefined && !compatibleKinds(wanted, kind.value)) {
+      return err(
+        typeMismatch(
+          source,
+          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
+          "an argument goes to a parameter of a fixed type, and this argument has another type.",
+          `pass ${aKind(wanted)} as argument ${index + 1}, or change the parameter's type.`,
+        ),
+      );
+    }
+
+    const fits = checkLiteralFits(source, argument, type);
+    if (!fits.ok) return fits;
+  }
+
+  if (signature.result.kind === TypeKind.Inferred) return ok(signature.inferred);
+
+  return ok(kindOfType(substitute(signature.result, typeArgs)));
+}

@@ -85,6 +85,8 @@ export function literalKind(suffix: string): ValueKind {
 export interface ArrayKind {
   readonly element: Kind;
   readonly length?: number;
+  /** The length parameter that names the length, such as L in [T; L]. Two arrays agree on length only when they name the same one. */
+  readonly lengthParam?: string;
 }
 
 /** The type of a struct value, as it was declared. */
@@ -184,7 +186,7 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
   if (isArrayKind(target)) {
     if (!isArrayKind(value)) return false;
 
-    const agree = target.length === undefined || value.length === undefined || target.length === value.length;
+    const agree = lengthOf(target) === undefined || lengthOf(value) === undefined || lengthOf(target) === lengthOf(value);
     return (!rule.lengths || agree) && fits(target.element, value.element, rule);
   }
   if (isStructKind(target)) return isStructKind(value) && sameStruct(target.struct, value.struct);
@@ -197,6 +199,11 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
   }
 
   return target === value || (rule.widen && value === ValueKind.Number && isScalarKind(target) && isSizedKind(target));
+}
+
+/** The length of an array kind: its number, or the name of its length parameter. Undefined when the length is not known. */
+function lengthOf(kind: ArrayKind): number | string | undefined {
+  return kind.lengthParam ?? kind.length;
 }
 
 /** Whether two types are the same. Lengths are not compared here; assignment checks them separately. */

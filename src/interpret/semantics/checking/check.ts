@@ -10,7 +10,7 @@ import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { checkEquality } from "./check-equality.ts";
 import { narrowedAssignment } from "./narrow.ts";
-import { voidValue } from "../call-errors.ts";
+import { voidValue } from "../calls/call-errors.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../matching/match.ts";
 import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
@@ -22,7 +22,10 @@ import { localKind, outProblem, thisKind } from "../this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
 import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../matching/patterns.ts";
-import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type InferKind, type NameKinds } from "../functions.ts";
+import { bindName, checkFn, resolveName, writtenName } from "../functions.ts";
+import { variableKind } from "../calls/signature.ts";
+import { checkCall } from "../calls/check-call.ts";
+import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import {
   annotationMismatch,
   assignFix,

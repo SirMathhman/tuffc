@@ -76,6 +76,33 @@ export function lengthMismatch(
   return lengthMismatch(source, `an element of ${label}`, target.element, value.element);
 }
 
+/**
+ * The mismatch of the length of an array given where another length is taken, such as 3 elements given to a parameter that takes 2.
+ * role names what takes it, such as the parameter or the return type. Undefined when the lengths agree, or when one is not known.
+ */
+export function argumentLengthMismatch(source: string, label: string, wanted: Kind, given: Kind, role = "the parameter"): InterpretTuffError | undefined {
+  const takes = isRefKind(wanted) ? wanted.referent : wanted;
+  const have = isRefKind(given) ? given.referent : given;
+  if (takes === undefined || have === undefined || !isArrayKind(takes) || !isArrayKind(have)) return undefined;
+
+  const length = takes.lengthParam ?? takes.length;
+  const got = have.lengthParam ?? have.length;
+  if (length === undefined || got === undefined || length === got) return undefined;
+
+  const taken = lengthText(length);
+  return typeMismatch(
+    source,
+    `${label} has ${lengthText(got)}, but ${role} takes ${taken}`,
+    "an array's length is part of its type, so an array of another length cannot go to this place.",
+    `give ${label} ${taken}, or change ${role === "the parameter" ? "the parameter's" : `${role}'s`} length.`,
+  );
+}
+
+/** A length as a message says it: a number of elements, or the name of a length parameter. */
+function lengthText(length: number | string): string {
+  return typeof length === "number" ? `${length} elements` : `the length ${length}`;
+}
+
 /** The fix for assigning a value of another type to a name. A plain number given to a sized name needs its suffix. */
 export function assignFix(name: string, target: Kind, value: Kind): string {
   if (!isScalarKind(target) || !isSizedKind(target) || value !== ValueKind.Number) {

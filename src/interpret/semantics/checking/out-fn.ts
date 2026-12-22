@@ -6,10 +6,12 @@ import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement, type Type
 import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
 import { mutableKey, outFieldKey, MUTATING_KEY } from "../name-keys.ts";
-import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isKindEntry, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "../functions.ts";
+import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey } from "../functions.ts";
+import { SCOPE_MARK } from "../calls/signature.ts";
+import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKinds } from "../calls/signature.ts";
 import { outFields, outProblem, typeOfKind } from "../this-scope.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../call-errors.ts";
+import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../calls/call-errors.ts";
 
 /**
  * Checks an out fn without running it. Its return type is the type of its body, which must be known before running.

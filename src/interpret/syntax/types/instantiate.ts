@@ -46,12 +46,14 @@ export function substitute(type: TypeExpr, bindings: Bindings): TypeExpr {
 
 /**
  * An array type with its element replaced, and its length parameter replaced by the length it is given. A length parameter given
- * anything other than a length stays a parameter, so the bound check reports it.
+ * a parameter of the calling fn takes that parameter's name, so the caller's length is the same length. Any other argument
+ * leaves the parameter, so the bound check reports it.
  */
 function substituteArray(type: ArrayType, bindings: Bindings): ArrayType {
   const element = substitute(type.element, bindings);
   const given = type.lengthParam === undefined ? undefined : bindings.get(type.lengthParam);
   if (given?.kind === TypeKind.Length) return { kind: TypeKind.Array, element, length: given.length };
+  if (given?.kind === TypeKind.Param) return { kind: TypeKind.Array, element, length: 0n, lengthParam: given.name };
 
   return { ...type, element };
 }

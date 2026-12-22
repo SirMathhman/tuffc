@@ -1,7 +1,9 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
 import type { NamespaceStatement } from "../../syntax/ast.ts";
 import { memberPath } from "../../syntax/ast-kinds.ts";
-import { mutOutKey, outKey, SCOPE_MARK, signatureKey, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
+import { mutOutKey, outKey } from "../functions.ts";
+import { SCOPE_MARK } from "../calls/signature.ts";
+import { signatureKey, type FnSignature, type NameKind, type NameKinds } from "../calls/signature.ts";
 import { isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 

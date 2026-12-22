@@ -3,7 +3,7 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { Expr, IfExpr, IfStatement, Statement } from "../../syntax/ast.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
-import type { InferKind, NameKinds } from "../functions.ts";
+import type { InferKind, NameKinds } from "../calls/signature.ts";
 import { recordSized } from "../matching/joined.ts";
 import { aKind, joinKind, ValueKind, type Kind } from "../types/kinds.ts";
 import { narrowBranch } from "./narrow.ts";

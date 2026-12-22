@@ -1,6 +1,8 @@
 import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ExprKind, type CallExpr, type Expr } from "../../syntax/ast.ts";
-import { bindName, isSignature, signatureKey, variableKind, type NameKinds } from "../functions.ts";
+import { bindName } from "../functions.ts";
+import { variableKind } from "../calls/signature.ts";
+import { isSignature, signatureKey, type NameKinds } from "../calls/signature.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { isUnionKind, sameKind, type Kind } from "../types/kinds.ts";
 

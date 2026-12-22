@@ -1,8 +1,8 @@
-import { ExprKind, TypeKind, type CallExpr, type Expr, type TypeExpr } from "../syntax/ast.ts";
-import { isRefValue } from "./types/operate.ts";
-import { lookup, lookupFunction, valueOf, type Scope } from "./scope.ts";
-import { compatibleKinds, isStructKind, type Kind } from "./types/kinds.ts";
-import { kindOfType } from "./types/type-test.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type TypeExpr } from "../../syntax/ast.ts";
+import { isRefValue } from "../types/operate.ts";
+import { lookup, lookupFunction, valueOf, type Scope } from "../scope.ts";
+import { compatibleKinds, isStructKind, type Kind } from "../types/kinds.ts";
+import { kindOfType } from "../types/type-test.ts";
 import { firstParam } from "./type-bounds.ts";
 
 /** The helpers that turn a method call NAME.f(...) into the plain call f(...) with the receiver as its first argument. */

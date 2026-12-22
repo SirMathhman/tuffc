@@ -2,11 +2,13 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FieldDecl, type MethodDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
-import { isKindEntry, isSignature, METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey, SCOPE_MARK, type NameKind, type NameKinds } from "./functions.ts";
+import { METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey } from "./functions.ts";
+import { SCOPE_MARK } from "./calls/signature.ts";
+import { isKindEntry, isSignature, type NameKind, type NameKinds } from "./calls/signature.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
-import { methodExport } from "./call-errors.ts";
+import { methodExport } from "./calls/call-errors.ts";
 
 /** The struct id of every bare this. No declared struct has a negative id, so the two never match. */
 const THIS_ID = -1;

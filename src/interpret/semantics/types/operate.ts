@@ -17,6 +17,7 @@ import {
   ValueKind,
   aKind,
   isIntParam,
+  isParamKind,
   isUnionKind,
   isRefKind,
   isScalarKind,
@@ -167,6 +168,25 @@ export interface OperandProblem {
 }
 
 /** The problem with using an array, struct, or reference as an operand. None takes operators, so every operator reports it. */
+/** The problem with an operator on a type parameter, whose type is not known while the body is checked. */
+function paramProblem(op: Operator, kind: ParamKind): OperandProblem {
+  if (kind.bound === "Int") {
+    return {
+      reason: InterpretTuffReason.TypeMismatch,
+      cause: `${op} is used with ${aKind(kind)}, and an operator takes it only with a plain number or with the same type parameter`,
+      why: "a type parameter bounded by Int stands for one sized integer type that is known only at the call, so only its arithmetic is checked while the body is checked.",
+      fix: `use a sized type in place of ${kind.param}, such as I32, or use ${kind.param} on both sides of + - * /. Comparisons on ${kind.param} are not yet supported.`,
+    };
+  }
+
+  return {
+    reason: InterpretTuffReason.TypeMismatch,
+    cause: `${op} is used with ${aKind(kind)}, where a number or boolean is required`,
+    why: "a type parameter with no bound may stand for any type, so an operator cannot know which type to use.",
+    fix: `declare ${kind.param} with the bound Int, such as <${kind.param} : Int>, to use arithmetic on it.`,
+  };
+}
+
 function arrayProblem(op: Operator, kind: Kind): OperandProblem {
   if (isRefKind(kind)) {
     return {
@@ -217,8 +237,8 @@ export function operandProblem(
       fix: `test the value with is inside an if first, such as if (x is U8) (x ${op} x) else 0, so the operator has one type.`,
     };
   }
-  if (!isScalarKind(left)) return arrayProblem(op, left);
-  if (!isScalarKind(right)) return arrayProblem(op, right);
+  if (!isScalarKind(left)) return isParamKind(left) ? paramProblem(op, left) : arrayProblem(op, left);
+  if (!isScalarKind(right)) return isParamKind(right) ? paramProblem(op, right) : arrayProblem(op, right);
   if (op === Operator.Equal || op === Operator.NotEqual) {
     if (left === right) return undefined;
 

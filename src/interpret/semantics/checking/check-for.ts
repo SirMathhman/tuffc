@@ -1,7 +1,8 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { ForStatement, Statement } from "../../syntax/ast.ts";
-import { bindName, type InferKind, type NameKinds } from "../functions.ts";
+import { bindName } from "../functions.ts";
+import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { arrayOf } from "../types/kinds.ts";
 
 /**

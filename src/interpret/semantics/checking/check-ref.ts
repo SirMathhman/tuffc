@@ -2,7 +2,8 @@
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths.ts";
-import { resolveName, type InferKind, type NameKinds } from "../functions.ts";
+import { resolveName } from "../functions.ts";
+import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { checkIndexKinds } from "../structs/check-place.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "../types/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/ast.ts";

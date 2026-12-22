@@ -1,11 +1,13 @@
 // The bounds of a fn's type parameters, which each call checks: Int takes a sized integer type, and USize takes a length.
 // A length, such as 3 in computeSum<I32, 3>(), is a type argument for a length parameter, such as L in [T; L].
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TypeKind, type CallExpr, type TypeBound, type TypeExpr } from "../syntax/ast.ts";
-import { bindTypes, substitute, type Bindings } from "../syntax/types/instantiate.ts";
-import { typeName } from "../syntax/types/type-name.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { TypeKind, type CallExpr, type TypeBound, type TypeExpr } from "../../syntax/ast.ts";
+import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
+import { typeName } from "../../syntax/types/type-name.ts";
 import { receiverMismatch } from "./call-errors.ts";
-import type { Kind } from "./types/kinds.ts";
+import type { Kind } from "../types/kinds.ts";
+import { argumentLengthMismatch } from "../arrays/kind-lengths.ts";
+import { kindOfType } from "../types/type-test.ts";
 
 /** The largest length, which is the largest USize value. */
 const MAX_LENGTH = 18446744073709551615n;
@@ -43,7 +45,7 @@ export function boundProblem(
     }
   }
 
-  if (params.some((param) => hasOpenLength(substitute(param, given)))) {
+  if (params.some((param) => hasOpenLength(param, given))) {
     return problem(
       source,
       `a length parameter of "${echoInput(name)}" has no length argument in the call`,
@@ -57,6 +59,8 @@ export function boundProblem(
 
 /** Whether a type argument meets the bound. */
 function satisfies(bound: string, arg: TypeExpr): boolean {
+  // A parameter of the calling fn passes on its own bound, so the bound must be the same.
+  if (arg.kind === TypeKind.Param) return arg.bound === bound;
   if (bound === "Int") return arg.kind === TypeKind.Sized;
 
   return arg.kind === TypeKind.Length && arg.length <= MAX_LENGTH;
@@ -70,10 +74,10 @@ function example(bound: string): string {
   return bound === "Int" ? "I32" : "3";
 }
 
-/** Whether a type still has a length parameter, which no argument has given a length. */
-function hasOpenLength(type: TypeExpr): boolean {
-  if (type.kind === TypeKind.Array) return type.lengthParam !== undefined || hasOpenLength(type.element);
-  if (type.kind === TypeKind.Ref) return hasOpenLength(type.referent);
+/** Whether a type has a length parameter that the call's type arguments give no length for. */
+function hasOpenLength(type: TypeExpr, given: Bindings): boolean {
+  if (type.kind === TypeKind.Array) return (type.lengthParam !== undefined && !given.has(type.lengthParam)) || hasOpenLength(type.element, given);
+  if (type.kind === TypeKind.Ref) return hasOpenLength(type.referent, given);
 
   return false;
 }
@@ -105,5 +109,9 @@ export function receiverProblem(source: string, call: CallExpr, fn: GenericFn, h
   if (bound !== undefined) return bound;
 
   const given = bindTypes(fn.typeParams, call.typeArgs);
-  return receiverMismatch(source, call.receiver ?? "", call.name, held, substitute(wanted, given));
+  const takes = substitute(wanted, given);
+  const lengths = argumentLengthMismatch(source, `"${call.receiver ?? ""}" for "${call.name}"`, kindOfType(takes), held, "the receiver");
+  if (lengths !== undefined) return lengths;
+
+  return receiverMismatch(source, call.receiver ?? "", call.name, held, takes);
 }

@@ -77,8 +77,14 @@ Lint enforces the last three.
 
 - A receiver may have any type but a union, written `T.this`, `&T.this`, or `&mut T.this`. One parser reads that form in a declaration, an expression, a reference, and an assignment target.
 - A receiver is named by its type as its declaration writes it, and its body uses the same spelling.
-- A type parameter may be bounded: `T : Int` takes any sized integer type, and `L : USize` takes a length, which a call gives as a type argument, as in `array.computeSum<I32, 3>()`. Each call checks its type arguments against the bounds.
-- Inside a body, a parameter bounded by `Int` takes part in arithmetic, and a plain number assigned to it adopts it. The run resolves the parameter through the type arguments of the call.
+
+### Generic fns
+
+- A type parameter may be bounded: `T : Int` takes any sized integer type, and `L : USize` takes a length, which a call gives as a type argument, as in `array.computeSum<I32, 3>()`.
+- Each call checks its type arguments against the bounds. A generic body may pass its own bounded parameter to a parameter with the same bound.
+- A generic body is checked once, with each parameter opaque. A parameter bounded by `Int` takes part in arithmetic, and a plain number assigned to it adopts it.
+- A length parameter is a `USize` parameter, written only where a fn's array type has a length. Any other use of it is rejected at the declaration, and two length parameters are different lengths.
+- The run resolves each parameter through the type arguments of the call.
 
 ### Operators that stand for calls
 
@@ -118,6 +124,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `tokenize.ts`: source text to tokens with positions, paths included. Knows characters, not grammar.
 - `ast.ts`: statement, expression, and type shapes. No logic.
+- `type-ast.ts`: the type nodes that refer to no other type, such as a sized type or a length, re-exported by `ast.ts`.
 - `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
 - `parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Array literals and suffixes live here.
@@ -171,12 +178,15 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Semantics: calls
 
-- `functions.ts`: static and run-time rules for declarations and calls.
-- `method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
-- `receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
-- `type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
+- `functions.ts`: static and run-time rules for declarations: a fn body, its return type, and the names it sees.
+- `calls/signature.ts`: the signature a declaration gives a fn, and the names bound for its body.
+- `calls/check-call.ts`: static rules for calls.
+- `calls/evaluate-call.ts`: runs a call.
+- `calls/method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
+- `calls/receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
+- `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
+- `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `struct-equality.ts`: the record of which `==` and `!=` the checker read as another expression, read by every pass after the checker.
-- `call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
 
 ### Semantics: types and parts
@@ -305,6 +315,13 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Choose a method by its receiver's type, so two types can each have a method of one name.
 - Allow generic receivers on structs, `fn get<T>(&Box<T>.this)`. Arrays of a bounded type parameter already work.
 
+#### Generics
+
+- Compare values of an `Int` parameter with `==` and `<`, against each other and against plain numbers.
+- Let a plain number be written where an `Int` parameter is required, `let s : T = 0;`, checking its range for each type argument.
+- Let a struct or alias bound its parameters, and take a length parameter.
+- Infer type and length arguments from the receiver and arguments, so `array.computeSum()` works.
+
 #### Operators
 
 - Compare array fields element by element, and union fields by member and then value.
@@ -339,7 +356,6 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
-- Group the call modules under `semantics/calls/` before `semantics/` reaches 10 files.
 - Resolve every decision the checker makes into one typed tree, so later passes need no side tables.
 - Fail to type-check when a semantic pass does not handle a statement kind.
 - Enforce folder-size and nesting-depth limits by lint.

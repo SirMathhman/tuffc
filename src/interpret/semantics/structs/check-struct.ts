@@ -7,7 +7,7 @@ import { compatibleKinds } from "../types/kinds.ts";
 import {
   typeMismatch,
 } from "../arrays/kind-lengths.ts";
-import type { InferKind, NameKinds } from "../functions.ts";
+import type { InferKind, NameKinds } from "../calls/signature.ts";
 import { aKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { findField } from "../arrays/field-cell.ts";

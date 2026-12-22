@@ -4,7 +4,9 @@ import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { LetStatement } from "../../syntax/ast.ts";
 import { adoptableKind, adoptedKind, recordAdoption, type Adopted } from "../adoption.ts";
-import { bindName, isPlainLet, variableKind, type NameKind, type NameKinds } from "../functions.ts";
+import { bindName } from "../functions.ts";
+import { variableKind } from "../calls/signature.ts";
+import { isPlainLet, type NameKind, type NameKinds } from "../calls/signature.ts";
 import { plainKey } from "../name-keys.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
 import { aKind, ValueKind, type Kind } from "../types/kinds.ts";

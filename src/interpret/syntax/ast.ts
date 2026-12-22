@@ -1,5 +1,6 @@
 import type { Operator } from "./tokenize.ts";
 import { StatementKind, ExprKind, TypeKind, type PatternKind, type PatternPart } from "./ast-kinds.ts";
+import type { SizedType, BoolType, VoidType, TypeBound, LengthType, InferredType } from "./type-ast.ts";
 export { StatementKind, ExprKind, TypeKind, PatternKind, type PatternPart } from "./ast-kinds.ts";
 
 export interface LetStatement {
@@ -197,40 +198,13 @@ export interface RefExpr {
   readonly writable: boolean;
 }
 
-export interface SizedType {
-  readonly kind: TypeKind.Sized;
-  /** The suffix that names the sized type, such as U8. */
-  readonly suffix: string;
-}
-
-export interface BoolType {
-  readonly kind: TypeKind.Bool;
-}
-
-/** The return type of a fn that gives no value: its call is only ever a statement. */
-export interface VoidType {
-  readonly kind: TypeKind.Void;
-}
-
 export interface ArrayType {
   readonly kind: TypeKind.Array;
   readonly element: TypeExpr;
-  /** The length, when it is a number. Undefined when lengthParam names the length instead. */
+  /** The length, when it is a number. It is 0n when lengthParam names the length instead. */
   readonly length: bigint;
   /** The length parameter, such as L in [T; L], which a type argument gives. Undefined when the length is a number. */
   readonly lengthParam?: string;
-}
-
-/** A type parameter with a bound, such as L : USize. */
-export interface TypeBound {
-  readonly name: string;
-  readonly bound: string;
-}
-
-/** A length given as a type argument, such as 3 in computeSum<I32, 3>(). */
-export interface LengthType {
-  readonly kind: TypeKind.Length;
-  readonly length: bigint;
 }
 
 /** &T, or &mut T when writable: a reference to a value of the referent type. */
@@ -302,11 +276,6 @@ export interface MethodDecl {
 }
 
 export type TypeExpr = SizedType | BoolType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType | LengthType;
-
-/** The return type of a method, which is written as the type of its body: it has no TypeExpr until the body is checked. */
-export interface InferredType {
-  readonly kind: TypeKind.Inferred;
-}
 
 export type ReturnTypeExpr = TypeExpr | InferredType;
 
@@ -480,3 +449,5 @@ export interface Body {
   readonly result: Expr | undefined;
 }
 
+
+export type { SizedType, BoolType, VoidType, TypeBound, LengthType, InferredType } from "./type-ast.ts";

@@ -1,13 +1,13 @@
-import { FILES, echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { TypeKind, type CallExpr } from "../syntax/ast.ts";
-import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
-import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "./scope.ts";
+import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
+import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
+import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "../scope.ts";
 import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-errors.ts";
 import { receiverArg } from "./receiver-call.ts";
-import { isStructKind } from "./types/kinds.ts";
-import { isRefValue, type Value } from "./types/operate.ts";
-import { annotate, kindOfType } from "./types/type-test.ts";
+import { isStructKind } from "../types/kinds.ts";
+import { isRefValue, type Value } from "../types/operate.ts";
+import { annotate, kindOfType } from "../types/type-test.ts";
 
 /** Runs NAME.f(...) as a method of the struct that NAME holds, which is one of the out fns of the fn that returns it. */
 /**

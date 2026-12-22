@@ -99,8 +99,8 @@ export function kindOfType(type: TypeExpr): Kind {
   // A length is an argument for a length parameter, never the type of a value. The checker rejects it where a type is needed.
   if (type.kind === TypeKind.Length) return ValueKind.Number;
 
-  // A length parameter is not known until its type argument is given, so the kind has no length.
-  if (type.lengthParam !== undefined) return { element: kindOfType(type.element) };
+  // A length parameter is not known until its type argument is given, so the kind names it instead of a length.
+  if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam };
 
   return { element: kindOfType(type.element), length: Number(type.length) };
 }

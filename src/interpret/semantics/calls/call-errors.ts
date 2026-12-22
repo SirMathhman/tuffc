@@ -1,7 +1,7 @@
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import type { TypeExpr } from "../syntax/ast.ts";
-import { aKind, type Kind } from "./types/kinds.ts";
-import { kindOfType } from "./types/type-test.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import type { TypeExpr } from "../../syntax/ast.ts";
+import { aKind, type Kind } from "../types/kinds.ts";
+import { kindOfType } from "../types/type-test.ts";
 
 /** The errors of a call to a fn, which the checker and the run both report. */
 

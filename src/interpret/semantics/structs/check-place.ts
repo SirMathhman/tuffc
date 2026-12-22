@@ -3,9 +3,10 @@ import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, ec
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { indexesOf } from "../../syntax/access.ts";
 import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/ast.ts";
-import { receiverWrite, sharedWrite } from "../call-errors.ts";
+import { receiverWrite, sharedWrite } from "../calls/call-errors.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
-import { variableKind, type InferKind, type NameKinds } from "../functions.ts";
+import { variableKind } from "../calls/signature.ts";
+import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue } from "./check-struct.ts";

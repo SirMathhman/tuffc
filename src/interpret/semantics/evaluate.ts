@@ -35,7 +35,7 @@ import { adoptedKind } from "./adoption.ts";
 import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
-import { evaluateCall } from "./functions.ts";
+import { evaluateCall } from "./calls/evaluate-call.ts";
 import { operatorExpansion } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
