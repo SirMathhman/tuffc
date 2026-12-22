@@ -245,9 +245,9 @@ function parseAfterStruct(
   const declared = parseStruct(ctx, pos);
   if (!declared.ok) return declared;
 
-  const structs = new Map(ctx.structs).set(declared.value.node.name, declared.value.node);
+  const types = new Map(ctx.types).set(declared.value.node.name, declared.value.node);
 
-  return parseBody({ ...ctx, structs }, opener, declared.value.next, statements);
+  return parseBody({ ...ctx, types }, opener, declared.value.next, statements);
 }
 
 /**
@@ -263,9 +263,9 @@ function parseAfterAlias(
   const declared = parseAlias(ctx, pos);
   if (!declared.ok) return declared;
 
-  const aliases = new Map(ctx.aliases).set(declared.value.node.name, declared.value.node.type);
+  const types = new Map(ctx.types).set(declared.value.node.name, declared.value.node.type);
 
-  return parseBody({ ...ctx, aliases }, opener, declared.value.next, statements);
+  return parseBody({ ...ctx, types }, opener, declared.value.next, statements);
 }
 
 /**

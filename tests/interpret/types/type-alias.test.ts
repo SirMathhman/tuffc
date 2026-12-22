@@ -14,23 +14,48 @@ test.each<[string, number]>([
   ["type N = I32; fn id(p: N) : N => p; id(7I32)", 7],
   ["type Byte = U8; { type B = Byte; let x: B = 1U8; x }", 1],
   ["type Byte = U8; let x: Byte = 1U8; let y: U8 = x; y", 1],
+  // Transparency: an alias works wherever the type it names works.
+  [`type S = U8; ${POINT.replace("I32", "U8")}let p = P { x : 2U8 }; p.x`, 2],
+  ["type R = &mut I32; let mut v = 1I32; let r: R = &mut v; *r", 1],
+  ["type A = [I32; 2]; type B = A; let x: B = [1I32, 2I32]; x[0]", 1],
+  ["type B = U8; let a: [B; 2] = [1U8, 2U8]; let b: [U8; 2] = a; b[0]", 1],
+  ["type B = U8; let x: B = 1U8; x is U8", 1],
+  ["let v = if (true) { type C = U8; let x: C = 1U8; x } else 2U8; v", 1],
+  ["let mut i = 0; while (i < 2) { type C = I32; i += 1; } i", 2],
+  // A variable and an alias are separate names, so a variable of the same name still reads.
+  ["let B = 3; type B = U8; B", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
 
-test.each<[string]>([
-  ["type A = A; 1"],
-  ["type A = U8; type A = I32; 1"],
-  [`${POINT}type P = U8; 1`],
-  ["type B = U8; { type B = U8; 1 } let x: B = 1U8; x"],
-  ["let type = 1; type"],
-  ["type B = U8 1"],
-  ["type B U8; 1"],
-  [`${POINT}type Q = P; Q { x : 1 }.x`],
-])("interpretTuff(%p) is a malformed expression", (input) => {
-  expect(interpretTuff(input)).toMatchObject({
+test.each<[string, string]>([
+  ["type A = A; 1", "where a type is required"],
+  ["type A = U8; type A = I32; 1", "already declared as a type"],
+  [`${POINT}type P = U8; 1`, "already declared as a type"],
+  ["type B = U8; struct B { x : U8 } 1", "already declared as a type alias"],
+  ["struct B { x : U8 } type B = U8; 1", "already declared as a type"],
+  ["let x: C = 1U8; type C = U8; x", "where a type is required"],
+  ["let r = { type C = U8; 1 }; let x: C = 1U8; x", "where a type is required"],
+  ["type B = U8; let r = { type B = U8; 1 }; 1", "already declared as a type"],
+  [`${POINT}type Q = P; Q { x : 1 }`, "is a type alias, and a struct literal needs the struct's own name"],
+  ["type B = U8 1", "where \";\" is required after a type alias"],
+  ["type B U8; 1", "where \"=\" is required after the name of a type alias"],
+  ["let type = 1; type", "where a name is required after \"let\""],
+])("interpretTuff(%p) is a malformed expression whose cause mentions %p", (input, cause) => {
+  const result = interpretTuff(input);
+
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  expect(result.ok ? "" : result.error.cause).toContain(cause);
+});
+
+test("an alias name read as a value is an unknown identifier that names the alias", () => {
+  expect(interpretTuff("type B = U8; B")).toMatchObject({
     ok: false,
-    error: { reason: InterpretTuffReason.MalformedExpression },
+    error: { reason: InterpretTuffReason.UnknownIdentifier },
+  });
+  expect(interpretTuff("type B = U8; B")).toMatchObject({
+    ok: false,
+    error: { cause: expect.stringContaining("is a type alias, which names a type and not a value") },
   });
 });
 

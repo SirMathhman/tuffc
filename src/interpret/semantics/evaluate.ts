@@ -18,6 +18,7 @@ import {
   storeInto,
   toCell,
   unknownName,
+  aliasAsValue,
   valueOf,
   type Binding,
   type Scope,
@@ -303,7 +304,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Identifier) {
     const binding = lookup(scope, expr.name);
     if (binding === undefined) {
-      return err(unknownName(FILES.evaluate, source, expr.name));
+      return err(expr.alias ? aliasAsValue(FILES.evaluate, source, expr.name) : unknownName(FILES.evaluate, source, expr.name));
     }
 
     return ok(valueOf(binding.cell));

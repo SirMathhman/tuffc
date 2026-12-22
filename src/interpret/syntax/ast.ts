@@ -177,6 +177,8 @@ export interface BooleanExpr {
 export interface IdentifierExpr {
   readonly kind: ExprKind.Identifier;
   readonly name: string;
+  /** True when the name is a type alias in scope. An alias names a type, so it is not a value, unless a binding of the name exists. */
+  readonly alias?: boolean;
 }
 
 export interface BinaryExpr {

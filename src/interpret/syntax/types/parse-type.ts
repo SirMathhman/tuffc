@@ -26,17 +26,14 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
     return parsed({ kind: TypeKind.Bool }, pos + 1);
   }
 
-  const struct = token?.kind === TokenKind.Identifier ? ctx.structs.get(token.text) : undefined;
-  if (struct !== undefined) return parsed(struct, pos + 1);
-
-  const alias = token?.kind === TokenKind.Identifier ? ctx.aliases.get(token.text) : undefined;
-  if (alias !== undefined) return parsed(alias, pos + 1);
+  const named = token?.kind === TokenKind.Identifier ? ctx.types.get(token.text) : undefined;
+  if (named !== undefined) return parsed(named, pos + 1);
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(
       malformed(
         ctx.source,
         `${describe(ctx.source, token)}, where a type is required`,
-        `write a sized type such as U8, Bool, an array type such as [U8; 2], a reference type such as &U8, or a struct declared earlier.`,
+        `write a sized type such as U8, Bool, an array type such as [U8; 2], a reference type such as &U8, or a type alias or struct declared earlier.`,
       ),
     );
   }

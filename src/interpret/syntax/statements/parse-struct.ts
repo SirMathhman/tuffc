@@ -17,8 +17,13 @@ export function parseStruct(ctx: Context, pos: number): Step<StructType> {
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "struct"`);
   }
-  if (ctx.structs.has(name.text) || ctx.aliases.has(name.text)) {
-    return problem(ctx, `the struct "${name.text}" at index ${name.index} is already declared`);
+
+  const earlier = ctx.types.get(name.text);
+  if (earlier !== undefined) {
+    const cause = earlier.kind === TypeKind.Struct && earlier.name === name.text
+      ? `the struct "${name.text}" at index ${name.index} is already declared`
+      : `the name "${name.text}" at index ${name.index} is already declared as a type alias`;
+    return problem(ctx, cause);
   }
   if (ctx.tokens[pos + 2]?.kind !== TokenKind.OpenBrace) {
     return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 2])}, where "{" is required after the name of a struct`);

@@ -157,6 +157,17 @@ export function unknownName(file: string, source: string, name: string): Interpr
   );
 }
 
+/** The error when an alias name is read as a value. An alias names a type, so it has no value. */
+export function aliasAsValue(file: string, source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.UnknownIdentifier,
+    file,
+    echoInput(source),
+    `"${echoInput(name)}" is a type alias, which names a type and not a value, and no binding of that name is in scope`,
+    `use "${echoInput(name)}" only after a ":" in a let, parameter, return, or field, and read a variable with a name of its own.`,
+  );
+}
+
 /**
  * The error when a value's type is not the type of the cell it would be stored
  * into, or undefined when they match. target names the place in the message.

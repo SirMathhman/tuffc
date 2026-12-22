@@ -4,7 +4,7 @@
 
 ### Values
 
-- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `is`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
+- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `is`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
 - **Value:** a typed number, boolean, array, struct, or reference. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values keep their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
 - **Type:** a sized type, `Bool`, `[T; N]`, a struct name, `&T`, or `&mut T`. A type works in every type position: a `let` annotation, a parameter, a return type, a struct field, an array element, and after `is`. `type NAME = T;` declares an alias: NAME stands for exactly T, and the two are the same type. An alias follows the scope rules of a struct and may name any type, including another alias.
 - **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Each array keeps its length: no name, position, or reference can take an array of another length. `a[i]` reads element `i` from 0, and each array has its own storage for its elements.
@@ -101,6 +101,7 @@ These are conservative checks made before the program runs.
 - A number literal may take a size suffix, such as `100U8` or `1I32`. A literal outside its range is an `overflow` diagnostic. A plain number does not mix with a sized integer.
 - `let x: T = value;` gives x the type T. A plain number takes a sized T when its value fits; any other value must already have type T.
 - `x is T` gives 1 when x has the type T and 0 otherwise, without error. A plain number matches a sized type whose range holds it, and a boolean matches only `Bool`. An array matches `[T; N]` by length and elements. A reference matches `&T` when its target is exactly `T`; a `&mut` reference also matches `&T`. `Number` is not a type.
+- A type alias is resolved while parsing, so the tree and every check see the aliased type itself, never the alias name. An alias name is not a value.
 
 ## Structure
 
@@ -233,6 +234,11 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 
 - Type-check the whole program before running it, so no type error is left to the run.
 - Decide whether `&mut` is exclusive, and enforce the decision.
+
+#### Diagnostics
+
+- Give every diagnostic its own why field, so cause, why, and fix are each present; today the cause carries the what and the fix carries the how.
+- Name an alias or struct that is misused as a value or as a literal name, and say which form to write instead.
 
 ### Nonfunctional Requirements
 

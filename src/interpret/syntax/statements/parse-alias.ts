@@ -23,7 +23,7 @@ export function parseAlias(ctx: Context, pos: number): Step<AliasDecl> {
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return err(malformed(ctx.source, `${describe(ctx.source, name)}, where a name is required after "type"`, ALIAS_FIX));
   }
-  if (ctx.aliases.has(name.text) || ctx.structs.has(name.text)) {
+  if (ctx.types.has(name.text)) {
     return err(
       malformed(
         ctx.source,

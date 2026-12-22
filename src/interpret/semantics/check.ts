@@ -32,7 +32,7 @@ import {
   type MatchExpr,
   type Statement,
 } from "../syntax/ast.ts";
-import { misuse } from "./scope.ts";
+import { aliasAsValue, misuse } from "./scope.ts";
 import { checkAssignDeref, inferDeref, inferRef } from "./check-ref.ts";
 import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "./types/kinds.ts";
 import { fitKind, operandProblem } from "./types/operate.ts";
@@ -180,7 +180,10 @@ function inferKind(
     return ok(kind);
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
-  if (expr.kind === ExprKind.Identifier) return resolveName(source, kinds, expr.name);
+  if (expr.kind === ExprKind.Identifier) {
+    const found = resolveName(source, kinds, expr.name);
+    return !found.ok && expr.alias ? err(aliasAsValue(FILES.check, source, expr.name)) : found;
+  }
   if (expr.kind === ExprKind.Deref) return inferDeref(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Ref) return inferRef(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Not) {

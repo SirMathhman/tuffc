@@ -1,6 +1,6 @@
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "./tokenize.ts";
-import { ExprKind, type Expr, type FieldValue, type StructType } from "./ast.ts";
+import { ExprKind, TypeKind, type Expr, type FieldValue, type StructType } from "./ast.ts";
 import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
@@ -13,7 +13,7 @@ type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;
 export function opensStructLiteral(ctx: Context, pos: number): boolean {
   const name = ctx.tokens[pos - 1];
   if (name?.kind !== TokenKind.Identifier || ctx.tokens[pos]?.kind !== TokenKind.OpenBrace) return false;
-  if (ctx.tokens[pos + 1]?.kind === TokenKind.CloseBrace) return ctx.structs.has(name.text);
+  if (ctx.tokens[pos + 1]?.kind === TokenKind.CloseBrace) return ctx.types.has(name.text);
 
   return ctx.tokens[pos + 1]?.kind === TokenKind.Identifier && ctx.tokens[pos + 2]?.kind === TokenKind.Colon;
 }
@@ -29,14 +29,25 @@ function example(type: StructType): string {
 
 /** Parses "NAME { field : expression, ... }", which gives every field of the struct once. The name is at pos. */
 export function parseStructLiteral(ctx: Context, name: string, pos: number, expression: ExpressionParser): Step<Expr> {
-  const type = ctx.structs.get(name);
-  if (type === undefined) {
+  const declared = ctx.types.get(name);
+  if (declared === undefined) {
     return problem(
       ctx,
       `no struct named "${name}" is declared before this literal`,
       `declare it first, such as struct ${name} { x : I32 }`,
     );
   }
+  if (declared.kind !== TypeKind.Struct || declared.name !== name) {
+    return problem(
+      ctx,
+      `"${name}" is a type alias, and a struct literal needs the struct's own name`,
+      declared.kind === TypeKind.Struct
+        ? `write the struct's own name, such as ${example(declared)}`
+        : `write the name of a struct declared with struct, such as struct P { x : I32 } and P { x : 1 }.`,
+    );
+  }
+
+  const type = declared;
 
   const fields = parseFieldValues(ctx, type, pos + 2, [], expression);
   if (!fields.ok) return fields;
