@@ -159,7 +159,7 @@ Modules that need a function from a module that imports them receive it as a par
 ### Syntax: forms
 
 - `parse-match.ts` and `parse-struct-literal.ts`: match and struct literals.
-- `parse-call.ts`: a name followed by `(` or `<...>(`, a call with optional explicit type arguments.
+- `parse-call.ts`: a name followed by `(` or `<...>(`, a call with optional explicit type arguments, and a method call on a value that is not a name, which holds the value in a temporary.
 - `statements/`: blocks, assignments, if, while, `fn`, `struct`, and `type` alias declarations. A this-fn whose body is a braced block needs no `;` after it, and a `;` there is optional; every other fn needs one.
 - `parse-pattern.ts`: the `[...]` and `{...}` parts of a let pattern, the `is` pattern test, and their name checks.
 - `statements/parse-type-params.ts`: the `<T, ...>` list after a `fn` or `struct` name.

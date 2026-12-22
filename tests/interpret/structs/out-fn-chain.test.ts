@@ -47,3 +47,12 @@ test("a method that changes its struct refuses a caller name that is not mut", (
     error: { reason: InterpretTuffReason.ImmutableAssignment },
   });
 });
+
+test("a temporary at the end of a program is refused without showing its internal name", () => {
+  const result = interpretTuff(`${COUNTER}\nCounter().increment()`);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+
+  expect(result.error.reason).toBe(InterpretTuffReason.ReferenceMisuse);
+  expect(result.error.message).not.toContain("receiver 4");
+});

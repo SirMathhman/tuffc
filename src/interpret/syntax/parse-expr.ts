@@ -29,8 +29,8 @@ import { opensPattern, parseIsPattern, withTestValue } from "./parse-pattern.ts"
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 
 /** Words that cannot be used as names. */
-export { RESERVED } from "./parse-base.ts";
-import { countStars } from "./parse-base.ts";
+export { RESERVED, blockNode } from "./parse-base.ts";
+import { blockNode, countStars } from "./parse-base.ts";
 
 /**
  * Parses one operand: a primary value followed by any number of [index] and .field
@@ -488,12 +488,3 @@ export function continueExpression(
   return continueLevel(ctx, left.value, OR_OPERATORS, parseAnd);
 }
 
-/** Builds a block node, or the bare expression when there are no statements. */
-export function blockNode(
-  statements: readonly Statement[],
-  result: Expr,
-): Expr {
-  return statements.length === 0
-    ? result
-    : { kind: ExprKind.Block, statements, result };
-}

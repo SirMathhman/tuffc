@@ -102,6 +102,17 @@ export function borrowConflicts(source: string, events: readonly FlowEvent[]): I
 
 /** The error for a reference that would still point to a binding after the binding's scope has ended. */
 export function outlives(source: string, holder: string, owner: string): InterpretTuffError {
+  if (owner.startsWith(" receiver ")) {
+    return interpretError(
+      InterpretTuffReason.ReferenceMisuse,
+      FILES.moves,
+      echoInput(source),
+      `${shortName(holder)} would refer to a temporary value, which ends with the statement that made it`,
+      "a reference must not outlive the value it points to, and a temporary value ends with its statement.",
+      "use the value the reference points to, instead of a reference to it.",
+    );
+  }
+
   return interpretError(
     InterpretTuffReason.ReferenceMisuse,
     FILES.moves,

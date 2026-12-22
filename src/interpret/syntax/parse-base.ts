@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type Token } from "./tokenize.ts";
-import { TypeKind, type Expr, type StructType, type TypeExpr } from "./ast.ts";
+import { ExprKind, TypeKind, type Expr, type Statement, type StructType, type TypeExpr } from "./ast.ts";
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
@@ -125,4 +125,14 @@ export function countStars(ctx: Context, pos: number): number {
   }
 
   return count;
+}
+
+/** Builds a block node, or the bare expression when there are no statements. */
+export function blockNode(
+  statements: readonly Statement[],
+  result: Expr,
+): Expr {
+  return statements.length === 0
+    ? result
+    : { kind: ExprKind.Block, statements, result };
 }
