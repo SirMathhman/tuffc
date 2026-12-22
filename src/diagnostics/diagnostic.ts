@@ -11,6 +11,8 @@ export enum InterpretTuffReason {
   TypeMismatch = "type-mismatch",
   LoopLimit = "loop-limit",
   IndexOutOfRange = "index-out-of-range",
+  UseAfterMove = "use-after-move",
+  MoveRejected = "move-rejected",
 }
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */
@@ -64,6 +66,7 @@ export interface StageFiles {
   readonly operate: string;
   readonly scope: string;
   readonly check: string;
+  readonly moves: string;
 }
 
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
@@ -75,4 +78,5 @@ export const FILES: StageFiles = {
   operate: "src/interpret/semantics/operate.ts",
   scope: "src/interpret/semantics/scope.ts",
   check: "src/interpret/semantics/check.ts",
+  moves: "src/interpret/semantics/moves.ts",
 };

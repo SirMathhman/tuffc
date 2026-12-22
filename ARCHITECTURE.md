@@ -50,6 +50,7 @@
 - A statement if's condition is a boolean. Its branches run in their own scope, and it has no value.
 - `NAME[index]... = expression;` writes one element. The name must be `mut`, each index is a number, and the value has the element's type. Whole-array assignment `NAME = [...]` follows the same rules as a scalar assignment.
 - A reference to an array, or to one element, is made with `let r = &[mut] a[i]...;`. Writes through `r[i] = v;` follow the `*` rule: the last reference in the chain must be `&mut`. `*r` on an array is rejected, since arrays are written one element at a time.
+- Arrays move. `let b = a;`, `x = a;`, `[a]`, and `let x = outer[0];` (when that element is an array) move the array out of its name, and the name cannot be used until it is given a new value with `let mut`. A move in one branch of an if, or in a loop, counts as a possible move. A move is an error while a visible reference borrows the array, and a reference is an error once its array has moved. Moving an element with a non-literal index moves the whole array.
 - An array's elements all have the same type. A program whose final value is an array is rejected, since the result is a number. An index outside the array is an `index-out-of-range` diagnostic when the program runs, because the index is an expression that is only known then.
 - A compound assignment `NAME op= expression;` (with op one of `+ - * /`) stores `NAME op expression`. It reads the target first, and it follows the same rules as `=`: the target must be mutable and the kinds must match. The same holds for `*NAME op= expression;`.
 - Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
@@ -100,6 +101,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `evaluate-array.ts`: array literals, indexing, and the walk from an array to one element. It receives `evaluate` as a parameter, so the two files do not import each other.
 - `references.ts`: `let` with `&` and `*` assignment. Each receives `evaluate` as a parameter, like the array modules.
 - `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It checks the reference chain before writing.
+- `moves.ts`: the static move check, run after `check.ts`. It tracks each binding by id, with the paths moved out of it: the whole array, or an element path such as `0` or `0.1`. Branches join their moved paths, and each loop body is walked twice.
 - `operate.ts`: value and type models, and the meaning of each operator on evaluated values. A type is a scalar kind or an array of a type. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
 
 ### Folders and tests
@@ -125,7 +127,8 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - **Write rule through chains:** only the last reference of a `*` chain needs `&mut`, so a shared reference earlier in the chain does not block a write. A reader may expect the opposite, so the diagnostic must name the shared reference that blocks the write.
 - **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
 - **Unchecked array references:** `check.ts` does not follow references, so the kind of `r[i]` is unknown before running. A wrong element type through a reference, such as `r[0] + true`, is reported only when the program runs.
-- **Array copies:** reading an array name, or an element of one, copies the array, and nested arrays copy recursively. The cost grows with the array's size on each read. Moves, planned in Future Work, do not change this cost.
+- **Array copies:** reading an array name copies the whole array, and nested arrays copy recursively. Reading an element copies only that element. A move is checked before running, but at run time it still copies the array, so the copy cost remains.
+- **Moves through references:** the element kind of a reference is unknown before running, so `let x = r[0];` through a reference copies the element and is never a static move. The move check cannot see that an array element is being moved out of a borrowed array.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
 
 ## Future Work
@@ -136,6 +139,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - Type-check the whole program before running it, so an ill-typed program is rejected even where the faulty code would not execute.
 - Let a loop stop early with break and continue.
 - Compound assignment to an array element, such as `a[i] += 1;`. Only plain `=` is supported for elements now.
+- Check element kinds through references, so `r[0] + true` is a static error when `r` borrows an array of numbers.
 - Report the line and column of the failing character in every diagnostic.
 
 ### Nonfunctional Requirements
@@ -152,7 +156,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 
 #### Performance
 
-- Read an array element without copying the whole array, since each read currently copies it.
+- Move an array to its new owner without copying it. Moves are already checked before running, so the copy is only a run-time cost.
 - Parsing and error formatting should run in time linear in input length. The current 1024-character cap bounds this, but the bound is a fixed constant, not a measured budget.
 - Measure parsing with a benchmark before optimizing it. Profile before changing structure for speed.
 

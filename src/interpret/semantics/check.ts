@@ -398,7 +398,17 @@ function checkIf(
   return ok(thenType ?? elseType);
 }
 
-/** Checks a whole program before it runs. Only if-expressions are checked so far. */
+/** The kind of an expression, or undefined when it is not known before running. The move check uses it. */
+export function kindOf(
+  source: string,
+  expr: Expr,
+  kinds: ReadonlyMap<string, Kind | undefined>,
+): Kind | undefined {
+  const kind = inferKind(source, expr, kinds);
+  return kind.ok ? kind.value : undefined;
+}
+
+/** Checks a whole program before it runs: operand, condition, and assignment kinds in every branch. */
 export function check(
   source: string,
   expr: Expr,

@@ -1,0 +1,416 @@
+import {
+  FILES,
+  InterpretTuffReason,
+  interpretError,
+  type InterpretTuffError,
+  echoInput,
+} from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { kindOf } from "./check.ts";
+import { isScalarKind, type Kind } from "./operate.ts";
+import {
+  ExprKind,
+  StatementKind,
+  type AssignDerefStatement,
+  type AssignElementStatement,
+  type AssignStatement,
+  type Expr,
+  type IfExpr,
+  type IfStatement,
+  type IndexExpr,
+  type LetRefStatement,
+  type Statement,
+  type WhileStatement,
+} from "../syntax/ast.ts";
+
+/**
+ * A name in scope for the move check: the id of the binding it names, the kind
+ * of its value, and, for a reference, the id of the array it borrows.
+ */
+interface Entry {
+  readonly id: number;
+  readonly kind: Kind | undefined;
+  readonly borrows: number | undefined;
+}
+
+/**
+ * The paths each binding has moved out of. "" is the whole array; "0" and "0.1"
+ * are the elements that were moved out by index.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- the moved sets are copied when they change, never mutated in place
+type Moved = ReadonlyMap<number, ReadonlySet<string>>;
+
+/**
+ * What the move check knows at one point: the names in scope, which paths
+ * have moved, and the next binding id. Ids keep shadowed names apart.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- the flow is copied at each step, never mutated in place
+interface Flow {
+  readonly scope: ReadonlyMap<string, Entry>;
+  readonly moved: Moved;
+  readonly next: number;
+}
+
+const START: Flow = { scope: new Map(), moved: new Map(), next: 0 };
+
+function isArray(kind: Kind | undefined): boolean {
+  return kind !== undefined && !isScalarKind(kind);
+}
+
+function kindsOf(flow: Flow): ReadonlyMap<string, Kind | undefined> {
+  return new Map([...flow.scope].map(([name, entry]): [string, Kind | undefined] => [name, entry.kind]));
+}
+
+function usable(flow: Flow, id: number): boolean {
+  return (flow.moved.get(id)?.size ?? 0) === 0;
+}
+
+function withMoved(flow: Flow, id: number, paths: ReadonlySet<string>): Flow {
+  return { scope: flow.scope, moved: new Map(flow.moved).set(id, paths), next: flow.next };
+}
+
+/** The flow after a block or branch ends: its names go out of scope, but what it moved stays moved. */
+function leave(outer: Flow, inner: Flow): Flow {
+  return { scope: outer.scope, moved: inner.moved, next: inner.next };
+}
+
+/** The flow after two alternative paths join: a path moved on either side is possibly moved. */
+function merge(a: Flow, b: Flow): Flow {
+  const ids = new Set([...a.moved.keys(), ...b.moved.keys()]);
+  const moved = new Map(
+    [...ids].map((id): [number, ReadonlySet<string>] => [
+      id,
+      new Set([...(a.moved.get(id) ?? []), ...(b.moved.get(id) ?? [])]),
+    ]),
+  );
+  return { scope: a.scope, moved, next: Math.max(a.next, b.next) };
+}
+
+function useAfterMove(source: string, name: string, through: boolean): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.UseAfterMove,
+    FILES.moves,
+    echoInput(source),
+    through
+      ? `${echoInput(name)} refers to an array that was moved, so the reference cannot be used`
+      : `${echoInput(name)} was moved, so its array cannot be used until it is given a new value`,
+    `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = [1];, or stop using it after the move.`,
+  );
+}
+
+/** The name of a visible reference that borrows the binding with this id, if any. */
+function borrowerOf(flow: Flow, id: number): string | undefined {
+  return [...flow.scope].find(([, entry]) => entry.borrows === id)?.[0];
+}
+
+/** Checks that a binding may be moved: no visible reference borrows it. */
+function moveAllowed(source: string, name: string, id: number, flow: Flow): InterpretTuffError | undefined {
+  const borrower = borrowerOf(flow, id);
+  if (borrower === undefined) return undefined;
+
+  return interpretError(
+    InterpretTuffReason.MoveRejected,
+    FILES.moves,
+    echoInput(source),
+    `${echoInput(name)} is moved, but ${echoInput(borrower)} still refers to it`,
+    `use ${echoInput(borrower)} before moving ${echoInput(name)}, or move ${echoInput(name)} after ${echoInput(borrower)} is no longer in scope.`,
+  );
+}
+
+/** The error when a name cannot be used because its array was moved, or a reference's array was. */
+function accessProblem(source: string, name: string, entry: Entry, flow: Flow): InterpretTuffError | undefined {
+  if (!usable(flow, entry.id)) return useAfterMove(source, name, false);
+  if (entry.borrows !== undefined && !usable(flow, entry.borrows)) return useAfterMove(source, name, true);
+
+  return undefined;
+}
+
+/** The moved path of an index chain of literal indexes, such as "0.1", or undefined when an index is not a literal. */
+function literalPath(indexes: readonly Expr[]): string | undefined {
+  return indexes.reduce<string | undefined>((path, index) => {
+    if (path === undefined || index.kind !== ExprKind.Literal) return undefined;
+
+    return path === "" ? index.value.toString() : `${path}.${index.value}`;
+  }, "");
+}
+
+/** An index chain such as a[i][j]: the expression it starts from, and the indexes from the outside in. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once from the tree and never mutated
+interface IndexChain {
+  readonly root: Expr;
+  readonly indexes: readonly Expr[];
+}
+
+/** Splits an index chain into the expression it starts from and its indexes. */
+function chainOf(expr: Expr): IndexChain {
+  if (expr.kind !== ExprKind.Index) return { root: expr, indexes: [] };
+
+  const inner = chainOf(expr.target);
+  return { root: inner.root, indexes: [...inner.indexes, expr.index] };
+}
+
+/** Walks an expression. When moving, a whole array used as the value is moved out of its name. */
+function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
+  if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean) return ok(flow);
+  if (expr.kind === ExprKind.Identifier) return walkName(source, expr.name, flow, moving);
+  if (expr.kind === ExprKind.Deref) return walkName(source, expr.name, flow, false);
+  if (expr.kind === ExprKind.Index) return walkIndex(source, expr, flow, moving);
+  if (expr.kind === ExprKind.Not) return walkExpr(source, expr.operand, flow, false);
+  if (expr.kind === ExprKind.Binary) {
+    const left = walkExpr(source, expr.left, flow, false);
+    if (!left.ok) return left;
+
+    return walkExpr(source, expr.right, left.value, false);
+  }
+  if (expr.kind === ExprKind.Block) {
+    const inner = walkStatements(source, expr.statements, flow);
+    if (!inner.ok) return inner;
+
+    const result = walkExpr(source, expr.result, inner.value, moving);
+    if (!result.ok) return result;
+
+    return ok(leave(flow, result.value));
+  }
+  if (expr.kind === ExprKind.If) return walkIf(source, expr, flow, moving);
+
+  return walkElements(source, expr.elements, flow);
+}
+
+/** Walks each element of an array literal in order. Each element is stored, so each one moves. */
+function walkElements(source: string, elements: readonly Expr[], flow: Flow): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const element of elements) {
+    const next = walkExpr(source, element, current, true);
+    if (!next.ok) return next;
+
+    current = next.value;
+  }
+
+  return ok(current);
+}
+
+/** Walks an if-expression: the condition, then whichever branches may run, which join. */
+function walkIf(source: string, expr: IfExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
+  const condition = walkExpr(source, expr.condition, flow, false);
+  if (!condition.ok) return condition;
+
+  const thenFlow = walkExpr(source, expr.thenBranch, condition.value, moving);
+  if (!thenFlow.ok) return thenFlow;
+
+  const elseFlow = walkExpr(source, expr.elseBranch, condition.value, moving);
+  if (!elseFlow.ok) return elseFlow;
+
+  return ok(merge(thenFlow.value, elseFlow.value));
+}
+
+/** Walks a name. Moving a whole array out of a name moves it, unless a reference borrows it. */
+function walkName(source: string, name: string, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
+  const entry = flow.scope.get(name);
+  if (entry === undefined) return ok(flow);
+
+  const problem = accessProblem(source, name, entry, flow);
+  if (problem !== undefined) return err(problem);
+  if (!moving || entry.borrows !== undefined || !isArray(entry.kind)) return ok(flow);
+
+  const blocked = moveAllowed(source, name, entry.id, flow);
+  if (blocked !== undefined) return err(blocked);
+
+  return ok(withMoved(flow, entry.id, new Set([""])));
+}
+
+/** Walks an index chain. Moving an array element out of its name moves that element's path. */
+function walkIndex(source: string, expr: IndexExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
+  const chain = chainOf(expr);
+  let current = flow;
+  for (const index of chain.indexes) {
+    const next = walkExpr(source, index, current, false);
+    if (!next.ok) return next;
+
+    current = next.value;
+  }
+
+  if (chain.root.kind !== ExprKind.Identifier) return walkExpr(source, chain.root, current, false);
+
+  const entry = current.scope.get(chain.root.name);
+  if (entry === undefined) return ok(current);
+
+  const name = chain.root.name;
+  const problem = accessProblem(source, name, entry, current);
+  if (problem !== undefined) return err(problem);
+  if (!moving || !isArray(kindOf(source, expr, kindsOf(current)))) return ok(current);
+
+  const blocked = moveAllowed(source, name, entry.id, current);
+  if (blocked !== undefined) return err(blocked);
+
+  const path = literalPath(chain.indexes) ?? "";
+  return ok(withMoved(current, entry.id, new Set([...(current.moved.get(entry.id) ?? []), path])));
+}
+
+/** Walks statements in order. Each let adds its name for the statements after it. */
+function walkStatements(source: string, statements: readonly Statement[], flow: Flow): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const stmt of statements) {
+    const next = walkStatement(source, stmt, current);
+    if (!next.ok) return next;
+
+    current = next.value;
+  }
+
+  return ok(current);
+}
+
+/** Walks one statement and returns the flow the statements after it see. */
+function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
+  if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
+  if (stmt.kind === StatementKind.Let) {
+    const value = walkExpr(source, stmt.value, flow, true);
+    if (!value.ok) return value;
+
+    const kind = kindOf(source, stmt.value, kindsOf(flow));
+    const scope = new Map(value.value.scope).set(stmt.name, { id: value.value.next, kind, borrows: undefined });
+    return ok({ scope, moved: value.value.moved, next: value.value.next + 1 });
+  }
+
+  if (stmt.kind === StatementKind.LetRef) return walkLetRef(source, stmt, flow);
+  if (stmt.kind === StatementKind.Assign) return walkAssign(source, stmt, flow);
+  if (stmt.kind === StatementKind.AssignElement) return walkAssignElement(source, stmt, flow);
+  if (stmt.kind === StatementKind.AssignDeref) return walkAssignDeref(source, stmt, flow);
+  if (stmt.kind === StatementKind.Block) {
+    const inner = walkStatements(source, stmt.statements, flow);
+    if (!inner.ok) return inner;
+
+    return ok(leave(flow, inner.value));
+  }
+  if (stmt.kind === StatementKind.If) return walkIfStatement(source, stmt, flow);
+
+  return walkWhile(source, stmt, flow);
+}
+
+/** Walks let NAME = &[mut] TARGET[index]... . The new name borrows the array that the target belongs to. */
+function walkLetRef(source: string, stmt: LetRefStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  const target = flow.scope.get(stmt.target);
+  if (target === undefined) return ok(flow);
+
+  const problem = accessProblem(source, stmt.target, target, flow);
+  if (problem !== undefined) return err(problem);
+
+  const indexed = walkIndexes(source, stmt.indexes, flow);
+  if (!indexed.ok) return indexed;
+
+  const borrows = target.borrows ?? target.id;
+  return ok({
+    scope: new Map(indexed.value.scope).set(stmt.name, { id: indexed.value.next, kind: undefined, borrows }),
+    moved: indexed.value.moved,
+    next: indexed.value.next + 1,
+  });
+}
+
+/** Walks the index expressions of a target, which are read and not moved. */
+function walkIndexes(source: string, indexes: readonly Expr[], flow: Flow): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const index of indexes) {
+    const next = walkExpr(source, index, current, false);
+    if (!next.ok) return next;
+
+    current = next.value;
+  }
+
+  return ok(current);
+}
+
+/** Walks NAME = value. The value moves, and a whole new value makes NAME usable again. */
+function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  const value = walkExpr(source, stmt.value, flow, true);
+  if (!value.ok) return value;
+
+  const entry = value.value.scope.get(stmt.name);
+  if (entry === undefined || entry.borrows !== undefined) return ok(value.value);
+
+  return ok(withMoved(value.value, entry.id, new Set<string>()));
+}
+
+/**
+ * Walks NAME[index]... = value. The element's path must not lie inside a moved
+ * path, and it becomes usable again when it is the moved path itself.
+ */
+function walkAssignElement(source: string, stmt: AssignElementStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  const value = walkExpr(source, stmt.value, flow, true);
+  if (!value.ok) return value;
+
+  const indexed = walkIndexes(source, stmt.indexes, value.value);
+  if (!indexed.ok) return indexed;
+
+  const entry = indexed.value.scope.get(stmt.name);
+  if (entry === undefined || entry.borrows !== undefined) return ok(indexed.value);
+
+  const moved = indexed.value.moved.get(entry.id) ?? new Set<string>();
+  const path = literalPath(stmt.indexes);
+  if (path === undefined) {
+    if (moved.size > 0) return err(useAfterMove(source, stmt.name, false));
+
+    return ok(indexed.value);
+  }
+
+  const inside = [...moved].some((q) => q !== path && (q === "" || path.startsWith(`${q}.`)));
+  if (inside) return err(useAfterMove(source, stmt.name, false));
+
+  const remaining = new Set([...moved].filter((q) => q !== path && !q.startsWith(`${path}.`)));
+  return ok(withMoved(indexed.value, entry.id, remaining));
+}
+
+/** Walks *NAME = value. The value moves, and the name's array must be usable. */
+function walkAssignDeref(source: string, stmt: AssignDerefStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  const value = walkExpr(source, stmt.value, flow, true);
+  if (!value.ok) return value;
+
+  const entry = value.value.scope.get(stmt.name);
+  if (entry === undefined) return ok(value.value);
+
+  const problem = accessProblem(source, stmt.name, entry, value.value);
+  if (problem !== undefined) return err(problem);
+
+  return ok(value.value);
+}
+
+/** Walks if (condition) branch [else branch]. Either branch may run, so their moves join. */
+function walkIfStatement(source: string, stmt: IfStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  const condition = walkExpr(source, stmt.condition, flow, false);
+  if (!condition.ok) return condition;
+
+  const thenPart = walkStatements(source, stmt.thenBranch, condition.value);
+  if (!thenPart.ok) return thenPart;
+
+  const elsePart = walkStatements(source, stmt.elseBranch ?? [], condition.value);
+  if (!elsePart.ok) return elsePart;
+
+  return ok(merge(leave(condition.value, thenPart.value), leave(condition.value, elsePart.value)));
+}
+
+/**
+ * Walks a while loop. The body may run more than once, so it is walked a second
+ * time from the flow that joins the loop's entry and the end of its first run.
+ */
+function walkWhile(source: string, stmt: WhileStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  const condition = walkExpr(source, stmt.condition, flow, false);
+  if (!condition.ok) return condition;
+
+  const first = walkStatements(source, stmt.body, condition.value);
+  if (!first.ok) return first;
+
+  const entry = merge(condition.value, leave(condition.value, first.value));
+  const again = walkExpr(source, stmt.condition, entry, false);
+  if (!again.ok) return again;
+
+  const second = walkStatements(source, stmt.body, again.value);
+  if (!second.ok) return second;
+
+  return ok(merge(entry, leave(entry, second.value)));
+}
+
+/** Checks a whole program for moves that are used again, and for moves that a reference still borrows. */
+export function checkMoves(source: string, expr: Expr): Result<undefined, InterpretTuffError> {
+  const result = walkExpr(source, expr, START, false);
+  if (!result.ok) return result;
+
+  return ok(undefined);
+}

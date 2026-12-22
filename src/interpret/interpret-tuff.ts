@@ -7,6 +7,7 @@ import {
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import { check } from "./semantics/check.ts";
+import { checkMoves } from "./semantics/moves.ts";
 import { aKind, isTyped } from "./semantics/operate.ts";
 import { evaluate } from "./semantics/evaluate.ts";
 import { parse } from "./syntax/parse.ts";
@@ -55,6 +56,9 @@ export function interpretTuff(
 
   const checked = check(tuffSourceCode, tree.value);
   if (!checked.ok) return checked;
+
+  const moved = checkMoves(tuffSourceCode, tree.value);
+  if (!moved.ok) return moved;
 
   const value = evaluate(tuffSourceCode, tree.value, rootScope());
   if (!value.ok) return value;
