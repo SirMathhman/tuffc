@@ -15,6 +15,7 @@ export default tseslint.config(
     plugins: {
       functional,
       "@stylistic": stylistic,
+      "@typescript-eslint": tseslint.plugin,
     },
     rules: {
       "functional/type-declaration-immutability": "error",
@@ -41,6 +42,25 @@ export default tseslint.config(
           message:
             "Type assertions with 'as' are banned, because they bypass the type checker. Declare the type with an annotation, or narrow it with a type guard.",
         },
+        {
+          selector: "TSTypeAssertion",
+          message:
+            "Angle-bracket type assertions (<T>x) are banned, because they bypass the type checker. Declare the type with an annotation, or narrow it with a type guard.",
+        },
+        {
+          selector: "TSNonNullExpression",
+          message:
+            "Non-null assertions (x!) are banned, because they bypass the type checker. Narrow the value with a check or a type guard.",
+        },
+        {
+          selector: "TSAnyKeyword",
+          message:
+            "The any type is banned, because it bypasses the type checker. Use unknown, or declare a specific type.",
+        },
+      ],
+      "@typescript-eslint/ban-ts-comment": [
+        "error",
+        { "ts-ignore": true, "ts-expect-error": true },
       ],
     },
   },
