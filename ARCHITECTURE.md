@@ -50,7 +50,7 @@
 - A statement if's condition is a boolean. Its branches run in their own scope, and it has no value.
 - `NAME[index]... = expression;` writes one element. The name must be `mut`, each index is a number, and the value has the element's type. Whole-array assignment `NAME = [...]` follows the same rules as a scalar assignment.
 - A reference to an array, or to one element, is made with `let r = &[mut] a[i]...;`. Writes through `r[i] = v;` follow the `*` rule: the last reference in the chain must be `&mut`. `*r` on an array is rejected, since arrays are written one element at a time.
-- Arrays move. `let b = a;`, `x = a;`, `[a]`, and `let x = outer[i];` (when that element is an array) move that element out of `outer`. Until that same element is reassigned, `outer` cannot be used at all, not even its other elements. A moved name cannot be used until it is given a new value with `let mut`. A move in one branch of an if, or in a loop, counts as a possible move. A move is an error while a visible reference borrows the array, and a reference is an error once its array has moved. Moving an element with a non-literal index moves the whole array.
+- Arrays move. `let b = a;`, `x = a;`, `[a]`, and `let x = outer[i];` (when that element is an array) move that element out of `outer`. Until that same element is reassigned, `outer` cannot be used at all, not even its other elements. A moved name cannot be used until it is given a new value with `let mut`. A move in one branch of an if, or in a loop, counts as a possible move. A borrow lasts until its last use. A move or write of the owner is an error while a reference that borrows it is used later, and a read of the owner is an error only while a `&mut` borrow is used later. A reference is an error once its array has moved. Moving an element with a non-literal index moves the whole array.
 - An array's elements all have the same type. A program whose final value is an array is rejected, since the result is a number. An index outside the array is an `index-out-of-range` diagnostic when the program runs, because the index is an expression that is only known then.
 - A compound assignment `NAME op= expression;` (with op one of `+ - * /`) stores `NAME op expression`. It reads the target first, and it follows the same rules as `=`: the target must be mutable and the kinds must match. The same holds for `*NAME op= expression;`.
 - Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
@@ -102,6 +102,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `references.ts`: `let` with `&` and `*` assignment. Each receives `evaluate` as a parameter, like the array modules.
 - `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It checks the reference chain before writing.
 - `moves.ts`: the static move check, run after `check.ts`. It tracks each binding by id, with the paths moved out of it: the whole array, or an element path such as `0` or `0.1`. Branches join their moved paths, and each loop body is walked twice.
+- `borrow-conflicts.ts`: the last-use check, run after the walk. It compares each owner access with the later uses of the references that borrow it.
 - `operate.ts`: value and type models, and the meaning of each operator on evaluated values. A type is a scalar kind or an array of a type. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
 
 ### Folders and tests
@@ -128,7 +129,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
 - **Unchecked array references:** `check.ts` does not follow references, so the kind of `r[i]` is unknown before running. A wrong element type through a reference, such as `r[0] + true`, is reported only when the program runs.
 - **Array copies:** reading an array name copies the whole array, and nested arrays copy recursively. Reading an element copies only that element. A move is checked before running, but at run time it still copies the array, so the copy cost remains.
-- **Writes past a live borrow:** reads through a reference see later writes by design. So `let mut x = 1; let r = &x; x = 2; *r` returns 2, `let mut a = [1, 2]; let r = &a[0]; a[0] = 5; *r` returns 5, and `let mut a = [1, 2]; let r = &mut a; a[0]; r[0]` reads the owner while `&mut` is live. A Rust-style rule would reject all three. Until the user decides, the rule is unenforced.
+- **Error precedence:** the move walk reports a use of a moved array before the borrow check runs. So `let a = [1]; let r = &a; let b = a; r[0]` reports use-after-move on `r`, and a program with both a move and a conflicting write may report only one of them. Both are errors; the reason named can differ from the rule that applies first.
 - **Moves through references:** the element kind of a reference is unknown before running, so `let x = r[0];` through a reference copies the element and is never a static move. The move check cannot see that an array element is being moved out of a borrowed array.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
 
@@ -139,7 +140,6 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - Accept the full Tuff grammar: signed operands (unary `-`) and decimals, in the same expression grammar as the existing operators, grouping, and bindings.
 - Type-check the whole program before running it, so an ill-typed program is rejected even where the faulty code would not execute.
 - Let a loop stop early with break and continue.
-- Reject a write to a name or element while a live reference borrows it, and reject a read of the owner while a `&mut` borrow is live, so a reference never observes a write it could not have seen.
 - Compound assignment to an array element, such as `a[i] += 1;`. Only plain `=` is supported for elements now.
 - Check element kinds through references, so `r[0] + true` is a static error when `r` borrows an array of numbers.
 - Report the line and column of the failing character in every diagnostic.

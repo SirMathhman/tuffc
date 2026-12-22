@@ -1,0 +1,94 @@
+import {
+  FILES,
+  InterpretTuffReason,
+  interpretError,
+  type InterpretTuffError,
+  echoInput,
+} from "../../diagnostics/diagnostic.ts";
+
+/** A reference that borrows a binding, as seen at one point: its id, its name, and whether it is &mut. */
+export interface Borrower {
+  readonly id: number;
+  readonly name: string;
+  readonly writable: boolean;
+}
+
+export enum EventKind {
+  Use = "use",
+  Access = "access",
+}
+
+/** A use of the reference with this id, in program order. */
+export interface UseEvent {
+  readonly kind: EventKind.Use;
+  readonly id: number;
+}
+
+/**
+ * An access to an owner, in program order: a read, a write, or a move. It lists
+ * the references that borrow the owner at that point.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- the borrower list is built once at the access and never mutated
+export interface AccessEvent {
+  readonly kind: EventKind.Access;
+  readonly name: string;
+  readonly write: boolean;
+  readonly moving: boolean;
+  readonly borrowers: readonly Borrower[];
+}
+
+// eslint-disable-next-line functional/type-declaration-immutability -- the union is only ever read, never mutated
+export type FlowEvent = UseEvent | AccessEvent;
+
+function borrowError(source: string, event: AccessEvent, borrower: Borrower): InterpretTuffError {
+  const owner = echoInput(event.name);
+  const reference = echoInput(borrower.name);
+  if (event.moving) {
+    return interpretError(
+      InterpretTuffReason.MoveRejected,
+      FILES.moves,
+      echoInput(source),
+      `${owner} is moved, but ${reference} still refers to it and is used later`,
+      `use ${reference} before moving ${owner}, or move ${owner} after ${reference} is no longer used.`,
+    );
+  }
+  if (event.write) {
+    return interpretError(
+      InterpretTuffReason.ReferenceMisuse,
+      FILES.moves,
+      echoInput(source),
+      `${owner} is written while ${reference} borrows it, and ${reference} is used later`,
+      `write through ${reference} instead, or use ${reference} only before writing ${owner}.`,
+    );
+  }
+
+  return interpretError(
+    InterpretTuffReason.ReferenceMisuse,
+    FILES.moves,
+    echoInput(source),
+    `${owner} is read while ${reference} holds a &mut borrow of it, and ${reference} is used later`,
+    `read through ${reference} instead, or use ${reference} only before reading ${owner}.`,
+  );
+}
+
+/**
+ * Checks the recorded accesses against the uses of the references that borrow
+ * them. A write or move conflicts with any borrow used later; a read conflicts
+ * only with a &mut borrow used later. A borrow ends at its last use.
+ */
+export function borrowConflicts(source: string, events: readonly FlowEvent[]): InterpretTuffError | undefined {
+  for (const [index, event] of events.entries()) {
+    if (event.kind !== EventKind.Access) continue;
+
+    for (const borrower of event.borrowers) {
+      if (!event.write && !borrower.writable) continue;
+
+      const used = events
+        .slice(index + 1)
+        .some((later) => later.kind === EventKind.Use && later.id === borrower.id);
+      if (used) return borrowError(source, event, borrower);
+    }
+  }
+
+  return undefined;
+}

@@ -137,8 +137,8 @@ test("a mutable reference writes through to the name it borrows", () => {
   );
 });
 
-test("a shared reference sees later assignments to the name it borrows", () => {
-  expect(interpretTuff("let mut x = 1; let y = &x; x = 5; *y")).toEqual(ok(5));
+test("a write to a name conflicts with a shared reference that is used later", () => {
+  expectInterpretError("let mut x = 1; let y = &x; x = 5; *y", InterpretTuffReason.ReferenceMisuse);
 });
 
 test("a reference can be used in arithmetic after dereferencing", () => {
