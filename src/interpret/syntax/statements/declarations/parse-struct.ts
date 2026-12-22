@@ -1,6 +1,7 @@
 import { err } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../tokenize.ts";
 import { TypeKind, type FieldDecl, type StructType } from "../../ast.ts";
+import { typeName } from "../../types/type-name.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { parseTypeParams } from "./parse-type-params.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
@@ -16,7 +17,7 @@ function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
  * Parses "struct NAME { [mut] FIELD : TYPE, ... }", or "struct NAME<T, ...> { ... }" for a generic
  * struct, whose fields may use each parameter as a type. The "struct" is at pos. No ";" follows it.
  */
-export function parseStruct(ctx: Context, pos: number): Step<StructType> {
+export function parseStruct(ctx: Context, pos: number, copied = false): Step<StructType> {
   const name = ctx.tokens[pos + 1];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "struct"`, "a struct is declared by a plain name, and the token after struct is not one.");
@@ -46,10 +47,22 @@ export function parseStruct(ctx: Context, pos: number): Step<StructType> {
   const fields = parseFields({ ...ctx, types }, params.value.next + 1, []);
   if (!fields.ok) return fields;
 
-  return parsed(
-    { kind: TypeKind.Struct, name: name.text, id: name.index, params: params.value.node, args: [], fields: fields.value.node },
-    fields.value.next,
-  );
+  const struct: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: params.value.node, args: [], fields: fields.value.node };
+  if (!copied) return parsed(struct, fields.value.next);
+
+  // A copy struct is copied on every read, so each field must be copied with it: a number, a boolean, or a copy struct.
+  for (const field of fields.value.node) {
+    const copyable = field.type.kind === TypeKind.Sized || field.type.kind === TypeKind.Bool || (field.type.kind === TypeKind.Struct && field.type.copy === true);
+    if (!copyable) {
+      return problem(
+        ctx,
+        `the field "${field.name}" of the copy struct "${name.text}" has type ${typeName(field.type)}, which is not copied`,
+        "a copy struct is copied instead of moved, so each of its fields must be copied too: a number, a boolean, or another copy struct.",
+      );
+    }
+  }
+
+  return parsed({ ...struct, copy: true }, fields.value.next);
 }
 
 /** Parses one "[mut] NAME : TYPE" at pos, then the rest, through the "}". before holds the fields already parsed. */

@@ -28,7 +28,7 @@ import {
   parseAssignElement,
 } from "./parse-assign.ts";
 import { opensNamespace } from "./declarations/parse-namespace.ts";
-import { parseAfterAlias, parseAfterFn, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
+import { opensStruct, parseAfterAlias, parseAfterFn, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
 import { opensModule, parseModule } from "./declarations/parse-module.ts";
 import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
@@ -215,7 +215,7 @@ export function parseBody(
   }
   if (opensNamespace(ctx, pos)) return parseAfterNamespace(ctx, opener, pos, statements, parseBody);
   if (opensModule(ctx, pos)) return parseModule(ctx, opener, pos, statements, parseBody);
-  if (token.kind === TokenKind.Identifier && token.text === "struct") return parseAfterStruct(ctx, opener, pos, statements, parseBody);
+  if (opensStruct(ctx, pos)) return parseAfterStruct(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "type") {
     return parseAfterAlias(ctx, opener, pos, statements, parseBody);
   }

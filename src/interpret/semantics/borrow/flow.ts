@@ -2,7 +2,7 @@ import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./bo
 import type { NamespaceStatement } from "../../syntax/ast.ts";
 import { memberPath } from "../../syntax/ast-kinds.ts";
 import { mutOutKey, outKey, SCOPE_MARK, signatureKey, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
-import { isRefKind, isScalarKind, type Kind } from "../types/kinds.ts";
+import { isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 
 /** One access that a function's body makes to a binding outside it. */
@@ -71,6 +71,11 @@ export const START: Flow = { scope: new Map(), holders: new Map(), moved: new Ma
 /** Whether a value of this kind is moved rather than copied: an array or a struct. */
 export function isAggregate(kind: Kind | undefined): boolean {
   return kind !== undefined && !isScalarKind(kind) && !isRefKind(kind);
+}
+
+/** Whether reading a value of this kind moves it: an array or a struct, except a copy struct, which is copied instead. */
+export function movesOnRead(kind: Kind | undefined): boolean {
+  return isAggregate(kind) && !(kind !== undefined && isStructKind(kind) && kind.struct.copy === true);
 }
 
 /**

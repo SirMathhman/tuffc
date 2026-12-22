@@ -10,7 +10,7 @@ import {
   accessAt,
   declare,
   escapeFrom,
-  isAggregate,
+  movesOnRead,
   kindsOf,
   withOutEntry,
   exportEntries,
@@ -216,7 +216,7 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
   const problem = accessProblem(source, name, entry, flow);
   if (problem !== undefined) return err(problem);
 
-  const move = moving && isAggregate(entry.kind);
+  const move = moving && movesOnRead(entry.kind);
   const used = withEvent(flow, { kind: EventKind.Use, id: entry.id });
   const next = withEvent(used, accessAt(used, name, entry.id, move, move));
   const read = withResult(next, loansOfKind(entry.kind, loansOf(next, entry.id)));
@@ -279,7 +279,7 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
   if (problem !== undefined) return err(problem);
 
   const kind = kindOf(source, expr, kindsOf(current));
-  const move = moving && isAggregate(kind) && !passesRef(source, expr, current);
+  const move = moving && movesOnRead(kind) && !passesRef(source, expr, current);
   const used = withEvent(current, { kind: EventKind.Use, id: entry.id });
   const next = withEvent(used, accessAt(used, name, entry.id, move, move));
   const read = withResult(next, loansOfKind(kind, loansOf(next, entry.id)));

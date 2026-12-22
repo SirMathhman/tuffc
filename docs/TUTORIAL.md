@@ -340,7 +340,7 @@ Write `a && (&x == y)` with care: `&&x` is read as the `&&` operator.
 
 ## 11. Moves and borrows
 
-Arrays and structs **move**. After `let b = a;`, `a` is gone:
+Arrays and structs **move**, unless the struct is declared `copy`. After `let b = a;`, `a` is gone:
 
 <!-- expect: error use-after-move -->
 ```tuff
@@ -349,7 +349,17 @@ let b = a;
 a[0]
 ```
 
-Passing an array or struct to a function moves it too. Numbers and booleans are copied. Moving one element makes the whole array unusable until you assign that element again.
+Passing an array or struct to a function moves it too. Numbers and booleans are copied, and so is a `copy` struct:
+
+<!-- expect: 7 -->
+```tuff
+copy struct Point { x : I32, y : I32 }
+let pt = Point { x : 3, y : 4 };
+let other = pt;
+pt.x + other.y
+```
+
+A `copy` struct's fields must be numbers, booleans, or other `copy` structs, so an array, a reference, or a struct that is not `copy` is an error. Moving one element makes the whole array unusable until you assign that element again.
 
 A reference **borrows** its owner until the last time the reference is used. During that time you cannot move or change the owner, and you cannot read it while a `&mut` borrow is still in use:
 
