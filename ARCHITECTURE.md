@@ -67,6 +67,7 @@
 - An index outside the array is an `index-out-of-range` diagnostic when the program runs.
 - A statement-if condition and an if-expression condition are booleans. The two branches of an if-expression have compatible types.
 - `match (value) { case PATTERN => value; ... }` takes a number or boolean. Each pattern is a literal or `_`, has the value's type, and fits a sized value. `_` must be last. The cases must cover every value, and their results must have compatible types. Only the first matching case runs.
+- A match on an array or struct takes shape cases, such as `case [a, b] => a + b;` or `case { x, y } => x;`. A shape case covers every value of its shape, so `_` is not needed. Its names are visible only in its own value. A shape that does not fit a known subject, such as `[a, b]` on a length-3 array, is a static error, as in a let. An aggregate subject needs at least one shape case. Matching an aggregate subject moves it whole, as a let does.
 
 ### Invariants: references
 
@@ -157,7 +158,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `evaluate.ts`: tree and scope to a value. Does no parsing.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
 - `functions.ts`: static and runtime rules for declarations and calls.
-- `match.ts`: case rules and selection.
+- `match.ts`: case rules, shape cases, and selection.
 - `patterns.ts`: the names a let pattern binds, with their kinds before running, and their parts at run time.
 - `types/kinds.ts`: the kinds of values, the one compatibility relation, and the join of two kinds.
 - `types/operate.ts`: value and cell models, and operator meaning.

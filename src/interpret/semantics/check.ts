@@ -9,7 +9,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
-import { armsKind, matchProblem } from "./match.ts";
+import { checkArms, matchProblem } from "./match.ts";
 import { checkIsPattern, checkLetPattern } from "./patterns.ts";
 import { checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
@@ -462,12 +462,7 @@ function checkMatch(
   const problem = matchProblem(source, scrutinee.value, expr.arms);
   if (problem !== undefined) return err(problem);
 
-  const parts = expr.arms.map((arm) => inferKind(source, arm.value, kinds));
-  for (const part of parts) {
-    if (!part.ok) return part;
-  }
-
-  return armsKind(source, parts.map((part) => (part.ok ? part.value : undefined)));
+  return checkArms(source, expr.arms, scrutinee.value, kinds, inferKind);
 }
 
 /** The kind of an expression, or undefined when it is not known before running. The move check uses it. */

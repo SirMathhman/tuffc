@@ -1,7 +1,14 @@
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "./tokenize.ts";
-import { ExprKind, type Expr, type MatchArm } from "./ast.ts";
+import { ExprKind, type Expr, type MatchArm, type Pattern } from "./ast.ts";
 import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
+import { parsePattern } from "./parse-pattern.ts";
+
+/** The pattern or shape that starts a case, before the case's value. */
+interface CaseHead {
+  readonly pattern: Expr | undefined;
+  readonly shape?: Pattern;
+}
 
 /** Parses an operand, as parseOperand does in parse-expr.ts. Passed in so the two modules do not import each other. */
 export type OperandParser = (ctx: Context, pos: number, suffixes?: boolean) => Step<Expr>;
@@ -62,7 +69,7 @@ function parseArms(ctx: Context, pos: number, parsers: MatchParsers): Step<reado
 
   const next = ctx.tokens[arm.value.next];
   if (next?.kind === TokenKind.CloseBrace) return parsed([arm.value.node], arm.value.next + 1);
-  if (arm.value.node.pattern === undefined && next?.kind === TokenKind.Identifier && next.text === "case") {
+  if (isCatchAll(arm.value.node) && next?.kind === TokenKind.Identifier && next.text === "case") {
     return err(
       malformed(
         ctx.source,
@@ -79,7 +86,15 @@ function parseArms(ctx: Context, pos: number, parsers: MatchParsers): Step<reado
   return parsed([arm.value.node, ...rest.value.node], rest.value.next);
 }
 
-/** Parses one case that starts at pos with the word "case". The pattern is a number or boolean literal, or _. */
+/** Whether a case matches every value: a case _, which has neither a literal pattern nor a shape. */
+function isCatchAll(arm: MatchArm): boolean {
+  return arm.pattern === undefined && arm.shape === undefined;
+}
+
+/**
+ * Parses one case that starts at pos with the word "case". The pattern is a number or boolean
+ * literal, an array or struct shape such as [a, b] or { x, y }, or _.
+ */
 function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchArm> {
   const caseWord = ctx.tokens[pos];
   if (caseWord?.kind !== TokenKind.Identifier || caseWord.text !== "case") {
@@ -95,7 +110,15 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
 
   const first = ctx.tokens[pos + 1];
   if (first?.kind === TokenKind.Identifier && first.text === "_") {
-    return parseCaseValue(ctx, pos + 2, undefined, parsers);
+    return parseCaseValue(ctx, pos + 2, { pattern: undefined }, parsers);
+  }
+
+  const opener = ctx.tokens[pos + 1];
+  if (opener?.kind === TokenKind.OpenBracket || opener?.kind === TokenKind.OpenBrace) {
+    const shape = parsePattern(ctx, pos + 1, false);
+    if (!shape.ok) return shape;
+
+    return parseCaseValue(ctx, shape.value.next, { pattern: undefined, shape: shape.value.node }, parsers);
   }
 
   const pattern = parsers.operand(ctx, pos + 1, false);
@@ -112,11 +135,11 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
     );
   }
 
-  return parseCaseValue(ctx, pattern.value.next, pattern.value.node, parsers);
+  return parseCaseValue(ctx, pattern.value.next, { pattern: pattern.value.node }, parsers);
 }
 
-/** Parses "=> value ;" starting at pos, after a case pattern. The pattern is undefined for _. */
-function parseCaseValue(ctx: Context, pos: number, pattern: Expr | undefined, parsers: MatchParsers): Step<MatchArm> {
+/** Parses "=> value ;" starting at pos, after a case pattern or shape. The head is that pattern or shape. */
+function parseCaseValue(ctx: Context, pos: number, head: CaseHead, parsers: MatchParsers): Step<MatchArm> {
   const arrow = ctx.tokens[pos];
   if (arrow?.kind !== TokenKind.FatArrow) {
     return err(
@@ -159,5 +182,5 @@ function parseCaseValue(ctx: Context, pos: number, pattern: Expr | undefined, pa
     );
   }
 
-  return parsed({ pattern, value: value.value.node }, value.value.next + 1);
+  return parsed({ ...head, value: value.value.node }, value.value.next + 1);
 }

@@ -6,10 +6,12 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, type Expr, type MatchArm, type MatchExpr } from "../syntax/ast.ts";
+import { ExprKind, type Expr, type MatchArm, type MatchExpr, type Pattern } from "../syntax/ast.ts";
 import { joinKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { Scope } from "./scope.ts";
+import type { InferKind, NameKinds } from "./functions.ts";
+import { boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
 import { aKind, isRefKind, isScalarKind, isStructKind, literalKind, joinKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Typed, type Value } from "./types/operate.ts";
 
@@ -87,26 +89,89 @@ export function matchProblem(
       "match on the value it refers to, such as match (*r) { case _ => 1; }.",
     );
   }
-  if (scrutinee !== undefined && !isScalarKind(scrutinee)) {
+
+  const shaped = arms.some((arm) => arm.shape !== undefined);
+  if (scrutinee !== undefined && !isScalarKind(scrutinee) && !shaped) {
     return typeMismatch(
       source,
       `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
-      "match compares a number or a boolean, and a struct or an array is neither.",
+      "match compares a number or a boolean, and a struct or an array is neither unless a case takes its shape.",
       isStructKind(scrutinee)
-        ? `match on one field of the struct, such as match (p.x) { case _ => 1; }.`
-        : `match on one element of the array, such as match (a[0]) { case _ => 1; }.`,
+        ? `match on one field of the struct, such as match (p.x) { case _ => 1; }, or add a case shape such as case { x, y } => 1;.`
+        : `match on one element of the array, such as match (a[0]) { case _ => 1; }, or add a case shape such as case [a, b] => 1;.`,
     );
   }
-  if (!coversEveryValue(arms)) return notCovered(source);
+  if (!coversEveryValue(arms, scrutinee)) return notCovered(source);
 
   for (const arm of arms) {
     if (arm.pattern !== undefined) {
       const pattern = patternProblem(source, scrutinee, arm.pattern);
       if (!pattern.ok) return pattern.error;
     }
+    if (arm.shape !== undefined) {
+      const shape = shapeProblem(source, scrutinee, arm.shape);
+      if (shape !== undefined) return shape;
+    }
   }
 
   return undefined;
+}
+
+/**
+ * The problem with a case shape, such as [a, b], for the matched value when its kind is known:
+ * a shape needs an array or struct, and it must fit that value's type, as a let does.
+ */
+function shapeProblem(source: string, scrutinee: Kind | undefined, shape: Pattern): InterpretTuffError | undefined {
+  if (scrutinee === undefined) return undefined;
+  if (isScalarKind(scrutinee)) {
+    return typeMismatch(
+      source,
+      `a case is an array or struct shape, but the value of match is ${aKind(scrutinee)}`,
+      "a shape case matches only an array or struct value, and the value of match is neither.",
+      `write a number or boolean case such as 1, or give match an array or struct value.`,
+    );
+  }
+
+  const bound = boundNames(FILES.check, source, shape, scrutinee, false);
+  return bound.ok ? undefined : bound.error;
+}
+
+/** The names a case shape binds, added to the names of the checked kinds, so the case value can use them. */
+function withShape(source: string, shape: Pattern | undefined, scrutinee: Kind | undefined, kinds: NameKinds): Result<NameKinds, InterpretTuffError> {
+  if (shape === undefined) return ok(kinds);
+
+  const bound = boundNames(FILES.check, source, shape, scrutinee, false);
+  if (!bound.ok) return bound;
+
+  const next = new Map(kinds);
+  for (const name of bound.value) next.set(name.name, name.kind);
+
+  return ok(next);
+}
+
+/**
+ * The kind of a match's cases, each checked with the names its shape binds. Every case value is
+ * checked, since only one runs, and the values must agree in type.
+ */
+export function checkArms(
+  source: string,
+  arms: readonly MatchArm[],
+  scrutinee: Kind | undefined,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
+  const parts: (Kind | undefined)[] = [];
+  for (const arm of arms) {
+    const armKinds = withShape(source, arm.shape, scrutinee, kinds);
+    if (!armKinds.ok) return armKinds;
+
+    const value = inferKind(source, arm.value, armKinds.value);
+    if (!value.ok) return value;
+
+    parts.push(value.value);
+  }
+
+  return armsKind(source, parts);
 }
 
 /**
@@ -144,11 +209,13 @@ function booleanPattern(pattern: Expr | undefined): boolean | undefined {
 }
 
 /**
- * Whether the cases cover every value: a case _, or both true and false. A number case never
- * covers every number, so a match on numbers needs _.
+ * Whether the cases cover every value: a case _, both true and false, or a shape case on an
+ * array or struct, which covers every value of its shape. A number case never covers every
+ * number, so a match on numbers needs _.
  */
-export function coversEveryValue(arms: readonly MatchArm[]): boolean {
-  if (arms.some((arm) => arm.pattern === undefined)) return true;
+export function coversEveryValue(arms: readonly MatchArm[], scrutinee: Kind | undefined): boolean {
+  if (arms.some((arm) => arm.pattern === undefined && arm.shape === undefined)) return true;
+  if (scrutinee !== undefined && !isScalarKind(scrutinee) && arms.some((arm) => arm.shape !== undefined)) return true;
 
   const booleans = arms.map((arm) => booleanPattern(arm.pattern));
   return booleans.includes(true) && booleans.includes(false);
@@ -166,9 +233,19 @@ export function notCovered(source: string): InterpretTuffError {
   );
 }
 
-/** Whether a typed value equals a case pattern. A case _ matches any value. */
-function caseMatches(value: Typed, pattern: Expr | undefined): boolean {
-  if (pattern === undefined) return true;
+/**
+ * Whether a value matches a case. A shape case matches an array or struct of its shape, a case _
+ * matches any value, and a literal case matches a typed value equal to its literal.
+ */
+function armMatches(value: Value, arm: MatchArm): boolean {
+  if (arm.shape !== undefined) return matchesPattern(arm.shape, value);
+  if (arm.pattern === undefined) return true;
+
+  return isTyped(value) && caseMatches(value, arm.pattern);
+}
+
+/** Whether a typed value equals a case pattern. */
+function caseMatches(value: Typed, pattern: Expr): boolean {
   if (pattern.kind === ExprKind.Boolean) {
     return value.kind === ValueKind.Boolean && value.value === (pattern.value ? 1n : 0n);
   }
@@ -189,20 +266,20 @@ export function evaluateMatch(
   if (!scrutinee.ok) return scrutinee;
 
   const value = scrutinee.value;
-  if (!isTyped(value)) {
+  if (!isTyped(value) && !("elements" in value)) {
     return err(
       interpretError(
         InterpretTuffReason.TypeMismatch,
         FILES.evaluate,
         echoInput(source),
-        `the value of match is ${aKind(value.kind)}, but match needs a number or boolean`,
-        "match compares a number or a boolean, and a struct or an array is neither.",
-        `match on one element or field of it, such as match (a[0]) { case _ => 1; }.`,
+        `the value of match is ${aKind(value.kind)}, but match needs a number, boolean, array, or struct`,
+        "match compares a number, a boolean, or the shape of an array or struct, and a reference is none of these.",
+        `match on the value it refers to, such as match (*r) { case _ => 1; }.`,
       ),
     );
   }
 
-  const arm = expr.arms.find((candidate) => caseMatches(value, candidate.pattern));
+  const arm = expr.arms.find((candidate) => armMatches(value, candidate));
   if (arm === undefined) {
     return err(
       interpretError(
@@ -216,5 +293,10 @@ export function evaluateMatch(
     );
   }
 
-  return evaluateExpr(source, arm.value, scope);
+  if (arm.shape === undefined) return evaluateExpr(source, arm.value, scope);
+
+  const bound = boundValues(source, arm.shape, value);
+  if (!bound.ok) return bound;
+
+  return evaluateExpr(source, arm.value, withBound(scope, bound.value));
 }

@@ -1,5 +1,5 @@
 import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import type { LetPatternStatement } from "../../syntax/ast.ts";
+import type { LetPatternStatement, MatchArm } from "../../syntax/ast.ts";
 import { boundNames } from "../patterns.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../check.ts";
@@ -36,7 +36,7 @@ import {
   walkIndexes,
   walkRef,
 } from "./walk-borrows.ts";
-import { isRefKind } from "../types/kinds.ts";
+import { isRefKind, type Kind } from "../types/kinds.ts";
 import { accessChain, indexesOf } from "../../syntax/access.ts";
 import {
   ExprKind,
@@ -138,20 +138,51 @@ function walkIf(source: string, expr: IfExpr, flow: Flow, moving: boolean): Resu
   return ok(merge(condition.value, thenFlow.value, elseFlow.value));
 }
 
-/** Walks a match: the value, then each case from the same flow, whose effects join. */
+/**
+ * Walks a match: the value is moved as a let's value is, then each case from the same flow, whose
+ * effects join. A shape case declares the names it binds for its own value.
+ */
 function walkMatch(source: string, expr: MatchExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
-  const value = walkExpr(source, expr.scrutinee, flow, false);
+  const value = walkExpr(source, expr.scrutinee, flow, true);
   if (!value.ok) return value;
 
+  const scrutinee = kindOf(source, expr.scrutinee, kindsOf(flow));
   let joined: Flow | undefined;
   for (const arm of expr.arms) {
-    const armFlow = walkExpr(source, arm.value, sibling(value.value, joined), moving);
+    const armFlow = walkArm(source, arm, scrutinee, value.value, sibling(value.value, joined), moving);
     if (!armFlow.ok) return armFlow;
 
     joined = joined === undefined ? armFlow.value : merge(value.value, joined, armFlow.value);
   }
 
   return ok(joined ?? value.value);
+}
+
+/**
+ * Walks one case's value. A shape case first declares the names it binds, with the loans of the
+ * matched value, and the names leave the flow after the value.
+ */
+function walkArm(
+  source: string,
+  arm: MatchArm,
+  scrutinee: Kind | undefined,
+  subject: Flow,
+  base: Flow,
+  moving: boolean,
+): Result<Flow, InterpretTuffError> {
+  if (arm.shape === undefined) return walkExpr(source, arm.value, base, moving);
+
+  const bound = boundNames(FILES.check, source, arm.shape, scrutinee, false);
+  if (!bound.ok) return bound;
+
+  const declared = bound.value.reduce(
+    (next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, subject.result)),
+    base,
+  );
+  const value = walkExpr(source, arm.value, declared, moving);
+  if (!value.ok) return value;
+
+  return close(source, base, value.value);
 }
 
 /** Walks a name: it records a use of what the name borrows and an access to the name, and a move when a whole array is moved out. */

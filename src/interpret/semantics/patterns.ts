@@ -145,13 +145,18 @@ export function runLetPattern(source: string, stmt: LetPatternStatement, scope: 
   const bound = boundValues(source, stmt.pattern, value.value);
   if (!bound.ok) return bound;
 
+  return ok(withBound(scope, bound.value));
+}
+
+/** The scope with each bound name added, or replaced, under its part of the value. */
+export function withBound(scope: Scope, bound: readonly BoundValue[]): Scope {
   const bindings = new Map(scope.bindings);
-  for (const name of bound.value) {
+  for (const name of bound) {
     const binding: Binding = { mutable: name.mutable, cell: toCell(name.value) };
     bindings.set(name.name, binding);
   }
 
-  return ok({ ...scope, bindings });
+  return { ...scope, bindings };
 }
 
 /** Whether a value has the shape of a pattern at run time: an array of the same length, or a struct with each named field. */

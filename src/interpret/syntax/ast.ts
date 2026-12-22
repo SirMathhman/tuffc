@@ -267,10 +267,13 @@ export interface IndexExpr {
 
 /**
  * One case of a match: the value it matches, then the value of the case. A pattern of
- * undefined is _, which matches any value.
+ * undefined with no shape is _, which matches any value. A shape is an array or struct
+ * pattern, such as [a, b], which matches every value of that shape and binds its names
+ * in the value of the case.
  */
 export interface MatchArm {
   readonly pattern: Expr | undefined;
+  readonly shape?: Pattern;
   readonly value: Expr;
 }
 

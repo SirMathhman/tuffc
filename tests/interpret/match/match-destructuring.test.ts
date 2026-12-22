@@ -1,0 +1,35 @@
+import { expect, test } from "bun:test";
+import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../src/diagnostics/result.ts";
+
+const POINT = "struct P { x : U8, y : U8 } let p = P { x : 1U8, y : 2U8 }; ";
+
+test.each<[string, number]>([
+  ["let arr = [1U8, 2U8]; match (arr) { case [a, b] => a + b; case _ => 0U8; }", 3],
+  ["let arr = [1U8, 2U8, 3U8]; match (arr) { case [a, b, c] => c; case _ => 9U8; }", 3],
+  ["let arr = [1U8, 2U8]; match (arr) { case [_, b] => b; case _ => 0U8; }", 2],
+  [`${POINT}match (p) { case { x, y } => x + y; }`, 3],
+  [`${POINT}match (p) { case { y } => y; }`, 2],
+  [`${POINT}match (p) { case { x: a } => a; }`, 1],
+  [`${POINT}let mut n = 0U8; match (p) { case { x, y } => { n = x; n }; }`, 1],
+  ["let arr = [true, false]; match (arr) { case [a, b] => a; case _ => false; }", 1],
+  ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; n", 1],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason, string]>([
+  ["let n = 1U8; match (n) { case 1U8 => 1U8; }", InterpretTuffReason.MalformedExpression, "do not cover every value"],
+  ["let arr = [1U8, 2U8]; match (arr) { case [a, b, c] => a; case _ => 0U8; }", InterpretTuffReason.TypeMismatch, "3 parts"],
+  ["let arr = [1U8, 2U8]; match (arr) { case 1 => 1; case _ => 0; }", InterpretTuffReason.TypeMismatch, "a number or boolean is required"],
+  ["let arr = [1U8, 2U8, 3U8]; match (arr) { case [a, b] => a; case _ => 9U8; }", InterpretTuffReason.TypeMismatch, "2 parts"],
+  ["let n = 1U8; match (n) { case [a, b] => a; case _ => 0U8; }", InterpretTuffReason.TypeMismatch, "array or struct shape"],
+  ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; a", InterpretTuffReason.UnknownIdentifier, "named \"a\""],
+  [`${POINT}match (p) { case { z } => 1U8; case _ => 0U8; }`, InterpretTuffReason.TypeMismatch, "z"],
+  ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; arr", InterpretTuffReason.UseAfterMove, "arr"],
+])("interpretTuff(%p) fails", (input, reason, cause) => {
+  const result = interpretTuff(input);
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  if (!result.ok) expect(result.error.cause).toContain(cause);
+});
