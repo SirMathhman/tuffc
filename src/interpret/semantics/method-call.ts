@@ -2,7 +2,7 @@ import { FILES, echoInput, type InterpretTuffError } from "../../diagnostics/dia
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../syntax/ast.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
-import { isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "./scope.ts";
+import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "./scope.ts";
 import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-errors.ts";
 import { receiverArg } from "./receiver-call.ts";
 import { isStructKind } from "./types/kinds.ts";
@@ -61,7 +61,7 @@ export function evaluateMethodCall(
       : ok(method.receiver.type.kind === TypeKind.Ref ? named : held);
     if (!value.ok) return value;
 
-    const given = annotate(source, method.receiver.type, value.value);
+    const given = annotateArgument(source, method.receiver.type, value.value);
     if (!given.ok) return given;
 
     bindings.set(method.receiver.name, { mutable: false, cell: toCell(given.value, kindOfType(method.receiver.type)) });
@@ -73,7 +73,7 @@ export function evaluateMethodCall(
     const value = evaluateExpr(source, argument, scope);
     if (!value.ok) return value;
 
-    const given = annotate(source, param.type, value.value);
+    const given = annotateArgument(source, param.type, value.value);
     if (!given.ok) return given;
 
     bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });

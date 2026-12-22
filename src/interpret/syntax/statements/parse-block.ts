@@ -1,3 +1,4 @@
+import { typeReceiverOperand } from "../forms/receiver-name.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { moduleName } from "../parse-base.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
@@ -255,7 +256,8 @@ export function parseBody(
   }
 
   const after = ctx.tokens[pos + 1]?.kind;
-  if (token.kind === TokenKind.Identifier && (after === TokenKind.OpenBracket || after === TokenKind.Dot)) {
+  const receiverStart = token.kind === TokenKind.OpenBracket && typeReceiverOperand(ctx, pos) !== undefined;
+  if (receiverStart || (token.kind === TokenKind.Identifier && (after === TokenKind.OpenBracket || after === TokenKind.Dot))) {
     return parseIndexStart(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.Operator && token.op === Operator.Times) {

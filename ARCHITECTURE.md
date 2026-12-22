@@ -66,6 +66,18 @@ Lint enforces the last three.
 - A holder the borrow checker makes for itself is never a name in scope, so no `this` or lookup can reach it.
 - Every element of a `for` loop spends a step of the budget, even when the body is empty.
 
+### Adopted sized types
+
+- A plain-number binding that is ever assigned a sized value has that one type for its whole life. Assigning it two sized types is an error, wherever the assignments are.
+- The checker decides this per declaration, never per name, so a shadowing binding is separate. It records each adoption on its `let`, and checks the program again until no `let` records a new one.
+- The run reads the record at the `let`, so a value never changes type while running.
+- No value is checked as a sized type and then computed as a plain number. A shared reference to a plain array that is passed as sized refers to a sized copy.
+
+### Receivers
+
+- A receiver may have any type but a union, written `T.this`, `&T.this`, or `&mut T.this`. One parser reads that form in a declaration, an expression, a reference, and an assignment target.
+- A receiver is named by its type as its declaration writes it, and its body uses the same spelling.
+
 ### Operators that stand for calls
 
 `==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
@@ -139,6 +151,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `check.ts`: infers types in every branch.
 - `check-if.ts`: conditions and both forms of `if`.
+- `plain-let.ts`: binds an unannotated `let` of a plain number, and records the sized type an assignment gives it.
+- `adoption.ts` (semantics): the record of each `let`'s adopted type, which the run reads when it creates the binding.
 - `check-for.ts`: the iterable and body of a `for` loop.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
@@ -282,6 +296,11 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - Iterate an array through a reference, `for (x in r)`, and over a range of numbers.
 - Bind each element by reference, so a loop can read a large element without copying it, or change it.
+
+#### Receivers
+
+- Choose a method by its receiver's type, so two types can each have a method of one name.
+- Allow generic receivers, `fn get<T>(&Box<T>.this)`.
 
 #### Operators
 

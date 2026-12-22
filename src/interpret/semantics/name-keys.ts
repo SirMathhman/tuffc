@@ -3,6 +3,11 @@ export function mutableKey(name: string): string {
   return `mutable ${name}`;
 }
 
+/** The key that holds the let of a name whose kind is a plain number, so an assignment of a sized value can adopt its type. */
+export function plainKey(name: string): string {
+  return `plain ${name}`;
+}
+
 /** The key that marks a name as an out let of the struct a method body reads, which the body may assign only when it is mut. */
 export function outFieldKey(name: string): string {
   return `out field ${name}`;

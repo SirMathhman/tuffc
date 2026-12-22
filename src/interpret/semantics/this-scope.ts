@@ -2,7 +2,7 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FieldDecl, type MethodDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
-import { isSignature, METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey, SCOPE_MARK, type NameKind, type NameKinds } from "./functions.ts";
+import { isKindEntry, isSignature, METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey, SCOPE_MARK, type NameKind, type NameKinds } from "./functions.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
@@ -65,7 +65,7 @@ export function localKind(source: string, kinds: NameKinds, name: string): Resul
   const entries = [...kinds];
   const start = entries.reduce((found, [key], index) => (key === SCOPE_MARK ? index : found), -1);
   const local = entries.slice(start + 1).find(([key]) => key === name);
-  if (local === undefined || isSignature(local[1])) return err(unknownName(FILES.check, source, name));
+  if (local === undefined || !isKindEntry(local[1])) return err(unknownName(FILES.check, source, name));
 
   return ok(local[1]);
 }
@@ -95,7 +95,7 @@ export function thisKind(kinds: NameKinds, outOnly: boolean): Kind | undefined {
       continue;
     }
 
-    if (!IDENTIFIER.test(name) || isSignature(kind) || (outOnly && !kinds.has(outKey(name)))) continue;
+    if (!IDENTIFIER.test(name) || !isKindEntry(kind) || (outOnly && !kinds.has(outKey(name)))) continue;
 
     const type = typeOfKind(kind);
     if (type === undefined) return undefined;

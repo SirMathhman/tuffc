@@ -30,7 +30,8 @@ import {
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./matching/match.ts";
 import { sizedValue } from "./matching/joined.ts";
-import type { NamespaceStatement } from "../syntax/ast.ts";
+import type { LetStatement, NamespaceStatement } from "../syntax/ast.ts";
+import { adoptedKind } from "./adoption.ts";
 import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
@@ -156,6 +157,19 @@ function runIfStatement(
 }
 
 /** Runs one statement and returns the scope the statements after it see. */
+/**
+ * The value an unannotated let binds. A plain number takes the sized type its let adopted, as the checker found, and must fit it.
+ */
+function adoptLet(source: string, stmt: LetStatement, value: Value): Result<Value, InterpretTuffError> {
+  const sized = adoptedKind(stmt);
+  if (sized === undefined || !isTyped(value) || value.kind !== ValueKind.Number) return ok(value);
+
+  const fit = fitKind(sized, value.value, source);
+  if (!fit.ok) return fit;
+
+  return ok({ kind: sized, value: fit.value });
+}
+
 function runStatement(
   source: string,
   stmt: Statement,
@@ -181,7 +195,7 @@ function runStatement(
       : evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
-    const given = annotation === undefined ? ok(value.value) : annotate(source, annotation, value.value);
+    const given = annotation === undefined ? adoptLet(source, stmt, value.value) : annotate(source, annotation, value.value);
     if (!given.ok) return given;
 
     const bindings = new Map(scope.bindings);

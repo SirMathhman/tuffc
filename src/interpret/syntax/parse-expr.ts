@@ -10,7 +10,8 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts"
 import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./forms/parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./forms/parse-struct-literal.ts";
-import { bareModule, callOnValue, receiverOperand, typeReceiverOperand, parseMethodCall, parseNamedCall, parsePathValue } from "./forms/parse-call.ts";
+import { bareModule, callOnValue, parseMethodCall, parseNamedCall, parsePathValue } from "./forms/parse-call.ts";
+import { receiverOperand, typeReceiverOperand } from "./forms/receiver-name.ts";
 import {
   describe,
   fail,
@@ -32,7 +33,6 @@ export { describe, fail, malformed, parsed, type Context, type Parsed, type Step
 /** Words that cannot be used as names. */
 export { RESERVED, blockNode } from "./parse-base.ts";
 import { blockNode, countStars } from "./parse-base.ts";
-
 
 /**
  * Parses one operand: a primary value followed by any number of [index] and .field
@@ -132,7 +132,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
   if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
   if (token.kind === TokenKind.OpenBracket) return typeReceiverOperand(ctx, pos) ?? parseArray(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
-  if (token.kind === TokenKind.Path) return parsePathValue(ctx, token, pos, { elements: parseElements, expression: parseExpression });
+  if (token.kind === TokenKind.Path) return typeReceiverOperand(ctx, pos) ?? parsePathValue(ctx, token, pos, { elements: parseElements, expression: parseExpression });
   if (token.kind === TokenKind.Identifier) {
     if (token.text === "if") return parseIf(ctx, pos);
     if (token.text === "match") return parseMatch(ctx, pos, { operand: parseOperand, expression: parseExpression });
@@ -154,7 +154,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     }
     if (token.text === "this") return parsed({ kind: ExprKind.ThisScope }, pos + 1);
 
-    const receiver = receiverOperand(ctx, token.text, pos);
+    const receiver = typeReceiverOperand(ctx, pos) ?? receiverOperand(ctx, token.text, pos);
     if (receiver !== undefined) return receiver;
 
     // NAME.f(...) calls the out fn f of the struct that NAME holds. A dot not followed by a call reads a field.

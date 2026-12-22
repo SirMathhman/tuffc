@@ -505,7 +505,7 @@ Some rules for out functions:
 
 ### Receiver functions
 
-You can also add a method to any struct from outside. The first parameter, the **receiver**, is written `Name.this`. A receiver may also be a value of any other type, such as an alias or an array type:
+You can also add a method to any struct from outside. The first parameter, the **receiver**, is written `Name.this`. A receiver may also be a value of another type, such as an alias or an array type. A union type cannot be a receiver:
 
 <!-- expect: 3 -->
 ```tuff
@@ -535,7 +535,7 @@ More about receivers:
 - `&Point.this` and `&mut Point.this` can be passed to calls. To keep the receiver, write `let q = Point.this;`.
 - A receiver of any type is written with that type, such as `&[I32; 3].this` or `&Alias.this` for `type Alias = [I32; 3];`. Inside the body, the same type is written before `.this`, as in `for (element in [I32; 3].this)`.
 
-A method on an array sums its elements. A plain number takes the sized type of the first sized value assigned to it, so `sum` below is an `I32`:
+A method on an array sums its elements. A plain number takes the sized type of the sized values assigned to it, and keeps that type for its whole life. Here `sum` takes `I32` from `element`:
 
 <!-- expect: 6 -->
 ```tuff

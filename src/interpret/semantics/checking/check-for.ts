@@ -3,7 +3,6 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { ForStatement, Statement } from "../../syntax/ast.ts";
 import { bindName, type InferKind, type NameKinds } from "../functions.ts";
 import { arrayOf } from "../types/kinds.ts";
-import { adoptedFrom } from "./adopt.ts";
 
 /**
  * Checks a for loop: its iterable must be an array, and its body sees the name bound to one element, read-only.
@@ -36,5 +35,5 @@ export function checkFor(
   const body = checkStatements(source, stmt.body, bindName(new Map(kinds), stmt.name, array.element, false, false));
   if (!body.ok) return body;
 
-  return ok(adoptedFrom(kinds, body.value));
+  return ok(kinds);
 }

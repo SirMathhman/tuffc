@@ -6,7 +6,7 @@ import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement, type Type
 import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
 import { mutableKey, outFieldKey, MUTATING_KEY } from "../name-keys.ts";
-import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "../functions.ts";
+import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isKindEntry, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "../functions.ts";
 import { outFields, outProblem, typeOfKind } from "../this-scope.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../call-errors.ts";
@@ -102,7 +102,7 @@ export function fieldWriteProblem(source: string, name: string, kinds: NameKinds
  */
 function receiverKind(receiver: FnParam, kinds: NameKinds): Kind | undefined {
   const held = kinds.get(ENCLOSING_KEY);
-  const struct = held === undefined || isSignature(held) ? undefined : held;
+  const struct = held === undefined || !isKindEntry(held) ? undefined : held;
   if (receiver.type.kind !== TypeKind.Ref) return struct;
 
   return struct === undefined ? undefined : { referent: struct, writable: receiver.type.writable };

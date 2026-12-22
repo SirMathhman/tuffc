@@ -15,7 +15,8 @@ import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../matching/match.ts";
 import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
-import { adoptable, adoptedFrom } from "./adopt.ts";
+import { adoptionCount } from "../adoption.ts";
+import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
@@ -93,9 +94,14 @@ function checkStatement(
     const body = checkStatements(source, stmt.body, new Map(kinds));
     if (!body.ok) return body;
 
-    return ok(adoptedFrom(kinds, body.value));
+    return ok(kinds);
   }
-  if (stmt.kind === StatementKind.If) return checkStatementIf(source, stmt, kinds, inferKind, checkStatements);
+  if (stmt.kind === StatementKind.If) {
+    const branches = checkStatementIf(source, stmt, kinds, inferKind, checkStatements);
+    if (!branches.ok) return branches;
+
+    return ok(kinds);
+  }
 
   const fieldProblem = stmt.kind === StatementKind.Assign || stmt.kind === StatementKind.AssignElement ? fieldWriteProblem(source, stmt.name, kinds) : undefined;
   if (fieldProblem !== undefined) return err(fieldProblem);
@@ -115,8 +121,9 @@ function checkStatement(
     if (!value.ok) return value;
 
     const target = variableKind(kinds, stmt.name);
-    const sized = adoptable(value.value);
-    if (target === ValueKind.Number && sized !== undefined) return ok(new Map(kinds).set(stmt.name, sized));
+    const adopted = adoptAssigned(source, stmt.name, kinds, value.value);
+    if (!adopted.ok) return adopted;
+    if (adopted.value !== undefined) return ok(new Map(kinds).set(stmt.name, adopted.value));
     if (target !== undefined && isRefKind(target) && value.value !== undefined && !isRefKind(value.value)) {
       return err(
         misuse(
@@ -262,7 +269,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const kind = letValueKind(source, stmt.value, stmt.annotation, kinds);
   if (!kind.ok) return kind;
   if (kind.value === ValueKind.Void) return err(voidValue(source, "the value of this let"));
-  if (stmt.annotation === undefined) return ok(bindName(kinds, stmt.name, kind.value, stmt.out === true, stmt.mutable));
+  if (stmt.annotation === undefined) return ok(bindInferred(kinds, stmt, kind.value));
 
   const declared = kindOfType(stmt.annotation);
   const problem = annotationMismatch(source, declared, kind.value);
@@ -412,8 +419,14 @@ export function check(
   source: string,
   expr: Expr,
 ): Result<undefined, InterpretTuffError> {
-  const result = inferKind(source, expr, new Map());
-  if (!result.ok) return result;
+  // A let learns its sized type from the assignments that come after it, in any branch or body. Each pass may record more
+  // lets, so the program is checked again until a pass records none, and then every let has its final kind.
+  let seen = -1;
+  while (seen !== adoptionCount()) {
+    seen = adoptionCount();
+    const result = inferKind(source, expr, new Map());
+    if (!result.ok) return result;
+  }
 
   return ok(undefined);
 }

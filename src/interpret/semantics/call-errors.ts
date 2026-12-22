@@ -1,4 +1,7 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import type { TypeExpr } from "../syntax/ast.ts";
+import { aKind, type Kind } from "./types/kinds.ts";
+import { kindOfType } from "./types/type-test.ts";
 
 /** The errors of a call to a fn, which the checker and the run both report. */
 
@@ -168,5 +171,29 @@ export function methodExport(source: string, name: string, label: string): Inter
     `the ${label} "${echoInput(name)}" is inside an out fn body, which exports nothing, so the name would be dropped`,
     "a method's body is read with the struct's fields and params only, and an out name there is not a field of any struct.",
     `move the ${label} into the body of the fn that returns the struct, outside the out fn.`,
+  );
+}
+
+/** The error when the name held by a call's receiver does not have the type the method named by name takes as its receiver. */
+export function receiverMismatch(source: string, receiver: string, name: string, held: Kind, wanted: TypeExpr): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(receiver)}" is ${aKind(held)}, but "${echoInput(name)}" takes ${aKind(kindOfType(wanted))} as its receiver`,
+    "a receiver is matched by its type, so the value the name holds must have the type the method takes.",
+    `give "${echoInput(receiver)}" the type the receiver takes, by annotating its let, such as let mut ${echoInput(receiver)} : [I32; 2] = [1, 2];.`,
+  );
+}
+
+/** The error when the name held by a call's receiver is not a struct, so it has no method named name. */
+export function noMethod(source: string, receiver: string, name: string, held: Kind): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(receiver)}" is ${aKind(held)}, which has no method named "${echoInput(name)}"`,
+    "only a struct has methods, and the methods of a struct are the out fns of the fn that returns it.",
+    `call the method on the struct that a fn with out fns returns, or call a plain fn as ${echoInput(name)}(...).`,
   );
 }

@@ -3,7 +3,6 @@ import { isRefValue } from "./types/operate.ts";
 import { lookup, lookupFunction, valueOf, type Scope } from "./scope.ts";
 import { compatibleKinds, isStructKind, type Kind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
-import { sameLengths } from "./arrays/kind-lengths.ts";
 
 /** The helpers that turn a method call NAME.f(...) into the plain call f(...) with the receiver as its first argument. */
 

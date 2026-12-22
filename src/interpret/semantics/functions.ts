@@ -7,20 +7,21 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr } from "../syntax/ast.ts";
+import type { LetStatement } from "../syntax/ast.ts";
 import { compatibleKinds, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
-import { mutableKey, outFieldKey } from "./name-keys.ts";
+import { mutableKey, outFieldKey, plainKey } from "./name-keys.ts";
 import {
   typeMismatch,
 } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
-import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, noMethod, receiverMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { plainCall, plainCallOnValue, takesReceiver } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { eqStructOf, operatorExpansion, structEqKey } from "./struct-equality.ts";
-import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
+import { annotateArgument, childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
@@ -42,7 +43,17 @@ export interface FnSignature {
 }
 
 /** What the checker holds for a name: the kind of a variable, or the signature of a function. */
-export type NameKind = Kind | undefined | FnSignature;
+/** A plain-number let, kept under plainKey(name). It lets an assignment of a sized value give the let its sized type. */
+export interface PlainLet {
+  readonly let: LetStatement;
+}
+
+export type NameKind = Kind | undefined | FnSignature | PlainLet;
+
+export function isPlainLet(entry: NameKind): entry is PlainLet { return typeof entry === "object" && "let" in entry; }
+
+/** Whether an entry holds a kind, rather than a signature or a plain let. */
+export function isKindEntry(entry: NameKind): entry is Kind | undefined { return !isSignature(entry) && !isPlainLet(entry); }
 
 /** The names the checker sees at one point. */
 export type NameKinds = ReadonlyMap<string, NameKind>;
@@ -61,6 +72,7 @@ export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = f
   next.delete(mutOutKey(name));
   next.delete(mutableKey(name));
   next.delete(outFieldKey(name));
+  next.delete(plainKey(name));
   next.set(name, kind);
 
   if (out) next.set(outKey(name), undefined);
@@ -182,7 +194,7 @@ export function writtenName(stmt: Statement): string | undefined {
 /** The kind of a variable, or undefined when it is not known before running. */
 export function variableKind(kinds: NameKinds, name: string): Kind | undefined {
   const entry = kinds.get(name);
-  return isSignature(entry) ? undefined : entry;
+  return isKindEntry(entry) ? entry : undefined;
 }
 
 /** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
@@ -278,14 +290,11 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
   // A name that holds a reference to a struct has the methods of the struct.
   const struct = isRefKind(held) ? held.referent : held;
   if (struct === undefined || !isStructKind(struct)) {
-    return err(
-      typeMismatch(
-        source,
-        `"${echoInput(receiver)}" is ${aKind(held)}, which has no method named "${echoInput(name)}"`,
-        "only a struct has methods, and the methods of a struct are the out fns of the fn that returns it.",
-        `call the method on the struct that a fn with out fns returns, or call a plain fn as ${echoInput(name)}(...).`,
-      ),
-    );
+    const signature = kinds.get(signatureKey(name));
+    const wanted = isSignature(signature) && signature.receiver ? signature.params[0] : undefined;
+    if (wanted !== undefined) return err(receiverMismatch(source, receiver, name, held, wanted));
+
+    return err(noMethod(source, receiver, name, held));
   }
 
   const method = struct.struct.methods?.find((candidate) => candidate.name === name);
@@ -452,7 +461,7 @@ export function evaluateCall(
     if (!value.ok) return value;
 
     const type = substitute(param.type, typeArgs);
-    const given = annotate(source, type, value.value);
+    const given = annotateArgument(source, type, value.value);
     if (!given.ok) return given;
 
     bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(type)) });

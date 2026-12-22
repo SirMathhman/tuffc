@@ -5,7 +5,6 @@ import { ok, type Result } from "../../../diagnostics/result.ts";
 import { memberPath } from "../../syntax/ast-kinds.ts";
 import { StatementKind, type BlockStatement, type NamespaceStatement, type Statement } from "../../syntax/ast.ts";
 import { bindName, signatureKey, type NameKinds } from "../functions.ts";
-import { adoptedFrom } from "./adopt.ts";
 import type { Scope } from "../scope.ts";
 
 /** Checks statements in order, as checkStatements does in check.ts. Passed in so the two modules do not import each other. */
@@ -23,7 +22,7 @@ export function checkScoped(
 ): Result<NameKinds, InterpretTuffError> {
   const inner = checkStatements(source, stmt.statements, new Map(kinds));
   if (!inner.ok) return inner;
-  if (stmt.kind === StatementKind.Block) return ok(adoptedFrom(kinds, inner.value));
+  if (stmt.kind === StatementKind.Block) return ok(kinds);
 
   return ok(stmt.functions.reduce((outer, name) => bindName(outer, signatureKey(memberPath(stmt.name, name)), inner.value.get(signatureKey(name))), kinds));
 }

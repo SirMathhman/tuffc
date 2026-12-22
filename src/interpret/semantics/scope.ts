@@ -5,11 +5,12 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
-import type { Expr, FnParam, FnStatement, ReturnTypeExpr, TypeExpr } from "../syntax/ast.ts";
+import { TypeKind, type Expr, type FnParam, type FnStatement, type ReturnTypeExpr, type TypeExpr } from "../syntax/ast.ts";
+import { ok, type Result } from "../../diagnostics/result.ts";
 import { eqStructOf, structEqKey } from "./struct-equality.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, compatibleKinds, isArrayKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind } from "./types/kinds.ts";
-import { kindOfType } from "./types/type-test.ts";
+import { annotate, kindOfType } from "./types/type-test.ts";
 import { fitKind, isElements, isRefValue, isTyped, type AggregateCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
 export type { MutableCell, ScalarCell, AggregateCell, RefCell };
@@ -55,6 +56,19 @@ export function declaredKind(cell: MutableCell): Kind {
 }
 
 /** A copy of the value that a cell holds, so later changes to the cell do not change it. */
+/**
+ * Annotates a value given to a parameter or a receiver. A shared reference to an array, given a sized element type, points at a
+ * converted copy, so each plain-number element reads with its sized type, and an element that does not fit is an error.
+ */
+export function annotateArgument(source: string, type: TypeExpr, value: Value): Result<Value, InterpretTuffError> {
+  if (type.kind !== TypeKind.Ref || type.writable || type.referent.kind !== TypeKind.Array || !isRefValue(value)) return annotate(source, type, value);
+
+  const converted = annotate(source, type.referent, valueOf(value.target));
+  if (!converted.ok) return converted;
+
+  return ok({ kind: value.kind, target: toCell(converted.value) });
+}
+
 export function valueOf(cell: MutableCell): Value {
   if (isScalarCell(cell)) return { kind: cell.kind, value: cell.value };
   if (isRefCell(cell)) return { kind: cell.kind, target: cell.target };
@@ -251,10 +265,6 @@ export function mismatchInto(
   const declared = declaredKind(cell);
   const plain = isScalarCell(cell) && cell.union === undefined && compatibleKinds(declared, value.kind);
   if (acceptsKind(declared, value.kind) || plain) return fitsCell(source, declared, value);
-
-  // A plain number also takes the sized type of the first sized value stored into it, as the checker lets it.
-  const adopts = isScalarCell(cell) && cell.union === undefined && cell.kind === ValueKind.Number && typeof value.kind === "string" && isSizedKind(value.kind);
-  if (adopts) return fitsCell(source, value.kind, value);
 
   return interpretError(
     InterpretTuffReason.TypeMismatch,

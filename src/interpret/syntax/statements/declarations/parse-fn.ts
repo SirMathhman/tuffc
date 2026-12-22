@@ -5,7 +5,7 @@ import { Operator, TokenKind } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType, type TypeExpr } from "../../ast.ts";
 import type { Token } from "../../tokenize.ts";
 import { parseType } from "../../types/parse-type.ts";
-import { typeName } from "../../types/type-name.ts";
+import { receiverNameOf } from "../../forms/receiver-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { expectSemicolon } from "../parse-assign.ts";
 import { parseTypeParams } from "./parse-type-params.ts";
@@ -356,7 +356,7 @@ function isReceiverStart(ctx: Context, pos: number): boolean {
  * shared reference, or &mut T.this for a mutable one. It is named T.this, which no plain name can be. An out fn keeps the struct rules.
  */
 function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly FnParam[]> {
-  if (outFn) return parseOutReceiver(ctx, pos, outFn);
+  if (outFn) return parseOutReceiver(ctx, pos);
 
   const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
   const word = ctx.tokens[pos + 1];
@@ -377,9 +377,7 @@ function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly
   }
 
   const type: TypeExpr = amp ? { kind: TypeKind.Ref, referent: value, writable } : value;
-  const head = ctx.tokens[at];
-  const named = head?.kind === TokenKind.Identifier && typed.value.next === at + 1 ? head.text : typeName(value);
-  const params: readonly FnParam[] = [{ name: `${named}.this`, type }];
+  const params: readonly FnParam[] = [{ name: receiverNameOf(ctx, at, value, typed.value.next), type }];
   const next = ctx.tokens[typed.value.next + 2];
   if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, typed.value.next + 3, params, outFn);
   if (next?.kind === TokenKind.CloseParen) return parsed(params, typed.value.next + 3);
@@ -391,7 +389,7 @@ function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly
  * Parses the receiver of an out fn at pos: &NAME.this for a shared reference, &mut NAME.this for a mutable reference, or NAME.this
  * for the struct value itself. NAME must be the struct of the enclosing fn, or a struct without type parameters.
  */
-function parseOutReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly FnParam[]> {
+function parseOutReceiver(ctx: Context, pos: number): Step<readonly FnParam[]> {
   const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
   const word = ctx.tokens[pos + 1];
   const writable = amp && word?.kind === TokenKind.Identifier && word.text === "mut";
@@ -414,7 +412,7 @@ function parseOutReceiver(ctx: Context, pos: number, outFn: boolean): Step<reado
   const type: TypeExpr = amp ? { kind: TypeKind.Ref, referent: declared, writable } : declared;
   const params: readonly FnParam[] = [{ name: `${struct.text}.this`, type }];
   const next = ctx.tokens[at + 3];
-  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, at + 4, params, outFn);
+  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, at + 4, params, true);
   if (next?.kind === TokenKind.CloseParen) return parsed(params, at + 4);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after the receiver`, "the receiver is the only parameter before the rest of the list, so a comma or closing parenthesis must follow it.");
