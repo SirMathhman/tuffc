@@ -2,11 +2,11 @@
 // its path. Its out structs and types are names of the parser only, so nothing of them is left to do here.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
-import { memberPath } from "../../syntax/ast-kinds.ts";
 import { StatementKind, type BlockStatement, type NamespaceStatement, type Statement } from "../../syntax/ast.ts";
 import { bindName } from "../functions.ts";
 import { signatureKey, type NameKinds } from "../calls/signature.ts";
 import { mutableKey } from "../name-keys.ts";
+import { exportedMembers } from "../export-members.ts";
 import type { Scope } from "../scope.ts";
 
 /** Checks statements in order, as checkStatements does in check.ts. Passed in so the two modules do not import each other. */
@@ -26,11 +26,12 @@ export function checkScoped(
   if (!inner.ok) return inner;
   if (stmt.kind === StatementKind.Block) return ok(kinds);
 
-  const functions = stmt.functions.reduce((outer, name) => bindName(outer, signatureKey(memberPath(stmt.name, name)), inner.value.get(signatureKey(name))), kinds);
   // An out module keeps its kind and its mut, so a method that changes it is checked as it is for the module of the top level.
-  const modules = stmt.modules.reduce((outer, name) => {
-    const bound = bindName(outer, memberPath(stmt.name, name), inner.value.get(name));
-    return inner.value.has(mutableKey(name)) ? new Map(bound).set(mutableKey(memberPath(stmt.name, name)), undefined) : bound;
-  }, functions);
-  return ok(modules);
+  const exported = exportedMembers(stmt).reduce((outer, member) => {
+    if (member.isFn) return bindName(outer, signatureKey(member.path), inner.value.get(signatureKey(member.name)));
+
+    const bound = bindName(outer, member.path, inner.value.get(member.name));
+    return inner.value.has(mutableKey(member.name)) ? new Map(bound).set(mutableKey(member.path), undefined) : bound;
+  }, kinds);
+  return ok(exported);
 }

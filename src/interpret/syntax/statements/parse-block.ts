@@ -257,7 +257,9 @@ export function parseBody(
 
   const after = ctx.tokens[pos + 1]?.kind;
   const receiverStart = token.kind === TokenKind.OpenBracket && typeReceiverOperand(ctx, pos) !== undefined;
-  if (receiverStart || (token.kind === TokenKind.Identifier && (after === TokenKind.OpenBracket || after === TokenKind.Dot))) {
+  // An out module of a namespace is a path that names a value, so its members are assigned as those of a module of the top level.
+  const modulePath = token.kind === TokenKind.Path && ctx.modules.has(token.text) && after === TokenKind.Dot;
+  if (receiverStart || modulePath || (token.kind === TokenKind.Identifier && (after === TokenKind.OpenBracket || after === TokenKind.Dot))) {
     return parseIndexStart(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.Operator && token.op === Operator.Times) {

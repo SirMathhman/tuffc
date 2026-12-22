@@ -16,6 +16,10 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let x = 1I32; namespace Foo { out fn r() => &x; } 1", InterpretTuffReason.TypeMismatch, "cannot return one either"],
   ["struct P { x : I32 } namespace Foo { out fn f(&P.this) => 1; } 1", InterpretTuffReason.MalformedExpression, "the out fn \"f\" at index"],
   ["namespace Foo { out fn make() => { out let x = 1U8; out fn g() => x; this }; } 1", InterpretTuffReason.MalformedExpression, "in an exported fn of a namespace"],
+  ["namespace A { out module M { out let x = 2; } } let y = A::M; 1", InterpretTuffReason.MalformedExpression, "is a module"],
+  ["namespace A { out fn M() => 1; out module M { out let x = 2; } } A::M() + A::M.x", InterpretTuffReason.MalformedExpression, "is named as a fn of this namespace"],
+  ["namespace A { out module M { out let x = 2; } out fn M() => 1; } A::M() + A::M.x", InterpretTuffReason.MalformedExpression, "is named as a module"],
+  ["namespace A { out module M { out let x = 2; out fn get() => x; this } } let g : &() => I32 = () => { A::M.get(); 0 }; 1", InterpretTuffReason.TypeMismatch, ""],
 ])("interpretTuff(%p) fails with %p", (input, reason, cause) => {
   const result = interpretTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });

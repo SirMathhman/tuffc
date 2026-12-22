@@ -18,7 +18,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
 - **Drop:** a struct's own `fn drop(T.this) : Void`, which runs once on each value of that struct when its owner is done with it.
-- **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace. It is one token, so no declaration can take one.
+- **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace: a fn, type, struct, namespace, or module. It is one token, so no declaration can take one.
 - **Module:** a singleton. `module M { ... this }` builds one struct value, held under the name `M`.
 
 ## Invariants
@@ -40,8 +40,8 @@ Lint enforces the last three.
 - The language rules in [the tutorial](docs/TUTORIAL.md) are checked before the program runs wherever the kinds are known.
 - One compatibility relation decides every place that accepts a type.
 - The parser resolves type aliases, so no check sees an alias name.
-- A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope and exports its out fns under their paths. One helper builds a path for all of them.
-- A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding, so no semantic pass knows about modules.
+- A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. Member names clash exactly where they would at the top level. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope. One helper builds a path, and one lists the members a pass exports under it, so no pass can miss a kind of member.
+- A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding, so no semantic pass knows about modules. This holds wherever it is declared, and a path reaches an `out` module exactly as a name reaches a top-level one: the same reads, writes, calls, and diagnostics.
 - Generic struct arguments replace parameters before any check runs. A generic function body is checked once, with each type parameter opaque.
 - The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
 - Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
@@ -168,7 +168,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Semantics: core
 
-- `evaluate.ts`: tree and scope to a value, and the functions a namespace exports. Does no parsing.
+- `evaluate.ts`: tree and scope to a value. Does no parsing.
+- `export-members.ts`: the members a namespace exports under their paths, shared by checking, running, and the borrow checker.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
 - `writes.ts`: the names a tree writes or refers to, and the mode of a fn that writes them. Shared by checking, running, and the borrow checker. Imports nothing from the checker.
 - `this-scope.ts`: a bare `this` and `this.name`, checked and run.
@@ -272,9 +273,9 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 
 ### Namespaces
 
-- **Export lists:** the parser, checker, borrow checker, and evaluator each export members. A pass that forgets one fails only for paths.
+- **Qualified names:** a path is stored as one name in the same maps as plain names, so any rule keyed on the shape of a name must handle both.
 - **Outer names:** a member reads and writes the bindings around its namespace. Whether a namespace should close over them is undecided.
-- **Repeated members:** a second `fn` of one name silently replaces the first, while a second struct or namespace is rejected.
+- **Module builders:** the hidden constructor of a module is a fn in the namespace's scope, kept unreachable only because no source can spell its name.
 
 ### Modules
 
@@ -385,6 +386,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - Let a method call a sibling method, another module, and a namespace member.
 - Name a module's struct in a type outside its body, or decide that it has no type name.
+- Export a module from a module, so one singleton can offer another.
+- Borrow one field of a module while a method changes another.
 
 #### Checking
 

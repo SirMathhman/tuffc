@@ -4,6 +4,7 @@ import { echoInput } from "../../../../diagnostics/diagnostic.ts";
 import { TokenKind } from "../../tokenize.ts";
 import { StatementKind, TypeKind, type NamespaceStatement, type Statement, type TypeExpr } from "../../ast.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
+import { moduleName } from "../../parse-base.ts";
 import { parseFn, parseOutFn } from "./parse-fn.ts";
 import { opensStruct, parseStructDeclaration } from "./parse-struct.ts";
 import { parseAlias } from "./parse-alias.ts";
@@ -197,6 +198,15 @@ function parseAliasMember(members: Members, pos: number, out: boolean): Step<Mem
  * path, as its value. Its name is a type of the namespace too, so its body and the declarations after it can name it.
  */
 function parseModuleMember(members: Members, pos: number, out: boolean): Step<Members> {
+  const named = members.inside.tokens[pos + 1];
+  if (named?.kind === TokenKind.Identifier) {
+    const text = named.text;
+    const fnNamed = members.statements.some((stmt) => stmt.kind === StatementKind.Fn && stmt.name === text);
+    if (fnNamed || members.functions.includes(text)) {
+      return err(moduleName(members.inside, `the module "${echoInput(text)}" at index ${named.index} is named as a fn of this namespace, so it cannot be declared`));
+    }
+  }
+
   const declared = parseModuleDeclaration(members.inside, pos);
   if (!declared.ok) return declared;
 

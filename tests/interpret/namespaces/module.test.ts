@@ -27,6 +27,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["module M { fn x(v : I32) : I32 => v; } 1", InterpretTuffReason.MalformedExpression, "must be out fn"],
   ["module M { out let x = 2; } module M {} 1", InterpretTuffReason.MalformedExpression, "is already declared"],
   ["module M this", InterpretTuffReason.MalformedExpression, "where \"{\" is required"],
+  ["module M { out let mut n = 0; out fn bump() : Void => { n += 1; }; this } let g : &() => I32 = () => { M.bump(); 0 }; 1", InterpretTuffReason.TypeMismatch, ""],
 ])("interpretTuff(%p) fails with %p", (input, reason, cause) => {
   const result = interpretTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });

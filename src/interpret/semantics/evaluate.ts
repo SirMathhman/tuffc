@@ -39,7 +39,7 @@ import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
 import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
 import { movedReads } from "./drop/move-reads.ts";
-import { exportFunctions } from "./export-members.ts";
+import { exportMembers } from "./export-members.ts";
 
 import { fnValueOf, lambdaValue } from "./fn-values/fn-value.ts";
 import { operatorExpansion } from "./struct-equality.ts";
@@ -240,7 +240,7 @@ function runStatement(
     const inner = runStatements(source, stmt.statements, childScope(scope));
     if (!inner.ok) return inner;
 
-    return ok(exportFunctions(stmt, scope, inner.value));
+    return ok(exportMembers(stmt, scope, inner.value));
   }
   if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope, evaluate);
@@ -483,4 +483,3 @@ export function evaluate(
 
   return applyBinary(source, expr.op, operands.value[0], operands.value[1]);
 }
-

@@ -191,6 +191,9 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "out fn"`, "an out fn is declared by a plain name, and the token after fn is not one.");
   }
+  if (ctx.modules.has(name.text)) {
+    return err(moduleName(ctx, `the out fn "${echoInput(name.text)}" at index ${name.index} is named as a module, so it cannot be declared`));
+  }
 
   const open = ctx.tokens[pos + 2];
   if (open?.kind !== TokenKind.OpenParen) {

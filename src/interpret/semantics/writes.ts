@@ -26,6 +26,9 @@ export function collectWrites(node: unknown, written: Set<string>, callees: Set<
     if (node.kind === StatementKind.Assign || node.kind === StatementKind.AssignElement) written.add(node.name);
     if (node.kind === ExprKind.Call) callees.add(node.name);
   }
+  // A method call may change the receiver it is called on, so the receiver counts as written: it is taken as &mut, and the
+  // call is not known to be read-only until the method is checked.
+  if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") written.add(node.receiver);
   // A struct value is dropped by its drop, so building one calls that drop, which may write names.
   if ("kind" in node && node.kind === ExprKind.Struct && "type" in node && typeof node.type === "object" && node.type !== null && "name" in node.type) {
     callees.add(structDropKey(String(node.type.name)));

@@ -1,6 +1,7 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
 import type { NamespaceStatement } from "../../syntax/ast.ts";
-import { FnMode, memberPath } from "../../syntax/ast-kinds.ts";
+import { FnMode } from "../../syntax/ast-kinds.ts";
+import { exportedMembers } from "../export-members.ts";
 import { mutOutKey, outKey } from "../functions.ts";
 import { SCOPE_MARK } from "../calls/signature.ts";
 import { signatureKey, type FnSignature, type NameKind, type NameKinds } from "../calls/signature.ts";
@@ -92,13 +93,10 @@ export function movesOnRead(kind: Kind | undefined): boolean {
  */
 export function exportEntries(stmt: NamespaceStatement, outer: Flow, inner: Flow): Flow {
   const scope = new Map(outer.scope);
-  for (const name of stmt.functions) {
-    const entry = inner.scope.get(signatureKey(name));
-    if (entry !== undefined) scope.set(signatureKey(memberPath(stmt.name, name)), entry);
-  }
-  for (const name of stmt.modules) {
-    const entry = inner.scope.get(name);
-    if (entry !== undefined) scope.set(memberPath(stmt.name, name), entry);
+  for (const member of exportedMembers(stmt)) {
+    const key = member.isFn ? signatureKey(member.name) : member.name;
+    const entry = inner.scope.get(key);
+    if (entry !== undefined) scope.set(member.isFn ? signatureKey(member.path) : member.path, entry);
   }
 
   return { ...inner, scope };
