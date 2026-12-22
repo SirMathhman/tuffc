@@ -8,61 +8,21 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, type Expr, type Statement } from "./ast.ts";
+import {
+  describe,
+  fail,
+  malformed,
+  parsed,
+  type Context,
+  type Parsed,
+  type Step,
+} from "./parse-base.ts";
+import { parseType } from "./parse-type.ts";
+
+export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 
 /** Words that cannot be used as names. */
-export const RESERVED = new Set(["let", "mut", "true", "false", "if", "else", "while"]);
-
-/**
- * The tokens and source that every grammar rule reads from. parseBlock parses
- * a braced block at a position. It is passed in because expressions and blocks
- * are mutually recursive, so the two parsers live in different files.
- */
-// eslint-disable-next-line functional/type-declaration-immutability -- the parser context holds a function, which the rule cannot classify
-export interface Context {
-  readonly source: string;
-  readonly tokens: readonly Token[];
-  readonly parseBlock: (ctx: Context, pos: number) => Step<Expr>;
-}
-
-/** A parsed node and the position of the first token after it. */
-export interface Parsed<T> {
-  readonly node: T;
-  readonly next: number;
-}
-
-export type Step<T> = Result<Parsed<T>, InterpretTuffError>;
-
-const DEFAULT_FIX = `write numbers, true, false, or names separated by + - * / && || == != < > <= >=, with a value on each side of every one of these operators and after every !, and balance any parentheses or braces.`;
-
-/** Builds a malformed-expression error. The fix defaults to the general rule. */
-export function malformed(
-  source: string,
-  cause: string,
-  fix: string = DEFAULT_FIX,
-): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.MalformedExpression,
-    FILES.parse,
-    echoInput(source),
-    cause,
-    fix,
-  );
-}
-
-/** Describes the token at a position for a message. */
-export function describe(source: string, token: Token | undefined): string {
-  if (token === undefined) return `input ends at index ${source.length}`;
-
-  return `found ${JSON.stringify(source.charAt(token.index))} at index ${token.index}`;
-}
-
-export function parsed<T>(node: T, next: number): Step<T> {
-  return ok({ node, next });
-}
-
-export function fail<T>(ctx: Context, cause: string): Step<T> {
-  return err(malformed(ctx.source, cause));
-}
+export const RESERVED = new Set(["let", "mut", "true", "false", "if", "else", "while", "is"]);
 
 /** Counts the consecutive * tokens that start at pos. */
 export function countStars(ctx: Context, pos: number): number {
@@ -360,12 +320,44 @@ function parseOrdering(ctx: Context, pos: number): Step<Expr> {
   return continueOrdering(ctx, first.value);
 }
 
-/** Continues == and != after an operand that has already been parsed. */
+/** Continues == != and "is" after an operand that has already been parsed. */
 function continueEquality(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   const left = continueOrdering(ctx, first);
   if (!left.ok) return left;
 
-  return continueLevel(ctx, left.value, EQUALITY_OPERATORS, parseOrdering);
+  return continueEqualityFrom(ctx, left.value);
+}
+
+function isIsWord(token: Token | undefined): boolean {
+  return token?.kind === TokenKind.Identifier && token.text === "is";
+}
+
+/**
+ * Applies one == != or "is" to the left operand, then the next one. "is" takes a type on
+ * its right; == and != take an ordering. Operators associate to the left.
+ */
+function continueEqualityFrom(ctx: Context, left: Parsed<Expr>): Step<Expr> {
+  const token = ctx.tokens[left.next];
+  if (isIsWord(token)) {
+    const type = parseType(ctx, left.next + 1);
+    if (!type.ok) return type;
+
+    return continueEqualityFrom(ctx, {
+      node: { kind: ExprKind.Is, operand: left.node, type: type.value.node },
+      next: type.value.next,
+    });
+  }
+  if (token?.kind === TokenKind.Operator && EQUALITY_OPERATORS.includes(token.op)) {
+    const right = parseOrdering(ctx, left.next + 1);
+    if (!right.ok) return right;
+
+    return continueEqualityFrom(ctx, {
+      node: { kind: ExprKind.Binary, op: token.op, left: left.node, right: right.value.node },
+      next: right.value.next,
+    });
+  }
+
+  return parsed(left.node, left.next);
 }
 
 /** Parses == and != over orderings. */

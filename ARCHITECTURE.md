@@ -60,10 +60,11 @@
 
 ### Invariants: operators
 
-- Precedence, loosest first: `||`, `&&`, equality (`==` `!=`), ordering (`<` `>` `<=` `>=`), `+` `-`, `*` `/`, then prefix `!`. Binary operators associate to the left, so `1 < 2 == true` is valid and `1 < 2 == 2 < 3` compares two booleans.
+- Precedence, loosest first: `||`, `&&`, equality (`==` `!=` `is`), ordering (`<` `>` `<=` `>=`), `+` `-`, `*` `/`, then prefix `!`. Binary operators associate to the left, so `1 < 2 == true` is valid and `1 < 2 == 2 < 3` compares two booleans.
 - `+ - * /` take two operands of the same numeric type and give that type. `< > <= >=` take two operands of the same numeric type and give a boolean. A result outside a sized type's range is an `overflow` diagnostic when the program runs.
 - A number literal may take a size suffix: `100U8`, `1U16`, `1U32`, `1I8`, `1I16`, or `1I32`. A literal outside its range is an `overflow` diagnostic. A plain number does not mix with a sized integer, so `1U8 + 1` is a type error.
 - `==` and `!=` take two values of the same type and give a boolean.
+- `x is T` gives 1 when x has the type T and 0 otherwise, at the equality level. T is a sized type (`U8`, `U16`, `U32`, `I8`, `I16`, `I32`) or an array type `[T; N]`, where N is a plain number. A suffixed value matches only its own sized type, and a plain number matches a sized type whose range holds it. An array matches when its length is N and each element matches T. Any other value gives 0, with no error. `is` is a reserved word.
 - `&&`, `||`, and `!` take booleans only. There is no implicit conversion between numbers and booleans.
 - `&&` and `||` short-circuit: when the left side decides the result, the right side is not run.
 - Arrays take no operator. Any operator with an array operand is a type mismatch, and the fix is to index the array first.
@@ -92,6 +93,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `parse-if.ts`: the if form, as a statement or an expression. Parses each branch once. It takes the block parser as a parameter, so it does not import parse-block.
 - `parse-while.ts`: the while form. Takes the block parser as a parameter, like parse-if.ts.
 - `parse-block.ts`: statements and braces.
+- `parse-type.ts`: the type after `is`, a sized type or `[T; N]`. `parse-base.ts` holds the parser context and error helpers that `parse-expr.ts` and `parse-type.ts` share. `ast-type.ts` holds the type shapes.
 - Array literals and `[index]` suffixes are parsed in `parse-expr.ts`, where the suffix applies to any operand.
 
 ### Semantic modules
@@ -104,6 +106,8 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It checks the reference chain before writing.
 - `moves.ts`: the static move check, run after `check.ts`. It tracks each binding by id, with the paths moved out of it: the whole array, or an element path such as `0` or `0.1`. Branches join their moved paths, and each loop body is walked twice.
 - `borrow-conflicts.ts`: the last-use check, run after the walk. It compares each owner access with the later uses of the references that borrow it.
+- `type-test.ts`: whether a value matches a type after `is`.
+- `kind-lengths.ts`: the kind helpers for array lengths and the length mismatch error, shared by `check.ts`.
 - `operate.ts`: value and type models, and the meaning of each operator on evaluated values. A type is a scalar kind or an array of a type. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
 
 ### Folders and tests

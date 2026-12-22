@@ -8,6 +8,14 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import {
+  assignFix,
+  joinKinds,
+  lengthMismatch,
+  sameLengths,
+  typeMismatch,
+  withoutLengths,
+} from "./kind-lengths.ts";
+import {
   ExprKind,
   StatementKind,
   type AssignElementStatement,
@@ -40,16 +48,6 @@ const ARITHMETIC: ReadonlySet<Operator> = new Set([
   Operator.Times,
   Operator.Divide,
 ]);
-
-function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.TypeMismatch,
-    FILES.check,
-    echoInput(source),
-    cause,
-    fix,
-  );
-}
 
 /** Walks statements in order. Each let adds its name for the statements after it. */
 function checkStatements(
@@ -275,6 +273,12 @@ function inferKind(
 
   if (expr.kind === ExprKind.Array) return inferArray(source, expr.elements, kinds);
   if (expr.kind === ExprKind.Index) return inferIndex(source, expr, kinds);
+  if (expr.kind === ExprKind.Is) {
+    const operand = inferKind(source, expr.operand, kinds);
+    if (!operand.ok) return operand;
+
+    return ok(ValueKind.Boolean);
+  }
 
   return checkIf(source, expr, kinds);
 }
@@ -344,60 +348,6 @@ function inferIndex(
   }
 
   return ok(indexed.element);
-}
-
-/** Whether two kinds have the same lengths at every position where both are arrays. */
-function sameLengths(a: Kind, b: Kind): boolean {
-  if (isScalarKind(a) || isScalarKind(b)) return isScalarKind(a) && isScalarKind(b);
-
-  return a.length === b.length && sameLengths(a.element, b.element);
-}
-
-/** The same kind with no lengths, for a value whose lengths differ between its positions or branches. */
-function withoutLengths(kind: Kind): Kind {
-  return isScalarKind(kind) ? kind : { element: withoutLengths(kind.element) };
-}
-
-/** The fix for assigning a value of another type to a name. A plain number given to a sized name needs its suffix. */
-function assignFix(name: string, target: Kind, value: Kind): string {
-  if (!isScalarKind(target) || !isSizedKind(target) || value !== ValueKind.Number) {
-    return `assign a value of type ${kindName(target)}, or declare a new name with let.`;
-  }
-
-  return `write the number with its suffix, such as ${name} = 2${target.toUpperCase()}.`;
-}
-
-/** The kind of a value that is one of two branches. Its lengths are kept only when both branches have the same lengths. */
-function joinKinds(thenKind: Kind | undefined, elseKind: Kind | undefined): Kind | undefined {
-  const kind = thenKind ?? elseKind;
-  if (kind === undefined) return undefined;
-  if (thenKind !== undefined && elseKind !== undefined && sameLengths(thenKind, elseKind)) return kind;
-
-  return withoutLengths(kind);
-}
-
-/**
- * The error for assigning an array whose length differs from the target's. Every position
- * where both kinds have a known length is compared, so a nested array keeps its length too.
- */
-function lengthMismatch(
-  source: string,
-  label: string,
-  target: Kind | undefined,
-  value: Kind | undefined,
-): InterpretTuffError | undefined {
-  if (target === undefined || value === undefined) return undefined;
-  if (isScalarKind(target) || isScalarKind(value)) return undefined;
-
-  if (target.length !== undefined && value.length !== undefined && target.length !== value.length) {
-    return typeMismatch(
-      source,
-      `${label} has ${target.length} elements, but the new value has ${value.length}`,
-      `assign an array of ${target.length} elements, or declare a new name with let.`,
-    );
-  }
-
-  return lengthMismatch(source, `an element of ${label}`, target.element, value.element);
 }
 
 /** Checks the condition of an if. It must be a boolean when its kind is known before running. */

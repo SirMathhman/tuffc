@@ -1,0 +1,47 @@
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { NUMBER_SUFFIXES, TokenKind, type Token } from "./tokenize.ts";
+import { TypeKind, type TypeExpr } from "./ast.ts";
+import { describe, fail, malformed, parsed, type Context, type Step } from "./parse-base.ts";
+
+/**
+ * Parses a type after "is": a sized integer such as U8, or [T; N] for an array of N
+ * elements of type T, where N is a plain number.
+ */
+export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
+  const token = ctx.tokens[pos];
+  if (token?.kind === TokenKind.Identifier && NUMBER_SUFFIXES.includes(token.text)) {
+    return parsed({ kind: TypeKind.Sized, suffix: token.text }, pos + 1);
+  }
+  if (token?.kind !== TokenKind.OpenBracket) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, token)}, where a type is required after "is"`,
+        `write a sized type such as U8, or an array type such as [U8; 2], after "is".`,
+      ),
+    );
+  }
+
+  const element = parseType(ctx, pos + 1);
+  if (!element.ok) return element;
+
+  const semicolon = ctx.tokens[element.value.next];
+  if (semicolon?.kind !== TokenKind.Semicolon) {
+    return fail(ctx, `${describe(ctx.source, semicolon)}, where ";" is required after the element type of an array type`);
+  }
+
+  const length = ctx.tokens[element.value.next + 1];
+  if (length?.kind !== TokenKind.Number || !/^[0-9]+$/.test(length.text)) {
+    return fail(ctx, `${describe(ctx.source, length)}, where the length of an array type must be a plain number`);
+  }
+
+  const close = ctx.tokens[element.value.next + 2];
+  if (close?.kind !== TokenKind.CloseBracket) {
+    return fail(ctx, `${describe(ctx.source, close)}, where "]" is required to close an array type`);
+  }
+
+  return parsed(
+    { kind: TypeKind.Array, element: element.value.node, length: BigInt(length.text) },
+    element.value.next + 3,
+  );
+}

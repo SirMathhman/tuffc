@@ -35,6 +35,12 @@ const RANGES: ReadonlyMap<ValueKind, readonly [bigint, bigint]> = new Map<ValueK
   [ValueKind.I32, [-2147483648n, 2147483647n]],
 ]);
 
+/** Whether a value is inside the range of a sized type. */
+export function inRange(kind: ValueKind, value: bigint): boolean {
+  const range = RANGES.get(kind);
+  return range === undefined || (value >= range[0] && value <= range[1]);
+}
+
 /** Whether a kind is a sized integer type, such as U8. */
 export function isSizedKind(kind: ValueKind): boolean {
   return RANGES.has(kind);

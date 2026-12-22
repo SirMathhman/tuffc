@@ -21,6 +21,7 @@ export enum ExprKind {
   Identifier = "identifier",
   Binary = "binary",
   Not = "not",
+  Is = "is",
   Block = "block",
   If = "if",
   Array = "array",
@@ -125,6 +126,16 @@ export interface DerefExpr {
   readonly levels: number;
 }
 
+import type { TypeExpr } from "./ast-type.ts";
+export { TypeKind, type SizedType, type ArrayType, type TypeExpr } from "./ast-type.ts";
+
+/** operand is type: true when the operand has the type. Its type is boolean. */
+export interface IsExpr {
+  readonly kind: ExprKind.Is;
+  readonly operand: Expr;
+  readonly type: TypeExpr;
+}
+
 export interface LiteralExpr {
   readonly kind: ExprKind.Literal;
   readonly value: bigint;
@@ -188,6 +199,7 @@ export interface IndexExpr {
 // eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
 export type Expr =
   | LiteralExpr
+  | IsExpr
   | BooleanExpr
   | IdentifierExpr
   | DerefExpr

@@ -199,6 +199,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Deref) return walkName(source, expr.name, flow, false);
   if (expr.kind === ExprKind.Index) return walkIndex(source, expr, flow, moving);
   if (expr.kind === ExprKind.Not) return walkExpr(source, expr.operand, flow, false);
+  if (expr.kind === ExprKind.Is) return walkExpr(source, expr.operand, flow, false);
   if (expr.kind === ExprKind.Binary) {
     const left = walkExpr(source, expr.left, flow, false);
     if (!left.ok) return left;

@@ -21,6 +21,7 @@ import {
   fitKind,
   literalKind,
 } from "./operate.ts";
+import { matchesType } from "./type-test.ts";
 import {
   isScalarCell,
   MAX_PROGRAM_STEPS,
@@ -382,6 +383,12 @@ export function evaluate(
 
   if (expr.kind === ExprKind.Array) return evaluateArray(source, expr.elements, scope, evaluate);
   if (expr.kind === ExprKind.Index) return evaluateIndex(source, expr, scope, evaluate);
+  if (expr.kind === ExprKind.Is) {
+    const operand = evaluate(source, expr.operand, scope);
+    if (!operand.ok) return operand;
+
+    return ok(booleanValue(matchesType(operand.value, expr.type)));
+  }
 
   if (expr.kind === ExprKind.Not) {
     const operand = evaluate(source, expr.operand, scope);
