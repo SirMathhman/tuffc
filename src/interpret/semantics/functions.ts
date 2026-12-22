@@ -108,20 +108,24 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds, inferred?: Kind
  * Finds the names a tree writes and the functions it calls, at any depth. It visits every
  * property, so no statement or expression kind can be left out.
  */
-function collectWrites(node: unknown, written: Set<string>, callees: Set<string>): void {
+// A struct type can reach itself through its methods, so each object is visited once, which keeps the walk finite.
+function collectWrites(node: unknown, written: Set<string>, callees: Set<string>, seen: Set<object> = new Set()): void {
+  if (typeof node !== "object" || node === null || seen.has(node)) return;
+
+  seen.add(node);
+
   if (Array.isArray(node)) {
-    for (const child of node) collectWrites(child, written, callees);
+    for (const child of node) collectWrites(child, written, callees, seen);
 
     return;
   }
-  if (typeof node !== "object" || node === null) return;
 
   if ("kind" in node && "name" in node && typeof node.name === "string") {
     if (node.kind === StatementKind.Assign || node.kind === StatementKind.AssignElement) written.add(node.name);
     if (node.kind === ExprKind.Call) callees.add(node.name);
   }
 
-  for (const child of Object.values(node)) collectWrites(child, written, callees);
+  for (const child of Object.values(node)) collectWrites(child, written, callees, seen);
 }
 
 export function isSignature(entry: NameKind): entry is FnSignature {
@@ -130,6 +134,12 @@ export function isSignature(entry: NameKind): entry is FnSignature {
 
 /** Set in the names of a function body. It starts with a space, so no name or signature key equals it. */
 export const BODY_KEY = " body";
+
+/** Set in the names of a body that has out fns with a receiver: the kind of the struct the fn returns, found by a first check. It starts with a space. */
+export const ENCLOSING_KEY = " enclosing";
+
+/** Set in the names of the first check of a body, which finds the struct. Out fns are skipped then, since they need it. */
+export const FIRST_PASS_KEY = " first pass";
 
 /**
  * The kind of a name. In a function body every name must be declared, since the body may
@@ -336,7 +346,12 @@ export function checkFn(
 
   inside.set(BODY_KEY, undefined);
 
-  const body = inferKind(source, stmt.body, inside);
+  // A fn without a return type is checked twice: the first check finds the struct it returns, so the second can give its out
+  // fns' receivers the fields of every out let, including those declared after them.
+  const first = stmt.thisResult === true ? inferKind(source, stmt.body, bindName(inside, FIRST_PASS_KEY, undefined)) : undefined;
+  if (first !== undefined && !first.ok) return first;
+
+  const body = inferKind(source, stmt.body, first === undefined ? inside : bindName(inside, ENCLOSING_KEY, first.value));
   if (!body.ok) return body;
 
   if (stmt.thisResult === true) {

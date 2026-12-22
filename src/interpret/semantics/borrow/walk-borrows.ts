@@ -9,7 +9,7 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../check.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { plainCallOnHeld, signatureKey, signatureOf } from "../functions.ts";
+import { plainCallOnHeld, signatureKey, signatureOf, variableKind } from "../functions.ts";
 import {
   type Entry,
   type Flow,
@@ -199,7 +199,7 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   if (plain !== undefined) return walkCall(source, plain, flow, walk);
 
   // NAME.f(...) to an out fn reads NAME. A method body reads only the fields of the struct, so it has no summary to replay.
-  const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, flow, false);
+  const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, flow, receiverMoves(expr, flow));
   if (!receiver.ok) return receiver;
 
   const parts = walkParts(source, expr.args, receiver.value, walk);
@@ -292,12 +292,24 @@ function afterBody(before: Flow, body: Flow): ReadonlyMap<number, Holder> {
  * Walks the body of an out fn. The body runs on its own copies of the out lets and params, which are declared here
  * with no loans, so its moves and borrows do not reach the names of the fn that declares it.
  */
+/**
+ * Whether a method call NAME.f(...) moves NAME: when the method takes its receiver by value. A reference receiver only reads NAME.
+ */
+function receiverMoves(expr: CallExpr, flow: Flow): boolean {
+  const held = expr.receiver === undefined ? undefined : variableKind(kindsOf(flow), expr.receiver);
+  if (held === undefined || !isStructKind(held)) return false;
+
+  const method = held.struct.methods?.find((candidate) => candidate.name === expr.name);
+  return method?.receiver?.type.kind === TypeKind.Struct;
+}
+
 export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
   let inside = flow;
   for (const [name, entry] of flow.scope) {
     if (entry.out === true) inside = declare(inside, name, entry.kind, NO_LOANS);
   }
+  if (stmt.receiver !== undefined) inside = declare(inside, stmt.receiver.name, kindOfType(stmt.receiver.type), NO_LOANS);
   for (const param of stmt.params) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
 
   const body = walk(source, stmt.body, { ...inside, fnStart: mark }, true);

@@ -4,6 +4,7 @@ import { TypeKind, type CallExpr } from "../syntax/ast.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "./scope.ts";
 import { arityMismatch, unknownFunction } from "./call-errors.ts";
+import { receiverArg } from "./receiver-call.ts";
 import { isStructKind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
@@ -39,6 +40,16 @@ export function evaluateMethodCall(
   for (const [index, field] of held.kind.struct.fields.entries()) {
     const element = held.elements[index];
     if (element !== undefined) bindings.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
+  }
+  // The receiver is bound as the call passes it: a reference to the caller's name, or the struct value itself.
+  if (method.receiver !== undefined) {
+    const value = evaluateExpr(source, receiverArg(receiver, method.receiver.type), scope);
+    if (!value.ok) return value;
+
+    const given = annotate(source, method.receiver.type, value.value);
+    if (!given.ok) return given;
+
+    bindings.set(method.receiver.name, { mutable: false, cell: toCell(given.value, kindOfType(method.receiver.type)) });
   }
   for (const [index, param] of method.params.entries()) {
     const argument = expr.args[index];

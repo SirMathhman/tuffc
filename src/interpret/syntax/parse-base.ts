@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type Token } from "./tokenize.ts";
-import { TypeKind, type Expr, type TypeExpr } from "./ast.ts";
+import { TypeKind, type Expr, type StructType, type TypeExpr } from "./ast.ts";
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
@@ -25,6 +25,8 @@ export interface Context {
   readonly types: ReadonlyMap<string, TypeExpr>;
   /** The type parameters of each generic alias in scope, by its name. An alias not listed here takes none. */
   readonly aliasParams: ReadonlyMap<string, readonly string[]>;
+  /** The struct of the enclosing fn without a return type, while its body is read: its name is a type inside the body. */
+  readonly enclosing?: StructType;
 }
 
 /** A parsed node and the position of the first token after it. */

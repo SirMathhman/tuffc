@@ -5,7 +5,7 @@ import { isStructKind } from "./types/kinds.ts";
 /** The helpers that turn a method call NAME.f(...) into the plain call f(...) with the receiver as its first argument. */
 
 /** The first argument of the plain call: a reference when the receiver is &NAME or &mut NAME, else the struct value itself. */
-function receiverArg(name: string, type: TypeExpr): Expr {
+export function receiverArg(name: string, type: TypeExpr): Expr {
   if (type.kind === TypeKind.Ref) return { kind: ExprKind.Ref, name, indexes: [], writable: type.writable };
 
   return { kind: ExprKind.Identifier, name, alias: false };

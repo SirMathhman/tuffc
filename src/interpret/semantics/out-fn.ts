@@ -2,8 +2,9 @@
 // that fn and its own params as the only names it sees, since those are the fields and params a method call gives it.
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TypeKind, type MethodDecl, type OutFnStatement } from "../syntax/ast.ts";
-import { BODY_KEY, bindName, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
+import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement } from "../syntax/ast.ts";
+import type { Kind } from "./types/kinds.ts";
+import { BODY_KEY, bindName, ENCLOSING_KEY, FIRST_PASS_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
 import { outFields, outProblem, typeOfKind } from "./this-scope.ts";
 import { kindOfType } from "./types/type-test.ts";
 
@@ -17,6 +18,9 @@ export function checkOutFn(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<NameKinds, InterpretTuffError> {
+  // The first check only finds the struct, which the out fns do not change, so their bodies wait for the second check.
+  if (kinds.has(FIRST_PASS_KEY)) return ok(kinds);
+
   const problem = outProblem(source, stmt.name, kinds, true);
   if (problem !== undefined) return err(problem);
 
@@ -25,6 +29,7 @@ export function checkOutFn(
   inside = bindName(inside, SCOPE_MARK, undefined);
   for (const [name, kind] of outFields(kinds)) inside = bindName(inside, name, kind);
   for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
+  if (stmt.receiver !== undefined) inside = bindName(inside, stmt.receiver.name, receiverKind(stmt.receiver, kinds));
 
   const body = inferKind(source, stmt.body, inside);
   if (!body.ok) return body;
@@ -56,8 +61,20 @@ export function checkOutFn(
     );
   }
 
-  const method: MethodDecl = { name: stmt.name, params: stmt.params, returnType: result, body: stmt.body };
+  const method: MethodDecl = { name: stmt.name, receiver: stmt.receiver, params: stmt.params, returnType: result, body: stmt.body };
   const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), result, assigns: new Set<string>(), method };
 
   return ok(new Map(kinds).set(outFnKey(stmt.name), signature));
+}
+
+/**
+ * The kind of an out fn's receiver: the struct of the enclosing fn, as a reference when the receiver is one. The struct's
+ * kind is known only from the first check of the enclosing body, so the kind is unknown before that check.
+ */
+function receiverKind(receiver: FnParam, kinds: NameKinds): Kind | undefined {
+  const held = kinds.get(ENCLOSING_KEY);
+  const struct = held === undefined || isSignature(held) ? undefined : held;
+  if (receiver.type.kind !== TypeKind.Ref) return struct;
+
+  return struct === undefined ? undefined : { referent: struct, writable: receiver.type.writable };
 }

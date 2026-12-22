@@ -178,6 +178,8 @@ export interface FnStatement {
 export interface OutFnStatement {
   readonly kind: StatementKind.OutFn;
   readonly name: string;
+  /** The receiver, &NAME.this, &mut NAME.this, or NAME.this, when the out fn takes one. Its params are the rest. */
+  readonly receiver?: FnParam;
   readonly params: readonly FnParam[];
   readonly body: Expr;
 }
@@ -296,6 +298,7 @@ export interface StructType {
 /** An out fn of a struct. Its body reads the struct's fields and its own params, and nothing else. */
 export interface MethodDecl {
   readonly name: string;
+  readonly receiver?: FnParam;
   readonly params: readonly FnParam[];
   readonly returnType: TypeExpr;
   readonly body: Expr;
