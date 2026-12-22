@@ -18,6 +18,8 @@ import {
   shortCircuits,
   ValueKind,
   type Value,
+  fitKind,
+  literalKind,
 } from "./operate.ts";
 import {
   isScalarCell,
@@ -327,10 +329,11 @@ export function evaluate(
   scope: Scope,
 ): Result<Value, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal) {
-    const number = checked(expr.value, source);
+    const kind = literalKind(expr.suffix);
+    const number = fitKind(kind, expr.value, source);
     if (!number.ok) return number;
 
-    return ok({ kind: ValueKind.Number, value: number.value });
+    return ok({ kind, value: number.value });
   }
   if (expr.kind === ExprKind.Boolean) {
     return ok(booleanValue(expr.value));

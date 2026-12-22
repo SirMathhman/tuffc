@@ -128,6 +128,8 @@ export interface DerefExpr {
 export interface LiteralExpr {
   readonly kind: ExprKind.Literal;
   readonly value: bigint;
+  /** The suffix, such as U8 for 100U8, or "" for a plain number. */
+  readonly suffix: string;
 }
 
 /** true or false. */

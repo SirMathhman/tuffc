@@ -5,7 +5,7 @@
 ### Values and bindings
 
 - **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, and `false` are reserved and cannot be names.
-- **Value:** a typed number, boolean, or array. Boolean values retain their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
+- **Value:** a typed number, boolean, or array. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values retain their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
 - **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Nested arrays must agree on their element type, though the elements of one array may differ in length. Each array keeps its length: a name, or any position that holds an array, cannot take an array of another length, so assigning one there is an error. `a[i]` reads element `i` from 0 up to one less than the length, and `a[i][j]` chains. The index is any expression that gives a number, and each array has its own storage for its elements. A reference to an array is read and written as `r[i]`; `*r` cannot read or write a whole array.
 - **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
 - **Binding:** either a value binding or a reference binding. A value binding holds a name, its own typed value cell, and whether it is `mut`. A reference binding holds a name, whether it is `mut`, whether it is shared or `&mut`, the value cell at the end of its chain, and `target`, the binding it was borrowed from. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name without changing its value kind.
@@ -61,7 +61,8 @@
 ### Invariants: operators
 
 - Precedence, loosest first: `||`, `&&`, equality (`==` `!=`), ordering (`<` `>` `<=` `>=`), `+` `-`, `*` `/`, then prefix `!`. Binary operators associate to the left, so `1 < 2 == true` is valid and `1 < 2 == 2 < 3` compares two booleans.
-- `+ - * /` take two numbers and give a number. `< > <= >=` take two numbers and give a boolean.
+- `+ - * /` take two operands of the same numeric type and give that type. `< > <= >=` take two operands of the same numeric type and give a boolean. A result outside a sized type's range is an `overflow` diagnostic when the program runs.
+- A number literal may take a size suffix: `100U8`, `1U16`, `1U32`, `1I8`, `1I16`, or `1I32`. A literal outside its range is an `overflow` diagnostic. A plain number does not mix with a sized integer, so `1U8 + 1` is a type error.
 - `==` and `!=` take two values of the same type and give a boolean.
 - `&&`, `||`, and `!` take booleans only. There is no implicit conversion between numbers and booleans.
 - `&&` and `||` short-circuit: when the left side decides the result, the right side is not run.
@@ -132,7 +133,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - **Array copies:** reading an array name copies the whole array, and nested arrays copy recursively. Reading an element copies only that element. A move is checked before running, but at run time it still copies the array, so the copy cost remains.
 - **Error precedence:** the move walk reports a use of a moved array before the borrow check runs. So `let a = [1]; let r = &a; let b = a; r[0]` reports use-after-move on `r`, and a program with both a move and a conflicting write may report only one of them. Both are errors; the reason named can differ from the rule that applies first.
 - **Moves through references:** the element kind of a reference is unknown before running, so `let x = r[0];` through a reference copies the element and is never a static move. The move check cannot see that an array element is being moved out of a borrowed array.
-- **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
+- **Integer arithmetic limits:** plain Number results are exact only within the safe integer range, and division truncates toward zero. Sized integers are checked against their own range instead, so an overflow is an error, not a wrap. Callers must be told both facts through the diagnostic or the documentation.
 
 ## Future Work
 

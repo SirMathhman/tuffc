@@ -90,6 +90,21 @@ function isDigit(c: string): boolean {
   return c >= "0" && c <= "9";
 }
 
+/**
+ * The suffixes that make a number literal a sized integer, such as 100U8. The same list is
+ * mapped to types in operate.ts.
+ */
+export const NUMBER_SUFFIXES: readonly string[] = ["U8", "U16", "U32", "I8", "I16", "I32"];
+
+/** The length of a number suffix that starts at at and is not followed by a letter or digit, or 0 when there is none. */
+function suffixLength(source: string, at: number): number {
+  const suffix = NUMBER_SUFFIXES.find((candidate) => source.startsWith(candidate, at));
+  if (suffix === undefined) return 0;
+
+  const after = source.charAt(at + suffix.length);
+  return isLetter(after) || isDigit(after) ? 0 : suffix.length;
+}
+
 function isLetter(c: string): boolean {
   return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_";
 }
@@ -141,6 +156,8 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (isDigit(c)) {
       const start = i;
       while (i < source.length && isDigit(source.charAt(i))) i++;
+
+      i += suffixLength(source, i);
 
       tokens.push({
         kind: TokenKind.Number,

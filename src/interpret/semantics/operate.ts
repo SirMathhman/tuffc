@@ -10,10 +10,39 @@ import { Operator } from "../syntax/tokenize.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
-/** The type of a value. Booleans are stored as 1 for true and 0 for false. */
+/**
+ * The type of a value. Booleans are stored as 1 for true and 0 for false. The sized
+ * integer types have a fixed range, and only the same type can be combined with them.
+ */
 export enum ValueKind {
   Number = "number",
   Boolean = "boolean",
+  U8 = "u8",
+  U16 = "u16",
+  U32 = "u32",
+  I8 = "i8",
+  I16 = "i16",
+  I32 = "i32",
+}
+
+/** The smallest and largest value of each sized integer type. */
+const RANGES: ReadonlyMap<ValueKind, readonly [bigint, bigint]> = new Map<ValueKind, readonly [bigint, bigint]>([
+  [ValueKind.U8, [0n, 255n]],
+  [ValueKind.U16, [0n, 65535n]],
+  [ValueKind.U32, [0n, 4294967295n]],
+  [ValueKind.I8, [-128n, 127n]],
+  [ValueKind.I16, [-32768n, 32767n]],
+  [ValueKind.I32, [-2147483648n, 2147483647n]],
+]);
+
+/** Whether a kind is a sized integer type, such as U8. */
+export function isSizedKind(kind: ValueKind): boolean {
+  return RANGES.has(kind);
+}
+
+/** The type of a number literal with this suffix, such as U8 for 100U8. Without a suffix it is a Number. */
+export function literalKind(suffix: string): ValueKind {
+  return [...RANGES.keys()].find((kind) => kind.toUpperCase() === suffix) ?? ValueKind.Number;
 }
 
 /**
@@ -95,6 +124,28 @@ export function checked(
   return ok(value);
 }
 
+/**
+ * Keeps a value inside the range of its type: the safe integer range for a Number, and
+ * the type's own range for a sized integer. Leaving the range is an overflow.
+ */
+export function fitKind(kind: ValueKind, value: bigint, source: string): Result<bigint, InterpretTuffError> {
+  const range = RANGES.get(kind);
+  if (range === undefined) return checked(value, source);
+
+  const [low, high] = range;
+  if (value >= low && value <= high) return ok(value);
+
+  return err(
+    interpretError(
+      InterpretTuffReason.Overflow,
+      FILES.operate,
+      echoInput(source),
+      `${value} is outside the range of ${kind}, which holds ${low} to ${high}`,
+      `keep the value between ${low} and ${high}, or use a type with a wider range.`,
+    ),
+  );
+}
+
 export function booleanValue(value: boolean): Typed {
   return { kind: ValueKind.Boolean, value: value ? 1n : 0n };
 }
@@ -148,7 +199,14 @@ export function operandProblem(
       fix: `use booleans on both sides of ${op}, such as true ${op} false, or compare the numbers first, such as 1 < 2.`,
     };
   }
-  if (left === ValueKind.Number && right === ValueKind.Number) return undefined;
+  if (left !== ValueKind.Boolean && right !== ValueKind.Boolean) {
+    if (left === right) return undefined;
+
+    return {
+      cause: `${op} is used with a ${left} and a ${right}, where both sides must have the same type`,
+      fix: `give both sides the same type, such as 1U8 + 2U8, or write both numbers without a suffix.`,
+    };
+  }
   if (op === Operator.Plus || op === Operator.Minus || op === Operator.Times || op === Operator.Divide) {
     return {
       cause: `a boolean is used with the arithmetic operator ${op}, where a number is required`,
@@ -164,6 +222,7 @@ export function operandProblem(
 
 function divide(
   source: string,
+  kind: ValueKind,
   left: bigint,
   right: bigint,
 ): Result<bigint, InterpretTuffError> {
@@ -180,7 +239,7 @@ function divide(
   }
 
   // BigInt division truncates toward zero.
-  return checked(left / right, source);
+  return fitKind(kind, left / right, source);
 }
 
 /** Whether left alone decides && or ||, so the right operand must not run. */
@@ -215,13 +274,13 @@ export function applyBinary(
   const b = right.value;
   switch (op) {
     case Operator.Plus:
-      return checkedNumber(checked(a + b, source));
+      return typedOf(left.kind, fitKind(left.kind, a + b, source));
     case Operator.Minus:
-      return checkedNumber(checked(a - b, source));
+      return typedOf(left.kind, fitKind(left.kind, a - b, source));
     case Operator.Times:
-      return checkedNumber(checked(a * b, source));
+      return typedOf(left.kind, fitKind(left.kind, a * b, source));
     case Operator.Divide:
-      return checkedNumber(divide(source, a, b));
+      return typedOf(left.kind, divide(source, left.kind, a, b));
     case Operator.Equal:
       return ok(booleanValue(a === b));
     case Operator.NotEqual:
@@ -265,11 +324,11 @@ export function scalarOperands(
   );
 }
 
-/** Wraps an arithmetic result as a number value. */
-function checkedNumber(result: Result<bigint, InterpretTuffError>): Result<Typed, InterpretTuffError> {
+/** Wraps an arithmetic result as a value of the operands' type. */
+function typedOf(kind: ValueKind, result: Result<bigint, InterpretTuffError>): Result<Typed, InterpretTuffError> {
   if (!result.ok) return result;
 
-  return ok({ kind: ValueKind.Number, value: result.value });
+  return ok({ kind, value: result.value });
 }
 
 /** Applies ! to a value that has already been evaluated. */

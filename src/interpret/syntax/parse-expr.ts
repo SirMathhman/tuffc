@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { Operator, TokenKind, type Token } from "./tokenize.ts";
+import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, type Expr, type Statement } from "./ast.ts";
 
 /** Words that cannot be used as names. */
@@ -161,7 +161,9 @@ function parsePrimary(ctx: Context, pos: number): Step<Expr> {
     );
   }
 
-  return parsed({ kind: ExprKind.Literal, value: BigInt(token.text) }, pos + 1);
+  const suffix = NUMBER_SUFFIXES.find((candidate) => token.text.endsWith(candidate)) ?? "";
+  const digits = token.text.slice(0, token.text.length - suffix.length);
+  return parsed({ kind: ExprKind.Literal, value: BigInt(digits), suffix }, pos + 1);
 }
 
 /** Parses "[ element, ... ]". The opening bracket is at pos. */

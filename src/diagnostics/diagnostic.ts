@@ -4,6 +4,7 @@ export enum InterpretTuffReason {
   MalformedExpression = "malformed-expression",
   TooLong = "too-long",
   TooLarge = "too-large",
+  Overflow = "overflow",
   DivisionByZero = "division-by-zero",
   UnknownIdentifier = "unknown-identifier",
   ImmutableAssignment = "immutable-assignment",

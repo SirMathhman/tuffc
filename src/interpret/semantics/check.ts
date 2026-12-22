@@ -19,8 +19,11 @@ import {
 } from "../syntax/ast.ts";
 import {
   aKind,
+  fitKind,
   isScalarKind,
+  isSizedKind,
   kindName,
+  literalKind,
   operandProblem,
   sameKind,
   ValueKind,
@@ -226,7 +229,15 @@ function inferKind(
   expr: Expr,
   kinds: Kinds,
 ): Result<Kind | undefined, InterpretTuffError> {
-  if (expr.kind === ExprKind.Literal) return ok(ValueKind.Number);
+  if (expr.kind === ExprKind.Literal) {
+    const kind = literalKind(expr.suffix);
+    if (isSizedKind(kind)) {
+      const fit = fitKind(kind, expr.value, source);
+      if (!fit.ok) return fit;
+    }
+
+    return ok(kind);
+  }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
   if (expr.kind === ExprKind.Identifier) return ok(kinds.get(expr.name));
   if (expr.kind === ExprKind.Deref) return ok(undefined);
@@ -250,7 +261,10 @@ function inferKind(
       }
     }
 
-    return ok(ARITHMETIC.has(expr.op) ? ValueKind.Number : ValueKind.Boolean);
+    if (!ARITHMETIC.has(expr.op)) return ok(ValueKind.Boolean);
+
+    // Both operands have one type when the operation is allowed, so either one gives the result's type.
+    return ok(left.value ?? right.value);
   }
   if (expr.kind === ExprKind.Block) {
     const inner = checkStatements(source, expr.statements, new Map(kinds));
