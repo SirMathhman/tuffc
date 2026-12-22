@@ -3,9 +3,10 @@ import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
 import { RESERVED, fail, malformed, moduleName, parsed, describe, type Context, type Step } from "../parse-base.ts";
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "../tokenize.ts";
-import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr } from "../ast.ts";
+import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr, type LambdaExpr } from "../ast.ts";
 import { parseTypeArguments } from "../types/parse-type.ts";
-import { PATH_SEPARATOR } from "../ast-kinds.ts";
+import { PATH_SEPARATOR, isPlaceholder } from "../ast-kinds.ts";
+import { freePlaceholders } from "../names.ts";
 
 /** Parses a list of expressions after "(", through the ")". Passed in so the two modules do not import each other. */
 type ElementsParser = (ctx: Context, pos: number) => Step<readonly Expr[]>;
@@ -177,4 +178,37 @@ export function bareModule(ctx: Context, token: IdentifierToken, pos: number): S
   if (!ctx.modules.has(token.text) || ctx.tokens[pos + 1]?.kind === TokenKind.Dot) return undefined;
 
   return err(moduleName(ctx, `"${echoInput(token.text)}" at index ${token.index} is a module, where a member or a reference is required`));
+}
+
+/** Parses comma-separated items from pos, each read by one. */
+export function parseList(ctx: Context, pos: number, one: (ctx: Context, pos: number) => Step<Expr>): Step<readonly Expr[]> {
+  const first = one(ctx, pos);
+  if (!first.ok) return first;
+
+  if (ctx.tokens[first.value.next]?.kind !== TokenKind.Comma) return parsed([first.value.node], first.value.next);
+
+  const rest = parseList(ctx, first.value.next + 1, one);
+  if (!rest.ok) return rest;
+
+  return parsed([first.value.node, ...rest.value.node], rest.value.next);
+}
+
+/** Parses one expression. Passed in so the two modules do not import each other. */
+type ArgumentParser = (ctx: Context, pos: number) => Step<Expr>;
+
+/**
+ * Parses one argument of a call at pos. An argument that reads "_", and is more than the "_" itself, is a closure with one
+ * parameter for each, in order, so map(_ + 1) is map(x => x + 1). The innermost such argument takes them. A bare "_" inside another
+ * argument passes to that one, so map(twice(_)) is map(x => twice(x)).
+ */
+export function parseCallArgument(ctx: Context, pos: number, parseExpression: ArgumentParser): Step<Expr> {
+  const argument = parseExpression({ ...ctx, inArgument: true }, pos);
+  if (!argument.ok) return argument;
+
+  const node = argument.value.node;
+  const free = freePlaceholders(node);
+  if (free.length === 0 || (ctx.inArgument === true && node.kind === ExprKind.Identifier && isPlaceholder(node.name))) return argument;
+
+  const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: free.map((name) => ({ name })), body: node };
+  return parsed(lambda, argument.value.next);
 }

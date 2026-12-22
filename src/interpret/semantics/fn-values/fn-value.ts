@@ -6,6 +6,7 @@ import { lookup, lookupFunction, type FunctionDef, type Scope } from "../scope.t
 import type { FnKind } from "../types/kinds.ts";
 import { type FnValue } from "../types/operate.ts";
 import { kindOfType } from "../types/type-test.ts";
+import { substitute } from "../../syntax/types/instantiate.ts";
 import { modeOfWrites, writesThrough } from "../writes.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
 
@@ -36,14 +37,16 @@ export function fnValueOf(def: FunctionDef, evaluateExpr: EvaluateExpr): FnValue
  */
 export function lambdaValue(expr: LambdaExpr, scope: Scope, evaluateExpr: EvaluateExpr): FnValue {
   // The checker rejects a closure whose parameters have no type, so every parameter here has one.
-  const params = lambdaParams(expr) ?? [];
-  const def: FunctionDef = { typeParams: [], params, returnType: expr.result ?? { kind: TypeKind.Inferred }, body: expr.body, scope };
+  // A closure written in a generic fn names its type parameters, which stand for the types of the call that runs it.
+  const params = (lambdaParams(expr) ?? []).map((param) => ({ name: param.name, type: substitute(param.type, scope.typeArgs) }));
+  const result = expr.result === undefined ? undefined : substitute(expr.result, scope.typeArgs);
+  const def: FunctionDef = { typeParams: [], params, returnType: result ?? { kind: TypeKind.Inferred }, body: expr.body, scope };
   const writes = writesThrough(expr.body, (callee) => {
     const next = lookupFunction(scope, callee);
     return next === undefined ? undefined : writesOfDef(next, new Set());
   });
   const mode = modeOfWrites(writes, params.map((param) => param.name), (name) => lookup(scope, name) !== undefined);
-  const kind: FnKind = { params: params.map((param) => kindOfType(param.type)), result: expr.result === undefined ? undefined : kindOfType(expr.result), mode };
+  const kind: FnKind = { params: params.map((param) => kindOfType(param.type)), result: result === undefined ? undefined : kindOfType(result), mode };
 
   return { kind, call: (source, args) => runFn(source, def, args, scope.typeArgs, evaluateExpr) };
 }

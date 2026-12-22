@@ -54,6 +54,11 @@ export function interpretError(
   why: string,
   fix: string,
 ): InterpretTuffError {
+  // The parser reads each "_" value under a name no source can write, such as "_@5". A message writes it as it was written.
+  const written = (text: string): string => text.replace(/_@\d+/g, "_");
+  cause = written(cause);
+  why = written(why);
+  fix = written(fix);
   return {
     reason,
     file,

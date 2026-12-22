@@ -4,7 +4,7 @@ import { TypeKind, type FieldDecl, type StructType } from "../../ast.ts";
 import { typeName } from "../../types/type-name.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { parseTypeParams } from "./parse-type-params.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
+import { RESERVED, describe, isFieldName, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 
 /** The fix for a struct declaration that is not written in full. */
 const STRUCT_FIX = `write a struct as struct Name { x : I32, mut y : Bool }`;
@@ -94,7 +94,7 @@ function parseFields(ctx: Context, pos: number, before: readonly FieldDecl[]): S
   const mutable = first?.kind === TokenKind.Identifier && first.text === "mut";
   const at = mutable ? pos + 1 : pos;
   const name = ctx.tokens[at];
-  if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
+  if (name?.kind !== TokenKind.Identifier || !isFieldName(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a field name is required`, "each field starts with its name, and the token here is not a name.");
   }
   if (before.some((field) => field.name === name.text)) {

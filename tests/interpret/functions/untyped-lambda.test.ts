@@ -27,6 +27,7 @@ fn getSomeValue() : Option<I32> => Some<I32> { field : 1 };
 
 const TWO = "fn ap(f : (I32, I32) => I32) : I32 => f(2I32, 3I32); ";
 const ONE = "fn ap(f : (I32) => I32) : I32 => f(2I32); ";
+const H = "fn ap(f : (I32) => I32, x : I32) : I32 => f(x); fn id(a : I32) : I32 => a; ";
 
 test.each<[string, number]>([
   [`${OPTION} getSomeValue().map((param : I32) => param + 1).orElse(0)`, 2],
@@ -38,6 +39,13 @@ test.each<[string, number]>([
   [`${ONE} fn twice(x : I32) : I32 => x * 2I32; ap(twice(_))`, 4],
   [`${ONE} ap(x => x)`, 2],
   ["let x = 1; (x) + 1", 2],
+  [`${H}id(match (1I32) { case 1 => 2I32; case _ => 3I32; })`, 2],
+  ["struct S { _ : I32 } fn id(a : I32) : I32 => a; let s = S { _ : 1 }; id(s._)", 1],
+  [`${H}let _1 = 10I32; ap(_ + _1, 1I32)`, 11],
+  [`${H}id(ap(_ + 1I32, 2I32))`, 3],
+  [`${H}ap(x => ap(_ + 1I32, x), 2I32)`, 3],
+  ["fn ap<T>(x : T, f : (T) => T) : T => f(x); fn g<U>(u : U) : U => ap(u, v => v); g(1U8) + g(2U8)", 3],
+  ["fn ap2<A, B>(g : (B) => I32, f : (A) => B, a : A) : I32 => g(f(a)); ap2(y => y + 1I32, x => x + 1I32, 1I32)", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
@@ -49,4 +57,23 @@ test.each<[string, InterpretTuffReason]>([
   [`${OPTION} getSomeValue().map(p => p && true).orElse(0)`, InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test.each<[string, InterpretTuffReason, string]>([
+  ["let _ = 5I32; 1", InterpretTuffReason.MalformedExpression, "_"],
+  [
+    "let mut c = 0; struct W { f : I32 } fn drop(W.this) => { c = c + 1; }; fn g(w : W, n : I32) => n; let q = &c; let w = W { f : 1 }; g(w, 1I32); *q",
+    InterpretTuffReason.ReferenceMisuse,
+    "c",
+  ],
+])("interpretTuff(%p) is an error with reason %p naming %p", (input, reason, name) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(name) } });
+});
+
+test("a message writes a placeholder as \"_\"", () => {
+  expect(interpretTuff("let f = (x : I32) => x; f(_ + 1I32)")).toMatchObject({ ok: false, error: { cause: expect.not.stringContaining("_1") } });
+});
+
+test("a \"_\" outside a call argument is an error", () => {
+  expect(interpretTuff("let x = _ + 1; 1")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("outside a call argument") } });
 });

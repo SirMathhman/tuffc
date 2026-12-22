@@ -445,10 +445,17 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   return ok({ ...flow, next: body.value.next });
 }
 
-export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+/** Replays the drops that a fn's by-value parameters make due at its end. Passed in so this module does not import the drops. */
+type ParamDrops = (source: string, stmt: FnStatement, inside: Flow, ended: Flow) => Result<Flow, InterpretTuffError>;
+
+export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk, dropParams: ParamDrops): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
   const inside = withParams(stmt, flow);
-  const body = walkBody(source, stmt.body, { ...inside.flow, fnStart: mark }, walk);
+  const walked = walkBody(source, stmt.body, { ...inside.flow, fnStart: mark }, walk);
+  if (!walked.ok) return walked;
+
+  // A parameter that owns its struct value drops it as the body ends, so what that drop does is part of what a call does.
+  const body = dropParams(source, stmt, inside.flow, walked.value);
   if (!body.ok) return body;
 
   const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));

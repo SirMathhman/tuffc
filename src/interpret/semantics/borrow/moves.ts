@@ -29,7 +29,7 @@ import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { pendingDrop, replayDrops, replayOnExits, type PendingDrop } from "./drop-points.ts";
+import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drop-points.ts";
 import {
   accessProblem,
   firstPath,
@@ -260,7 +260,7 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
   if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
   // A yielded value leaves its block, as the result of a block does.
   if (stmt.kind === StatementKind.Yield || stmt.kind === StatementKind.Return) return walkYield(source, stmt, flow, walkExpr);
-  if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr);
+  if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr, replayParamDrops);
   if (stmt.kind === StatementKind.OutFn) return walkOutFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Namespace) {
     const inner = walkStatements(source, stmt.statements, flow);

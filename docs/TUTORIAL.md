@@ -89,7 +89,7 @@ total
 
 You can state a type with `let x : U8 = 5;`. A plain number takes that type if it fits. Any other value must already have it.
 
-A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `for`, `in`, `yield`, `return`, `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, `ISize`.
+A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `for`, `in`, `yield`, `return`, `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, `ISize`. `_` is reserved too, though a struct field may be named `_`.
 
 Braces open a new scope. A **block expression** ends in a value:
 
@@ -717,7 +717,7 @@ If a struct has no method called `f`, then `p.f()` calls the ordinary function `
 
 A fn can be stored in a let and called through its name. A function type writes its parameter types and result. `&(A, B) => R` is a function that only reads what it sees, `&mut (A, B) => R` may write names outside it, and `(A, B) => R` is used up by a call or a read. A closure is written as `(x : I32) => body` and borrows the names it uses. A closure that writes one of them is an `&mut` function, and a let may leave the type out to take the type of its value.
 
-A closure passed straight to a parameter of a function type may leave its own types out, since the parameter gives them: `(x) => x + 1`, or `x => x + 1` for one parameter. A call argument may also be written with `_` for each parameter, in order, so `_ + 1` is `x => x + 1` and `_ * _` takes two. Anywhere else, such as `let f = x => x;`, the type must be written.
+A closure passed straight to a parameter of a function type may leave its own types out, since the parameter gives them: `(x) => x + 1`, or `x => x + 1` for one parameter. A call argument may also be written with `_` for each parameter, in order, so `_ + 1` is `x => x + 1` and `_ * _` takes two. With calls inside calls, the innermost argument that holds a `_` becomes the closure, so `f(o.map(_ + 1))` maps inside `f`. An argument that is only `_` passes to the call around it, so `map(twice(_))` is `map(x => twice(x))`. Anywhere else, such as `let f = x => x;`, the type must be written.
 
 <!-- expect: 12 -->
 ```tuff

@@ -1,6 +1,6 @@
 import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type CallExpr } from "../../syntax/ast.ts";
 import { compatibleKinds, isFnKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
 import { mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
@@ -10,7 +10,7 @@ import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
 import { inferBindings, receiverParam, recordTypeArgs, typeArgsOf } from "./infer-type-args.ts";
-import { isUntypedClosure, typeClosure } from "./lambda-params.ts";
+import { isUntypedClosure, lambdaParams, typeClosure } from "./lambda-params.ts";
 import { unknownName } from "../scope.ts";
 import { aKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
@@ -127,12 +127,30 @@ function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds
     given.push(kind.value);
   }
 
-  for (const [index, argument] of expr.args.entries()) {
-    const parameter = signature.params[index];
-    if (parameter === undefined || !isUntypedClosure(argument)) continue;
+  // Reading one closure can give the types another takes, so the rest are tried again while one is read.
+  const waiting = new Map([...expr.args.entries()].filter(([index, argument]) => isUntypedClosure(argument) && signature.params[index] !== undefined));
+  let read = true;
+  while (read) {
+    read = false;
+    for (const [index, argument] of waiting) {
+      const parameter = signature.params[index];
+      if (parameter === undefined || argument.kind !== ExprKind.Lambda) continue;
 
-    const bound = inferBindings(signature.typeParams, signature.params, given);
-    typeClosure(argument, substitute(parameter, bound), new Set(signature.typeParams.filter((name) => !bound.has(name))));
+      const bound = inferBindings(signature.typeParams, signature.params, given);
+      typeClosure(argument, substitute(parameter, bound), new Set(signature.typeParams.filter((name) => !bound.has(name))));
+      if (lambdaParams(argument) === undefined) continue;
+
+      const kind = inferKind(source, argument, kinds);
+      if (!kind.ok) return kind;
+
+      given[index] = kind.value;
+      waiting.delete(index);
+      read = true;
+    }
+  }
+
+  // Nothing gives these their types, and reading one says so.
+  for (const [index, argument] of waiting) {
     const kind = inferKind(source, argument, kinds);
     if (!kind.ok) return kind;
 

@@ -1,10 +1,10 @@
 // The drops that a block runs, replayed in the borrow walk after the statement at which each one runs.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, err, type Result } from "../../../diagnostics/result.ts";
-import type { Expr, LetStatement, Statement } from "../../syntax/ast.ts";
+import type { Expr, FnStatement, LetStatement, Statement } from "../../syntax/ast.ts";
 import { lastUse } from "../drop/last-use.ts";
 import { signatureKey } from "../calls/signature.ts";
-import { structDropKey } from "../struct-equality.ts";
+import { droppedStructOf, structDropKey } from "../struct-equality.ts";
 import { isStructKind } from "../types/kinds.ts";
 import { usable, withResult, type Flow } from "./flow.ts";
 import { walkFnName } from "./walk-borrows.ts";
@@ -62,4 +62,22 @@ export function replayDrops(source: string, pending: readonly PendingDrop[], pos
   }
 
   return ok(current);
+}
+
+/**
+ * Replays the drops that the by-value parameters of a fn make due at its end, so what they do is part of what a call does.
+ * inside is the flow that declares the parameters. A drop does not drop its own receiver.
+ */
+export function replayParamDrops(source: string, stmt: FnStatement, inside: Flow, ended: Flow): Result<Flow, InterpretTuffError> {
+  const own = droppedStructOf(stmt.name, stmt.params);
+  const pending = stmt.params.flatMap((param) => {
+    const entry = inside.scope.get(param.name);
+    const kind = entry?.kind;
+    if (entry === undefined || kind === undefined || !isStructKind(kind) || kind.struct.name === own) return [];
+    if (inside.scope.get(signatureKey(structDropKey(kind.struct.name)))?.summary === undefined) return [];
+
+    return [{ struct: kind.struct.name, id: entry.id, at: 0 }];
+  });
+
+  return replayDrops(source, pending, 0, ended);
 }

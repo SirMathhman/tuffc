@@ -176,7 +176,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `tokenize.ts`: source text to tokens with positions, paths included. Knows characters, not grammar. A `//` comment is dropped here, and no later pass reads the raw source to decide what it means.
 - `ast.ts`: statement, expression, and type shapes. No logic.
-- `type-ast.ts`: the type nodes that refer to no other type, such as a sized type or a length, re-exported by `ast.ts`.
+- `nodes/type-ast.ts`, `nodes/expr-ast.ts`: the type and expression nodes that refer to no other node, such as a sized type or a boolean, re-exported by `ast.ts`. The other nodes refer to each other, so they stay in `ast.ts`.
 - `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
 - `parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Array literals and suffixes live here.
@@ -188,10 +188,10 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 `syntax/forms/` holds the forms that an expression is built from.
 
 - `parse-match.ts`, `parse-struct-literal.ts`: match and struct literals.
-- `parse-call.ts`: calls, with optional type arguments, method calls on a value that is not a name, and values reached by a path.
+- `parse-call.ts`: calls, with optional type arguments, their arguments and the `_` form of one, comma-separated lists, method calls on a value that is not a name, and values reached by a path.
 - `parse-pattern.ts`: let patterns, the `is` test, and their name checks.
 - `parse-ref.ts`: `&[mut] NAME[index]...`.
-- `parse-lambda.ts`: closures, with or without parameter types, and the `_` form of a call argument.
+- `parse-lambda.ts`: closures, with or without parameter types.
 - `parse-if.ts`: the if expression, given the operand parsers of `parse-expr.ts` so the two do not import each other.
 
 ### Syntax: statements and types

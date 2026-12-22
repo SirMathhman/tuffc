@@ -20,19 +20,14 @@ export function opensLambda(ctx: Context, pos: number): boolean {
   return second?.kind === TokenKind.CloseParen && ctx.tokens[pos + 3]?.kind === TokenKind.FatArrow;
 }
 
-/** Whether the word at pos is read as part of a closure: "NAME =>", or a "_" that stands for a parameter of a call argument. */
+/** Whether the tokens at pos open "NAME => body", a closure with one untyped parameter. */
 export function opensNamedLambda(ctx: Context, pos: number): boolean {
-  if (ctx.placeholders?.has(pos) === true) return true;
-
   const token = ctx.tokens[pos];
   return token?.kind === TokenKind.Identifier && !RESERVED.has(token.text) && ctx.tokens[pos + 1]?.kind === TokenKind.FatArrow;
 }
 
-/** Parses such a word at pos: the parameter that a "_" stands for, or "NAME => body", a closure with one untyped parameter. */
+/** Parses "NAME => body" at pos. */
 export function parseNamedLambda(ctx: Context, pos: number, parseExpression: ExpressionParser): Step<Expr> {
-  const placeholder = ctx.placeholders?.get(pos);
-  if (placeholder !== undefined) return parsed({ kind: ExprKind.Identifier, name: placeholder }, pos + 1);
-
   const name = ctx.tokens[pos];
   if (name?.kind !== TokenKind.Identifier) return fail(ctx, `${describe(ctx.source, name)}, where a parameter name is required in a closure`, "a closure is its parameter, then =>, then the value of its body.");
 
@@ -40,30 +35,6 @@ export function parseNamedLambda(ctx: Context, pos: number, parseExpression: Exp
   if (!body.ok) return body;
 
   const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: [{ name: name.text }], body: body.value.node };
-  return parsed(lambda, body.value.next);
-}
-
-/**
- * Parses one argument of a call at pos. An argument holding "_" is a closure with one parameter for each "_", in order, so
- * map(_ + 1) is map(x => x + 1). The "_" of an argument inside another argument belong to the outer one.
- */
-export function parseCallArgument(ctx: Context, pos: number, parseExpression: ExpressionParser): Step<Expr> {
-  const argument = parseExpression(ctx, pos);
-  if (!argument.ok) return argument;
-
-  const slots: number[] = [];
-  for (let index = pos; index < argument.value.next; index += 1) {
-    const token = ctx.tokens[index];
-    if (token?.kind === TokenKind.Identifier && token.text === "_" && ctx.placeholders?.has(index) !== true) slots.push(index);
-  }
-
-  if (slots.length === 0) return argument;
-
-  const names = new Map([...(ctx.placeholders ?? []), ...slots.map((index, order): [number, string] => [index, `_${order + 1}`])]);
-  const body = parseExpression({ ...ctx, placeholders: names }, pos);
-  if (!body.ok) return body;
-
-  const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: slots.map((_, order) => ({ name: `_${order + 1}` })), body: body.value.node };
   return parsed(lambda, body.value.next);
 }
 
@@ -101,7 +72,7 @@ function parseParams(ctx: Context, pos: number, before: readonly LambdaParam[]):
   const name: Token | undefined = ctx.tokens[pos];
   const after = ctx.tokens[pos + 1];
   const untyped = after?.kind === TokenKind.Comma || after?.kind === TokenKind.CloseParen;
-  if (name?.kind !== TokenKind.Identifier || (after?.kind !== TokenKind.Colon && !untyped) || (untyped && RESERVED.has(name.text))) {
+  if (name?.kind !== TokenKind.Identifier || (after?.kind !== TokenKind.Colon && !untyped) || name.text === "_" || (untyped && RESERVED.has(name.text))) {
     return fail(ctx, `${describe(ctx.source, name)}, where a parameter name is required in a closure`, "each parameter of a closure is written NAME or NAME : TYPE, and this one is neither.");
   }
   if (before.some((param) => param.name === name.text)) {

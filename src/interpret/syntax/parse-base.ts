@@ -32,8 +32,8 @@ export interface Context {
   readonly namespaces: ReadonlySet<string>;
   /** The struct of the enclosing fn without a return type, while its body is read: its name is a type inside the body. */
   readonly enclosing?: StructType;
-  /** The names that the "_" tokens of the call argument being read stand for, by token position. */
-  readonly placeholders?: ReadonlyMap<number, string>;
+  /** Set while a call argument is read, so a bare "_" argument inside it passes to the outer one. */
+  readonly inArgument?: boolean;
   /** The token index of the body's "{" of a fn that returns Void, whose block may end in no expression. */
   readonly voidBody?: number;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
@@ -128,6 +128,7 @@ export const RESERVED = new Set([
   "false",
   "if",
   "yield",
+  "_",
   "return",
   "else",
   "while",
@@ -168,4 +169,9 @@ export function blockNode(
   return statements.length === 0
     ? result
     : { kind: ExprKind.Block, statements, result };
+}
+
+/** Whether a word may name a field. "_" is reserved as a name, but a field is only reached through its struct, so it may be one. */
+export function isFieldName(word: string): boolean {
+  return word === "_" || !RESERVED.has(word);
 }

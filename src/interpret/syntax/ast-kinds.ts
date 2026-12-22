@@ -120,3 +120,25 @@ export interface PatternPart {
   readonly mutable: boolean;
   readonly field?: string;
 }
+
+/** The start of the name that a "_" value is read as. No source can write it, so it never meets a written name. */
+const PLACEHOLDER = "_@";
+
+/** The name of the "_" whose token is at position. */
+export function placeholderName(position: number): string {
+  return `${PLACEHOLDER}${position}`;
+}
+
+export function isPlaceholder(name: string): boolean {
+  return name.startsWith(PLACEHOLDER);
+}
+
+/** The token position of a placeholder's "_", which orders the placeholders of a closure as written. */
+export function placeholderPosition(name: string): number {
+  return Number(name.slice(PLACEHOLDER.length));
+}
+
+/** A name as a message writes it: a placeholder is written "_". */
+export function writtenAs(name: string): string {
+  return isPlaceholder(name) ? "_" : name;
+}

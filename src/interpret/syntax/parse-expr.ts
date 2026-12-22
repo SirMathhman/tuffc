@@ -10,7 +10,7 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type PathToken, type Token } from
 import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./forms/parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./forms/parse-struct-literal.ts";
-import { bareModule, callOnValue, parseMethodCall, parseNamedCall, parsePathValue } from "./forms/parse-call.ts";
+import { bareModule, callOnValue, parseMethodCall, parseNamedCall, parsePathValue, parseCallArgument, parseList } from "./forms/parse-call.ts";
 import { receiverOperand, typeReceiverOperand } from "./forms/receiver-name.ts";
 import {
   describe,
@@ -21,19 +21,26 @@ import {
   isAlias,
   moduleName,
   RESERVED,
+  isFieldName,
   type Parsed,
   type Step,
 } from "./parse-base.ts";
 import { parseType, receiverType } from "./types/parse-type.ts";
 import { parseRef } from "./forms/parse-ref.ts";
-import { opensLambda, opensNamedLambda, parseCallArgument, parseLambda, parseNamedLambda } from "./forms/parse-lambda.ts";
+import { placeholderName } from "./ast-kinds.ts";
+import { opensLambda, opensNamedLambda, parseLambda, parseNamedLambda } from "./forms/parse-lambda.ts";
 import { opensPattern, parseIsPattern, withTestValue } from "./forms/parse-pattern.ts";
 import { parseIf } from "./forms/parse-if.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 
+/** The arguments of a call, where one holding "_" is a closure. */
+function parseCallElements(ctx: Context, pos: number): Step<readonly Expr[]> {
+  return parseList(ctx, pos, (inner, at) => parseCallArgument(inner, at, parseExpression));
+}
+
 /** Words that cannot be used as names. */
-export { RESERVED, blockNode } from "./parse-base.ts";
+export { RESERVED, blockNode, isFieldName } from "./parse-base.ts";
 import { blockNode, countStars } from "./parse-base.ts";
 
 /**
@@ -72,7 +79,7 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
       }
 
       const name = ctx.tokens[next + 1];
-      if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
+      if (name?.kind !== TokenKind.Identifier || !isFieldName(name.text)) {
         return fail(ctx, `${describe(ctx.source, name)}, where a field name is required after "."`, "a \".\" selects a field, so the parser needs a name for the field to read.");
       }
 
@@ -148,13 +155,12 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
   if (token.kind === TokenKind.Path) return parsePathOperand(ctx, token, pos);
   if (opensNamedLambda(ctx, pos)) return parseNamedLambda(ctx, pos, parseExpression);
   if (token.kind === TokenKind.Identifier) {
+    // A "_" value is a parameter of the call argument that holds it, read under a name no source can write.
+    const word = token.text === "_" ? placeholderName(pos) : token.text;
     if (token.text === "if") return parseIf(ctx, pos, { operand: parseOperand, valueOperand: parseValueOperand });
     if (token.text === "match") return parseMatch(ctx, pos, { operand: parseOperand, expression: parseExpression });
     if (token.text === "true" || token.text === "false") {
-      return parsed(
-        { kind: ExprKind.Boolean, value: token.text === "true" },
-        pos + 1,
-      );
+      return parsed({ kind: ExprKind.Boolean, value: token.text === "true" }, pos + 1);
     }
 
     // this.name reads the name as an ordinary identifier, so this.name is the same value as name.
@@ -168,33 +174,33 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     }
     if (token.text === "this") return parsed({ kind: ExprKind.ThisScope }, pos + 1);
 
-    const receiver = typeReceiverOperand(ctx, pos) ?? receiverOperand(ctx, token.text, pos);
+    const receiver = typeReceiverOperand(ctx, pos) ?? receiverOperand(ctx, word, pos);
     if (receiver !== undefined) return receiver;
 
     // NAME.f(...) calls the out fn f of the struct that NAME holds. A dot not followed by a call reads a field.
-    if (!RESERVED.has(token.text)) {
-      const method = parseMethodCall(ctx, token.text, pos, parseCallElements);
+    if (!RESERVED.has(word)) {
+      const method = parseMethodCall(ctx, word, pos, parseCallElements);
       if (method !== undefined) return method;
     }
 
     const bare = bareModule(ctx, token, pos);
     if (bare !== undefined) return bare;
 
-    if (RESERVED.has(token.text)) {
+    if (RESERVED.has(word)) {
       return fail(
         ctx,
-        `found reserved word "${token.text}" at index ${token.index}, where a number or name is required`,
+        `found reserved word "${word}" at index ${token.index}, where a number or name is required`,
         "a reserved word is a keyword, not a value, so it cannot be read as one.",
       );
     }
 
-    if (opensGenericLiteral(ctx, pos + 1)) return parseGenericLiteral(ctx, token.text, pos, parseExpression);
-    if (opensStructLiteral(ctx, pos + 1)) return parseStructLiteral(ctx, token.text, pos, parseExpression);
+    if (opensGenericLiteral(ctx, pos + 1)) return parseGenericLiteral(ctx, word, pos, parseExpression);
+    if (opensStructLiteral(ctx, pos + 1)) return parseStructLiteral(ctx, word, pos, parseExpression);
 
-    const call = parseNamedCall(ctx, token.text, pos, parseCallElements);
+    const call = parseNamedCall(ctx, word, pos, parseCallElements);
     if (call !== undefined) return call;
 
-    return parsed({ kind: ExprKind.Identifier, name: token.text, alias: isAlias(ctx, token.text) }, pos + 1);
+    return parsed({ kind: ExprKind.Identifier, name: word, alias: isAlias(ctx, word) }, pos + 1);
   }
   if (token.kind !== TokenKind.Number) {
     return fail(
@@ -229,7 +235,7 @@ function parseArray(ctx: Context, opener: Token, pos: number): Step<Expr> {
     );
   }
 
-  const elements = parseElements(ctx, pos + 1);
+  const elements = parseList(ctx, pos + 1, parseExpression);
   if (!elements.ok) return elements;
 
   const close = ctx.tokens[elements.value.next];
@@ -241,31 +247,6 @@ function parseArray(ctx: Context, opener: Token, pos: number): Step<Expr> {
     { kind: ExprKind.Array, elements: elements.value.node },
     elements.value.next + 1,
   );
-}
-
-/** Parses one or more expressions separated by commas, starting at pos. */
-function parseElements(ctx: Context, pos: number): Step<readonly Expr[]> {
-  return parseList(ctx, pos, parseExpression);
-}
-
-/** The arguments of a call, where one holding "_" is a closure. */
-function parseCallElements(ctx: Context, pos: number): Step<readonly Expr[]> {
-  return parseList(ctx, pos, (inner, at) => parseCallArgument(inner, at, parseExpression));
-}
-
-/** Parses comma-separated items from pos, each read by one. */
-function parseList(ctx: Context, pos: number, one: (ctx: Context, pos: number) => Step<Expr>): Step<readonly Expr[]> {
-  const first = one(ctx, pos);
-  if (!first.ok) return first;
-
-  if (ctx.tokens[first.value.next]?.kind !== TokenKind.Comma) {
-    return parsed([first.value.node], first.value.next);
-  }
-
-  const rest = parseList(ctx, first.value.next + 1, one);
-  if (!rest.ok) return rest;
-
-  return parsed([first.value.node, ...rest.value.node], rest.value.next);
 }
 
 /** Parses "( expression )". The opening token is at pos. */

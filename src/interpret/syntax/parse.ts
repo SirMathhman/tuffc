@@ -3,6 +3,8 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { Token } from "./tokenize.ts";
 import { parseBody, parseBraced } from "./statements/parse-block.ts";
 import { blockNode } from "./parse-expr.ts";
+import { placeholderPosition } from "./ast-kinds.ts";
+import { freePlaceholders } from "./names.ts";
 import type { Expr } from "./ast.ts";
 import { malformed, type Context } from "./parse-expr.ts";
 
@@ -73,5 +75,18 @@ export function parse(
     );
   }
 
-  return ok(blockNode(statements, result));
+  const tree = blockNode(statements, result);
+  const [free] = freePlaceholders(tree);
+  if (free !== undefined) {
+    return err(
+      malformed(
+        source,
+        `found "_" at index ${tokens[placeholderPosition(free)]?.index ?? source.length}, outside a call argument`,
+        "a _ is a parameter of the closure that a call argument is, and no call argument holds this one.",
+        "write it in a call argument, such as map(_ + 1), or name the parameter, such as x => x + 1.",
+      ),
+    );
+  }
+
+  return ok(tree);
 }
