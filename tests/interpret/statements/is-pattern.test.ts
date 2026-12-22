@@ -21,12 +21,22 @@ test.each<[string, number]>([
 test.each<[string, InterpretTuffReason, string]>([
   ["let v = [1U8, 2U8]; let r = if (v is [a, b]) a else 0U8; a", InterpretTuffReason.UnknownIdentifier, "no binding named \"a\""],
   ["let v = [1U8, 2U8]; if (v is [a, b]) { a = 5U8; } 1", InterpretTuffReason.ImmutableAssignment, "was declared without mut"],
-  ["let v = [1U8, 2U8]; let r = if (v is [a, b]) a else 0U8; v[0]", InterpretTuffReason.UseAfterMove, "v was moved"],
   ["let v = [1U8, 2U8]; if ([1U8, 2U8][0] is [a, b]) 1U8 else 0U8", InterpretTuffReason.MalformedExpression, "is not a name"],
   ["let v = 1U8; let r = v is [a]; r", InterpretTuffReason.TypeMismatch, "takes the parts of an array"],
+  ["let v = 1U8; v is [a, b]", InterpretTuffReason.TypeMismatch, "takes the parts of an array"],
+  [`${POINT}p is [a, b]`, InterpretTuffReason.TypeMismatch, "takes the parts of an array"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
   const result = interpretTuff(input);
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
+});
+
+test.each<[string, number]>([
+  ["let v = [1U8, 2U8]; let t = if (v is [a, b]) { a } else 0U8; v[0]", 1],
+  ["let v = [[1U8], [2U8]]; let t = if (v is [p, q]) { p[0] } else 0U8; v[1][0]", 2],
+  ["let mut v = [1U8, 2U8]; let t = if (v is [mut a, b]) { a = 9U8; a } else 0U8; v[0] + t", 10],
+  ["let mut v = [1U8, 2U8]; let t = if (v is [mut a, b]) { a = 9U8; a } else 0U8; v[0]", 1],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
 });

@@ -150,7 +150,7 @@ export function parseIsPattern(ctx: Context, operand: Expr, pos: number): Step<E
 export function withTestBinding(condition: Expr, statements: readonly Statement[]): readonly Statement[] {
   if (condition.kind !== ExprKind.IsPattern) return statements;
 
-  return [{ kind: StatementKind.LetPattern, pattern: condition.pattern, value: condition.operand, lenient: true }, ...statements];
+  return [{ kind: StatementKind.LetPattern, pattern: condition.pattern, value: condition.operand, lenient: true, test: true }, ...statements];
 }
 
 /** The value of a then-branch, as a block that binds a pattern test's names first. */

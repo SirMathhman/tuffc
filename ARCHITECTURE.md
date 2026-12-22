@@ -17,6 +17,7 @@
 - **Reference:** a value that points to a cell. `&x` and `&mut x` make one, and `&a[i]` points to one element. It may stand wherever a whole value goes: an initializer, an argument, a result, a field, an element, a branch, or a case value. It is never written as the operand of an operator.
 - **Writable:** `&mut x` needs a `mut` name, or a place reached through a `&mut` reference. A `&mut T` value is accepted wherever `&T` is expected, and is then read-only through that name.
 - **Loan:** what a value borrows: a set of owning bindings, each shared or `&mut`. A value that holds a reference borrows its owners until its last use.
+- **Pattern test:** `v is [a, b]` or `v is { x, y }` tests the shape of a name: an array of the same length, or a struct with each named field. In the then-branch of an `if` whose condition is that test, the names are bound to the parts that matched. A shape that does not match is false, not an error. The exception is a value with no array or struct shape at all, such as a number or a reference, which is a static error. The operand must be a plain name.
 - **Pattern:** a let that takes the parts of a value, `let [a, _, mut c] = array;` for an array or `let { x, y: z } = value;` for a struct. A pattern is one level deep, and each part is a name or `_`. An array pattern needs exactly one part for each element. A struct pattern names any subset of the struct's fields, each once, and `field: name` renames one. A prefix `mut` or a per-name `mut` makes a name mutable. The whole value moves into the pattern, and the names take its parts.
 
 ### Blocks and control flow
@@ -89,6 +90,7 @@ These are conservative checks made before the program runs.
 - What holds for one run of a loop body holds for any number of runs.
 - A function's effects on captured names happen again at each call. Its stores also count at the declaration, on top of what a holder borrowed before.
 - A reference is an error once its owner has moved.
+- A pattern test, `v is [a, b]` or `v is { x }`, reads its operand and moves nothing. Names it binds in the then-branch are copies of the parts, so writing one never changes the operand.
 
 ### Invariants: operators
 
@@ -143,7 +145,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `parse-match.ts` and `parse-struct-literal.ts`: match and struct literals.
 - `parse-call.ts`: a name followed by `(` or `<...>(`, a call with optional explicit type arguments.
 - `statements/`: blocks, assignments, if, while, `fn`, `struct`, and `type` alias declarations.
-- `statements/parse-pattern.ts`: the `[...]` and `{...}` parts of a let pattern, and their name checks.
+- `parse-pattern.ts`: the `[...]` and `{...}` parts of a let pattern, the `is` pattern test, and their name checks.
 - `statements/parse-type-params.ts`: the `<T, ...>` list after a `fn` or `struct` name.
 - `types/parse-type.ts`: every type form, including `&T` and `&mut T`.
 - `types/instantiate.ts`: replaces a generic struct's parameters with type arguments. `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages.
@@ -191,6 +193,7 @@ Tests live in `tests/`. Interpreter tests in `tests/interpret/` are grouped by l
 
 ### Statements and blocks
 
+- **Unchosen branch names:** an unknown name in a branch that is not run, such as `zz` in `if (true) 1U8 else zz`, is not reported by the checks, so it shows only when that branch runs.
 - **Statement or expression if:** an if starting a statement is a statement only when its braced branches have no final expression and its bare branches are assignments. Each branch is parsed once, so parse time stays linear. A `let` in a bare branch is malformed.
 - **Leading-brace scan:** whether a leading brace starts a statement or an expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Nesting depth:** the parser and evaluator recurse per nesting level. Depth is bounded only by `MAX_SOURCE_LENGTH`; raising it needs a depth limit first, or a `RangeError` escapes as a non-diagnostic.

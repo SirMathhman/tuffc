@@ -383,9 +383,9 @@ export function checkMoves(source: string, expr: Expr): Result<undefined, Interp
   return ok(undefined);
 }
 
-/** A let of a pattern moves its value whole, then binds each name the pattern takes from it. */
+/** A let of a pattern moves its value whole, except a pattern test's let, which only reads it. Then it binds each name. */
 function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const value = walkExpr(source, stmt.value, flow, true);
+  const value = walkExpr(source, stmt.value, flow, stmt.test !== true);
   if (!value.ok) return value;
 
   const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)), stmt.lenient === true);

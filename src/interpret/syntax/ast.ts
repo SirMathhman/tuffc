@@ -73,6 +73,8 @@ export interface LetPatternStatement {
   readonly pattern: Pattern;
   readonly value: Expr;
   readonly lenient?: boolean;
+  /** Set on the let that a pattern test adds to its then-branch. It reads the value and does not move it. */
+  readonly test?: boolean;
 }
 
 export interface AssignStatement {
