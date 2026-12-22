@@ -66,6 +66,8 @@ export interface Pattern {
   readonly kind: PatternKind;
   readonly parts: readonly PatternPart[];
   readonly borrowed?: boolean;
+  /** The struct the pattern names, such as Some<I32> in Some<I32> { field }. The value must be that struct. */
+  readonly named?: StructType;
 }
 
 /**

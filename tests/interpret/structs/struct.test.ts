@@ -8,6 +8,7 @@ const MUTABLE = "struct P { mut x : I32, y : I32 } ";
 const LINE = "struct P { mut x : I32 } struct L { mut a : P, b : P } ";
 
 test.each<[string, number]>([
+  ["struct P { } 1", 1],
   ["struct Point { x : I32, y : I32 } let pt : Point = Point { x : 3, y : 4 }; pt.x + pt.y", 7],
   [`${POINT}let p = P { y : 4, x : 3 }; p.x`, 3],
   [`${POINT}P { x : 1, y : 2 }.y`, 2],
@@ -50,7 +51,6 @@ test.each<[string, InterpretTuffReason]>([
   [`${POINT}P { x : 1, x : 2 }.x`, InterpretTuffReason.MalformedExpression],
   ["Q { v : 1 }.v", InterpretTuffReason.MalformedExpression],
   ["struct P { x : P } 1", InterpretTuffReason.MalformedExpression],
-  ["struct P { } 1", InterpretTuffReason.MalformedExpression],
   ["struct P { x : I32, x : I32 } 1", InterpretTuffReason.MalformedExpression],
   [`${POINT}struct P { x : I32 } 1`, InterpretTuffReason.MalformedExpression],
   ["{ struct Q { v : I32 } 1 } + Q { v : 1 }.v", InterpretTuffReason.MalformedExpression],

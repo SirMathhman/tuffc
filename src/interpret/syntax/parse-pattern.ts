@@ -1,6 +1,7 @@
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind, type Token } from "./tokenize.ts";
-import { ExprKind, PatternKind, StatementKind, type Expr, type Pattern, type PatternPart, type Statement } from "./ast.ts";
+import { ExprKind, PatternKind, StatementKind, TypeKind, type Expr, type Pattern, type PatternPart, type Statement } from "./ast.ts";
+import { parseType } from "./types/parse-type.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
 
 /** The fix for a pattern that is not written in full. */
@@ -90,11 +91,30 @@ export function parseAnyPattern(ctx: Context, pos: number, mutable: boolean): St
   return parsed({ ...pattern.value.node, borrowed: true }, pattern.value.next);
 }
 
+/**
+ * Parses a pattern that names its struct, such as Some<I32> { field } or None<I32> {}, at pos. Undefined
+ * when the tokens at pos are not a struct type followed by an opening brace.
+ */
+export function namedPattern(ctx: Context, pos: number): Step<Pattern> | undefined {
+  const typed = parseType(ctx, pos);
+  if (!typed.ok) return undefined;
+
+  const type = typed.value.node;
+  if (type.kind !== TypeKind.Struct || ctx.tokens[typed.value.next]?.kind !== TokenKind.OpenBrace) return undefined;
+
+  const pattern = parseAnyPattern(ctx, typed.value.next, false);
+  if (!pattern.ok) return pattern;
+
+  return parsed({ ...pattern.value.node, named: type }, pattern.value.next);
+}
+
 /** Parses the parts from pos through the closing bracket or brace. before holds the parts already parsed. */
 function parseParts(ctx: Context, pos: number, isArray: boolean, mutable: boolean, before: readonly PatternPart[]): Step<readonly PatternPart[]> {
   const closer = isArray ? TokenKind.CloseBracket : TokenKind.CloseBrace;
   if (before.length === 0 && ctx.tokens[pos]?.kind === closer) {
-    return problem(ctx, "the pattern has no parts", "a pattern takes the parts of a value, and an empty pattern takes none.");
+    if (!isArray) return parsed([], pos + 1);
+
+    return problem(ctx, "the pattern has no parts", "a pattern takes the parts of a value, and an empty array pattern takes none.");
   }
 
   const part = parsePart(ctx, pos, isArray, mutable);
@@ -152,6 +172,7 @@ export function opensPattern(ctx: Context, pos: number): boolean {
   const open = ctx.tokens[pos];
   if (open?.kind === TokenKind.Ampersand) return opensPattern(ctx, pos + 1);
   if (open?.kind === TokenKind.OpenBrace) return true;
+  if (open?.kind === TokenKind.Identifier) return namedPattern(ctx, pos) !== undefined;
   if (open?.kind !== TokenKind.OpenBracket) return false;
 
   const first = ctx.tokens[pos + 1];
@@ -185,7 +206,7 @@ export function parseIsPattern(ctx: Context, operand: Expr, pos: number): Step<E
     );
   }
 
-  const pattern = parseAnyPattern(ctx, pos, false);
+  const pattern = namedPattern(ctx, pos) ?? parseAnyPattern(ctx, pos, false);
   if (!pattern.ok) return pattern;
 
   return parsed({ kind: ExprKind.IsPattern, operand, pattern: pattern.value.node }, pattern.value.next);

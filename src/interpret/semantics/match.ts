@@ -7,12 +7,13 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, PatternKind, type Expr, type MatchArm, type MatchExpr, type Pattern } from "../syntax/ast.ts";
+import { sameStruct } from "../syntax/types/same-type.ts";
 import { joinKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { Scope } from "./scope.ts";
 import type { InferKind, NameKinds } from "./functions.ts";
 import { borrowBound, boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
-import { aKind, isRefKind, isScalarKind, isStructKind, literalKind, joinKind, ValueKind, type Kind } from "./types/kinds.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, literalKind, joinKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Typed, type Value } from "./types/operate.ts";
 
 /**
@@ -103,20 +104,19 @@ export function matchProblem(
   }
   if (!coversEveryValue(arms, scrutinee)) return notCovered(source);
 
-  const earlier: Pattern[] = [];
+  const earlier: MatchArm[] = [];
   for (const arm of arms) {
     if (arm.pattern !== undefined) {
       const pattern = patternProblem(source, scrutinee, arm.pattern);
       if (!pattern.ok) return pattern.error;
     }
 
-    const shape = arm.shape;
-    if (shape !== undefined) {
-      const problem = shapeProblem(source, scrutinee, shape);
+    if (arm.shape !== undefined) {
+      const problem = shapeProblem(source, scrutinee, arm);
       if (problem !== undefined) return problem;
-      if (earlier.some((covering) => coversShape(covering, shape, scrutinee !== undefined))) return unreachableCase(source);
+      if (earlier.some((covering) => coversShape(covering, arm, scrutinee !== undefined))) return unreachableCase(source);
 
-      earlier.push(shape);
+      earlier.push(arm);
     }
   }
 
@@ -129,13 +129,27 @@ export function matchProblem(
  * fields include each of its fields, but only when the matched value's type is known, since
  * another struct could have the same field names.
  */
-function coversShape(earlier: Pattern, later: Pattern, sameStruct: boolean): boolean {
-  if (earlier.kind !== later.kind) return false;
-  if (earlier.kind === PatternKind.Array) return earlier.parts.length === later.parts.length;
-  if (!sameStruct) return false;
+function coversShape(covering: MatchArm, later: MatchArm, knownStruct: boolean): boolean {
+  const earlier = covering.shape;
+  const shape = later.shape;
+  if (earlier === undefined || shape === undefined) return false;
+  if (covering.shape?.named !== undefined || later.shape?.named !== undefined) {
+    if (covering.shape?.named === undefined || later.shape?.named === undefined || !sameStruct(covering.shape?.named, later.shape?.named)) return false;
+  }
+  if (earlier.kind !== shape.kind) return false;
+  if (earlier.kind === PatternKind.Array) return earlier.parts.length === shape.parts.length;
+  if (!knownStruct && covering.shape?.named === undefined) return false;
 
-  const fields = later.parts.map((part) => part.field);
+  const fields = shape.parts.map((part) => part.field);
   return earlier.parts.every((part) => fields.includes(part.field));
+}
+
+/** The kind a case's names are bound from: the struct it names, or else the kind of the matched value. */
+export function armKind(arm: MatchArm, scrutinee: Kind | undefined): Kind | undefined {
+  if (arm.shape?.named === undefined) return scrutinee;
+
+  const kind: StructKind = { struct: arm.shape?.named };
+  return kind;
 }
 
 /** The error for a case that an earlier case already covers, so it can never run. */
@@ -154,8 +168,17 @@ function unreachableCase(source: string): InterpretTuffError {
  * The problem with a case shape, such as [a, b], for the matched value when its kind is known:
  * a shape needs an array or struct, and it must fit that value's type, as a let does.
  */
-function shapeProblem(source: string, scrutinee: Kind | undefined, shape: Pattern): InterpretTuffError | undefined {
-  if (scrutinee === undefined) return undefined;
+function shapeProblem(source: string, scrutinee: Kind | undefined, arm: MatchArm): InterpretTuffError | undefined {
+  const shape = arm.shape;
+  if (shape === undefined || scrutinee === undefined) return undefined;
+  if (arm.shape?.named !== undefined && !(isStructKind(scrutinee) && sameStruct(scrutinee.struct, arm.shape?.named))) {
+    return typeMismatch(
+      source,
+      `a case names the struct "${arm.shape?.named.name}", but the value of match is ${aKind(scrutinee)}`,
+      "a case with a struct name matches only a value of that struct, and the value of match is not one.",
+      `write the case for the struct the value of match has, or match on a value of "${arm.shape?.named.name}".`,
+    );
+  }
   if (isScalarKind(scrutinee)) {
     return typeMismatch(
       source,
@@ -165,7 +188,7 @@ function shapeProblem(source: string, scrutinee: Kind | undefined, shape: Patter
     );
   }
 
-  const bound = boundNames(FILES.check, source, shape, scrutinee, false);
+  const bound = boundNames(FILES.check, source, shape, armKind(arm, scrutinee), false);
   return bound.ok ? undefined : bound.error;
 }
 
@@ -195,7 +218,7 @@ export function checkArms(
 ): Result<Kind | undefined, InterpretTuffError> {
   const parts: (Kind | undefined)[] = [];
   for (const arm of arms) {
-    const armKinds = withShape(source, arm.shape, scrutinee, kinds);
+    const armKinds = withShape(source, arm.shape, armKind(arm, scrutinee), kinds);
     if (!armKinds.ok) return armKinds;
 
     const value = inferKind(source, arm.value, armKinds.value);

@@ -2,7 +2,7 @@ import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "./tokenize.ts";
 import { ExprKind, type Expr, type MatchArm, type Pattern } from "./ast.ts";
 import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
-import { parseAnyPattern } from "./parse-pattern.ts";
+import { namedPattern, parseAnyPattern } from "./parse-pattern.ts";
 
 /** The pattern or shape that starts a case, before the case's value. */
 interface CaseHead {
@@ -130,6 +130,13 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
     if (!shape.ok) return shape;
 
     return parseCaseValue(ctx, shape.value.next, { pattern: undefined, shape: shape.value.node }, parsers);
+  }
+
+  const named = namedPattern(ctx, pos + 1);
+  if (named !== undefined) {
+    if (!named.ok) return named;
+
+    return parseCaseValue(ctx, named.value.next, { pattern: undefined, shape: named.value.node }, parsers);
   }
 
   const pattern = parsers.operand(ctx, pos + 1, false);

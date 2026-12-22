@@ -9,6 +9,7 @@ import type { InferKind, NameKinds } from "./functions.ts";
 import { aKind, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind, type RefKind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
 import { booleanValue, type MutableCell, type Value } from "./types/operate.ts";
+import { sameStruct } from "../syntax/types/same-type.ts";
 
 /** A name that a pattern binds, with its kind when the value's kind is known before running. */
 export interface Bound {
@@ -76,6 +77,9 @@ function bindKind(pattern: Pattern, kind: Kind | undefined): Kind | undefined {
  */
 export function boundNames(file: string, source: string, pattern: Pattern, value: Kind | undefined, lenient: boolean): Result<readonly Bound[], InterpretTuffError> {
   if (value === undefined) return ok(unknownKinds(pattern));
+  if (pattern.named !== undefined && isStructKind(value) && !sameStruct(value.struct, pattern.named)) {
+    return lenient ? ok(unknownKinds(pattern)) : err(shapeMismatch(file, source, pattern, aKind(value), referencesAggregate(value)));
+  }
 
   if (pattern.kind === PatternKind.Array) {
     if (!isArrayKind(value)) return err(shapeMismatch(file, source, pattern, aKind(value), referencesAggregate(value)));
@@ -244,6 +248,7 @@ export function withBound(scope: Scope, bound: readonly BoundValue[]): Scope {
 /** Whether a value has the shape of a pattern at run time: an array of the same length, or a struct with each named field. */
 export function matchesPattern(pattern: Pattern, value: Value): boolean {
   if (!("elements" in value)) return false;
+  if (pattern.named !== undefined && !(isStructKind(value.kind) && sameStruct(value.kind.struct, pattern.named))) return false;
   if (pattern.kind === PatternKind.Array) return isArrayKind(value.kind) && value.elements.length === pattern.parts.length;
   if (!isStructKind(value.kind)) return false;
 

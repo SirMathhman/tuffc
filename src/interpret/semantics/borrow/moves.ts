@@ -1,6 +1,7 @@
 import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import type { LetPatternStatement, MatchArm } from "../../syntax/ast.ts";
 import { borrowedSubject, boundNames } from "../patterns.ts";
+import { armKind } from "../match.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../check.ts";
 import {
@@ -174,7 +175,7 @@ function walkArm(
 ): Result<Flow, InterpretTuffError> {
   if (arm.shape === undefined) return walkExpr(source, arm.value, base, moving);
 
-  const bound = boundNames(FILES.check, source, arm.shape, scrutinee, false);
+  const bound = boundNames(FILES.check, source, arm.shape, armKind(arm, scrutinee), false);
   if (!bound.ok) return bound;
 
   const held = arm.shape.borrowed === true ? walkBorrowed(source, subjectExpr, base) : ok(withResult(base, subject.result));

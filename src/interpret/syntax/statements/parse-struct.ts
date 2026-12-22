@@ -54,6 +54,8 @@ export function parseStruct(ctx: Context, pos: number): Step<StructType> {
 
 /** Parses one "[mut] NAME : TYPE" at pos, then the rest, through the "}". before holds the fields already parsed. */
 function parseFields(ctx: Context, pos: number, before: readonly FieldDecl[]): Step<readonly FieldDecl[]> {
+  if (before.length === 0 && ctx.tokens[pos]?.kind === TokenKind.CloseBrace) return parsed([], pos + 1);
+
   const first = ctx.tokens[pos];
   const mutable = first?.kind === TokenKind.Identifier && first.text === "mut";
   const at = mutable ? pos + 1 : pos;
