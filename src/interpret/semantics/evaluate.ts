@@ -29,7 +29,7 @@ import {
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./match.ts";
 import { sizedValue } from "./joined.ts";
-import { thisValue } from "./this-scope.ts";
+import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
@@ -321,6 +321,10 @@ export function evaluate(
     return ok(booleanValue(expr.value));
   }
   if (expr.kind === ExprKind.ThisScope) return thisValue(source, scope);
+  if (expr.kind === ExprKind.Identifier && expr.local === true) {
+    const local = lookupLocal(source, scope, expr.name);
+    return local.ok ? ok(valueOf(local.value.cell)) : local;
+  }
   if (expr.kind === ExprKind.Identifier) {
     const binding = lookup(scope, expr.name);
     if (binding === undefined) {

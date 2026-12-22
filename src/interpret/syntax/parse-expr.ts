@@ -137,7 +137,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     // A bare this is the struct of the names in scope.
     const field = ctx.tokens[pos + 2];
     if (token.text === "this" && ctx.tokens[pos + 1]?.kind === TokenKind.Dot && field?.kind === TokenKind.Identifier && !RESERVED.has(field.text)) {
-      return parsed({ kind: ExprKind.Identifier, name: field.text, alias: isAlias(ctx, field.text) }, pos + 3);
+      return parsed({ kind: ExprKind.Identifier, name: field.text, alias: isAlias(ctx, field.text), local: true }, pos + 3);
     }
     if (token.text === "this") return parsed({ kind: ExprKind.ThisScope }, pos + 1);
 

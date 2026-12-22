@@ -13,6 +13,8 @@ test.each<[string, number]>([
   ["let a = [1, 2]; fn f() : I32 => { let t = this; a[0] }; f()", 1],
   ["fn f() : I32 => { let a = [1, 2]; let t = this; 5 }; f()", 5],
   ["let x = 2; { let y = 1; let t = this; y }", 1],
+  ["let x = 3000000000; let y = 1U8; 1U8", 1],
+  ["fn f(a: U8) : U8 => { this.a }; f(3U8)", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
@@ -27,6 +29,8 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let array = [1, 2, 3]; let moved = this; array[0]", InterpretTuffReason.UseAfterMove, "array was moved"],
   ["fn f() : I32 => { let a = [1, 2]; let t = this; a[1] }; f()", InterpretTuffReason.UseAfterMove, "a was moved"],
   ["let x = 3000000000; let t = this; 1", InterpretTuffReason.Overflow, "outside the range of i32"],
+  ["let x = 3000000000; let m = this; 1U8", InterpretTuffReason.Overflow, "outside the range of i32"],
+  ["let x = 1U8; fn f(a: U8) : U8 => { this.x }; f(3U8)", InterpretTuffReason.UnknownIdentifier, "x"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
   const result = interpretTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });

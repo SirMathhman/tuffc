@@ -229,6 +229,8 @@ export interface IdentifierExpr {
   readonly name: string;
   /** True when the name is a type alias in scope. An alias names a type, so it is not a value, unless a binding of the name exists. */
   readonly alias?: boolean;
+  /** True for this.name: the name must be one of the names a bare this holds, so an outer name inside a fn is not read. */
+  readonly local?: boolean;
 }
 
 export interface BinaryExpr {

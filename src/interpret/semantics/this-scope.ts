@@ -3,7 +3,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FieldDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
 import { isSignature, SCOPE_MARK, type NameKinds } from "./functions.ts";
-import { declaredKind, isAggregateCell, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
+import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
 
@@ -54,6 +54,31 @@ function thisStruct(fields: readonly (readonly [string, TypeExpr])[]): StructTyp
 /** Sorts the entries by name, so the fields of a bare this always come in one order. */
 function byName<T>(entries: readonly (readonly [string, T])[]): (readonly [string, T])[] {
   return [...entries].sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+/**
+ * The kind of this.name at one point of the check. The name must be one of the names a bare this holds: those after
+ * the last fn marker, or every name at the top level. An outer name inside a fn is unknown.
+ */
+export function localKind(source: string, kinds: NameKinds, name: string): Result<Kind | undefined, InterpretTuffError> {
+  const entries = [...kinds];
+  const start = entries.reduce((found, [key], index) => (key === SCOPE_MARK ? index : found), -1);
+  const local = entries.slice(start + 1).find(([key]) => key === name);
+  if (local === undefined || isSignature(local[1])) return err(unknownName(FILES.check, source, name));
+
+  return ok(local[1]);
+}
+
+/** The binding of this.name at run time: the name must be in the nearest fn's scope, or in the root outside any fn. */
+export function lookupLocal(source: string, scope: Scope, name: string): Result<Binding, InterpretTuffError> {
+  for (let current: Scope | undefined = scope; current !== undefined; current = current.parent) {
+    const binding = current.bindings.get(name);
+    if (binding !== undefined) return ok(binding);
+
+    if (current.fnScope === true) break;
+  }
+
+  return err(unknownName(FILES.evaluate, source, name));
 }
 
 /** The kind of a bare this at one point of the check: the names after the last fn marker, or all names at the top level. */

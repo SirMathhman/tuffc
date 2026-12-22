@@ -54,7 +54,8 @@
 
 ### Invariants: names and calls
 
-- `this.name` reads, assigns, and indexes exactly as `name` does, and `this` is reserved, so it is never a binding and `this.name` never reads a field of a struct value.
+- `this.name` reads, assigns, and indexes the name in the same set a bare `this` holds: inside a fn, the fn's parameters and body names, and outside any fn, the root names. An outer name inside a fn is unknown to `this.name`. `this` is reserved, so it is never a binding, and `this.name` never reads a field of a struct value.
+- A bare `this` is a struct value of the names in scope: inside a fn, the parameters and the body names visible at that point, and outside any fn, the root names visible there. Names of closed blocks are not in it. Fields are sorted by name. A plain number is an I32 field, a scalar is copied, and an aggregate moves when `this` is moved.
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one. Every name in a body must be declared, even if the function is never called.
 - A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let` for the declared type. An array or struct argument moves into its parameter.
@@ -159,6 +160,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `evaluate.ts`: tree and scope to a value. Does no parsing.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
 - `functions.ts`: static and runtime rules for declarations and calls.
+- `this-scope.ts`: the struct value of a bare `this` and the names of `this.name`, checked and run.
 - `match.ts`: case rules, shape cases, and selection.
 - `patterns.ts`: the names a let pattern binds, with their kinds before running, and their parts at run time.
 - `types/kinds.ts`: the kinds of values, the one compatibility relation, and the join of two kinds.
@@ -222,6 +224,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 ### Static and runtime split
 
 - **Unknown kinds:** a value whose kind or length is not known before running is checked when it runs. The borrow checker must treat an unknown kind as holding references.
+- **Bare this numbers:** each plain number in scope is an I32 field of a bare `this`, so one unsuffixed number outside the I32 range makes every use of `this` an overflow at run time, even when the program never reads that number.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **Unreachable no-case diagnostic:** exhaustiveness makes the runtime match failure a backstop only.
 - **Parameter kind:** a type parameter has its own kind, `ParamKind`, which fits only the same parameter. Uses substitute type arguments before checks, so the kind appears only in a generic body. A let annotation that still holds a parameter is reported as a malformed expression. A function declared inside a generic body is rejected when it names the outer type parameter in its parameters or return type, since it does not inherit the outer type arguments. A let inside such a body that names the parameter is still reported when it runs.

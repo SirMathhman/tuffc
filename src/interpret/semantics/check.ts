@@ -11,7 +11,7 @@ import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
 import { checkArms, matchProblem } from "./match.ts";
 import { recordSized } from "./joined.ts";
-import { thisKind } from "./this-scope.ts";
+import { localKind, thisKind } from "./this-scope.ts";
 import { checkIsPattern, checkLetPattern } from "./patterns.ts";
 import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
@@ -180,6 +180,7 @@ function inferKind(
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
   if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds));
+  if (expr.kind === ExprKind.Identifier && expr.local === true) return localKind(source, kinds, expr.name);
   if (expr.kind === ExprKind.Identifier) {
     const found = resolveName(source, kinds, expr.name);
     return !found.ok && expr.alias ? err(aliasAsValue(FILES.check, source, expr.name)) : found;
