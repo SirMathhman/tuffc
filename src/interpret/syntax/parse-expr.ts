@@ -22,7 +22,23 @@ import { parseType } from "./types/parse-type.ts";
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 
 /** Words that cannot be used as names. */
-export const RESERVED = new Set(["let", "mut", "true", "false", "if", "else", "while", "is"]);
+export const RESERVED = new Set([
+  "let",
+  "mut",
+  "true",
+  "false",
+  "if",
+  "else",
+  "while",
+  "is",
+  "Bool",
+  "U8",
+  "U16",
+  "U32",
+  "I8",
+  "I16",
+  "I32",
+]);
 
 /** Counts the consecutive * tokens that start at pos. */
 export function countStars(ctx: Context, pos: number): number {
