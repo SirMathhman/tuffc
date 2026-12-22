@@ -26,6 +26,7 @@ import {
   parseAssignElement,
 } from "./parse-assign.ts";
 import { parseFn } from "./parse-fn.ts";
+import { parseAlias } from "./parse-alias.ts";
 import { parseStruct } from "./parse-struct.ts";
 import { opensStructLiteral } from "../parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
@@ -170,6 +171,9 @@ export function parseBody(
   if (token.kind === TokenKind.Identifier && token.text === "struct") {
     return parseAfterStruct(ctx, opener, pos, statements);
   }
+  if (token.kind === TokenKind.Identifier && token.text === "type") {
+    return parseAfterAlias(ctx, opener, pos, statements);
+  }
   if (token.kind === TokenKind.Identifier && (token.text === "let" || token.text === "fn")) {
     const stmt = token.text === "fn" ? parseFn(ctx, pos) : parseLet(ctx, pos);
     if (!stmt.ok) return stmt;
@@ -244,6 +248,24 @@ function parseAfterStruct(
   const structs = new Map(ctx.structs).set(declared.value.node.name, declared.value.node);
 
   return parseBody({ ...ctx, structs }, opener, declared.value.next, statements);
+}
+
+/**
+ * Parses a type alias and then the rest of the sequence, which can use it. An alias leaves no
+ * statement behind, like a struct declaration.
+ */
+function parseAfterAlias(
+  ctx: Context,
+  opener: Token | undefined,
+  pos: number,
+  statements: readonly Statement[],
+): Step<Body> {
+  const declared = parseAlias(ctx, pos);
+  if (!declared.ok) return declared;
+
+  const aliases = new Map(ctx.aliases).set(declared.value.node.name, declared.value.node.type);
+
+  return parseBody({ ...ctx, aliases }, opener, declared.value.next, statements);
 }
 
 /**

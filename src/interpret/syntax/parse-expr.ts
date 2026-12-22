@@ -39,6 +39,7 @@ export const RESERVED = new Set([
   "case",
   "Bool",
   "struct",
+  "type",
   "U8",
   "U16",
   "U32",

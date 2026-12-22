@@ -17,7 +17,7 @@ export function parseStruct(ctx: Context, pos: number): Step<StructType> {
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "struct"`);
   }
-  if (ctx.structs.has(name.text)) {
+  if (ctx.structs.has(name.text) || ctx.aliases.has(name.text)) {
     return problem(ctx, `the struct "${name.text}" at index ${name.index} is already declared`);
   }
   if (ctx.tokens[pos + 2]?.kind !== TokenKind.OpenBrace) {

@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type Token } from "./tokenize.ts";
-import type { Expr, StructType } from "./ast.ts";
+import type { Expr, StructType, TypeExpr } from "./ast.ts";
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
@@ -21,6 +21,8 @@ export interface Context {
   readonly parseBlock: (ctx: Context, pos: number) => Step<Expr>;
   /** The structs declared so far in this block and the blocks around it. */
   readonly structs: ReadonlyMap<string, StructType>;
+  /** The type aliases declared so far in this block and the blocks around it. */
+  readonly aliases: ReadonlyMap<string, TypeExpr>;
 }
 
 /** A parsed node and the position of the first token after it. */

@@ -6,7 +6,7 @@
 
 - **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `is`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
 - **Value:** a typed number, boolean, array, struct, or reference. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values keep their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
-- **Type:** a sized type, `Bool`, `[T; N]`, a struct name, `&T`, or `&mut T`. A type works in every type position: a `let` annotation, a parameter, a return type, a struct field, an array element, and after `is`.
+- **Type:** a sized type, `Bool`, `[T; N]`, a struct name, `&T`, or `&mut T`. A type works in every type position: a `let` annotation, a parameter, a return type, a struct field, an array element, and after `is`. `type NAME = T;` declares an alias: NAME stands for exactly T, and the two are the same type. An alias follows the scope rules of a struct and may name any type, including another alias.
 - **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Each array keeps its length: no name, position, or reference can take an array of another length. `a[i]` reads element `i` from 0, and each array has its own storage for its elements.
 - **Struct:** `struct NAME { field : T, ... }` declares a named type, and `NAME { field : value, ... }` builds one. Each field is given exactly once, in any order. A field is written only when it is declared `mut`, and a struct moves like an array. A struct name cannot be redeclared where it is visible, and a struct cannot contain itself. Struct names are separate from variable names.
 
@@ -136,7 +136,7 @@ Modules that need a function from a module that imports them receive it as a par
 ### Syntax: forms
 
 - `parse-match.ts` and `parse-struct-literal.ts`: match and struct literals.
-- `statements/`: blocks, assignments, if, while, `fn`, and `struct` declarations.
+- `statements/`: blocks, assignments, if, while, `fn`, `struct`, and `type` alias declarations.
 - `types/parse-type.ts`: every type form, including `&T` and `&mut T`.
 
 ### Semantics: checking and running

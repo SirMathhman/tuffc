@@ -28,6 +28,9 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
 
   const struct = token?.kind === TokenKind.Identifier ? ctx.structs.get(token.text) : undefined;
   if (struct !== undefined) return parsed(struct, pos + 1);
+
+  const alias = token?.kind === TokenKind.Identifier ? ctx.aliases.get(token.text) : undefined;
+  if (alias !== undefined) return parsed(alias, pos + 1);
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(
       malformed(
