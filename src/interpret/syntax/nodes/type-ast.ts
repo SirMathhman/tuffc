@@ -17,12 +17,6 @@ export interface VoidType {
   readonly kind: TypeKind.Void;
 }
 
-/** A type parameter with a bound, such as L : USize. */
-export interface TypeBound {
-  readonly name: string;
-  readonly bound: string;
-}
-
 /** A length given as a type argument, such as 3 in computeSum<I32, 3>(). */
 export interface LengthType {
   readonly kind: TypeKind.Length;

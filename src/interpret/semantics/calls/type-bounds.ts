@@ -2,10 +2,11 @@
 // A length, such as 3 in computeSum<I32, 3>(), is a type argument for a length parameter, such as L in [T; L].
 import { typeArgsOf } from "./infer-type-args.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { TypeKind, type CallExpr, type TypeBound, type TypeExpr } from "../../syntax/ast.ts";
+import { TypeKind, type CallExpr, type Contract, type TypeBound, type TypeExpr } from "../../syntax/ast.ts";
 import { COPY_BOUND } from "../../syntax/ast-kinds.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
+import { sameType } from "../../syntax/types/same-type.ts";
 import { receiverMismatch } from "./call-errors.ts";
 import { isCopyBound, type Kind } from "../types/kinds.ts";
 import { argumentLengthMismatch } from "../arrays/kind-lengths.ts";
@@ -26,12 +27,12 @@ export function boundProblem(
   const given = bindTypes(typeParams, typeArgs);
   for (const bound of bounds) {
     const arg = given.get(bound.name);
-    if (arg !== undefined && !satisfies(bound.bound, arg)) {
+    if (arg !== undefined && !satisfies(bound, arg)) {
       return problem(
         source,
-        `the type argument for "${bound.name}" in the call to "${echoInput(name)}" is ${typeName(arg)}, which is not ${describe(bound.bound)}`,
+        `the type argument for "${bound.name}" in the call to "${echoInput(name)}" is ${typeName(arg)}, which is not ${describe(bound.bound, bound.contract)}`,
         `a bound says what a type argument may be, and ${bound.name} has the bound ${bound.bound}.`,
-        `give "${bound.name}" a type argument that is ${describe(bound.bound)}, such as ${example(bound.bound)}.`,
+        bound.contract === undefined ? `give "${bound.name}" a type argument that is ${describe(bound.bound)}, such as ${example(bound.bound)}.` : `give "${bound.name}" a struct-fn's type and declare type NAME satisfies ${bound.bound}; for it.`,
       );
     }
   }
@@ -59,8 +60,22 @@ export function boundProblem(
   return undefined;
 }
 
+/** Whether a struct or a type parameter meets a contract: it declares it, with the same type arguments. */
+function meets(contract: Contract, arg: TypeExpr): boolean {
+  const same = (given: Contract, bindings: Bindings): boolean => given.name === contract.name && given.args.every((each, index) => {
+    const wanted = contract.args[index];
+    return wanted !== undefined && sameType(substitute(each, bindings), wanted);
+  });
+  if (arg.kind === TypeKind.Param) return arg.contract !== undefined && same(arg.contract, new Map());
+  if (arg.kind !== TypeKind.Struct) return false;
+
+  const bindings = bindTypes(arg.template?.params ?? [], arg.args);
+  return arg.satisfied?.some((given) => same(given, bindings)) === true;
+}
+
 /** Whether a type argument meets the bound. */
-function satisfies(bound: string, arg: TypeExpr): boolean {
+function satisfies({ bound, contract }: TypeBound, arg: TypeExpr): boolean {
+  if (contract !== undefined) return meets(contract, arg);
   // A parameter of the calling fn passes on its own bound, so the bound must be the same.
   if (arg.kind === TypeKind.Param) return arg.bound === bound || (bound === COPY_BOUND && isCopyBound(arg.bound));
   if (bound === "Int") return arg.kind === TypeKind.Sized;
@@ -69,7 +84,8 @@ function satisfies(bound: string, arg: TypeExpr): boolean {
   return arg.kind === TypeKind.Length && arg.length <= MAX_LENGTH;
 }
 
-function describe(bound: string): string {
+function describe(bound: string, contract?: Contract): string {
+  if (contract !== undefined) return `a type that satisfies ${contract.name}${contract.args.length === 0 ? "" : `<${contract.args.map(typeName).join(", ")}>`}`;
   if (bound === COPY_BOUND) return "a copy type, such as a number, a boolean, a reference, or a copy struct";
 
   return bound === "Int" ? "a sized integer type" : "a length within USize";

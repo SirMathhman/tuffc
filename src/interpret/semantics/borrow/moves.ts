@@ -262,6 +262,7 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
   if (stmt.kind === StatementKind.Yield || stmt.kind === StatementKind.Return) return walkYield(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr, replayParamDrops);
   if (stmt.kind === StatementKind.OutFn) return walkOutFn(source, stmt, flow, walkExpr);
+  if (stmt.kind === StatementKind.Satisfies) return ok(flow);
   if (stmt.kind === StatementKind.Namespace) {
     const inner = walkStatements(source, stmt.statements, flow);
     if (!inner.ok) return inner;

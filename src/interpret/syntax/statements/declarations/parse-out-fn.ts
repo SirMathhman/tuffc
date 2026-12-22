@@ -40,11 +40,13 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
   }
 
-  const body = parseExpression(ctx, params.value.next + 1);
+  const opened = ctx.tokens[params.value.next + 1]?.kind === TokenKind.OpenBrace;
+  const body = parseExpression(opened ? { ...ctx, voidBody: params.value.next + 1 } : ctx, params.value.next + 1);
   if (!body.ok) return body;
 
-  // In a module, a braced body needs no ";", as a block ends the body of a Void fn.
-  const braced = ctx.moduleBody === true && ctx.tokens[params.value.next + 1]?.kind === TokenKind.OpenBrace;
+  // A braced body that ends in no value is a Void method, and it needs no ";", as in a module.
+  const empty = body.value.node.kind === ExprKind.Block && body.value.node.result.kind === ExprKind.Void;
+  const braced = opened && (ctx.moduleBody === true || empty);
   const end = braced && ctx.tokens[body.value.next]?.kind !== TokenKind.Semicolon ? ok(body.value.next) : expectSemicolon(ctx, body.value.next);
   if (!end.ok) return end;
 
@@ -55,7 +57,9 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
     return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: true, returnType: returned }, end.value);
   }
 
-  return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node }, end.value);
+  // A method whose result is inferred changes the struct only when it gives no value.
+  const returnType: TypeExpr | undefined = empty ? { kind: TypeKind.Void } : undefined;
+  return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: empty, returnType }, end.value);
 }
 
 /**

@@ -1,7 +1,8 @@
 import type { Operator } from "./tokenize.ts";
 import { StatementKind, ExprKind, TypeKind, type FnMode, type PatternKind, type PatternPart } from "./ast-kinds.ts";
 import type { LiteralExpr, ThisScopeExpr, BooleanExpr, VoidExpr, IdentifierExpr } from "./nodes/expr-ast.ts";
-import type { SizedType, BoolType, VoidType, TypeBound, LengthType, InferredType } from "./nodes/type-ast.ts";
+import type { ContractMethodOf, ContractOf, ContractParamOf, SatisfiesStatementOf, TypeBoundOf } from "./nodes/contract-ast.ts";
+import type { SizedType, BoolType, VoidType, LengthType, InferredType } from "./nodes/type-ast.ts";
 export { StatementKind, ExprKind, TypeKind, PatternKind, type PatternPart } from "./ast-kinds.ts";
 
 export interface LetStatement {
@@ -163,7 +164,14 @@ export interface OutFnStatement {
   readonly returnType?: TypeExpr;
 }
 
+export type Contract = ContractOf<TypeExpr>;
+export type ContractMethod = ContractMethodOf<TypeExpr>;
+export type ContractParam = ContractParamOf<TypeExpr>;
+export type TypeBound = TypeBoundOf<TypeExpr>;
+export type SatisfiesStatement = SatisfiesStatementOf<TypeExpr, StructType>;
+
 export type Statement =
+  | SatisfiesStatement
   | LetStatement
   | LetPatternStatement
   | AssignStatement
@@ -266,6 +274,8 @@ export interface ParamType {
   readonly name: string;
   /** The bound of the parameter, such as Int in T : Int. Undefined when it has none. */
   readonly bound?: string;
+  /** The contract, when the bound names one. */
+  readonly contract?: Contract;
 }
 
 /**
@@ -284,6 +294,8 @@ export interface StructType {
   readonly template?: StructType;
   /** True for the template of a generic struct-fn, which is built by calling the fn, never by a literal. */
   readonly fromFn?: boolean;
+  /** Set for the struct of a struct-fn: the contracts declared for it, which its instances share. */
+  readonly satisfied?: Contract[];
   readonly fields: readonly FieldDecl[];
   /** The placeholder of a fn without a return type holds the struct its body gives. The checker sets it, once per parse. */
   resolution?: StructType;
@@ -479,5 +491,5 @@ export interface Body {
 }
 
 
-export type { SizedType, BoolType, VoidType, TypeBound, LengthType, InferredType } from "./nodes/type-ast.ts";
+export type { SizedType, BoolType, VoidType, LengthType, InferredType } from "./nodes/type-ast.ts";
 export type { LiteralExpr, ThisScopeExpr, BooleanExpr, VoidExpr, IdentifierExpr } from "./nodes/expr-ast.ts";

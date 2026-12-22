@@ -1,6 +1,7 @@
 import { err } from "../../../../diagnostics/result.ts";
 import { COPY_BOUND, TYPE_BOUNDS } from "../../ast-kinds.ts";
-import type { TypeBound } from "../../ast.ts";
+import { TypeKind, type Contract, type TypeBound, type TypeExpr } from "../../ast.ts";
+import { parseTypeArguments } from "../../types/parse-type.ts";
 import { Operator, TokenKind } from "../../tokenize.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 
@@ -41,6 +42,17 @@ export function parseBoundedTypeParams(ctx: Context, pos: number, before: TypePa
 
   const colon = ctx.tokens[at + 1];
   const bound = colon?.kind === TokenKind.Colon ? ctx.tokens[at + 2] : undefined;
+  if (bound?.kind === TokenKind.Identifier && ctx.contracts?.has(bound.text) === true) {
+    // The arguments may name the parameters before this one.
+    const types = new Map(ctx.types);
+    for (const earlier of before.names) types.set(earlier, { kind: TypeKind.Param, name: earlier });
+
+    const contract = parseContractRef({ ...ctx, types }, at + 2);
+    if (!contract.ok) return contract;
+
+    return afterParam(ctx, contract.value.next, { names, bounds: [...before.bounds, { name: name.text, bound: bound.text, contract: contract.value.node }] });
+  }
+
   if (colon?.kind === TokenKind.Colon && (bound?.kind !== TokenKind.Identifier || !TYPE_BOUNDS.includes(bound.text))) {
     return problem(ctx, `${describe(ctx.source, bound)}, where a bound is required after ":"`, `a bound is one of ${TYPE_BOUNDS.join(" and ")}, and the token after the colon is not one.`);
   }
@@ -70,4 +82,21 @@ export function parseTypeParams(ctx: Context, pos: number, before: readonly stri
   }
 
   return parsed(list.value.node.names, list.value.next);
+}
+
+/** The contract named at pos with its type arguments, such as List<I32>. */
+export function parseContractRef(ctx: Context, pos: number): Step<Contract> {
+  const token = ctx.tokens[pos];
+  const name = token?.kind === TokenKind.Identifier ? token.text : undefined;
+  const contract = name === undefined ? undefined : ctx.contracts?.get(name);
+  if (contract === undefined) return problem(ctx, `${describe(ctx.source, ctx.tokens[pos])}, where the name of a contract is required`, "only a contract declared earlier can be named here.");
+
+  const angle = ctx.tokens[pos + 1];
+  const args = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeArguments(ctx, pos + 1) : parsed<readonly TypeExpr[]>([], pos + 1);
+  if (!args.ok) return args;
+  if (args.value.node.length !== contract.typeParams.length) {
+    return problem(ctx, `"${contract.name}" takes ${contract.typeParams.length} type arguments, but ${args.value.node.length} are given`, "a contract needs one type argument for each of its parameters.");
+  }
+
+  return parsed({ ...contract, args: args.value.node }, args.value.next);
 }

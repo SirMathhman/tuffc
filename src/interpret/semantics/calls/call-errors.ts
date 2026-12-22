@@ -258,5 +258,5 @@ export function tooDeepCalls(source: string, limit: number): InterpretTuffError 
 
 /** The error for a method that does not change its struct calling one that does. */
 export function mutatingInShared(source: string, name: string): InterpretTuffError {
-  return interpretError(InterpretTuffReason.ImmutableAssignment, FILES.check, echoInput(source), `"${echoInput(name)}" changes the struct, and it is called in a method that does not`, "a method changes the struct only when it takes &mut this.", "take the struct by &mut in the calling method, such as out fn f(&mut this) => ...;");
+  return interpretError(InterpretTuffReason.ImmutableAssignment, FILES.check, echoInput(source), `"${echoInput(name)}" changes the struct, and it is called in a method that does not`, "a method changes the struct only when it takes &mut this and declares its result type or gives no value.", "declare the calling method with &mut this and a result type, such as out fn f(&mut this) : Bool => ...;");
 }

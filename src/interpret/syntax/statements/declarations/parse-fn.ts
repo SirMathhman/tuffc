@@ -42,7 +42,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   }
 
   const types = new Map(ctx.types);
-  for (const param of typeParams.value.node.names) types.set(param, { kind: TypeKind.Param, name: param, bound: typeParams.value.node.bounds.find((bound) => bound.name === param)?.bound });
+  for (const param of typeParams.value.node.names) types.set(param, { kind: TypeKind.Param, name: param, bound: typeParams.value.node.bounds.find((bound) => bound.name === param)?.bound, contract: typeParams.value.node.bounds.find((bound) => bound.name === param)?.contract });
 
   const inside: Context = { ...ctx, types };
 
@@ -176,7 +176,7 @@ function parseMethodFn(ctx: Context, name: string, typeParams: readonly string[]
 export function parseThisFn(ctx: Context, name: Token, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
   if (name.kind !== TokenKind.Identifier) return problem(ctx, "the name of a function is not a name", "a function is declared by a plain name.");
 
-  const template: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: typeParams, args: [], fields: [], fromFn: true };
+  const template: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: typeParams, args: [], fields: [], fromFn: typeParams.length > 0, satisfied: [] };
   // A generic struct-fn returns the instance of its struct for its own parameters.
   const own = typeParams.flatMap((param) => ctx.types.get(param) ?? []);
   const placeholder: StructType = typeParams.length === 0 ? template : { ...template, params: [], args: own, template };

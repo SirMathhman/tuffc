@@ -165,7 +165,7 @@ function runCarried(
   if (stmt.kind === StatementKind.LetPattern) return runLetPattern(source, stmt, scope, evaluate);
   if (stmt.kind === StatementKind.Fn) return ok(declareFunction(stmt, scope));
   // An out fn is a method of the struct its fn returns, so it is not a function of the scope.
-  if (stmt.kind === StatementKind.OutFn) return ok(scope);
+  if (stmt.kind === StatementKind.OutFn || stmt.kind === StatementKind.Satisfies) return ok(scope);
   if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope, evaluate);
   }

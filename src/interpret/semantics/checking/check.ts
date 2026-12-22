@@ -25,6 +25,7 @@ import { localKind, outProblem, thisKind } from "../this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
 import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../matching/patterns.ts";
+import { checkSatisfies } from "../structs/check-satisfies.ts";
 import { bindName, checkFn, METHOD_KEY, resolveName, writtenName } from "../functions.ts";
 import { capturedKey } from "../calls/name-keys.ts";
 import { isSignature, signatureKey, variableKind } from "../calls/signature.ts";
@@ -100,6 +101,7 @@ function checkStatement(
   if (found !== undefined && !found.ok) return found;
   if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind, recordSized);
   if (stmt.kind === StatementKind.OutFn) return checkOutFn(source, stmt, kinds, inferKind);
+  if (stmt.kind === StatementKind.Satisfies) return checkSatisfies(source, stmt, kinds);
   if (stmt.kind === StatementKind.Block || stmt.kind === StatementKind.Namespace) return checkScoped(source, stmt, kinds, checkStatements);
   if (stmt.kind === StatementKind.For) return checkFor(source, stmt, kinds, inferKind, checkStatements);
   if (stmt.kind === StatementKind.While) {

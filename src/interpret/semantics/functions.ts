@@ -124,7 +124,7 @@ function setThisResult(source: string, stmt: FnStatement, body: Kind | undefined
 
   // A generic struct-fn returns an instance of its template, which is what the fields belong to.
   const target = placeholder.template ?? placeholder;
-  setResult(target, { kind: TypeKind.Struct, name: target.name, id: target.id, params: target.params, args: [], fields: body.struct.fields, methods: body.struct.methods });
+  setResult(target, { kind: TypeKind.Struct, name: target.name, id: target.id, params: target.params, args: [], fields: body.struct.fields, methods: body.struct.methods, satisfied: target.satisfied });
   return undefined;
 }
 

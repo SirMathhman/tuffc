@@ -148,7 +148,7 @@ A block expression cannot start a statement. A name must be declared before you 
 if (true) 2 else 3 + 1
 ```
 
-Each branch is a single operand, so this reads as `(if (true) 2 else 3) + 1` and gives `3`. Use braces for anything bigger. Only the chosen branch runs, and both must have compatible types.
+The `else` branch is a single operand, so this reads as `(if (true) 2 else 3) + 1` and gives `3`. Use braces for anything bigger. After a condition in parentheses, the first branch may be a whole expression, since `else` ends it: `if (i >= n) i + 1 else n`. Only the chosen branch runs, and both must have compatible types.
 
 `if` can also be a statement. Its branches are braced blocks or single assignments, and `else` is optional. `while` is always a statement:
 
@@ -249,6 +249,15 @@ a[0] + a[1]
 ```
 
 The type is written `[U8; 3]`: element type, then length. The length is part of the type, so a `[U8; 2]` can never hold three elements. Elements can be arrays too. Writing needs a `mut` variable, and an index outside the array is an error when the program runs. Each array has its own storage.
+
+`[value; length]` repeats one value of a copy type, and `.length` gives the number of elements as a `USize`. The length may be a `USize` type parameter, and a `USize` value may index an array:
+
+<!-- expect: 5 -->
+```tuff
+let mut a = [1; 4];
+a[2USize] = 2;
+if (a.length == 4USize) a[0] + a[1] + a[2] + a[3] else 0
+```
 
 ## 7. Structs
 
@@ -485,7 +494,7 @@ namespace Foo {
 }
 Foo::Bar::M.get()
 ```
-- As with other out functions, an `out fn` declares no return type unless it is `Void`, and marks each parameter `out`. It takes no receiver.
+- A namespace's `out fn` takes no receiver.
 - A namespace is not a value, so its path alone, such as `Foo::get`, is rejected.
 
 ### Modules
@@ -511,19 +520,19 @@ MySingleton
 
 - A module's members must be `out fn`. A plain `fn` in a module is rejected.
 - The module's name is the value itself. It cannot be called, copied, assigned, or declared again, so read it through its members, such as `MySingleton.amount` or `MySingleton.increment()`, or take a reference with `&MySingleton`.
-- A member sees only the module's fields and its own parameters. It cannot call another member, an outer fn, or another module, so a member that calls `A.bump()` from `B` fails with `no binding named "A"`.
+- A member sees only the module's fields, the members declared before it, and its own parameters. It cannot call an outer fn or another module, so a member that calls `A.bump()` from `B` fails with `no binding named "A"`.
 
 ## 13. Methods
 
 ### Out functions
 
-An `out fn` inside such a function is a method. It sees the `out` fields and its own parameters, which are also marked `out`:
+An `out fn` inside such a function is a method. It sees the fields, the methods declared before it, and its own parameters:
 
 <!-- expect: 7 -->
 ```tuff
 fn Counter() => {
   out let start = 4;
-  out fn plus(out n : I32) => start + n;
+  out fn plus(n : I32) => start + n;
   this
 }
 Counter().plus(3)
@@ -544,17 +553,81 @@ fn Counter() => {
 Counter().increment().increment().amount
 ```
 
-Such a method needs a `mut` variable to be called on, and each field it changes must be `out let mut`. A reference it returns cannot outlive the object, so `let r = Counter().increment();` is rejected. One rough edge: `Counter().increment().amount`, with a single call, is currently rejected too. Store the counter in a `let mut` first.
+Such a method needs a `mut` variable to be called on, and each field it changes must be declared `mut`. A reference it returns cannot outlive the object, so `let r = Counter().increment();` is rejected. One rough edge: `Counter().increment().amount`, with a single call, is currently rejected too. Store the counter in a `let mut` first.
 
 Some rules for out functions:
 
-- Apart from those two, a method cannot declare a return type, and cannot return a reference.
+- A method may declare any return type, or leave it to be inferred from its body. Apart from `&mut Name.this`, it cannot return a reference.
+- A method that takes `&mut this` changes the fields when it declares its result type or gives no value.
 - A field and a method cannot share a name.
-- Every parameter is marked `out`, and no ordinary function may use `out` parameters.
+- A parameter written `out` is a public field of the struct its function returns, so only a function that ends in `this` may use one.
 - A method may take `&Counter.this` or another receiver first. It refers to the nearest enclosing function without a return type.
 - `out fn` cannot appear in a function with a declared return type, and neither `out let` nor `out fn` can appear inside an out function.
 - A method can use `out let` fields declared after it.
 - Calling a method that changes the object counts as writing the variable, so an older reference to it can no longer be used.
+
+### Private members
+
+A `let`, parameter, or `fn` that is not `out` is private: the methods use it, and code outside cannot. A private `fn` may take `&this` or `&mut this`. An `out` parameter is a public field, and an `out fn` may itself end in `this`, which gives a struct of its own:
+
+<!-- expect: 100 -->
+```tuff
+fn Outer() => {
+  out fn Inner(out value : I32) => {
+    out fn get() => value;
+    this
+  }
+
+  this
+}
+
+let outer = Outer();
+let result = outer.Inner(100);
+result.value
+```
+
+`==` compares only the public fields.
+
+### Generic objects and contracts
+
+A function that ends in `this` may have type parameters. A **contract** lists methods, and `type Name satisfies Contract;` states that the objects a function builds have them. A type parameter bounded by a contract can call its methods, and each call runs the method of the type given:
+
+<!-- expect: 2 -->
+```tuff
+fn SizedList<copy T, L : USize>(default : T) => {
+  let mut array = [default; L];
+  let mut count = 0USize;
+
+  fn set(&mut this, index : USize, element : T) : Bool => {
+    if (index >= array.length) return false;
+    array[index] = element;
+    count = if (index >= count) index + 1 else count;
+    true
+  }
+
+  out fn add(&mut this, element : T) : Bool => set(count, element);
+  out fn size() => count;
+  this
+}
+
+contract List<T> {
+  fn add(&mut this, element : T) : Bool;
+  fn size() : USize;
+}
+
+type SizedList<copy T, L : USize> satisfies List<T>;
+
+fn addMembers<L : List<I32>>(list : &mut L) => {
+  list.add(3);
+  list.add(4);
+}
+
+let mut list = SizedList<I32, 3>(0);
+addMembers<SizedList<I32, 3>>(&mut list);
+list.size()
+```
+
+Each contract method must be an `out fn` with the same parameter and return types. A method that changes the object needs `&mut this` in the contract.
 
 ### Receiver shorthands
 

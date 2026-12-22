@@ -1,3 +1,4 @@
+import type { Contract } from "./ast.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -34,6 +35,8 @@ export interface Context {
   readonly enclosing?: StructType;
   /** Set while a call argument is read, so a bare "_" argument inside it passes to the outer one. */
   readonly inArgument?: boolean;
+  /** The contracts declared in the block and the blocks around it, by name. */
+  readonly contracts?: ReadonlyMap<string, Contract>;
   /** The token index of the body's "{" of a fn that returns Void, whose block may end in no expression. */
   readonly voidBody?: number;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */

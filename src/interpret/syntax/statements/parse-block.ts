@@ -233,7 +233,7 @@ export function parseBody(
   if (opensNamespace(ctx, pos)) return parseAfterNamespace(ctx, opener, pos, statements, parseBody);
   if (opensModule(ctx, pos)) return parseModule(ctx, opener, pos, statements, parseBody);
   if (opensStruct(ctx, pos)) return parseAfterStruct(ctx, opener, pos, statements, parseBody);
-  if (token.kind === TokenKind.Identifier && token.text === "type") {
+  if (token.kind === TokenKind.Identifier && (token.text === "type" || (token.text === "contract" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier))) {
     return parseAfterAlias(ctx, opener, pos, statements, parseBody);
   }
   if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield" || token.text === "return")) {

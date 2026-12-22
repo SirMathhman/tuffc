@@ -1,6 +1,6 @@
 // The declarations that a block reads, and the rest of the block after each one. Each takes parseBody, which parse-block.ts
 // passes in, so that this module does not import it.
-import type { Token } from "../../tokenize.ts";
+import { TokenKind, type Token } from "../../tokenize.ts";
 import { StatementKind, TypeKind, type Body, type Statement } from "../../ast.ts";
 import type { Context, Step } from "../../parse-expr.ts";
 import { malformed } from "../../parse-base.ts";
@@ -9,6 +9,7 @@ import { parseFn } from "./parse-fn.ts";
 import { parseOutFn } from "./parse-out-fn.ts";
 import { declareMethods } from "./members.ts";
 import { parseAlias } from "./parse-alias.ts";
+import { opensSatisfies, parseContract, parseSatisfies } from "./parse-contract.ts";
 import { parseStructDeclaration } from "./parse-struct.ts";
 import { parseNamespace } from "./parse-namespace.ts";
 
@@ -86,7 +87,7 @@ export function parseAfterOutFn(ctx: Context, opener: Token | undefined, pos: nu
 
 /**
  * Parses a type alias and then the rest of the sequence, which can use it. An alias leaves no
- * statement behind, like a struct declaration.
+ * statement behind, like a struct declaration. A contract and a satisfies declaration are read here too.
  */
 export function parseAfterAlias(
   ctx: Context,
@@ -95,6 +96,13 @@ export function parseAfterAlias(
   statements: readonly Statement[],
   parseBody: BodyParser,
 ): Step<Body> {
+  const word = ctx.tokens[pos];
+  if (word?.kind === TokenKind.Identifier && word.text === "contract") return parseAfterContract(ctx, opener, pos, statements, parseBody);
+  if (opensSatisfies(ctx, pos)) {
+    const stated = parseSatisfies(ctx, pos);
+    return stated.ok ? parseBody(ctx, opener, stated.value.next, [...statements, stated.value.node]) : stated;
+  }
+
   const declared = parseAlias(ctx, pos);
   if (!declared.ok) return declared;
 
@@ -103,4 +111,13 @@ export function parseAfterAlias(
   const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
 
   return parseBody({ ...ctx, types, aliasParams }, opener, declared.value.next, statements);
+}
+
+/** Parses a contract and then the rest of the sequence, which can name it. A contract leaves no statement behind. */
+function parseAfterContract(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
+  const declared = parseContract(ctx, pos);
+  if (!declared.ok) return declared;
+
+  const contracts = new Map(ctx.contracts).set(declared.value.node.name, declared.value.node);
+  return parseBody({ ...ctx, contracts }, opener, declared.value.next, statements);
 }

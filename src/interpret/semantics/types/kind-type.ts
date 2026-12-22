@@ -14,7 +14,7 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
   if (typeof kind === "string") return isSizedKind(kind) ? { kind: TypeKind.Sized, suffix: suffixOf(kind) } : undefined;
   if (isStructKind(kind)) return kind.struct;
   // A generic body knows a parameter only by name, which the instance of its struct replaces.
-  if (isParamKind(kind)) return { kind: TypeKind.Param, name: kind.param, bound: kind.bound };
+  if (isParamKind(kind)) return { kind: TypeKind.Param, name: kind.param, bound: kind.bound, contract: kind.contract };
   if (isArrayKind(kind)) {
     const element = typeOfKind(kind.element);
     if (element !== undefined && kind.lengthParam !== undefined) return { kind: TypeKind.Array, element, length: 0n, lengthParam: kind.lengthParam };

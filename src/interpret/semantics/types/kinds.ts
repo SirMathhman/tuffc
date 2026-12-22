@@ -1,4 +1,5 @@
 // The types of values, and the one relation that says which type fits where.
+import type { Contract } from "../../syntax/ast.ts";
 import type { StructType } from "../../syntax/ast.ts";
 import { COPY_BOUND, FnMode, Suffix } from "../../syntax/ast-kinds.ts";
 import { sameStruct } from "../../syntax/types/same-type.ts";
@@ -116,6 +117,8 @@ export interface ParamKind {
   readonly param: string;
   /** The bound of the parameter, such as Int. Undefined when it has none. */
   readonly bound?: string;
+  /** The contract, when the bound names one. */
+  readonly contract?: Contract;
 }
 
 /** A type parameter bounded by Int, which every sized integer type satisfies: an arithmetic operator works on it. */

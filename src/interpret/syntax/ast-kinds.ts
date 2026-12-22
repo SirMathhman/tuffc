@@ -50,6 +50,7 @@ export enum StatementKind {
   Namespace = "namespace",
   Yield = "yield",
   Return = "return",
+  Satisfies = "satisfies",
 }
 
 /** The kind of each expression. Each member's value is the kind's name. */

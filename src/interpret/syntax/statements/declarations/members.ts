@@ -46,7 +46,7 @@ function privateMethod(struct: string, fn: FnStatement): OutFnStatement {
   const writable = receiver?.type.kind === TypeKind.Ref && receiver.type.writable;
   const returnType = fn.returnType.kind === TypeKind.Inferred ? undefined : fn.returnType;
 
-  return { kind: StatementKind.OutFn, name: fn.name, receiver, params: receiver === undefined ? fn.params : fn.params.slice(1), body: fn.body, mutates: writable, returnType, private: true };
+  return { kind: StatementKind.OutFn, name: fn.name, receiver, params: receiver === undefined ? fn.params : fn.params.slice(1), body: fn.body, mutates: writable && returnType !== undefined, returnType, private: true };
 }
 
 /**

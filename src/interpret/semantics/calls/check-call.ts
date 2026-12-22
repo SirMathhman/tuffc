@@ -1,7 +1,7 @@
 import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { ExprKind, TypeKind, type CallExpr } from "../../syntax/ast.ts";
-import { compatibleKinds, isFnKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
+import { ExprKind, TypeKind, type CallExpr, type Contract, type MethodDecl } from "../../syntax/ast.ts";
+import { compatibleKinds, isFnKind, isParamKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
 import { METHOD_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
@@ -94,6 +94,8 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
 
   // A name that holds a reference to a struct has the methods of the struct.
   const struct = isRefKind(held) ? held.referent : held;
+  // A parameter bounded by a contract has the methods of the contract.
+  if (struct !== undefined && isParamKind(struct) && struct.contract !== undefined) return contractMethod(source, receiver, name, struct.contract);
   if (struct === undefined || !isStructKind(struct)) {
     const signature = kinds.get(signatureKey(name));
     const wanted = isSignature(signature) && signature.receiver ? signature.params[0] : undefined;
@@ -106,6 +108,18 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
   if (method === undefined || method.private === true) return err(unknownFunction(FILES.check, source, `${receiver}.${name}`));
 
   return ok({ typeParams: [], params: method.params.map((param) => param.type), receiver: false, result: method.returnType, assigns: new Set<string>(), method });
+}
+
+/** The method that a contract gives a parameter bounded by it, with the contract's type arguments in place. */
+function contractMethod(source: string, receiver: string, name: string, contract: Contract): Result<FnSignature, InterpretTuffError> {
+  const wanted = contract.methods.find((method) => method.name === name);
+  if (wanted === undefined) return err(unknownFunction(FILES.check, source, `${receiver}.${name}`));
+
+  const bindings = bindTypes(contract.typeParams, contract.args);
+  const params = wanted.params.map((param) => ({ name: param.name, type: substitute(param.type, bindings) }));
+  const result = substitute(wanted.returnType, bindings);
+  const method: MethodDecl = { name, params, returnType: result, body: { kind: ExprKind.Void }, mutates: wanted.mutates };
+  return ok({ typeParams: [], params: params.map((param) => param.type), receiver: false, result, assigns: new Set<string>(), method });
 }
 
 /**
