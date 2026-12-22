@@ -30,6 +30,8 @@ export enum ExprKind {
   Index = "index",
   Match = "match",
   Call = "call",
+  Struct = "struct",
+  Field = "field",
 }
 
 export interface LetStatement {
@@ -89,11 +91,22 @@ export interface IfStatement {
   readonly elseBranch: readonly Statement[] | undefined;
 }
 
-/** NAME[index]... = expression ; writes one element of the array NAME. The indexes apply from the outside in. */
+/** One step into a value: [index] into an array, or .field into a struct. */
+export interface IndexStep {
+  readonly index: Expr;
+}
+
+export interface FieldStep {
+  readonly field: string;
+}
+
+export type Accessor = IndexStep | FieldStep;
+
+/** NAME followed by [index] and .field steps, = expression ; writes one part of NAME. The steps apply from the outside in. */
 export interface AssignElementStatement {
   readonly kind: StatementKind.AssignElement;
   readonly name: string;
-  readonly indexes: readonly Expr[];
+  readonly path: readonly Accessor[];
   readonly value: Expr;
 }
 
@@ -141,8 +154,8 @@ export interface DerefExpr {
   readonly levels: number;
 }
 
-import type { TypeExpr } from "./types/ast-type.ts";
-export { TypeKind, type SizedType, type ArrayType, type TypeExpr } from "./types/ast-type.ts";
+import type { StructType, TypeExpr } from "./types/ast-type.ts";
+export { TypeKind, type SizedType, type ArrayType, type StructType, type FieldDecl, type TypeExpr } from "./types/ast-type.ts";
 
 /** operand is type: true when the operand has the type. Its type is boolean. */
 export interface IsExpr {
@@ -225,6 +238,26 @@ export interface CallExpr {
   readonly args: readonly Expr[];
 }
 
+/** One field given by a struct literal. */
+export interface FieldValue {
+  readonly name: string;
+  readonly value: Expr;
+}
+
+/** NAME { field : value, ... }. Every field of the struct is given once, in any order. */
+export interface StructExpr {
+  readonly kind: ExprKind.Struct;
+  readonly type: StructType;
+  readonly fields: readonly FieldValue[];
+}
+
+/** target.name reads one field of a struct. */
+export interface FieldExpr {
+  readonly kind: ExprKind.Field;
+  readonly target: Expr;
+  readonly name: string;
+}
+
 /** match (scrutinee) { case pattern => value; ... }. Only the case that matches runs. */
 export interface MatchExpr {
   readonly kind: ExprKind.Match;
@@ -245,7 +278,9 @@ export type Expr =
   | ArrayExpr
   | IndexExpr
   | MatchExpr
-  | CallExpr;
+  | CallExpr
+  | StructExpr
+  | FieldExpr;
 
 /** A sequence of statements and the final expression that ends it, if any. */
 export interface Body {

@@ -7,7 +7,7 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
-import { kindName } from "../types/operate.ts";
+import { isStructKind, kindName } from "../types/operate.ts";
 import {
   isScalarCell,
   lookup,
@@ -35,7 +35,7 @@ function placeOf(
 ): Result<Binding, InterpretTuffError> {
   if (indexes.length === 0) return ok(target);
 
-  const element = elementCell(source, target.cell, indexes, scope, evaluateExpr);
+  const element = elementCell(source, target.cell, indexes.map((index) => ({ index })), scope, evaluateExpr);
   if (!element.ok) return element;
 
   return ok({ mutable: target.mutable, cell: element.value, reference: ReferenceKind.Value });
@@ -126,8 +126,10 @@ export function runAssignDeref(
       misuse(
         FILES.evaluate,
         source,
-        `the * chain on "${echoInput(stmt.name)}" reaches an array, which cannot be written as a whole with *`,
-        `write one element instead, such as ${echoInput(stmt.name)}[0] = ...;`,
+        `the * chain on "${echoInput(stmt.name)}" reaches ${isStructKind(place.cell.kind) ? "a struct" : "an array"}, which cannot be written as a whole with *`,
+        isStructKind(place.cell.kind)
+          ? `write one field instead, such as ${echoInput(stmt.name)}.x = ...;`
+          : `write one element instead, such as ${echoInput(stmt.name)}[0] = ...;`,
       ),
     );
   }

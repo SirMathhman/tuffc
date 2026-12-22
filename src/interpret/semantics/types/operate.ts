@@ -7,6 +7,7 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
+import type { StructType } from "../../syntax/ast.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -56,13 +57,29 @@ export function literalKind(suffix: string): ValueKind {
  * The length is the number of elements, when it is known before running. It is absent for an
  * element read and for an if whose branches have different lengths.
  */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
 export interface ArrayKind {
   readonly element: Kind;
   readonly length?: number;
 }
 
-/** The type of a value: a number or boolean, or an array of one type. */
-export type Kind = ValueKind | ArrayKind;
+/** The type of a struct value, as it was declared. */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
+export interface StructKind {
+  readonly struct: StructType;
+}
+
+/** The type of a value: a number or boolean, an array of one type, or a struct. */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
+export type Kind = ValueKind | ArrayKind | StructKind;
+
+export function isArrayKind(kind: Kind): kind is ArrayKind {
+  return !isScalarKind(kind) && "element" in kind;
+}
+
+export function isStructKind(kind: Kind): kind is StructKind {
+  return !isScalarKind(kind) && "struct" in kind;
+}
 
 export function isScalarKind(kind: Kind): kind is ValueKind {
   return typeof kind === "string";
@@ -70,14 +87,16 @@ export function isScalarKind(kind: Kind): kind is ValueKind {
 
 /** Whether two types are the same. Lengths are not compared here; assignment checks them separately. */
 export function sameKind(a: Kind, b: Kind): boolean {
-  if (isScalarKind(a) || isScalarKind(b)) return a === b;
+  if (isArrayKind(a) && isArrayKind(b)) return sameKind(a.element, b.element);
+  if (isStructKind(a) && isStructKind(b)) return a.struct.id === b.struct.id;
 
-  return sameKind(a.element, b.element);
+  return a === b;
 }
 
 /** The name of a type without its article, such as number or array of number. */
 export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;
+  if (isStructKind(kind)) return kind.struct.name;
 
   return `array of ${kindName(kind.element)}`;
 }
@@ -85,6 +104,7 @@ export function kindName(kind: Kind): string {
 /** The name of a type with its article, such as a number or an array of number. */
 export function aKind(kind: Kind): string {
   if (isScalarKind(kind)) return `a ${kind}`;
+  if (isStructKind(kind)) return `a struct ${kind.struct.name}`;
 
   return `an ${kindName(kind)}`;
 }
@@ -102,9 +122,16 @@ export interface ArrayValue {
   readonly elements: readonly Value[];
 }
 
+/** A struct and its fields, in the order they are declared. */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
+export interface StructValue {
+  readonly kind: StructKind;
+  readonly elements: readonly Value[];
+}
+
 /** Any value that evaluate returns. */
 // eslint-disable-next-line functional/type-declaration-immutability -- an array value holds a readonly element list that evaluate builds once and never mutates
-export type Value = Typed | ArrayValue;
+export type Value = Typed | ArrayValue | StructValue;
 
 export function isTyped(value: Value): value is Typed {
   return isScalarKind(value.kind);
@@ -173,11 +200,13 @@ export interface OperandProblem {
   readonly fix: string;
 }
 
-/** The problem with using an array as an operand. Arrays take no operators, so every operator reports it. */
+/** The problem with using an array or struct as an operand. Neither takes operators, so every operator reports it. */
 function arrayProblem(op: Operator, kind: Kind): OperandProblem {
   return {
     cause: `${op} is used with ${aKind(kind)}, where a number or boolean is required`,
-    fix: "index the array to use one of its elements, such as a[0]; operators do not apply to whole arrays.",
+    fix: isStructKind(kind)
+      ? "read one of its fields, such as p.x; operators do not apply to whole structs."
+      : "index the array to use one of its elements, such as a[0]; operators do not apply to whole arrays.",
   };
 }
 

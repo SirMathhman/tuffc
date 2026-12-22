@@ -3,6 +3,7 @@ export enum TypeKind {
   Sized = "sized",
   Bool = "bool",
   Array = "array",
+  Struct = "struct",
 }
 
 export interface SizedType {
@@ -21,4 +22,21 @@ export interface ArrayType {
   readonly length: bigint;
 }
 
-export type TypeExpr = SizedType | BoolType | ArrayType;
+/** One field of a struct. Only a mut field can be assigned. */
+export interface FieldDecl {
+  readonly name: string;
+  readonly type: TypeExpr;
+  readonly mutable: boolean;
+}
+
+/** A struct declared with "struct". id is where its name is declared, so two declarations never share one. */
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
+export interface StructType {
+  readonly kind: TypeKind.Struct;
+  readonly name: string;
+  readonly id: number;
+  readonly fields: readonly FieldDecl[];
+}
+
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
+export type TypeExpr = SizedType | BoolType | ArrayType | StructType;

@@ -14,6 +14,7 @@ import {
   aKind,
   fitKind,
   isScalarKind,
+  isStructKind,
   isTyped,
   literalKind,
   sameKind,
@@ -88,7 +89,9 @@ export function matchProblem(
     return typeMismatch(
       source,
       `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
-      `match on one element of the array, such as match (a[0]) { case _ => 1; }.`,
+      isStructKind(scrutinee)
+        ? `match on one field of the struct, such as match (p.x) { case _ => 1; }.`
+        : `match on one element of the array, such as match (a[0]) { case _ => 1; }.`,
     );
   }
   if (!coversEveryValue(arms)) return notCovered(source);
@@ -182,8 +185,8 @@ export function evaluateMatch(
         InterpretTuffReason.TypeMismatch,
         FILES.evaluate,
         echoInput(source),
-        `the value of match is an array, but match needs a number or boolean`,
-        `match on one element of the array, such as match (a[0]) { case _ => 1; }.`,
+        `the value of match is ${aKind(value.kind)}, but match needs a number or boolean`,
+        `match on one element or field of it, such as match (a[0]) { case _ => 1; }.`,
       ),
     );
   }

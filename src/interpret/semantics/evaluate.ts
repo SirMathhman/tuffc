@@ -12,6 +12,7 @@ import {
   applyNot,
   booleanValue,
   checked,
+  isStructKind,
   isTyped,
   kindName,
   scalarOperands,
@@ -38,8 +39,9 @@ import {
   childScope,
   spendStep,
 } from "./scope.ts";
-import { evaluateArray, evaluateIndex } from "./arrays/evaluate-array.ts";
+import { evaluateArray, evaluateAccess } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./match.ts";
+import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { runAssignDeref, runLetRef } from "./arrays/references.ts";
@@ -298,8 +300,10 @@ function evaluateDeref(
       misuse(
         FILES.evaluate,
         source,
-        `the * chain on "${echoInput(name)}" reaches an array, which cannot be read as a whole with *`,
-        `read one element instead, such as ${echoInput(name)}[0].`,
+        `the * chain on "${echoInput(name)}" reaches ${isStructKind(place.cell.kind) ? "a struct" : "an array"}, which cannot be read as a whole with *`,
+        isStructKind(place.cell.kind)
+          ? `read one field instead, such as ${echoInput(name)}.x.`
+          : `read one element instead, such as ${echoInput(name)}[0].`,
       ),
     );
   }
@@ -367,7 +371,8 @@ export function evaluate(
   if (expr.kind === ExprKind.Call) return evaluateCall(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Match) return evaluateMatch(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Array) return evaluateArray(source, expr.elements, scope, evaluate);
-  if (expr.kind === ExprKind.Index) return evaluateIndex(source, expr, scope, evaluate);
+  if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return evaluateAccess(source, expr, scope, evaluate);
+  if (expr.kind === ExprKind.Struct) return evaluateStruct(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Is) {
     const operand = evaluate(source, expr.operand, scope);
     if (!operand.ok) return operand;

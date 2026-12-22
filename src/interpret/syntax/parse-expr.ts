@@ -9,6 +9,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./parse-match.ts";
+import { opensStructLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
 import {
   describe,
   fail,
@@ -36,6 +37,7 @@ export const RESERVED = new Set([
   "match",
   "case",
   "Bool",
+  "struct",
   "U8",
   "U16",
   "U32",
@@ -57,21 +59,32 @@ export function countStars(ctx: Context, pos: number): number {
 }
 
 /**
- * Parses one operand: a primary value followed by any number of [index]
- * suffixes. A ! before an operand applies to the whole operand, indexes included.
+ * Parses one operand: a primary value followed by any number of [index] and .field
+ * suffixes. A ! before an operand applies to the whole operand, suffixes included.
  */
 export function parseOperand(ctx: Context, pos: number, suffixes = true): Step<Expr> {
   const first = parsePrimary(ctx, pos);
   if (!first.ok || !suffixes) return first;
 
-  return continueIndex(ctx, first.value);
+  return continueAccess(ctx, first.value);
 }
 
-/** Continues with each [index] after an operand that has already been parsed. Each index applies to what comes before it. */
-function continueIndex(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+/** Continues with each [index] or .field after an operand that has already been parsed. Each applies to what comes before it. */
+function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   let node = first.node;
   let next = first.next;
-  while (ctx.tokens[next]?.kind === TokenKind.OpenBracket) {
+  while (ctx.tokens[next]?.kind === TokenKind.OpenBracket || ctx.tokens[next]?.kind === TokenKind.Dot) {
+    if (ctx.tokens[next]?.kind === TokenKind.Dot) {
+      const name = ctx.tokens[next + 1];
+      if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
+        return fail(ctx, `${describe(ctx.source, name)}, where a field name is required after "."`);
+      }
+
+      node = { kind: ExprKind.Field, target: node, name: name.text };
+      next += 2;
+      continue;
+    }
+
     const index = parseExpression(ctx, next + 1);
     if (!index.ok) return index;
 
@@ -133,6 +146,7 @@ function parsePrimary(ctx: Context, pos: number): Step<Expr> {
       );
     }
 
+    if (opensStructLiteral(ctx, pos + 1)) return parseStructLiteral(ctx, token.text, pos, parseExpression);
     if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return parseCall(ctx, token.text, pos);
 
     return parsed({ kind: ExprKind.Identifier, name: token.text }, pos + 1);

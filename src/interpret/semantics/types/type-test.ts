@@ -7,7 +7,7 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { ExprKind, TypeKind, type Expr, type TypeExpr } from "../../syntax/ast.ts";
-import { fitKind, isTyped, literalKind, inRange, ValueKind, type Kind, type Value } from "./operate.ts";
+import { fitKind, isArrayKind, isStructKind, isTyped, literalKind, inRange, ValueKind, type Kind, type Value } from "./operate.ts";
 
 /**
  * Whether a value has the type named after "is". A suffixed value has only its own sized
@@ -24,7 +24,8 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
 
     return value.kind === ValueKind.Number && inRange(kind, value.value);
   }
-  if (isTyped(value)) return false;
+  if (type.kind === TypeKind.Struct) return !isTyped(value) && isStructKind(value.kind) && value.kind.struct.id === type.id;
+  if (isTyped(value) || !isArrayKind(value.kind)) return false;
 
   return (
     BigInt(value.elements.length) === type.length &&
@@ -36,6 +37,7 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
 export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
+  if (type.kind === TypeKind.Struct) return { struct: type };
 
   return { element: kindOfType(type.element), length: Number(type.length) };
 }
@@ -44,6 +46,7 @@ export function kindOfType(type: TypeExpr): Kind {
 export function typeName(type: TypeExpr): string {
   if (type.kind === TypeKind.Bool) return "Bool";
   if (type.kind === TypeKind.Sized) return type.suffix;
+  if (type.kind === TypeKind.Struct) return type.name;
 
   return `[${typeName(type.element)}; ${type.length}]`;
 }
@@ -53,7 +56,8 @@ function retag(value: Value, type: TypeExpr): Value {
   if (type.kind === TypeKind.Sized) {
     return isTyped(value) ? { kind: literalKind(type.suffix), value: value.value } : value;
   }
-  if (type.kind === TypeKind.Bool || isTyped(value)) return value;
+  // A struct's fields took their declared types when it was built.
+  if (type.kind === TypeKind.Bool || type.kind === TypeKind.Struct || isTyped(value)) return value;
 
   return {
     kind: { element: kindOfType(type.element) },
@@ -69,7 +73,7 @@ export function annotate(source: string, type: TypeExpr, value: Value): Result<V
   if (matchesType(value, type)) return ok(retag(value, type));
 
   // An array of the right length reports its first element that does not fit.
-  if (!isTyped(value) && type.kind === TypeKind.Array && BigInt(value.elements.length) === type.length) {
+  if (!isTyped(value) && isArrayKind(value.kind) && type.kind === TypeKind.Array && BigInt(value.elements.length) === type.length) {
     const failure = value.elements.map((element) => annotate(source, type.element, element)).find((part) => !part.ok);
     if (failure !== undefined) return failure;
   }

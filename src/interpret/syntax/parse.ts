@@ -25,6 +25,9 @@ export type { Expr, Statement } from "./ast.ts";
  *   Ordering     = Sum (("<" | ">" | "<=" | ">=") Sum)*
  *   Sum          = Term (("+" | "-") Term)*
  *   Term         = Operand (("*" | "/") Operand)*
+ *   Struct       = "struct" NAME "{" "mut"? NAME ":" Type ("," "mut"? NAME ":" Type)* "}"   (no ";" after it)
+ *   Literal      = NAME "{" NAME ":" Expression ("," NAME ":" Expression)* "}"
+ *   Suffix       = "[" Expression "]" | "." NAME   (after an Operand, and in an assignment target)
  *   Operand      = NUMBER | "true" | "false" | NAME | "*"+ NAME | "!" Operand
  *                | "(" Expression ")" | BlockExpression | IfExpression
  *   IfExpression = "if" Operand Operand "else" Operand
@@ -49,7 +52,7 @@ export function parse(
   source: string,
   tokens: Token[],
 ): Result<Expr, InterpretTuffError> {
-  const ctx: Context = { source, tokens, parseBlock: parseBraced };
+  const ctx: Context = { source, tokens, parseBlock: parseBraced, structs: new Map() };
   const body = parseBody(ctx, undefined, 0, []);
   if (!body.ok) return err(body.error);
 

@@ -27,6 +27,8 @@ import {
   parseAssignElement,
 } from "./parse-assign.ts";
 import { parseFn } from "./parse-fn.ts";
+import { parseStruct } from "./parse-struct.ts";
+import { opensStructLiteral } from "../parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
 
@@ -242,6 +244,9 @@ export function parseBody(
       `input ends at index ${ctx.source.length}, where "}" is required`,
     );
   }
+  if (token.kind === TokenKind.Identifier && token.text === "struct") {
+    return parseAfterStruct(ctx, opener, pos, statements);
+  }
   if (token.kind === TokenKind.Identifier && (token.text === "let" || token.text === "fn")) {
     const stmt = token.text === "fn" ? parseFn(ctx, pos) : parseLet(ctx, pos);
     if (!stmt.ok) return stmt;
@@ -260,7 +265,9 @@ export function parseBody(
       stmt.value.node,
     ]);
   }
-  if (token.kind === TokenKind.Identifier && ctx.tokens[pos + 1]?.kind === TokenKind.OpenBracket) {
+
+  const after = ctx.tokens[pos + 1]?.kind;
+  if (token.kind === TokenKind.Identifier && (after === TokenKind.OpenBracket || after === TokenKind.Dot)) {
     return parseIndexStart(ctx, opener, statements, pos);
   }
   if (
@@ -290,9 +297,9 @@ export function parseBody(
     if (!braced.ok) return braced;
 
     const inner = braced.value.node;
-    const after = braced.value.next + 1;
+    const end = braced.value.next + 1;
     if (inner.result === undefined) {
-      return parseBody(ctx, opener, after, [
+      return parseBody(ctx, opener, end, [
         ...statements,
         { kind: StatementKind.Block, statements: inner.statements },
       ]);
@@ -300,7 +307,7 @@ export function parseBody(
 
     const expr = continueExpression(ctx, {
       node: blockNode(inner.statements, inner.result),
-      next: after,
+      next: end,
     });
     return finishBody(ctx, opener, statements, pos, expr);
   }
@@ -309,8 +316,26 @@ export function parseBody(
 }
 
 /**
- * Parses a statement that starts with NAME[: an element assignment when "="
- * follows the indexed name, otherwise an expression that reads an element.
+ * Parses a struct declaration and then the rest of the sequence, which can use it. A struct
+ * is only a name for a type, so it leaves no statement behind.
+ */
+function parseAfterStruct(
+  ctx: Context,
+  opener: Token | undefined,
+  pos: number,
+  statements: readonly Statement[],
+): Step<Body> {
+  const declared = parseStruct(ctx, pos);
+  if (!declared.ok) return declared;
+
+  const structs = new Map(ctx.structs).set(declared.value.node.name, declared.value.node);
+
+  return parseBody({ ...ctx, structs }, opener, declared.value.next, statements);
+}
+
+/**
+ * Parses a statement that starts with NAME[ or NAME.: an assignment to a part when "="
+ * follows it, otherwise an expression that reads the part.
  */
 function parseIndexStart(
   ctx: Context,
@@ -324,7 +349,7 @@ function parseIndexStart(
     return err(
       malformed(
         ctx.source,
-        `found a compound assignment operator at index ${target.value.next}, where "=" is required after an array element`,
+        `found a compound assignment operator at index ${target.value.next}, where "=" is required after ${target.value.node.kind === ExprKind.Field ? "a field" : "an array element"}`,
         "compound assignment works on names only, so write the element as a plain assignment, such as a[0] = a[0] + 1;",
       ),
     );
@@ -360,7 +385,7 @@ function finishBody(
   if (next?.kind === TokenKind.Semicolon) {
     const containsBlock = ctx.tokens
       .slice(start, expr.value.next)
-      .some((token) => token.kind === TokenKind.OpenBrace);
+      .some((token, index) => token.kind === TokenKind.OpenBrace && !opensStructLiteral(ctx, start + index));
     if (containsBlock) {
       return err(
         malformed(

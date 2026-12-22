@@ -8,7 +8,7 @@ import {
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import { check } from "./semantics/check.ts";
 import { checkMoves } from "./semantics/moves.ts";
-import { aKind, isTyped } from "./semantics/types/operate.ts";
+import { aKind, isStructKind, isTyped } from "./semantics/types/operate.ts";
 import { evaluate } from "./semantics/evaluate.ts";
 import { parse } from "./syntax/parse.ts";
 import { rootScope } from "./semantics/scope.ts";
@@ -71,7 +71,9 @@ export function interpretTuff(
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         `the program ends with ${aKind(result.kind)}, but a number or boolean is returned`,
-        "end the program with an element of the array, such as a[0], so it returns a single value.",
+        isStructKind(result.kind)
+          ? "end the program with a field of the struct, such as p.x, so it returns a single value."
+          : "end the program with an element of the array, such as a[0], so it returns a single value.",
       ),
     );
   }

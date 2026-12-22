@@ -13,6 +13,7 @@ import {
   isTyped,
   sameKind,
   type ArrayKind,
+  type StructKind,
   type Value,
   type ValueKind,
 } from "./types/operate.ts";
@@ -28,7 +29,7 @@ export enum ReferenceKind {
  * The one mutable value in the evaluator. Assignment must update a binding
  * in place, and the binding is shared by every scope that can see it.
  */
-export type MutableCell = ScalarCell | ArrayCell;
+export type MutableCell = ScalarCell | AggregateCell;
 
 /** The storage of one number or boolean. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
@@ -38,12 +39,12 @@ export interface ScalarCell {
 }
 
 /**
- * The storage of an array: one cell per element, so each element can be
- * assigned, and referenced, on its own.
+ * The storage of an array or struct: one cell per element or field, so each one can be
+ * assigned on its own.
  */
 // eslint-disable-next-line functional/type-declaration-immutability -- the element cells are updated in place by assignment
-export interface ArrayCell {
-  readonly kind: ArrayKind;
+export interface AggregateCell {
+  readonly kind: ArrayKind | StructKind;
   elements: MutableCell[];
 }
 
@@ -80,6 +81,7 @@ export function storeInto(cell: MutableCell, value: Value): void {
 }
 
 /** A named number. Only a mutable binding may be assigned after its let. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 export interface ValueBinding {
   readonly mutable: boolean;
   readonly cell: MutableCell;

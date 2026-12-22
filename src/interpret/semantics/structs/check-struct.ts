@@ -1,0 +1,59 @@
+// The static rules for struct literals and field reads.
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { FILES, echoInput } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import type { Expr, FieldDecl, StructExpr } from "../../syntax/ast.ts";
+import { compatibleKinds, typeMismatch } from "../arrays/kind-lengths.ts";
+import type { InferKind, NameKinds } from "../functions.ts";
+import { aKind, type Kind } from "../types/operate.ts";
+import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
+import { findField } from "./field-cell.ts";
+
+/** Checks that a value can be stored in a field, when its kind is known. A plain number takes a sized field's type. */
+export function checkFieldValue(
+  source: string,
+  field: FieldDecl,
+  value: Expr,
+  kind: Kind | undefined,
+): Result<undefined, InterpretTuffError> {
+  const wanted = kindOfType(field.type);
+  if (kind !== undefined && !compatibleKinds(wanted, kind)) {
+    return err(
+      typeMismatch(
+        source,
+        `the field "${echoInput(field.name)}" holds ${aKind(wanted)}, but the value given is ${aKind(kind)}`,
+        `give the field ${aKind(wanted)}, or change its declared type.`,
+      ),
+    );
+  }
+
+  return checkLiteralFits(source, value, field.type);
+}
+
+/** Checks each field of a struct literal against its declared type. */
+export function checkStructLiteral(
+  source: string,
+  expr: StructExpr,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind, InterpretTuffError> {
+  for (const { name, value } of expr.fields) {
+    const kind = inferKind(source, value, kinds);
+    if (!kind.ok) return kind;
+
+    const field = expr.type.fields.find((declared) => declared.name === name);
+    const fits = field === undefined ? ok(undefined) : checkFieldValue(source, field, value, kind.value);
+    if (!fits.ok) return fits;
+  }
+
+  return ok({ struct: expr.type });
+}
+
+/** The kind of target.name, when the target's kind is known. */
+export function fieldKind(source: string, target: Kind | undefined, name: string): Result<Kind | undefined, InterpretTuffError> {
+  if (target === undefined) return ok(undefined);
+
+  const found = findField(FILES.check, source, target, name);
+
+  return found.ok ? ok(kindOfType(found.value.field.type)) : found;
+}

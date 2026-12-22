@@ -1,7 +1,6 @@
 import type { FlowEvent } from "./borrow-conflicts.ts";
 import type { FnSignature, NameKind, NameKinds } from "./functions.ts";
 import { isScalarKind, type Kind } from "./types/operate.ts";
-import type { Expr } from "../syntax/ast.ts";
 
 /**
  * A name in scope for the move check: the id of the binding it names, the kind
@@ -36,16 +35,10 @@ export interface Flow {
   readonly events: readonly FlowEvent[];
 }
 
-/** An index chain such as a[i][j]: the expression it starts from, and the indexes from the outside in. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once from the tree and never mutated
-export interface IndexChain {
-  readonly root: Expr;
-  readonly indexes: readonly Expr[];
-}
-
 export const START: Flow = { scope: new Map(), moved: new Map(), next: 0, events: [] };
 
-export function isArray(kind: Kind | undefined): boolean {
+/** Whether a value of this kind is moved rather than copied: an array or a struct. */
+export function isAggregate(kind: Kind | undefined): boolean {
   return kind !== undefined && !isScalarKind(kind);
 }
 

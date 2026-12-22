@@ -11,9 +11,8 @@ import { signatureKey, signatureOf } from "./functions.ts";
 import {
   type Entry,
   type Flow,
-  type IndexChain,
   START,
-  isArray,
+  isAggregate,
   kindsOf,
   usable,
   withMoved,
@@ -30,10 +29,13 @@ import {
   type FlowEvent,
   type UseEvent,
 } from "./borrow-conflicts.ts";
-import type { Kind } from "./types/operate.ts";
+import { isStructKind, type Kind } from "./types/operate.ts";
+import { accessChain, indexesOf } from "../syntax/access.ts";
 import {
   ExprKind,
   StatementKind,
+  type Accessor,
+  type FieldExpr,
   type AssignDerefStatement,
   type AssignElementStatement,
   type AssignStatement,
@@ -61,16 +63,17 @@ function accessAt(flow: Flow, name: string, id: number, write: boolean, moving: 
 }
 
 /**
- * The error for a use of a moved name. path is the moved path: "" for the whole
- * array, or an element path such as "1" or "0.1", whose fix reassigns that element.
+ * The error for a use of a moved name. path is the moved path: "" for the whole value, or
+ * the path of a part such as "1" or "0.x", whose fix reassigns that part. noun says what
+ * the name holds.
  */
-function useAfterMove(source: string, name: string, path: string, through: boolean): InterpretTuffError {
+function useAfterMove(source: string, name: string, path: string, through: boolean, noun = "array"): InterpretTuffError {
   if (through) {
     return interpretError(
       InterpretTuffReason.UseAfterMove,
       FILES.moves,
       echoInput(source),
-      `${echoInput(name)} refers to an array that was moved, so the reference cannot be used`,
+      `${echoInput(name)} refers to an ${noun} that was moved, so the reference cannot be used`,
       `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = [1];, or stop using it after the move.`,
     );
   }
@@ -79,12 +82,12 @@ function useAfterMove(source: string, name: string, path: string, through: boole
       InterpretTuffReason.UseAfterMove,
       FILES.moves,
       echoInput(source),
-      `${echoInput(name)} was moved, so its array cannot be used until it is given a new value`,
+      `${echoInput(name)} was moved, so its ${noun} cannot be used until it is given a new value`,
       `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = [1];, or stop using it after the move.`,
     );
   }
 
-  const indexes = path.split(".").map((index) => `[${index}]`).join("");
+  const indexes = path.split(".").map((part) => (/^[0-9]+$/.test(part) ? `[${part}]` : `.${part}`)).join("");
   return interpretError(
     InterpretTuffReason.UseAfterMove,
     FILES.moves,
@@ -101,27 +104,22 @@ function firstPath(paths: ReadonlySet<string> | undefined): string {
 
 /** The error when a name cannot be used because its array was moved, or a reference's array was. */
 function accessProblem(source: string, name: string, entry: Entry, flow: Flow): InterpretTuffError | undefined {
-  if (!usable(flow, entry.id)) return useAfterMove(source, name, firstPath(flow.moved.get(entry.id)), false);
+  const noun = entry.kind !== undefined && isStructKind(entry.kind) ? "struct" : "array";
+  if (!usable(flow, entry.id)) return useAfterMove(source, name, firstPath(flow.moved.get(entry.id)), false, noun);
   if (entry.borrows !== undefined && !usable(flow, entry.borrows)) return useAfterMove(source, name, "", true);
 
   return undefined;
 }
 
-/** The moved path of an index chain of literal indexes, such as "0.1", or undefined when an index is not a literal. */
-function literalPath(indexes: readonly Expr[]): string | undefined {
-  return indexes.reduce<string | undefined>((path, index) => {
-    if (path === undefined || index.kind !== ExprKind.Literal) return undefined;
+/** The moved path of a chain, such as "0.x", or undefined when an index is not a literal. */
+function literalPath(path: readonly Accessor[]): string | undefined {
+  const parts = path.map((step) => {
+    if ("field" in step) return step.field;
 
-    return path === "" ? index.value.toString() : `${path}.${index.value}`;
-  }, "");
-}
+    return step.index.kind === ExprKind.Literal ? step.index.value.toString() : undefined;
+  });
 
-/** Splits an index chain into the expression it starts from and its indexes. */
-function chainOf(expr: Expr): IndexChain {
-  if (expr.kind !== ExprKind.Index) return { root: expr, indexes: [] };
-
-  const inner = chainOf(expr.target);
-  return { root: inner.root, indexes: [...inner.indexes, expr.index] };
+  return parts.includes(undefined) ? undefined : parts.join(".");
 }
 
 /** Walks an expression. When moving, a whole array used as the value is moved out of its name. */
@@ -129,7 +127,8 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean) return ok(flow);
   if (expr.kind === ExprKind.Identifier) return walkName(source, expr.name, flow, moving);
   if (expr.kind === ExprKind.Deref) return walkName(source, expr.name, flow, false);
-  if (expr.kind === ExprKind.Index) return walkIndex(source, expr, flow, moving);
+  if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return walkAccess(source, expr, flow, moving);
+  if (expr.kind === ExprKind.Struct) return walkElements(source, expr.fields.map((field) => field.value), flow);
   if (expr.kind === ExprKind.Not) return walkExpr(source, expr.operand, flow, false);
   if (expr.kind === ExprKind.Is) return walkExpr(source, expr.operand, flow, false);
   if (expr.kind === ExprKind.Binary) {
@@ -206,7 +205,7 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
   if (problem !== undefined) return err(problem);
   if (entry.borrows !== undefined) return ok(withEvent(flow, { kind: EventKind.Use, id: entry.id }));
 
-  const move = moving && isArray(entry.kind);
+  const move = moving && isAggregate(entry.kind);
   const event = accessAt(flow, name, entry.id, move, move);
   const next = withEvent(flow, event);
   if (!move) return ok(next);
@@ -214,10 +213,10 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
   return ok(withMoved(next, entry.id, new Set([""])));
 }
 
-/** Walks an index chain. Moving an array element out of its name moves that element's path. */
-function walkIndex(source: string, expr: IndexExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
-  const chain = chainOf(expr);
-  const indexed = walkIndexes(source, chain.indexes, flow);
+/** Walks a chain of [index] and .field. Moving an array or struct out of a part of its name moves that part's path. */
+function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
+  const chain = accessChain(expr);
+  const indexed = walkIndexes(source, indexesOf(chain.path), flow);
   if (!indexed.ok) return indexed;
 
   if (chain.root.kind !== ExprKind.Identifier) return walkExpr(source, chain.root, indexed.value, false);
@@ -231,11 +230,11 @@ function walkIndex(source: string, expr: IndexExpr, flow: Flow, moving: boolean)
   if (problem !== undefined) return err(problem);
   if (entry.borrows !== undefined) return ok(withEvent(current, { kind: EventKind.Use, id: entry.id }));
 
-  const move = moving && isArray(kindOf(source, expr, kindsOf(current)));
+  const move = moving && isAggregate(kindOf(source, expr, kindsOf(current)));
   const next = withEvent(current, accessAt(current, name, entry.id, move, move));
   if (!move) return ok(next);
 
-  const path = literalPath(chain.indexes) ?? "";
+  const path = literalPath(chain.path) ?? "";
   return ok(withMoved(next, entry.id, new Set([...(current.moved.get(entry.id) ?? []), path])));
 }
 
@@ -351,14 +350,14 @@ function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<F
 }
 
 /**
- * Walks NAME[index]... = value. The element's path must not lie inside a moved
+ * Walks NAME[index].field... = value. The part's path must not lie inside a moved
  * path, and it becomes usable again when it is the moved path itself.
  */
 function walkAssignElement(source: string, stmt: AssignElementStatement, flow: Flow): Result<Flow, InterpretTuffError> {
   const value = walkExpr(source, stmt.value, flow, true);
   if (!value.ok) return value;
 
-  const indexed = walkIndexes(source, stmt.indexes, value.value);
+  const indexed = walkIndexes(source, indexesOf(stmt.path), value.value);
   if (!indexed.ok) return indexed;
 
   const current = indexed.value;
@@ -368,7 +367,7 @@ function walkAssignElement(source: string, stmt: AssignElementStatement, flow: F
 
   const written = withEvent(current, accessAt(current, stmt.name, entry.id, true, false));
   const moved = current.moved.get(entry.id) ?? new Set<string>();
-  const path = literalPath(stmt.indexes);
+  const path = literalPath(stmt.path);
   if (path === undefined) {
     if (moved.size > 0) return err(useAfterMove(source, stmt.name, firstPath(moved), false));
 

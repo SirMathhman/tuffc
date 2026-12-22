@@ -1,0 +1,46 @@
+// Finds the storage of one field of a struct.
+import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import type { FieldDecl } from "../../syntax/ast.ts";
+import { isScalarCell, type MutableCell } from "../scope.ts";
+import { aKind, isStructKind, type Kind } from "../types/operate.ts";
+
+/** A field of a struct: its declaration and its position among the fields. */
+export interface FoundField {
+  readonly field: FieldDecl;
+  readonly position: number;
+}
+
+/** The field of this name in a value of this kind. The value must be a struct that has it. */
+export function findField(file: string, source: string, kind: Kind, name: string): Result<FoundField, InterpretTuffError> {
+  const fields = isStructKind(kind) ? kind.struct.fields : [];
+  const position = fields.findIndex((field) => field.name === name);
+  const field = fields[position];
+  if (field !== undefined) return ok({ field, position });
+
+  return err(
+    interpretError(
+      InterpretTuffReason.TypeMismatch,
+      file,
+      echoInput(source),
+      `.${echoInput(name)} is read from ${aKind(kind)}, which has no field of that name`,
+      `use a field that the struct declares, such as p.x for struct P { x : I32 }.`,
+    ),
+  );
+}
+
+/** The cell of a field, with its declaration. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
+export interface FieldCell {
+  readonly field: FieldDecl;
+  readonly cell: MutableCell;
+}
+
+export function fieldCell(source: string, cell: MutableCell, name: string): Result<FieldCell, InterpretTuffError> {
+  const found = findField(FILES.evaluate, source, cell.kind, name);
+  if (!found.ok) return found;
+
+  const inner = isScalarCell(cell) ? undefined : cell.elements[found.value.position];
+  // A struct cell holds one cell for each declared field, so the field found has one.
+  return ok({ field: found.value.field, cell: inner ?? cell });
+}

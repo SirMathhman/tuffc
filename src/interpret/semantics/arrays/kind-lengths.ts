@@ -5,7 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
-import { aKind, isScalarKind, isSizedKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
+import { aKind, isArrayKind, isScalarKind, isSizedKind, isStructKind, sameKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
 
 export function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
   return interpretError(
@@ -19,14 +19,14 @@ export function typeMismatch(source: string, cause: string, fix: string): Interp
 
 /** Whether two kinds have the same lengths at every position where both are arrays. */
 export function sameLengths(a: Kind, b: Kind): boolean {
-  if (isScalarKind(a) || isScalarKind(b)) return isScalarKind(a) && isScalarKind(b);
+  if (!isArrayKind(a) || !isArrayKind(b)) return !isArrayKind(a) && !isArrayKind(b);
 
   return a.length === b.length && sameLengths(a.element, b.element);
 }
 
 /** The same kind with no lengths, for a value whose lengths differ between its positions or branches. */
 export function withoutLengths(kind: Kind): Kind {
-  return isScalarKind(kind) ? kind : { element: withoutLengths(kind.element) };
+  return isArrayKind(kind) ? { element: withoutLengths(kind.element) } : kind;
 }
 
 /** The kind of a value that is one of two branches. Its lengths are kept only when both branches have the same lengths. */
@@ -49,7 +49,7 @@ export function lengthMismatch(
   value: Kind | undefined,
 ): InterpretTuffError | undefined {
   if (target === undefined || value === undefined) return undefined;
-  if (isScalarKind(target) || isScalarKind(value)) return undefined;
+  if (!isArrayKind(target) || !isArrayKind(value)) return undefined;
 
   if (target.length !== undefined && value.length !== undefined && target.length !== value.length) {
     return typeMismatch(
@@ -79,7 +79,8 @@ export function compatibleKinds(declared: Kind, value: Kind): boolean {
   if (isScalarKind(declared)) {
     return isScalarKind(value) && (declared === value || (value === ValueKind.Number && isSizedKind(declared)));
   }
-  if (isScalarKind(value)) return false;
+  if (isStructKind(declared)) return sameKind(declared, value);
+  if (!isArrayKind(value)) return false;
 
   return (value.length === undefined || value.length === declared.length) && compatibleKinds(declared.element, value.element);
 }
@@ -89,8 +90,8 @@ export function annotationMismatch(source: string, declared: Kind, value: Kind |
   if (value === undefined || compatibleKinds(declared, value)) return undefined;
 
   if (
-    !isScalarKind(declared) &&
-    !isScalarKind(value) &&
+    isArrayKind(declared) &&
+    isArrayKind(value) &&
     value.length !== undefined &&
     value.length !== declared.length &&
     compatibleKinds(declared.element, value.element)

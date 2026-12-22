@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { aKind, isTyped, sameKind, ValueKind, type Value } from "../types/operate.ts";
+import { aKind, isArrayKind, isTyped, sameKind, ValueKind, type Value } from "../types/operate.ts";
 import {
   isScalarCell,
   lookup,
@@ -16,7 +16,9 @@ import {
   type MutableCell,
   type Scope,
 } from "../scope.ts";
-import { ExprKind, type Expr, type IndexExpr } from "../../syntax/ast.ts";
+import { ExprKind, type Accessor, type Expr, type FieldExpr, type IndexExpr } from "../../syntax/ast.ts";
+import { accessChain } from "../../syntax/access.ts";
+import { fieldCell } from "../structs/field-cell.ts";
 
 /** Evaluates one expression in a scope. Passed in because evaluate calls this module, and this module needs evaluate for its parts. */
 export type EvaluateExpr = (
@@ -69,21 +71,6 @@ export function evaluateArray(
   return ok({ kind: { element: first.kind }, elements: values });
 }
 
-/** An index chain such as a[i][j]: the expression that it starts from, and the indexes from the outside in. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once from the tree and never mutated
-interface IndexChain {
-  readonly root: Expr;
-  readonly indexes: readonly Expr[];
-}
-
-/** Splits an index chain into the expression it starts from and its indexes. */
-function indexChain(expr: IndexExpr): IndexChain {
-  if (expr.target.kind !== ExprKind.Index) return { root: expr.target, indexes: [expr.index] };
-
-  const inner = indexChain(expr.target);
-  return { root: inner.root, indexes: [...inner.indexes, expr.index] };
-}
-
 /**
  * The cell that an index chain starts from: a name's own cell, so a reference
  * reads the array it points to, or a copy of the value of any other expression.
@@ -107,37 +94,42 @@ function rootCell(
   return ok(toCell(value.value));
 }
 
-/** Reads the element that an index chain selects. Only that element is copied, not the whole array. */
-export function evaluateIndex(
+/** Reads the part that a chain of [index] and .field selects. Only that part is copied, not the whole value. */
+export function evaluateAccess(
   source: string,
-  expr: IndexExpr,
+  expr: IndexExpr | FieldExpr,
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
-  const chain = indexChain(expr);
+  const chain = accessChain(expr);
   const root = rootCell(source, chain.root, scope, evaluateExpr);
   if (!root.ok) return root;
 
-  const element = elementCell(source, root.value, chain.indexes, scope, evaluateExpr);
+  const element = elementCell(source, root.value, chain.path, scope, evaluateExpr);
   if (!element.ok) return element;
 
   return ok(valueOf(element.value));
 }
 
 /**
- * The cell of the element that the indexes select, from the outermost array
- * inward. Each index is evaluated in the scope, and each must be a number in range.
+ * The cell of the part that the path selects, from the outside in. Each index is
+ * evaluated in the scope, and each must be a number in range.
  */
 export function elementCell(
   source: string,
   cell: MutableCell,
-  indexes: readonly Expr[],
+  path: readonly Accessor[],
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<MutableCell, InterpretTuffError> {
-  const [index, ...rest] = indexes;
-  if (index === undefined) return ok(cell);
-  if (isScalarCell(cell)) {
+  const [step, ...rest] = path;
+  if (step === undefined) return ok(cell);
+  if (!("index" in step)) {
+    const found = fieldCell(source, cell, step.field);
+
+    return found.ok ? elementCell(source, found.value.cell, rest, scope, evaluateExpr) : found;
+  }
+  if (isScalarCell(cell) || !isArrayKind(cell.kind)) {
     return err(
       typeMismatch(
         source,
@@ -147,7 +139,7 @@ export function elementCell(
     );
   }
 
-  const evaluated = evaluateExpr(source, index, scope);
+  const evaluated = evaluateExpr(source, step.index, scope);
   if (!evaluated.ok) return evaluated;
 
   const position = indexValue(source, evaluated.value);

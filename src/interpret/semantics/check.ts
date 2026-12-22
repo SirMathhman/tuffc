@@ -19,10 +19,11 @@ import {
   typeMismatch,
   withoutLengths,
 } from "./arrays/kind-lengths.ts";
+import { checkAssignElement, checkIndexKinds } from "./structs/check-place.ts";
+import { checkStructLiteral, fieldKind } from "./structs/check-struct.ts";
 import {
   ExprKind,
   StatementKind,
-  type AssignElementStatement,
   type Expr,
   type IfExpr,
   type IfStatement,
@@ -33,9 +34,8 @@ import {
 import {
   aKind,
   fitKind,
-  isScalarKind,
+  isArrayKind,
   isSizedKind,
-  kindName,
   literalKind,
   operandProblem,
   sameKind,
@@ -98,7 +98,7 @@ function checkStatement(
   if (found !== undefined && !found.ok) return found;
   if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.LetRef) {
-    const indexes = checkIndexKinds(source, stmt.indexes, kinds);
+    const indexes = checkIndexKinds(source, stmt.indexes, kinds, inferKind);
     if (!indexes.ok) return indexes;
 
     return ok(new Map(kinds).set(stmt.name, undefined));
@@ -126,7 +126,7 @@ function checkStatement(
   }
 
   if (stmt.kind === StatementKind.AssignElement) {
-    const checked = checkAssignElement(source, stmt, kinds);
+    const checked = checkAssignElement(source, stmt, kinds, inferKind);
     if (!checked.ok) return checked;
 
     return ok(kinds);
@@ -157,87 +157,6 @@ function checkStatement(
   if (!value.ok) return value;
 
   return ok(kinds);
-}
-
-/** Checks that each index whose kind is known is a number. */
-function checkIndexKinds(
-  source: string,
-  indexes: readonly Expr[],
-  kinds: Kinds,
-): Result<undefined, InterpretTuffError> {
-  for (const index of indexes) {
-    const indexKind = inferKind(source, index, kinds);
-    if (!indexKind.ok) return indexKind;
-    if (indexKind.value !== undefined && indexKind.value !== ValueKind.Number) {
-      return err(
-        typeMismatch(
-          source,
-          `the index is ${aKind(indexKind.value)}, but a number is required`,
-          "use a number as the index, such as a[0] or a[i + 1].",
-        ),
-      );
-    }
-  }
-
-  return ok(undefined);
-}
-
-/**
- * The kind reached by indexing a value of this kind depth times. It stays
- * undefined when the kind is unknown, and it is an error when a level is not an array.
- */
-function kindAfter(
-  source: string,
-  kind: Kind | undefined,
-  depth: number,
-): Result<Kind | undefined, InterpretTuffError> {
-  if (kind === undefined || depth === 0) return ok(kind);
-  if (isScalarKind(kind)) {
-    return err(
-      typeMismatch(
-        source,
-        `[] needs an array, but the value indexed is ${aKind(kind)}`,
-        "index an array, such as let mut a = [1, 2]; a[0] = 3;.",
-      ),
-    );
-  }
-
-  return kindAfter(source, kind.element, depth - 1);
-}
-
-/**
- * Checks NAME[index]... = value without running it. Each index must be a
- * number, the name must be an array to that depth, and the value must have the
- * element's kind. Each part is checked only when its kind is known.
- */
-function checkAssignElement(
-  source: string,
-  stmt: AssignElementStatement,
-  kinds: Kinds,
-): Result<undefined, InterpretTuffError> {
-  const indexes = checkIndexKinds(source, stmt.indexes, kinds);
-  if (!indexes.ok) return indexes;
-
-  const element = kindAfter(source, variableKind(kinds, stmt.name), stmt.indexes.length);
-  if (!element.ok) return element;
-
-  const kind = element.value;
-  const value = inferKind(source, stmt.value, kinds);
-  if (!value.ok) return value;
-  if (kind !== undefined && value.value !== undefined && !sameKind(kind, value.value)) {
-    return err(
-      typeMismatch(
-        source,
-        `an element of ${stmt.name} holds ${aKind(kind)}, but the new value is ${aKind(value.value)}`,
-        `assign a value of type ${kindName(kind)}, so the element keeps its type.`,
-      ),
-    );
-  }
-
-  const lengths = lengthMismatch(source, `an element of ${stmt.name}`, kind, value.value);
-  if (lengths !== undefined) return err(lengths);
-
-  return ok(undefined);
 }
 
 /** The kind of the value an expression gives, or undefined when it is not known before running. */
@@ -302,6 +221,12 @@ function inferKind(
     return ok(ValueKind.Boolean);
   }
 
+  if (expr.kind === ExprKind.Struct) return checkStructLiteral(source, expr, kinds, inferKind);
+  if (expr.kind === ExprKind.Field) {
+    const target = inferKind(source, expr.target, kinds);
+
+    return target.ok ? fieldKind(source, target.value, expr.name) : target;
+  }
   if (expr.kind === ExprKind.Call) return checkCall(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
 
@@ -362,7 +287,7 @@ function inferIndex(
 
   const indexed = target.value;
   if (indexed === undefined) return ok(undefined);
-  if (isScalarKind(indexed)) {
+  if (!isArrayKind(indexed)) {
     return err(
       typeMismatch(
         source,

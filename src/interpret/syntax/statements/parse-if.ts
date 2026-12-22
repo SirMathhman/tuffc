@@ -106,7 +106,7 @@ function parseBranch(
   const expr = parseOperand(ctx, pos);
   if (!expr.ok) return expr;
 
-  if (expr.value.node.kind === ExprKind.Index && ctx.tokens[expr.value.next]?.kind === TokenKind.Equals) {
+  if ((expr.value.node.kind === ExprKind.Index || expr.value.node.kind === ExprKind.Field) && ctx.tokens[expr.value.next]?.kind === TokenKind.Equals) {
     const stmt = parseAssignElement(ctx, expr.value, BRANCH_SEMICOLON_FIX);
     if (!stmt.ok) return stmt;
 

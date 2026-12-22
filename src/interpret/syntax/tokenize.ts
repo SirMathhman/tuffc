@@ -39,6 +39,7 @@ export enum TokenKind {
   OpenBracket = "open-bracket",
   CloseBracket = "close-bracket",
   Comma = "comma",
+  Dot = "dot",
   Ampersand = "ampersand",
   Not = "not",
   CompoundAssign = "compound-assign",
@@ -75,6 +76,7 @@ export interface PunctuationToken {
     | TokenKind.OpenBracket
     | TokenKind.CloseBracket
     | TokenKind.Comma
+    | TokenKind.Dot
     | TokenKind.Ampersand
     | TokenKind.Not;
   readonly index: number;
@@ -225,6 +227,9 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       i++;
     } else if (c === ",") {
       tokens.push({ kind: TokenKind.Comma, index: i });
+      i++;
+    } else if (c === "." && isLetter(source.charAt(i + 1))) {
+      tokens.push({ kind: TokenKind.Dot, index: i });
       i++;
     } else {
       return err(

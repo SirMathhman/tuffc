@@ -1,0 +1,115 @@
+// The static rules for assigning to a part of a value: NAME followed by [index] and .field steps.
+import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { indexesOf } from "../../syntax/access.ts";
+import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/ast.ts";
+import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
+import { variableKind, type InferKind, type NameKinds } from "../functions.ts";
+import { aKind, isArrayKind, kindName, sameKind, ValueKind, type Kind } from "../types/operate.ts";
+import { kindOfType } from "../types/type-test.ts";
+import { checkFieldValue } from "./check-struct.ts";
+import { findField } from "./field-cell.ts";
+
+/** Checks that each index whose kind is known is a number. */
+export function checkIndexKinds(
+  source: string,
+  indexes: readonly Expr[],
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<undefined, InterpretTuffError> {
+  for (const index of indexes) {
+    const indexKind = inferKind(source, index, kinds);
+    if (!indexKind.ok) return indexKind;
+    if (indexKind.value !== undefined && indexKind.value !== ValueKind.Number) {
+      return err(
+        typeMismatch(
+          source,
+          `the index is ${aKind(indexKind.value)}, but a number is required`,
+          "use a number as the index, such as a[0] or a[i + 1].",
+        ),
+      );
+    }
+  }
+
+  return ok(undefined);
+}
+
+/** The part that a path reaches. kind is absent when it is not known before running, and field is set when the last step is a field. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the declaration comes from the parsed tree, which is never mutated
+interface Place {
+  readonly kind: Kind | undefined;
+  readonly field?: FieldDecl;
+}
+
+/** Follows a path through a kind. Every field on the way must be mut, since the path is being written. */
+function placeAt(source: string, kind: Kind | undefined, path: readonly Accessor[]): Result<Place, InterpretTuffError> {
+  const [step, ...rest] = path;
+  if (kind === undefined || step === undefined) return ok({ kind });
+
+  if ("index" in step) {
+    if (!isArrayKind(kind)) {
+      return err(
+        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(kind)}`, "index an array, such as let mut a = [1, 2]; a[0] = 3;."),
+      );
+    }
+
+    return placeAt(source, kind.element, rest);
+  }
+
+  const found = findField(FILES.check, source, kind, step.field);
+  if (!found.ok) return found;
+
+  const { field } = found.value;
+  if (!field.mutable) {
+    return err(
+      interpretError(
+        InterpretTuffReason.ImmutableAssignment,
+        FILES.check,
+        echoInput(source),
+        `the field "${echoInput(field.name)}" was declared without mut, so nothing in it can be assigned`,
+        `declare the field as mut ${echoInput(field.name)} in its struct to allow assignment.`,
+      ),
+    );
+  }
+
+  const inner = kindOfType(field.type);
+
+  return rest.length === 0 ? ok({ kind: inner, field }) : placeAt(source, inner, rest);
+}
+
+/**
+ * Checks NAME[index].field... = value without running it. Each index must be a number, the
+ * path must exist in the name's kind, and the value must fit the part it reaches. Each part
+ * is checked only when its kind is known.
+ */
+export function checkAssignElement(
+  source: string,
+  stmt: AssignElementStatement,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<undefined, InterpretTuffError> {
+  const indexes = checkIndexKinds(source, indexesOf(stmt.path), kinds, inferKind);
+  if (!indexes.ok) return indexes;
+
+  const place = placeAt(source, variableKind(kinds, stmt.name), stmt.path);
+  if (!place.ok) return place;
+
+  const { kind, field } = place.value;
+  const value = inferKind(source, stmt.value, kinds);
+  if (!value.ok) return value;
+  if (field !== undefined) return checkFieldValue(source, field, stmt.value, value.value);
+  if (kind !== undefined && value.value !== undefined && !sameKind(kind, value.value)) {
+    return err(
+      typeMismatch(
+        source,
+        `an element of ${stmt.name} holds ${aKind(kind)}, but the new value is ${aKind(value.value)}`,
+        `assign a value of type ${kindName(kind)}, so the element keeps its type.`,
+      ),
+    );
+  }
+
+  const lengths = lengthMismatch(source, `an element of ${stmt.name}`, kind, value.value);
+  if (lengths !== undefined) return err(lengths);
+
+  return ok(undefined);
+}
