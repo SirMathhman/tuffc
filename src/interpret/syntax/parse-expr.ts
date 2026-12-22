@@ -132,18 +132,19 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
         pos + 1,
       );
     }
+
+    // this.name reads the name as an ordinary identifier, so this.name is the same value as name.
+    const field = ctx.tokens[pos + 2];
+    if (token.text === "this" && ctx.tokens[pos + 1]?.kind === TokenKind.Dot && field?.kind === TokenKind.Identifier && !RESERVED.has(field.text)) {
+      return parsed({ kind: ExprKind.Identifier, name: field.text, alias: isAlias(ctx, field.text) }, pos + 3);
+    }
+
     if (RESERVED.has(token.text)) {
       return fail(
         ctx,
         `found reserved word "${token.text}" at index ${token.index}, where a number or name is required`,
         "a reserved word is a keyword, not a value, so it cannot be read as one.",
       );
-    }
-
-    // this.name reads the name as an ordinary identifier, so this.name is the same value as name.
-    const field = ctx.tokens[pos + 2];
-    if (token.text === "this" && ctx.tokens[pos + 1]?.kind === TokenKind.Dot && field?.kind === TokenKind.Identifier && !RESERVED.has(field.text)) {
-      return parsed({ kind: ExprKind.Identifier, name: field.text, alias: isAlias(ctx, field.text) }, pos + 3);
     }
 
     if (opensGenericLiteral(ctx, pos + 1)) return parseGenericLiteral(ctx, token.text, pos, parseExpression);

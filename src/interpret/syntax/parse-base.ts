@@ -89,6 +89,7 @@ export function isAlias(ctx: Context, name: string): boolean {
 /** The words that are keywords or type names, which cannot be read as a value or bound as a name. */
 export const RESERVED = new Set([
   "let",
+  "this",
   "mut",
   "true",
   "false",

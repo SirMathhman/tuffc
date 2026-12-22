@@ -8,12 +8,20 @@ test.each<[string, number]>([
   ["let x = 2; { this.x }", 2],
   ["let mut x = 1; this.x = 3; x", 3],
   ["let x = [1, 2]; this.x[1]", 2],
+  ["struct P { x : U8 } let p = P { x : 1U8 }; this.p.x", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
 
-test("interpretTuff(this.z) fails when no z is in scope", () => {
-  const result = interpretTuff("let y = 1; this.z");
-  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UnknownIdentifier } });
-  if (!result.ok) expect(result.error.cause).toContain("z");
+test.each<[string, InterpretTuffReason, string]>([
+  ["let y = 1; this.z", InterpretTuffReason.UnknownIdentifier, "z"],
+  ["fn f() : U8 => 1U8; this.f", InterpretTuffReason.UnknownIdentifier, "f"],
+  ["let this = 3; this", InterpretTuffReason.MalformedExpression, "where a name is required"],
+  ["struct P { x : U8 } let this = P { x : 1U8 }; this.x", InterpretTuffReason.MalformedExpression, "where a name is required"],
+  ["let x = 1; this.if", InterpretTuffReason.MalformedExpression, "reserved word"],
+  ["let x = 1; this", InterpretTuffReason.MalformedExpression, "reserved word"],
+])("interpretTuff(%p) fails", (input, reason, cause) => {
+  const result = interpretTuff(input);
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  if (!result.ok) expect(result.error.cause).toContain(cause);
 });

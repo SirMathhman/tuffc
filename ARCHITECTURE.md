@@ -4,7 +4,7 @@
 
 ### Values
 
-- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `is`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
+- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
 - **Value:** a typed number, boolean, array, struct, or reference. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values keep their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
 - **Type:** a sized type, `Bool`, `[T; N]`, a struct name or a generic struct with its arguments, such as `Box<U8>`, `&T`, `&mut T`, or a union `A | B | ...` of sized types, `Bool`, and structs. A type works in every type position: a `let` annotation, a parameter, a return type, a struct field, an array element, and after `is`. `type NAME = T;` declares an alias: NAME stands for exactly T, and the two are the same type. An alias may take type parameters, `type NAME<T, ...> = T;`, and each use gives one argument for each, such as `NAME<U8>`; the use is replaced by T with each parameter substituted, so every parameter must appear in T. An alias follows the scope rules of a struct and may name any type, including another alias.
 - **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Each array keeps its length: no name, position, or reference can take an array of another length. `a[i]` reads element `i` from 0, and each array has its own storage for its elements.
@@ -54,6 +54,7 @@
 
 ### Invariants: names and calls
 
+- `this.name` reads, assigns, and indexes exactly as `name` does, and `this` is reserved, so it is never a binding and `this.name` never reads a field of a struct value.
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one. Every name in a body must be declared, even if the function is never called.
 - A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let` for the declared type. An array or struct argument moves into its parameter.
