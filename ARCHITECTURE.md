@@ -22,6 +22,8 @@ Invariants:
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
 - No classes and no thrown exceptions in `src/`. Failures are values, and the lint configuration enforces both rules as errors.
+- Types are declared, never asserted. Object type literals, `as` and angle-bracket assertions, non-null assertions (`x!`), `any`, and `@ts-ignore` or `@ts-expect-error` comments are banned everywhere. The lint configuration enforces each as an error. Narrow a value with a type guard instead.
+- Blank lines separate control flow. A blank line follows each `if`, `while`, and `for` statement unless the next statement is also one of them. The lint configuration enforces this.
 
 ## Structure
 
