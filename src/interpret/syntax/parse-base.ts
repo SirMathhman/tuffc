@@ -34,6 +34,8 @@ export interface Context {
   readonly enclosing?: StructType;
   /** The token index of the body's "{" of a fn that returns Void, whose block may end in no expression. */
   readonly voidBody?: number;
+  /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
+  readonly moduleBody?: boolean;
 }
 
 /** A parsed node and the position of the first token after it. */

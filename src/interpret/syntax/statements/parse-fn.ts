@@ -128,7 +128,7 @@ function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos:
   if (name.kind !== TokenKind.Identifier) return problem(ctx, "the name of a function is not a name", "a function is declared by a plain name.");
 
   const placeholder: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: [], args: [], fields: [] };
-  const body = parseExpression({ ...ctx, enclosing: placeholder }, pos + 1);
+  const body = parseExpression({ ...ctx, enclosing: placeholder, moduleBody: false }, pos + 1);
   if (!body.ok) return body;
 
   const result = markOut(body.value.node);
@@ -149,7 +149,7 @@ function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos:
 }
 
 /** The body with its result marked as the result of a fn, or undefined when the body does not end in this. */
-function markOut(body: Expr): Expr | undefined {
+export function markOut(body: Expr): Expr | undefined {
   if (body.kind === ExprKind.ThisScope) return { kind: ExprKind.ThisScope, out: true };
   if (body.kind === ExprKind.Block && body.result.kind === ExprKind.ThisScope) return { ...body, result: { kind: ExprKind.ThisScope, out: true } };
 
@@ -174,7 +174,9 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
   const params = parseParams(ctx, pos + 3, true);
   if (!params.ok) return params;
 
-  if (ctx.tokens[params.value.next]?.kind === TokenKind.Colon) return parseVoidOutFn(ctx, name.text, params.value.node, params.value.next + 1);
+  const listed = withModuleReceiver(ctx, params.value.node);
+
+  if (ctx.tokens[params.value.next]?.kind === TokenKind.Colon) return parseVoidOutFn(ctx, name.text, listed, params.value.next + 1);
 
   const arrow = ctx.tokens[params.value.next];
   if (arrow?.kind !== TokenKind.FatArrow) {
@@ -187,8 +189,8 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
   const semi = expectSemicolon(ctx, body.value.next);
   if (!semi.ok) return semi;
 
-  const receiver = isReceiver(params.value.node) ? params.value.node[0] : undefined;
-  const rest = receiver === undefined ? params.value.node : params.value.node.slice(1);
+  const receiver = isReceiver(listed) ? listed[0] : undefined;
+  const rest = receiver === undefined ? listed : listed.slice(1);
   return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node }, semi.value);
 }
 
@@ -228,6 +230,17 @@ function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], 
 
   const rest = receiver === undefined ? params : params.slice(1);
   return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: body.value.node, mutates: true, returnType: returned.type }, next);
+}
+
+/**
+ * In a module, an out fn with no receiver takes &mut NAME.this first, where NAME is the module, so that its body may write the
+ * module's out lets. Any other params are returned as they are.
+ */
+function withModuleReceiver(ctx: Context, params: readonly FnParam[]): readonly FnParam[] {
+  if (ctx.moduleBody !== true || ctx.enclosing === undefined || isReceiver(params)) return params;
+
+  const receiver: FnParam = { name: `${ctx.enclosing.name}.this`, type: { kind: TypeKind.Ref, referent: ctx.enclosing, writable: true } };
+  return [receiver, ...params];
 }
 
 /** The return type of an out fn and the token after it. */

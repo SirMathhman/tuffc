@@ -413,6 +413,27 @@ Foo::get()
 - As with other out functions, an `out fn` declares no return type unless it is `Void`, and marks each parameter `out`. It takes no receiver.
 - A namespace is not a value, so its path alone, such as `Foo::get`, is rejected.
 
+### Modules
+
+A `module` is a singleton: one struct value, named by the module, that holds its `out` fields. Each `out fn` in it takes `&mut` of that value as its receiver, so it can change the fields:
+
+<!-- expect: 2 -->
+```tuff
+module MySingleton {
+  out let mut amount = 0;
+  out fn increment() : &mut MySingleton.this => {
+    amount += 1;
+    MySingleton.this
+  };
+  this
+}
+MySingleton.increment().increment().amount
+```
+
+- A module's body ends in `this`, and its name cannot be declared again.
+- The module's name is a mut value, so its methods can change it, but it is not a function: `MySingleton` alone is the value.
+- A member must be `out fn`, since a plain `fn` in a module is rejected.
+
 ## 13. Methods
 
 ### Out functions
