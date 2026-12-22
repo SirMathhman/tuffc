@@ -21,6 +21,8 @@ export default tseslint.config(
       "functional/type-declaration-immutability": "error",
       "functional/no-throw-statements": "error",
       "functional/no-classes": "error",
+      "max-lines": ["error", { max: 500 }],
+      "max-lines-per-function": ["error", { max: 100 }],
       "@stylistic/padding-line-between-statements": [
         "error",
         { blankLine: "always", prev: ["if", "while", "for"], next: "*" },

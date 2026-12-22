@@ -39,7 +39,7 @@ Target module layout:
 - `src/interpret/evaluate.ts`: expression tree and scope to a value. Runs let and assignment statements against scopes. Does no parsing.
 - `src/interpret/interpret-tuff.ts`: wires the three stages together.
 - `src/diagnostics/`: the diagnostic type and its formatting. Shared by all layers.
-- Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never sit beside their tests and never import from `tests/`.
+- Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never sit beside their tests and never import from `tests/`. Tests of configuration files, such as the lint rules, live in `tests/config/`.
 
 Folders hold at most 10 direct files and 10 direct subdirectories. Split by responsibility when a folder reaches that count. The root holds configuration and the public entry only; diagrams live in `diagrams/`.
 
@@ -48,7 +48,7 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 - **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
 - **Shared error reasons:** callers branch on the reason. Bad characters, malformed expressions, and leftover tokens need distinct reasons, or callers cannot tell them apart.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
-- **Two lint pipelines:** `bun lint` (configured in `bunfig.toml`) and the ESLint config run separately. Rules set in one do not reach the other, so a rule can look enabled and never fire.
+- **Two lint pipelines:** `bun run lint` chains `bun lint` (configured in `bunfig.toml`, which now holds only the plugin list) and the ESLint config, which holds every rule, including the size limits. Rules set in one do not reach the other, so a rule can look enabled and never fire.
 - **Leading-brace scan:** a brace at the start of a statement is a block statement or a block expression, depending on whether a final expression follows its `}`. The parser must scan to the closing brace to decide. Blocks with no statements are stored as bare expressions, so a `;` after a block is checked on tokens rather than on the tree. Any statement containing a block is rejected if it ends in `;`.
 - **Nesting depth:** the parser and evaluator recurse once per grouping level (parenthesis or brace). Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
 

@@ -2,8 +2,3 @@
 plugins = ["eslint-plugin-functional"]
 # typeAware = true   # also run the rules that need types
 
-[lint.rules]
-# "no-console" = "warn"
-# "eqeqeq" = ["error", "smart"]
-"eslint/max-lines" = ["warn", { "max" = 500 }]
-"eslint/max-lines-per-function" = ["warn", { "max" = 100 }]
