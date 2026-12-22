@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
-import { kindOfType } from "./types/type-test.ts";
+import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import {
   annotationMismatch,
   assignFix,
@@ -83,6 +83,9 @@ function checkStatement(
     const declared = kindOfType(stmt.annotation);
     const problem = annotationMismatch(source, declared, kind.value);
     if (problem !== undefined) return err(problem);
+
+    const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
+    if (!fits.ok) return fits;
 
     return ok(new Map(kinds).set(stmt.name, declared));
   }

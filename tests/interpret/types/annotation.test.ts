@@ -23,3 +23,39 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+test("a plain literal in a branch that does not run is range-checked (reviewer-provided)", () => {
+  expect(interpretTuff("let x: U8 = if (true) 1 else 300; x")).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.Overflow },
+  });
+});
+
+test("a plain literal in the else branch is range-checked too (reviewer-provided)", () => {
+  expect(interpretTuff("let x: U8 = if (false) 300 else 1; x")).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.Overflow },
+  });
+});
+
+test("an if whose branches both fit is accepted (reviewer-provided)", () => {
+  expect(interpretTuff("let x: U8 = if (true) 1 else 2; x")).toEqual(ok(1));
+});
+
+test("an out-of-range element in an array literal is an overflow naming the element (reviewer-provided)", () => {
+  const result = interpretTuff("let x: [U8; 2] = [300, 2]; x[1]");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+  expect(result.ok ? "" : result.error.cause).toContain("300");
+});
+
+test("an array of the wrong length says how many elements it has (reviewer-provided)", () => {
+  const result = interpretTuff("let x: [U8; 2] = [1U8, 2U8]; let y: [U8; 3] = x; y[0]");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(result.ok ? "" : result.error.cause).toContain("2 elements");
+});
+
+test("an array literal of the wrong length says how many elements it has (reviewer-provided)", () => {
+  const result = interpretTuff("let x: [I32; 2] = [1, 2, 3]; x[1]");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(result.ok ? "" : result.error.cause).toContain("3 elements");
+});

@@ -88,6 +88,20 @@ function compatibleKinds(declared: Kind, value: Kind): boolean {
 export function annotationMismatch(source: string, declared: Kind, value: Kind | undefined): InterpretTuffError | undefined {
   if (value === undefined || compatibleKinds(declared, value)) return undefined;
 
+  if (
+    !isScalarKind(declared) &&
+    !isScalarKind(value) &&
+    value.length !== undefined &&
+    value.length !== declared.length &&
+    compatibleKinds(declared.element, value.element)
+  ) {
+    return typeMismatch(
+      source,
+      `the value has ${value.length} elements, but the annotation says ${declared.length}`,
+      `give the value ${declared.length} elements, or change the annotation's length to ${value.length}.`,
+    );
+  }
+
   return typeMismatch(
     source,
     `the value is ${aKind(value)}, but the annotation says ${aKind(declared)}`,

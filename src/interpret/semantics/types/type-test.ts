@@ -6,8 +6,8 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
-import { TypeKind, type TypeExpr } from "../../syntax/ast.ts";
-import { isTyped, literalKind, inRange, ValueKind, type Kind, type Value } from "./operate.ts";
+import { ExprKind, TypeKind, type Expr, type TypeExpr } from "../../syntax/ast.ts";
+import { fitKind, isTyped, literalKind, inRange, ValueKind, type Kind, type Value } from "./operate.ts";
 
 /**
  * Whether a value has the type named after "is". A suffixed value has only its own sized
@@ -65,6 +65,12 @@ function retag(value: Value, type: TypeExpr): Value {
 export function annotate(source: string, type: TypeExpr, value: Value): Result<Value, InterpretTuffError> {
   if (matchesType(value, type)) return ok(retag(value, type));
 
+  // An array of the right length reports its first element that does not fit.
+  if (!isTyped(value) && type.kind === TypeKind.Array && BigInt(value.elements.length) === type.length) {
+    const failure = value.elements.map((element) => annotate(source, type.element, element)).find((part) => !part.ok);
+    if (failure !== undefined) return failure;
+  }
+
   if (isTyped(value) && value.kind === ValueKind.Number && type.kind === TypeKind.Sized) {
     return err(
       interpretError(
@@ -86,4 +92,37 @@ export function annotate(source: string, type: TypeExpr, value: Value): Result<V
       `give the value the type ${typeName(type)}, or change the annotation to match the value.`,
     ),
   );
+}
+
+/**
+ * Range-checks the plain number literals that can be the value of an annotated let, including
+ * those in branches that do not run. Literals inside arithmetic are not checked here; the runtime
+ * check covers them.
+ */
+export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Result<undefined, InterpretTuffError> {
+  if (expr.kind === ExprKind.Literal) {
+    if (expr.suffix !== "" || type.kind !== TypeKind.Sized) return ok(undefined);
+
+    const fit = fitKind(literalKind(type.suffix), expr.value, source);
+    if (!fit.ok) return fit;
+
+    return ok(undefined);
+  }
+  if (expr.kind === ExprKind.Array && type.kind === TypeKind.Array) {
+    for (const element of expr.elements) {
+      const checked = checkLiteralFits(source, element, type.element);
+      if (!checked.ok) return checked;
+    }
+
+    return ok(undefined);
+  }
+  if (expr.kind === ExprKind.If) {
+    const then = checkLiteralFits(source, expr.thenBranch, type);
+    if (!then.ok) return then;
+
+    return checkLiteralFits(source, expr.elseBranch, type);
+  }
+  if (expr.kind === ExprKind.Block) return checkLiteralFits(source, expr.result, type);
+
+  return ok(undefined);
 }
