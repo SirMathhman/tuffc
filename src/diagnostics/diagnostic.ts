@@ -59,6 +59,7 @@ export interface StageFiles {
   readonly tokenize: string;
   readonly parse: string;
   readonly evaluate: string;
+  readonly operate: string;
 }
 
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
@@ -67,4 +68,5 @@ export const FILES: StageFiles = {
   tokenize: "src/interpret/tokenize.ts",
   parse: "src/interpret/parse.ts",
   evaluate: "src/interpret/evaluate.ts",
+  operate: "src/interpret/operate.ts",
 };
