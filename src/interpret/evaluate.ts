@@ -1,19 +1,29 @@
 import {
   FILES,
+  InterpretTuffReason,
   interpretError,
   type InterpretTuffError,
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import type { Operator } from "./tokenize.ts";
-import type {
-  AssignDerefStatement,
-  Expr,
-  LetRefStatement,
-  Statement,
+import { Operator } from "./tokenize.ts";
+import {
+  ExprKind,
+  StatementKind,
+  type AssignDerefStatement,
+  type Expr,
+  type LetRefStatement,
+  type Statement,
 } from "./parse-expr.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+/** How a binding is used. "value" holds its own number; "shared" and "mutable" are references. */
+export enum ReferenceKind {
+  Value = "value",
+  Shared = "shared",
+  Mutable = "mutable",
+}
 
 /**
  * The one mutable value in the evaluator. Assignment must update a binding
@@ -28,7 +38,7 @@ export interface MutableCell {
 export interface ValueBinding {
   readonly mutable: boolean;
   readonly cell: MutableCell;
-  readonly reference: "value";
+  readonly reference: ReferenceKind.Value;
 }
 
 /**
@@ -39,7 +49,7 @@ export interface ValueBinding {
 export interface ReferenceBinding {
   readonly mutable: boolean;
   readonly cell: MutableCell;
-  readonly reference: "shared" | "mutable";
+  readonly reference: ReferenceKind.Shared | ReferenceKind.Mutable;
   readonly target: Binding;
 }
 
@@ -83,7 +93,7 @@ function checked(
   if (value > MAX_SAFE || value < -MAX_SAFE) {
     return err(
       interpretError(
-        "too-large",
+        InterpretTuffReason.TooLarge,
         FILES.evaluate,
         echoInput(source),
         `result ${value} is outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`,
@@ -102,17 +112,17 @@ function apply(
   source: string,
 ): Result<bigint, InterpretTuffError> {
   switch (op) {
-    case "+":
+    case Operator.Plus:
       return checked(left + right, source);
-    case "-":
+    case Operator.Minus:
       return checked(left - right, source);
-    case "*":
+    case Operator.Times:
       return checked(left * right, source);
-    case "/":
+    case Operator.Divide:
       if (right === 0n) {
         return err(
           interpretError(
-            "division-by-zero",
+            InterpretTuffReason.DivisionByZero,
             FILES.evaluate,
             echoInput(source),
             "the divisor after / is 0",
@@ -133,7 +143,7 @@ function misuse(
   fix: string,
 ): InterpretTuffError {
   return interpretError(
-    "reference-misuse",
+    InterpretTuffReason.ReferenceMisuse,
     FILES.evaluate,
     echoInput(source),
     cause,
@@ -144,7 +154,7 @@ function misuse(
 /** Builds an unknown-identifier error for a name that is not in scope. */
 function unknownName(source: string, name: string): InterpretTuffError {
   return interpretError(
-    "unknown-identifier",
+    InterpretTuffReason.UnknownIdentifier,
     FILES.evaluate,
     echoInput(source),
     `no binding named "${name}" is in scope`,
@@ -162,7 +172,7 @@ function resolveDeref(
   binding: Binding,
   levels: number,
 ): Result<Resolved, InterpretTuffError> {
-  if (binding.reference === "value") {
+  if (binding.reference === ReferenceKind.Value) {
     return err(
       misuse(
         source,
@@ -189,7 +199,7 @@ function runLetRef(
   if (stmt.writable && !target.mutable) {
     return err(
       interpretError(
-        "immutable-assignment",
+        InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
         `"${stmt.target}" was declared without mut, so it cannot be borrowed with &mut`,
@@ -202,7 +212,7 @@ function runLetRef(
   bindings.set(stmt.name, {
     mutable: stmt.mutable,
     cell: target.cell,
-    reference: stmt.writable ? "mutable" : "shared",
+    reference: stmt.writable ? ReferenceKind.Mutable : ReferenceKind.Shared,
     target,
   });
   return ok({ parent: scope.parent, bindings });
@@ -226,10 +236,10 @@ function runAssignDeref(
   if (!resolved.ok) return resolved;
 
   const { holder, place } = resolved.value;
-  if (holder.reference === "shared") {
+  if (holder.reference === ReferenceKind.Shared) {
     return err(
       interpretError(
-        "immutable-assignment",
+        InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
         `the * chain on "${stmt.name}" reaches a shared reference, which cannot be written through`,
@@ -237,7 +247,7 @@ function runAssignDeref(
       ),
     );
   }
-  if (place.reference !== "value") {
+  if (place.reference !== ReferenceKind.Value) {
     return err(
       misuse(
         source,
@@ -260,13 +270,13 @@ function runStatement(
   stmt: Statement,
   scope: Scope,
 ): Result<Scope, InterpretTuffError> {
-  if (stmt.kind === "expression") {
+  if (stmt.kind === StatementKind.Expression) {
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
     return ok(scope);
   }
-  if (stmt.kind === "block") {
+  if (stmt.kind === StatementKind.Block) {
     const inner = runStatements(source, stmt.statements, {
       parent: scope,
       bindings: new Map(),
@@ -275,7 +285,7 @@ function runStatement(
 
     return ok(scope);
   }
-  if (stmt.kind === "let") {
+  if (stmt.kind === StatementKind.Let) {
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
@@ -283,14 +293,14 @@ function runStatement(
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
       cell: { value: value.value },
-      reference: "value",
+      reference: ReferenceKind.Value,
     });
     return ok({ parent: scope.parent, bindings });
   }
-  if (stmt.kind === "let-ref") {
+  if (stmt.kind === StatementKind.LetRef) {
     return runLetRef(source, stmt, scope);
   }
-  if (stmt.kind === "assign-deref") {
+  if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope);
   }
 
@@ -298,7 +308,7 @@ function runStatement(
   if (binding === undefined) {
     return err(
       interpretError(
-        "unknown-identifier",
+        InterpretTuffReason.UnknownIdentifier,
         FILES.evaluate,
         echoInput(source),
         `no binding named "${stmt.name}" is in scope`,
@@ -306,7 +316,7 @@ function runStatement(
       ),
     );
   }
-  if (binding.reference !== "value") {
+  if (binding.reference !== ReferenceKind.Value) {
     return err(
       misuse(
         source,
@@ -318,7 +328,7 @@ function runStatement(
   if (!binding.mutable) {
     return err(
       interpretError(
-        "immutable-assignment",
+        InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
         `"${stmt.name}" was declared without mut`,
@@ -360,15 +370,15 @@ export function evaluate(
   expr: Expr,
   scope: Scope,
 ): Result<bigint, InterpretTuffError> {
-  if (expr.kind === "literal") {
+  if (expr.kind === ExprKind.Literal) {
     return checked(expr.value, source);
   }
-  if (expr.kind === "identifier") {
+  if (expr.kind === ExprKind.Identifier) {
     const binding = lookup(scope, expr.name);
     if (binding === undefined) {
       return err(
         interpretError(
-          "unknown-identifier",
+          InterpretTuffReason.UnknownIdentifier,
           FILES.evaluate,
           echoInput(source),
           `no binding named "${expr.name}" is in scope`,
@@ -377,7 +387,7 @@ export function evaluate(
       );
     }
 
-    if (binding.reference !== "value") {
+    if (binding.reference !== ReferenceKind.Value) {
       return err(
         misuse(
           source,
@@ -389,7 +399,7 @@ export function evaluate(
 
     return ok(binding.cell.value);
   }
-  if (expr.kind === "deref") {
+  if (expr.kind === ExprKind.Deref) {
     const binding = lookup(scope, expr.name);
     if (binding === undefined) {
       return err(unknownName(source, expr.name));
@@ -399,7 +409,7 @@ export function evaluate(
     if (!resolved.ok) return resolved;
 
     const { place } = resolved.value;
-    if (place.reference !== "value") {
+    if (place.reference !== ReferenceKind.Value) {
       return err(
         misuse(
           source,
@@ -411,7 +421,7 @@ export function evaluate(
 
     return ok(place.cell.value);
   }
-  if (expr.kind === "block") {
+  if (expr.kind === ExprKind.Block) {
     const inner = runStatements(source, expr.statements, {
       parent: scope,
       bindings: new Map(),

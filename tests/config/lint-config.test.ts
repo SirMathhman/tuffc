@@ -24,6 +24,7 @@ test.each([
   ],
   ["const angle = <number>1;", "no-restricted-syntax"],
   ["const anything: any = 1;", "no-restricted-syntax"],
+  ['let foo: "test" = "test";', "no-restricted-syntax"],
   ["// @ts-ignore\nconst ignored = 1;", "@typescript-eslint/ban-ts-comment"],
   [
     "// @ts-expect-error\nconst expected = 1;",

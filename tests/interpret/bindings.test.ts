@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { interpretTuff } from "../../src/interpret/interpret-tuff.ts";
-import type {
-  InterpretTuffError,
+import {
   InterpretTuffReason,
+  type InterpretTuffError,
 } from "../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../src/diagnostics/result.ts";
 
@@ -38,27 +38,27 @@ test("a mut binding can be assigned, including from an inner block", () => {
 });
 
 test("assigning to a binding declared without mut throws immutable-assignment", () => {
-  expectInterpretError("let x = 1; x = 2; x", "immutable-assignment");
+  expectInterpretError("let x = 1; x = 2; x", InterpretTuffReason.ImmutableAssignment);
 });
 
 test("using a name that is not declared throws unknown-identifier", () => {
-  expectInterpretError("x", "unknown-identifier");
+  expectInterpretError("x", InterpretTuffReason.UnknownIdentifier);
 });
 
 test("assigning to a name that is not declared throws unknown-identifier", () => {
-  expectInterpretError("y = 2; 1", "unknown-identifier");
+  expectInterpretError("y = 2; 1", InterpretTuffReason.UnknownIdentifier);
 });
 
 test("a let statement at the end of input is malformed, with no final expression", () => {
-  expectInterpretError("let x = 1;", "malformed-expression");
+  expectInterpretError("let x = 1;", InterpretTuffReason.MalformedExpression);
 });
 
 test("a trailing semicolon after the final expression is malformed", () => {
-  expectInterpretError("{ 1; }", "malformed-expression");
+  expectInterpretError("{ 1; }", InterpretTuffReason.MalformedExpression);
 });
 
 test("let cannot be used as a name", () => {
-  expectInterpretError("let let = 1; 1", "malformed-expression");
+  expectInterpretError("let let = 1; 1", InterpretTuffReason.MalformedExpression);
 });
 
 test("a later let of the same name at the same level shadows the earlier one", () => {
@@ -84,7 +84,7 @@ test("an expression statement is evaluated and its value discarded", () => {
 test("a block expression cannot start a statement", () => {
   expectInterpretError(
     "let mut x = 1; { x = 2; 0 }; x",
-    "malformed-expression",
+    InterpretTuffReason.MalformedExpression,
   );
 });
 
@@ -93,7 +93,7 @@ test("a block statement needs no semicolon and runs its assignments", () => {
 });
 
 test("a block statement cannot be followed by a stray semicolon", () => {
-  expectInterpretError("{ let x = 1; }; 2", "malformed-expression");
+  expectInterpretError("{ let x = 1; }; 2", InterpretTuffReason.MalformedExpression);
 });
 
 /** Runs interpretTuff and returns the message of the error it fails with. */
@@ -113,8 +113,8 @@ test("a semicolon after a block expression says how to fix it", () => {
 });
 
 test("a statement that contains a block expression cannot end with a semicolon", () => {
-  expectInterpretError("{ 1 } * 2; 3", "malformed-expression");
-  expectInterpretError("1 + { 2 }; 3", "malformed-expression");
+  expectInterpretError("{ 1 } * 2; 3", InterpretTuffReason.MalformedExpression);
+  expectInterpretError("1 + { 2 }; 3", InterpretTuffReason.MalformedExpression);
 });
 
 test("a program with 100 let statements evaluates the last name", () => {
@@ -146,22 +146,22 @@ test("a reference can be used in arithmetic after dereferencing", () => {
 });
 
 test("&mut of an immutable name is rejected", () => {
-  expectInterpretError("let x = 1; let y = &mut x; y", "immutable-assignment");
+  expectInterpretError("let x = 1; let y = &mut x; y", InterpretTuffReason.ImmutableAssignment);
 });
 
 test("writing through a shared reference is rejected", () => {
   expectInterpretError(
     "let mut x = 1; let y = &x; *y = 2; x",
-    "immutable-assignment",
+    InterpretTuffReason.ImmutableAssignment,
   );
 });
 
 test("dereferencing a number is rejected", () => {
-  expectInterpretError("let x = 1; *x", "reference-misuse");
+  expectInterpretError("let x = 1; *x", InterpretTuffReason.ReferenceMisuse);
 });
 
 test("reading a reference as a number is rejected", () => {
-  expectInterpretError("let x = 1; let y = &x; y", "reference-misuse");
+  expectInterpretError("let x = 1; let y = &x; y", InterpretTuffReason.ReferenceMisuse);
 });
 
 test("a pointer to a pointer reads the number at the end of the chain", () => {
@@ -179,7 +179,7 @@ test("a pointer to a pointer writes through a mutable reference", () => {
 test("a pointer to a pointer cannot write through a shared reference", () => {
   expectInterpretError(
     "let mut x = 1; let y = &x; let z = &y; **z = 2; x",
-    "immutable-assignment",
+    InterpretTuffReason.ImmutableAssignment,
   );
 });
 
@@ -190,45 +190,45 @@ test("a shared reference later in a pointer chain does not block a write", () =>
 });
 
 test("a pointer to a pointer cannot be dereferenced past its value", () => {
-  expectInterpretError("let x = 1; let y = &x; **y", "reference-misuse");
+  expectInterpretError("let x = 1; let y = &x; **y", InterpretTuffReason.ReferenceMisuse);
 });
 
 test("a pointer chain that stops at a reference cannot be read as a number", () => {
-  expectInterpretError("let x = 1; let y = &x; let z = &y; *z", "reference-misuse");
+  expectInterpretError("let x = 1; let y = &x; let z = &y; *z", InterpretTuffReason.ReferenceMisuse);
 });
 
 test("a pointer chain cannot write a reference", () => {
   expectInterpretError(
     "let mut x = 1; let mut y = &mut x; let mut z = &mut y; *z = 2; x",
-    "reference-misuse",
+    InterpretTuffReason.ReferenceMisuse,
   );
 });
 
 test("a mutable borrow of an immutable reference is rejected", () => {
   expectInterpretError(
     "let mut x = 1; let y = &mut x; let z = &mut y; **z = 2; x",
-    "immutable-assignment",
+    InterpretTuffReason.ImmutableAssignment,
   );
 });
 
 test("a deref chain longer than its references is rejected", () => {
   expectInterpretError(
     "let mut x = 1; let mut y = &mut x; 2 * **y",
-    "reference-misuse",
+    InterpretTuffReason.ReferenceMisuse,
   );
 });
 
 test("assigning to a reference name directly is rejected", () => {
   expectInterpretError(
     "let x = 1; let mut y = &x; y = 3; x",
-    "reference-misuse",
+    InterpretTuffReason.ReferenceMisuse,
   );
 });
 
 test("dereferencing an unknown name is rejected", () => {
-  expectInterpretError("*q", "unknown-identifier");
+  expectInterpretError("*q", InterpretTuffReason.UnknownIdentifier);
 });
 
 test("& cannot be used inside an expression", () => {
-  expectInterpretError("let x = 1; &x + 1", "malformed-expression");
+  expectInterpretError("let x = 1; &x + 1", InterpretTuffReason.MalformedExpression);
 });

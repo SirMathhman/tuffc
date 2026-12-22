@@ -1,5 +1,6 @@
 import {
   FILES,
+  InterpretTuffReason,
   interpretError,
   type InterpretTuffError,
   echoInput,
@@ -23,7 +24,7 @@ export function interpretTuff(
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
       interpretError(
-        "too-long",
+        InterpretTuffReason.TooLong,
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         `input is ${tuffSourceCode.length} characters, limit is ${MAX_SOURCE_LENGTH}`,
@@ -34,7 +35,7 @@ export function interpretTuff(
   if (tuffSourceCode.length === 0) {
     return err(
       interpretError(
-        "malformed-expression",
+        InterpretTuffReason.MalformedExpression,
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         "input is empty",

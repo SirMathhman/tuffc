@@ -1,12 +1,14 @@
-export type InterpretTuffReason =
-  | "unknown-character"
-  | "malformed-expression"
-  | "too-long"
-  | "too-large"
-  | "division-by-zero"
-  | "unknown-identifier"
-  | "immutable-assignment"
-  | "reference-misuse";
+/** Why interpretTuff failed. Each member's value is the reason's name. */
+export enum InterpretTuffReason {
+  UnknownCharacter = "unknown-character",
+  MalformedExpression = "malformed-expression",
+  TooLong = "too-long",
+  TooLarge = "too-large",
+  DivisionByZero = "division-by-zero",
+  UnknownIdentifier = "unknown-identifier",
+  ImmutableAssignment = "immutable-assignment",
+  ReferenceMisuse = "reference-misuse",
+}
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */
 const MAX_ECHO_LENGTH = 16;

@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
-import { tokenize, type Token } from "../../src/interpret/tokenize.ts";
+import { tokenize, TokenKind } from "../../src/interpret/tokenize.ts";
 
-test.each<[string, Token["kind"]]>([
-  ["=", "equals"],
-  [";", "semicolon"],
-  ["(", "open-paren"],
-  [")", "close-paren"],
-  ["{", "open-brace"],
-  ["}", "close-brace"],
+test.each<[string, TokenKind]>([
+  ["=", TokenKind.Equals],
+  [";", TokenKind.Semicolon],
+  ["(", TokenKind.OpenParen],
+  [")", TokenKind.CloseParen],
+  ["{", TokenKind.OpenBrace],
+  ["}", TokenKind.CloseBrace],
 ])("the punctuation %p is tokenized as %p", (text, kind) => {
   const result = tokenize(text);
   expect(result.ok).toBe(true);

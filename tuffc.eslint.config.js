@@ -55,6 +55,11 @@ export default tseslint.config(
             "Non-null assertions (x!) are banned, because they bypass the type checker. Narrow the value with a check or a type guard.",
         },
         {
+          selector: "TSLiteralType > Literal[raw=/^[\"']/]",
+          message:
+            "String literal types are banned, such as let foo: \"test\". Declare an enum instead, such as enum Greeting { Test = \"test\" }, and use its member as the type.",
+        },
+        {
           selector: "TSAnyKeyword",
           message:
             "The any type is banned, because it bypasses the type checker. Use unknown, or declare a specific type.",

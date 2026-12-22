@@ -1,40 +1,61 @@
 import {
   FILES,
+  InterpretTuffReason,
   interpretError,
   type InterpretTuffError,
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 
-export type Operator = "+" | "-" | "*" | "/";
+/** The binary operators. Each member's value is the operator's text. */
+export enum Operator {
+  Plus = "+",
+  Minus = "-",
+  Times = "*",
+  Divide = "/",
+}
+
+/** The kind of each token. Each member's value is the kind's name. */
+export enum TokenKind {
+  Number = "number",
+  Identifier = "identifier",
+  Operator = "operator",
+  Equals = "equals",
+  Semicolon = "semicolon",
+  OpenParen = "open-paren",
+  CloseParen = "close-paren",
+  OpenBrace = "open-brace",
+  CloseBrace = "close-brace",
+  Ampersand = "ampersand",
+}
 
 export interface NumberToken {
-  readonly kind: "number";
+  readonly kind: TokenKind.Number;
   readonly text: string;
   readonly index: number;
 }
 
 export interface IdentifierToken {
-  readonly kind: "identifier";
+  readonly kind: TokenKind.Identifier;
   readonly text: string;
   readonly index: number;
 }
 
 export interface OperatorToken {
-  readonly kind: "operator";
+  readonly kind: TokenKind.Operator;
   readonly op: Operator;
   readonly index: number;
 }
 
 export interface PunctuationToken {
   readonly kind:
-    | "equals"
-    | "semicolon"
-    | "open-paren"
-    | "close-paren"
-    | "open-brace"
-    | "close-brace"
-    | "ampersand";
+    | TokenKind.Equals
+    | TokenKind.Semicolon
+    | TokenKind.OpenParen
+    | TokenKind.CloseParen
+    | TokenKind.OpenBrace
+    | TokenKind.CloseBrace
+    | TokenKind.Ampersand;
   readonly index: number;
 }
 
@@ -50,7 +71,7 @@ function isLetter(c: string): boolean {
 }
 
 function isOperator(c: string): c is Operator {
-  return c === "+" || c === "-" || c === "*" || c === "/";
+  return c === Operator.Plus || c === Operator.Minus || c === Operator.Times || c === Operator.Divide;
 }
 
 /** Splits source text into tokens. Spaces and tabs separate tokens and are dropped. */
@@ -66,7 +87,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       while (i < source.length && isDigit(source.charAt(i))) i++;
 
       tokens.push({
-        kind: "number",
+        kind: TokenKind.Number,
         text: source.slice(start, i),
         index: start,
       });
@@ -79,38 +100,38 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
         i++;
 
       tokens.push({
-        kind: "identifier",
+        kind: TokenKind.Identifier,
         text: source.slice(start, i),
         index: start,
       });
     } else if (isOperator(c)) {
-      tokens.push({ kind: "operator", op: c, index: i });
+      tokens.push({ kind: TokenKind.Operator, op: c, index: i });
       i++;
     } else if (c === "=") {
-      tokens.push({ kind: "equals", index: i });
+      tokens.push({ kind: TokenKind.Equals, index: i });
       i++;
     } else if (c === ";") {
-      tokens.push({ kind: "semicolon", index: i });
+      tokens.push({ kind: TokenKind.Semicolon, index: i });
       i++;
     } else if (c === "(") {
-      tokens.push({ kind: "open-paren", index: i });
+      tokens.push({ kind: TokenKind.OpenParen, index: i });
       i++;
     } else if (c === ")") {
-      tokens.push({ kind: "close-paren", index: i });
+      tokens.push({ kind: TokenKind.CloseParen, index: i });
       i++;
     } else if (c === "{") {
-      tokens.push({ kind: "open-brace", index: i });
+      tokens.push({ kind: TokenKind.OpenBrace, index: i });
       i++;
     } else if (c === "&") {
-      tokens.push({ kind: "ampersand", index: i });
+      tokens.push({ kind: TokenKind.Ampersand, index: i });
       i++;
     } else if (c === "}") {
-      tokens.push({ kind: "close-brace", index: i });
+      tokens.push({ kind: TokenKind.CloseBrace, index: i });
       i++;
     } else {
       return err(
         interpretError(
-          "unknown-character",
+          InterpretTuffReason.UnknownCharacter,
           FILES.tokenize,
           echoInput(source),
           `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "=", ";", "&", parenthesis, brace, or space`,

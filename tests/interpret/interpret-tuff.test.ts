@@ -5,8 +5,8 @@ import {
 } from "../../src/interpret/interpret-tuff.ts";
 import {
   FILES,
+  InterpretTuffReason,
   type InterpretTuffError,
-  type InterpretTuffReason,
 } from "../../src/diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../src/diagnostics/result.ts";
 
@@ -40,33 +40,33 @@ test("interpretTuff returns the largest safe integer exactly", () => {
 test.each(["1.5", "1\n", "#"])(
   "interpretTuff rejects %p as an unknown character",
   (input) => {
-    expectInterpretError(input, "unknown-character");
+    expectInterpretError(input, InterpretTuffReason.UnknownCharacter);
   },
 );
 
 test.each(["", "-3"])(
   "interpretTuff rejects %p as a malformed expression",
   (input) => {
-    expectInterpretError(input, "malformed-expression");
+    expectInterpretError(input, InterpretTuffReason.MalformedExpression);
   },
 );
 
 test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
-  expect(expectInterpretError("#", "unknown-character").message).toMatch(
+  expect(expectInterpretError("#", InterpretTuffReason.UnknownCharacter).message).toMatch(
     /src\/interpret\/tokenize\.ts.*Cause: found "#" at index 0.*Fix:/,
   );
 });
 
 test("interpretTuff rejects integers above the safe range instead of rounding them", () => {
-  expectInterpretError("9007199254740993", "too-large");
+  expectInterpretError("9007199254740993", InterpretTuffReason.TooLarge);
 });
 
 test("interpretTuff rejects input longer than MAX_SOURCE_LENGTH", () => {
-  expectInterpretError("1".repeat(MAX_SOURCE_LENGTH + 1), "too-long");
+  expectInterpretError("1".repeat(MAX_SOURCE_LENGTH + 1), InterpretTuffReason.TooLong);
 });
 
 test("the diagnostic for a very long input stays under 200 characters", () => {
-  const error = expectInterpretError("5".repeat(5000), "too-long");
+  const error = expectInterpretError("5".repeat(5000), InterpretTuffReason.TooLong);
   expect(error.message.length).toBeLessThan(200);
 });
 
@@ -85,30 +85,30 @@ test.each([
 });
 
 test("interpretTuff throws division-by-zero for a zero divisor", () => {
-  expectInterpretError("1 / 0", "division-by-zero");
+  expectInterpretError("1 / 0", InterpretTuffReason.DivisionByZero);
 });
 
 test("interpretTuff rejects an intermediate result outside the safe range", () => {
-  expectInterpretError("9007199254740991 + 1", "too-large");
+  expectInterpretError("9007199254740991 + 1", InterpretTuffReason.TooLarge);
 });
 
 test.each(["1 +", "1 + + 2", "* 2"])(
   "interpretTuff rejects malformed expression %p",
   (input) => {
-    expectInterpretError(input, "malformed-expression");
+    expectInterpretError(input, InterpretTuffReason.MalformedExpression);
   },
 );
 
 test.each(["1 2", "2 3 * 4", "1 + 2 3"])(
   "interpretTuff rejects trailing tokens in %p instead of ignoring them",
   (input) => {
-    const error = expectInterpretError(input, "malformed-expression");
+    const error = expectInterpretError(input, InterpretTuffReason.MalformedExpression);
     expect(error.file).toBe("src/interpret/parse.ts");
   },
 );
 
 test("interpretTuff rejects a product outside the safe range", () => {
-  expectInterpretError("9007199254740991 * 2", "too-large");
+  expectInterpretError("9007199254740991 * 2", InterpretTuffReason.TooLarge);
 });
 
 test("interpretTuff evaluates zero divided by a number as zero", () => {
@@ -120,7 +120,7 @@ test("interpretTuff divides before subtracting", () => {
 });
 
 test("interpretTuff rejects whitespace-only input as a malformed expression", () => {
-  expectInterpretError("   ", "malformed-expression");
+  expectInterpretError("   ", InterpretTuffReason.MalformedExpression);
 });
 
 test("interpretTuff accepts a leading tab", () => {
@@ -139,12 +139,12 @@ test.each([
 test.each(["(1", "1)", "()", ")("])(
   "interpretTuff rejects malformed parentheses in %p",
   (input) => {
-    expectInterpretError(input, "malformed-expression");
+    expectInterpretError(input, InterpretTuffReason.MalformedExpression);
   },
 );
 
 test("interpretTuff rejects empty parentheses with a cause that names them", () => {
-  const error = expectInterpretError("()", "malformed-expression");
+  const error = expectInterpretError("()", InterpretTuffReason.MalformedExpression);
   expect(error.message).toContain("empty parentheses");
 });
 
@@ -166,18 +166,18 @@ test.each([
 test.each(["{1)", "(1}", "{}", "}"])(
   "interpretTuff rejects malformed braces in %p",
   (input) => {
-    expectInterpretError(input, "malformed-expression");
+    expectInterpretError(input, InterpretTuffReason.MalformedExpression);
   },
 );
 
 test("the error for empty input names the fix as a sample expression", () => {
-  expect(expectInterpretError("", "malformed-expression").fix).toContain(
+  expect(expectInterpretError("", InterpretTuffReason.MalformedExpression).fix).toContain(
     "1 + 2",
   );
 });
 
 test("the error for an unknown character keeps its cause and its message", () => {
-  const error = expectInterpretError("#", "unknown-character");
+  const error = expectInterpretError("#", InterpretTuffReason.UnknownCharacter);
   expect(error.cause).toContain('found "#" at index 0');
   expect(error.message).toContain(error.cause);
   expect(error.message).toContain(error.fix);
@@ -189,10 +189,10 @@ test("interpretTuff returns the Result type that the public entry exports", () =
 });
 
 test.each<[string, string, InterpretTuffReason]>([
-  ["#", FILES.tokenize, "unknown-character"],
-  ["1 +", FILES.parse, "malformed-expression"],
-  ["x", FILES.evaluate, "unknown-identifier"],
-  ["1".repeat(MAX_SOURCE_LENGTH + 1), FILES.interpretTuff, "too-long"],
+  ["#", FILES.tokenize, InterpretTuffReason.UnknownCharacter],
+  ["1 +", FILES.parse, InterpretTuffReason.MalformedExpression],
+  ["x", FILES.evaluate, InterpretTuffReason.UnknownIdentifier],
+  ["1".repeat(MAX_SOURCE_LENGTH + 1), FILES.interpretTuff, InterpretTuffReason.TooLong],
 ])("the error for %p names its stage file %p", (input, file, reason) => {
   expect(expectInterpretError(input, reason).file).toBe(file);
 });

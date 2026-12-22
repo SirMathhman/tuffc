@@ -1,43 +1,63 @@
 import {
   FILES,
+  InterpretTuffReason,
   interpretError,
   type InterpretTuffError,
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import type { Operator, Token } from "./tokenize.ts";
+import { Operator, TokenKind, type Token } from "./tokenize.ts";
 
 /** The file that reports parser errors. */
 
 /** Words that cannot be used as names. */
 export const RESERVED = new Set(["let", "mut"]);
 
+/** The kind of each statement. Each member's value is the kind's name. */
+export enum StatementKind {
+  Let = "let",
+  Assign = "assign",
+  Expression = "expression",
+  Block = "block",
+  LetRef = "let-ref",
+  AssignDeref = "assign-deref",
+}
+
+/** The kind of each expression. Each member's value is the kind's name. */
+export enum ExprKind {
+  Deref = "deref",
+  Literal = "literal",
+  Identifier = "identifier",
+  Binary = "binary",
+  Block = "block",
+}
+
 export interface LetStatement {
-  readonly kind: "let";
+  readonly kind: StatementKind.Let;
   readonly name: string;
   readonly mutable: boolean;
   readonly value: Expr;
 }
 
 export interface AssignStatement {
-  readonly kind: "assign";
+  readonly kind: StatementKind.Assign;
   readonly name: string;
   readonly value: Expr;
 }
 
 export interface ExpressionStatement {
-  readonly kind: "expression";
+  readonly kind: StatementKind.Expression;
   readonly value: Expr;
 }
 
 export interface BlockStatement {
-  readonly kind: "block";
+  readonly kind: StatementKind.Block;
   readonly statements: readonly Statement[];
 }
 
 /** let NAME = &[mut] TARGET ; binds NAME to a reference to TARGET. */
 export interface LetRefStatement {
-  readonly kind: "let-ref";
+  readonly kind: StatementKind.LetRef;
   readonly name: string;
   readonly mutable: boolean;
   readonly target: string;
@@ -46,7 +66,7 @@ export interface LetRefStatement {
 
 /** *NAME = expression ; writes through the reference NAME. levels counts the * marks. */
 export interface AssignDerefStatement {
-  readonly kind: "assign-deref";
+  readonly kind: StatementKind.AssignDeref;
   readonly name: string;
   readonly levels: number;
   readonly value: Expr;
@@ -63,23 +83,23 @@ export type Statement =
 
 /** *NAME reads the value that the reference NAME points to. **NAME follows two references. levels counts the * marks. */
 export interface DerefExpr {
-  readonly kind: "deref";
+  readonly kind: ExprKind.Deref;
   readonly name: string;
   readonly levels: number;
 }
 
 export interface LiteralExpr {
-  readonly kind: "literal";
+  readonly kind: ExprKind.Literal;
   readonly value: bigint;
 }
 
 export interface IdentifierExpr {
-  readonly kind: "identifier";
+  readonly kind: ExprKind.Identifier;
   readonly name: string;
 }
 
 export interface BinaryExpr {
-  readonly kind: "binary";
+  readonly kind: ExprKind.Binary;
   readonly op: Operator;
   readonly left: Expr;
   readonly right: Expr;
@@ -87,7 +107,7 @@ export interface BinaryExpr {
 
 // eslint-disable-next-line functional/type-declaration-immutability -- the statements of a block are built once by the parser and never mutated
 export interface BlockExpr {
-  readonly kind: "block";
+  readonly kind: ExprKind.Block;
   readonly statements: readonly Statement[];
   readonly result: Expr;
 }
@@ -125,7 +145,7 @@ export function malformed(
   fix: string = DEFAULT_FIX,
 ): InterpretTuffError {
   return interpretError(
-    "malformed-expression",
+    InterpretTuffReason.MalformedExpression,
     FILES.parse,
     echoInput(source),
     cause,
@@ -152,7 +172,7 @@ export function fail<T>(ctx: Context, cause: string): Step<T> {
 export function countStars(ctx: Context, pos: number): number {
   let count = 0;
   let token = ctx.tokens[pos + count];
-  while (token?.kind === "operator" && token.op === "*") {
+  while (token?.kind === TokenKind.Operator && token.op === Operator.Times) {
     count++;
     token = ctx.tokens[pos + count];
   }
@@ -169,21 +189,21 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
       `input ends at index ${ctx.source.length}, where a number is required`,
     );
   }
-  if (token.kind === "operator" && token.op === "*") {
+  if (token.kind === TokenKind.Operator && token.op === Operator.Times) {
     const levels = countStars(ctx, pos);
     const name = ctx.tokens[pos + levels];
-    if (name?.kind !== "identifier" || RESERVED.has(name.text)) {
+    if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
       return fail(
         ctx,
         `${describe(ctx.source, name)}, where a name is required after "*"`,
       );
     }
 
-    return parsed({ kind: "deref", name: name.text, levels }, pos + levels + 1);
+    return parsed({ kind: ExprKind.Deref, name: name.text, levels }, pos + levels + 1);
   }
-  if (token.kind === "open-paren") return parseParenthesized(ctx, token, pos);
-  if (token.kind === "open-brace") return ctx.parseBlock(ctx, pos);
-  if (token.kind === "identifier") {
+  if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
+  if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
+  if (token.kind === TokenKind.Identifier) {
     if (RESERVED.has(token.text)) {
       return fail(
         ctx,
@@ -191,16 +211,16 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
       );
     }
 
-    return parsed({ kind: "identifier", name: token.text }, pos + 1);
+    return parsed({ kind: ExprKind.Identifier, name: token.text }, pos + 1);
   }
-  if (token.kind !== "number") {
+  if (token.kind !== TokenKind.Number) {
     return fail(
       ctx,
       `found ${JSON.stringify(ctx.source.charAt(token.index))} at index ${token.index}, where a number is required`,
     );
   }
 
-  return parsed({ kind: "literal", value: BigInt(token.text) }, pos + 1);
+  return parsed({ kind: ExprKind.Literal, value: BigInt(token.text) }, pos + 1);
 }
 
 /** Parses "( expression )". The opening token is at pos. */
@@ -210,7 +230,7 @@ function parseParenthesized(
   pos: number,
 ): Step<Expr> {
   const start = pos + 1;
-  if (ctx.tokens[start]?.kind === "close-paren") {
+  if (ctx.tokens[start]?.kind === TokenKind.CloseParen) {
     return fail(
       ctx,
       `empty parentheses starting at index ${opener.index}, where a number is required inside "()"`,
@@ -221,7 +241,7 @@ function parseParenthesized(
   if (!inner.ok) return inner;
 
   const close = ctx.tokens[inner.value.next];
-  if (close?.kind !== "close-paren") {
+  if (close?.kind !== TokenKind.CloseParen) {
     return fail(ctx, `${describe(ctx.source, close)}, where ")" is required`);
   }
 
@@ -241,12 +261,12 @@ function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   let node = first.node;
   let next = first.next;
   let token = ctx.tokens[next];
-  while (token?.kind === "operator" && (token.op === "*" || token.op === "/")) {
+  while (token?.kind === TokenKind.Operator && (token.op === Operator.Times || token.op === Operator.Divide)) {
     const right = parseOperand(ctx, next + 1);
     if (!right.ok) return right;
 
     node = {
-      kind: "binary",
+      kind: ExprKind.Binary,
       op: token.op,
       left: node,
       right: right.value.node,
@@ -277,12 +297,12 @@ export function continueExpression(
   let node = term.value.node;
   let next = term.value.next;
   let token = ctx.tokens[next];
-  while (token?.kind === "operator" && (token.op === "+" || token.op === "-")) {
+  while (token?.kind === TokenKind.Operator && (token.op === Operator.Plus || token.op === Operator.Minus)) {
     const right = parseTerm(ctx, next + 1);
     if (!right.ok) return right;
 
     node = {
-      kind: "binary",
+      kind: ExprKind.Binary,
       op: token.op,
       left: node,
       right: right.value.node,

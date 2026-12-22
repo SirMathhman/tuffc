@@ -1,8 +1,10 @@
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import type { InterpretTuffError } from "../diagnostics/diagnostic.ts";
-import type { Token } from "./tokenize.ts";
+import { TokenKind, Operator, type Token } from "./tokenize.ts";
 import {
+  ExprKind,
   RESERVED,
+  StatementKind,
   countStars,
   describe,
   fail,
@@ -22,7 +24,7 @@ function expectSemicolon(
   pos: number,
 ): Result<number, InterpretTuffError> {
   const semi = ctx.tokens[pos];
-  if (semi?.kind !== "semicolon") {
+  if (semi?.kind !== TokenKind.Semicolon) {
     return err(
       malformed(
         ctx.source,
@@ -39,7 +41,7 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   let p = pos + 1;
   let mutable = false;
   const maybeMut = ctx.tokens[p];
-  if (maybeMut?.kind === "identifier" && maybeMut.text === "mut") {
+  if (maybeMut?.kind === TokenKind.Identifier && maybeMut.text === "mut") {
     mutable = true;
     p++;
   }
@@ -47,7 +49,7 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   const nameTok = ctx.tokens[p];
   if (
     nameTok === undefined ||
-    nameTok.kind !== "identifier" ||
+    nameTok.kind !== TokenKind.Identifier ||
     RESERVED.has(nameTok.text)
   ) {
     return fail(
@@ -57,11 +59,11 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   }
 
   const eq = ctx.tokens[p + 1];
-  if (eq?.kind !== "equals") {
+  if (eq?.kind !== TokenKind.Equals) {
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`);
   }
 
-  if (ctx.tokens[p + 2]?.kind === "ampersand") {
+  if (ctx.tokens[p + 2]?.kind === TokenKind.Ampersand) {
     return parseRefInitializer(ctx, p + 2, nameTok.text, mutable);
   }
 
@@ -72,7 +74,7 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   if (!semi.ok) return semi;
 
   return parsed(
-    { kind: "let", name: nameTok.text, mutable, value: value.value.node },
+    { kind: StatementKind.Let, name: nameTok.text, mutable, value: value.value.node },
     semi.value,
   );
 }
@@ -96,7 +98,7 @@ function parseRefInitializer(
   }
 
   const target = ctx.tokens[p];
-  if (target?.kind !== "identifier" || RESERVED.has(target.text)) {
+  if (target?.kind !== TokenKind.Identifier || RESERVED.has(target.text)) {
     return fail(
       ctx,
       `${describe(ctx.source, target)}, where a name is required after "&"`,
@@ -107,7 +109,7 @@ function parseRefInitializer(
   if (!semi.ok) return semi;
 
   return parsed(
-    { kind: "let-ref", name, mutable, target: target.text, writable },
+    { kind: StatementKind.LetRef, name, mutable, target: target.text, writable },
     semi.value,
   );
 }
@@ -116,7 +118,7 @@ function parseRefInitializer(
 function parseAssignDeref(ctx: Context, pos: number): Step<Statement> {
   const levels = countStars(ctx, pos);
   const nameTok = ctx.tokens[pos + levels];
-  if (nameTok?.kind !== "identifier" || RESERVED.has(nameTok.text)) {
+  if (nameTok?.kind !== TokenKind.Identifier || RESERVED.has(nameTok.text)) {
     return fail(
       ctx,
       `${describe(ctx.source, nameTok)}, where a name is required after "*"`,
@@ -131,7 +133,7 @@ function parseAssignDeref(ctx: Context, pos: number): Step<Statement> {
 
   return parsed(
     {
-      kind: "assign-deref",
+      kind: StatementKind.AssignDeref,
       name: nameTok.text,
       levels,
       value: value.value.node,
@@ -143,7 +145,7 @@ function parseAssignDeref(ctx: Context, pos: number): Step<Statement> {
 /** Parses "NAME = expression ;". The name is at pos. */
 function parseAssign(ctx: Context, pos: number): Step<Statement> {
   const nameTok = ctx.tokens[pos];
-  if (nameTok?.kind !== "identifier" || RESERVED.has(nameTok.text)) {
+  if (nameTok?.kind !== TokenKind.Identifier || RESERVED.has(nameTok.text)) {
     return fail(
       ctx,
       `${describe(ctx.source, nameTok)}, where a name is required before "="`,
@@ -157,7 +159,7 @@ function parseAssign(ctx: Context, pos: number): Step<Statement> {
   if (!semi.ok) return semi;
 
   return parsed(
-    { kind: "assign", name: nameTok.text, value: value.value.node },
+    { kind: StatementKind.Assign, name: nameTok.text, value: value.value.node },
     semi.value,
   );
 }
@@ -177,7 +179,7 @@ export function blockNode(
 ): Expr {
   return statements.length === 0
     ? result
-    : { kind: "block", statements, result };
+    : { kind: ExprKind.Block, statements, result };
 }
 
 /**
@@ -223,7 +225,7 @@ export function parseBody(
 ): Step<Body> {
   const token = ctx.tokens[pos];
   const atEnd =
-    opener === undefined ? token === undefined : token?.kind === "close-brace";
+    opener === undefined ? token === undefined : token?.kind === TokenKind.CloseBrace;
   if (atEnd) {
     if (statements.length === 0) {
       if (opener !== undefined) {
@@ -244,7 +246,7 @@ export function parseBody(
       `input ends at index ${ctx.source.length}, where "}" is required`,
     );
   }
-  if (token.kind === "identifier" && token.text === "let") {
+  if (token.kind === TokenKind.Identifier && token.text === "let") {
     const stmt = parseLet(ctx, pos);
     if (!stmt.ok) return stmt;
 
@@ -253,7 +255,7 @@ export function parseBody(
       stmt.value.node,
     ]);
   }
-  if (token.kind === "identifier" && ctx.tokens[pos + 1]?.kind === "equals") {
+  if (token.kind === TokenKind.Identifier && ctx.tokens[pos + 1]?.kind === TokenKind.Equals) {
     const stmt = parseAssign(ctx, pos);
     if (!stmt.ok) return stmt;
 
@@ -263,8 +265,8 @@ export function parseBody(
     ]);
   }
   if (
-    token.kind === "operator" &&
-    token.op === "*" &&
+    token.kind === TokenKind.Operator &&
+    token.op === Operator.Times &&
     ctx.tokens[pos + countStars(ctx, pos) + 1]?.kind === "equals"
   ) {
     const stmt = parseAssignDeref(ctx, pos);
@@ -275,7 +277,7 @@ export function parseBody(
       stmt.value.node,
     ]);
   }
-  if (token.kind === "open-brace") {
+  if (token.kind === TokenKind.OpenBrace) {
     const braced = parseBody(ctx, token, pos + 1, []);
     if (!braced.ok) return braced;
 
@@ -284,7 +286,7 @@ export function parseBody(
     if (inner.result === undefined) {
       return parseBody(ctx, opener, after, [
         ...statements,
-        { kind: "block", statements: inner.statements },
+        { kind: StatementKind.Block, statements: inner.statements },
       ]);
     }
 
@@ -316,10 +318,10 @@ function finishBody(
   if (!expr.ok) return expr;
 
   const next = ctx.tokens[expr.value.next];
-  if (next?.kind === "semicolon") {
+  if (next?.kind === TokenKind.Semicolon) {
     const containsBlock = ctx.tokens
       .slice(start, expr.value.next)
-      .some((token) => token.kind === "open-brace");
+      .some((token) => token.kind === TokenKind.OpenBrace);
     if (containsBlock) {
       return err(
         malformed(
@@ -332,11 +334,11 @@ function finishBody(
 
     return parseBody(ctx, opener, expr.value.next + 1, [
       ...statements,
-      { kind: "expression", value: expr.value.node },
+      { kind: StatementKind.Expression, value: expr.value.node },
     ]);
   }
   if (opener !== undefined) {
-    if (next?.kind !== "close-brace") {
+    if (next?.kind !== TokenKind.CloseBrace) {
       return fail(ctx, `${describe(ctx.source, next)}, where "}" is required`);
     }
   } else if (next !== undefined) {
