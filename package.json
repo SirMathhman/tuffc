@@ -5,14 +5,17 @@
   "private": true,
   "scripts": {
     "typecheck": "bun check",
+    "lint": "bun run lint:eslint && lint:circular",
     "lint:eslint": "eslint -c tuffc.eslint.config.js .",
-    "lint": "bun lint && bun run lint:eslint"
+    "lint:circular" : "madge index.ts ./src --circular",
+    "diagram" : "madge index.ts ./src --image ./diagrams/madge.svg --extensions ts"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^6.1.0",
     "@types/bun": "latest",
     "eslint": "^10.17.0",
     "eslint-plugin-functional": "^10.0.1",
+    "madge": "^8.0.0",
     "typescript": "^5",
     "typescript-eslint": "^8.77.0"
   },
