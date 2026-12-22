@@ -19,7 +19,7 @@ import { paramNames } from "../syntax/types/same-type.ts";
 import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { plainCall, plainCallOnValue, takesReceiver } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
-import { operatorCall } from "./struct-equality.ts";
+import { operatorExpansion } from "./struct-equality.ts";
 import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -120,9 +120,9 @@ function collectWrites(node: unknown, written: Set<string>, callees: Set<string>
   if (typeof node !== "object" || node === null || seen.has(node)) return;
 
   seen.add(node);
-  // An operator the checker read as a call writes what that call writes.
-  const operator = operatorCall(node);
-  if (operator !== undefined) callees.add(operator.name);
+  // An operator the checker read as another expression writes what that expression writes.
+  const expansion = operatorExpansion(node);
+  if (expansion !== undefined) collectWrites(expansion, written, callees, seen);
 
   if (Array.isArray(node)) {
     for (const child of node) collectWrites(child, written, callees, seen);

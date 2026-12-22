@@ -45,12 +45,12 @@ Lint enforces the last three.
 
 ### Operators that stand for calls
 
-`==` and `!=` on two struct variables stand for the calls `eq(&a, &b)` and `neq(&a, &b)`.
+`==` on two struct variables stands for the call `eq(&a, &b)`, or for the fields compared one by one. `!=` is `!` of that.
 
 - The checker alone decides that an operator is a call, and records it on the expression, as it records sized results.
 - The borrow checker, the narrowing rules, and the evaluator read that record and treat the expression as the call. None of them decides again, so an operator can do nothing a written call cannot.
-- Only `fn eq(&T.this, other : &T)`, or `neq` of that form, with no type parameters, counts.
-- A struct operand the operator cannot use gets a diagnostic that says why: no such fn, a fn of another form, or an operand that is not a variable name.
+- Only `fn eq(&T.this, other : &T)`, with no type parameters, counts. A fn named `eq` of another form is an error.
+- A struct operand the operator cannot use gets a diagnostic that says why: a field that has no `==`, a fn of another form, or an operand that is not a variable name.
 
 ## Structure
 
@@ -128,7 +128,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `functions.ts`: static and run-time rules for declarations and calls.
 - `method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
 - `receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
-- `struct-equality.ts`: the plain call `eq(&a, &b)` or `neq(&a, &b)` that `a == b` or `a != b` stands for on structs, and the record of which operators stand for one, read by every pass after the checker.
+- `struct-equality.ts`: the record of which `==` and `!=` the checker read as another expression, read by every pass after the checker.
 - `call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
 
@@ -237,7 +237,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Operators
 
-- Let each struct in a scope have its own `eq` and `neq`, chosen by the receiver's type.
+- Let each struct in a scope have its own `eq`, chosen by the receiver's type.
 - Compare any two struct expressions, holding each in a hidden temporary as a method chain does.
 
 #### Namespaces

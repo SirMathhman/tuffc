@@ -34,7 +34,7 @@ import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
-import { operatorCall } from "./struct-equality.ts";
+import { operatorExpansion } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
 import { runIsPattern, runLetPattern } from "./matching/patterns.ts";
@@ -386,8 +386,8 @@ export function evaluate(
     return applyNot(source, operand.value);
   }
 
-  const call = operatorCall(expr);
-  if (call !== undefined) return evaluate(source, call, scope);
+  const expansion = operatorExpansion(expr);
+  if (expansion !== undefined) return evaluate(source, expansion, scope);
 
   const left = evaluate(source, expr.left, scope);
   if (!left.ok) return left;

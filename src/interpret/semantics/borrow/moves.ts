@@ -26,7 +26,7 @@ import {
   merge,
 } from "./flow.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { operatorCall } from "../struct-equality.ts";
+import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import {
@@ -104,8 +104,8 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Not) return plain(walkExpr(source, expr.operand, flow, false));
   if (expr.kind === ExprKind.Is || expr.kind === ExprKind.IsPattern) return plain(walkExpr(source, expr.operand, flow, false));
   if (expr.kind === ExprKind.Binary) {
-    const call = operatorCall(expr);
-    if (call !== undefined) return walkCall(source, call, flow, walkExpr);
+    const expansion = operatorExpansion(expr);
+    if (expansion !== undefined) return walkExpr(source, expansion, flow, false);
 
     const left = walkExpr(source, expr.left, flow, false);
     if (!left.ok) return left;

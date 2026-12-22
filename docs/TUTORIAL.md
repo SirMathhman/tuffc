@@ -514,7 +514,7 @@ More about receivers:
 
 ### Comparing structs
 
-`a == b` on two structs calls `eq`, and `a != b` calls `neq`:
+`a == b` on two structs calls `eq` when the program declares one. Otherwise it compares each field with `==`, and `a != b` is `!(a == b)`:
 
 <!-- expect: 1 -->
 ```tuff
@@ -526,8 +526,8 @@ let second = Point { x : 3, y : 4 };
 first == second
 ```
 
-- Each function has exactly this form, `(&Point.this, other : &Point)`, and gives a `Bool`. Without it, the operator is an error.
-- `eq` does not provide `!=`: declare `neq` for that.
+- An `eq` must have exactly this form, `(&Point.this, other : &Point)`, and give a `Bool`. A fn named `eq` of any other form is an error, not ignored.
+- Without `eq`, every field must be a number, a boolean, or a struct compared the same way. An array or a struct with its own `eq` as a field is an error.
 - Both sides must be variable names. Neither is moved.
 - A name has one function, so a later `eq` for another struct replaces an earlier one.
 

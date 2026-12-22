@@ -206,7 +206,7 @@ function inferKind(
     const right = inferKind(source, expr.right, kinds);
     if (!right.ok) return right;
 
-    const compared = checkEquality(source, expr, left.value, kinds, inferKind);
+    const compared = checkEquality(source, expr, left.value, right.value, kinds, inferKind);
     if (compared !== undefined) return compared;
 
     // In arithmetic a plain number takes the sized type of the other operand, as the run gives it too.
