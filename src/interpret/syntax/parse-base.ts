@@ -85,3 +85,27 @@ export function isAlias(ctx: Context, name: string): boolean {
 
   return declared !== undefined && !(declared.kind === TypeKind.Struct && declared.name === name);
 }
+
+/** The words that are keywords or type names, which cannot be read as a value or bound as a name. */
+export const RESERVED = new Set([
+  "let",
+  "mut",
+  "true",
+  "false",
+  "if",
+  "else",
+  "while",
+  "fn",
+  "is",
+  "match",
+  "case",
+  "Bool",
+  "struct",
+  "type",
+  "U8",
+  "U16",
+  "U32",
+  "I8",
+  "I16",
+  "I32",
+]);

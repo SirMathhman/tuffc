@@ -1,7 +1,7 @@
-import { err } from "../../../diagnostics/result.ts";
-import { TokenKind, type Token } from "../tokenize.ts";
-import { PatternKind, type Pattern, type PatternPart } from "../ast.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../parse-expr.ts";
+import { err } from "../../diagnostics/result.ts";
+import { TokenKind, type Token } from "./tokenize.ts";
+import { ExprKind, PatternKind, StatementKind, type Expr, type Pattern, type PatternPart, type Statement } from "./ast.ts";
+import { RESERVED, describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
 
 /** The fix for a pattern that is not written in full. */
 const PATTERN_FIX = `write a pattern as let [a, _, c] = array; or let { x, y: z } = value;, with one name for each part.`;
@@ -95,4 +95,67 @@ function parsePart(ctx: Context, pos: number, isArray: boolean, mutable: boolean
   }
 
   return parsed({ name: name === "_" ? undefined : name, mutable: partMutable || renamed !== target, field: word }, renamed + 1);
+}
+
+/**
+ * Whether the tokens at pos, after "is", start a pattern. Braces always do. Brackets do when they start
+ * with a name or mut and no ";" comes before their "]"; otherwise they are an array type, such as [T; N].
+ */
+export function opensPattern(ctx: Context, pos: number): boolean {
+  const open = ctx.tokens[pos];
+  if (open?.kind === TokenKind.OpenBrace) return true;
+  if (open?.kind !== TokenKind.OpenBracket) return false;
+
+  const first = ctx.tokens[pos + 1];
+  if (first?.kind !== TokenKind.Identifier || (first.text !== "mut" && RESERVED.has(first.text))) return false;
+
+  let next = pos + 1;
+  while (ctx.tokens[next] !== undefined) {
+    const token = ctx.tokens[next];
+    if (token?.kind === TokenKind.Semicolon) return false;
+    if (token?.kind === TokenKind.CloseBracket) return true;
+
+    next++;
+  }
+
+  return true;
+}
+
+/**
+ * Parses the pattern after "is", at pos, on the operand before it. The operand must be a plain name,
+ * because the then-branch of an if takes the parts of it again.
+ */
+export function parseIsPattern(ctx: Context, operand: Expr, pos: number): Step<Expr> {
+  if (operand.kind !== ExprKind.Identifier || operand.alias === true) {
+    return err(
+      malformed(
+        ctx.source,
+        `the left side of "is" with a pattern is not a name, where a name is required`,
+        "a pattern test takes the parts of a variable, and the then-branch of an if takes them again, so the value must be a name.",
+        "bind the value to a name first, such as let v = value; and then write if (v is [a, b]).",
+      ),
+    );
+  }
+
+  const pattern = parsePattern(ctx, pos, false);
+  if (!pattern.ok) return pattern;
+
+  return parsed({ kind: ExprKind.IsPattern, operand, pattern: pattern.value.node }, pattern.value.next);
+}
+
+/**
+ * The statements of a then-branch. A pattern test as the condition binds its names first, so the branch
+ * takes the parts that the test matched. The let is lenient, because the test has already matched.
+ */
+export function withTestBinding(condition: Expr, statements: readonly Statement[]): readonly Statement[] {
+  if (condition.kind !== ExprKind.IsPattern) return statements;
+
+  return [{ kind: StatementKind.LetPattern, pattern: condition.pattern, value: condition.operand, lenient: true }, ...statements];
+}
+
+/** The value of a then-branch, as a block that binds a pattern test's names first. */
+export function withTestValue(condition: Expr, value: Expr): Expr {
+  if (condition.kind !== ExprKind.IsPattern) return value;
+
+  return { kind: ExprKind.Block, statements: withTestBinding(condition, []), result: value };
 }

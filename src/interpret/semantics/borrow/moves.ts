@@ -96,7 +96,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return walkAccess(source, expr, flow, moving);
   if (expr.kind === ExprKind.Struct) return walkElements(source, expr.fields.map((field) => field.value), flow, walkExpr);
   if (expr.kind === ExprKind.Not) return plain(walkExpr(source, expr.operand, flow, false));
-  if (expr.kind === ExprKind.Is) return plain(walkExpr(source, expr.operand, flow, false));
+  if (expr.kind === ExprKind.Is || expr.kind === ExprKind.IsPattern) return plain(walkExpr(source, expr.operand, flow, false));
   if (expr.kind === ExprKind.Binary) {
     const left = walkExpr(source, expr.left, flow, false);
     if (!left.ok) return left;
@@ -388,7 +388,7 @@ function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): 
   const value = walkExpr(source, stmt.value, flow, true);
   if (!value.ok) return value;
 
-  const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)));
+  const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)), stmt.lenient === true);
   if (!bound.ok) return bound;
 
   return ok(bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), value.value));

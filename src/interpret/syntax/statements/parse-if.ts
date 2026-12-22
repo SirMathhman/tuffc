@@ -11,6 +11,7 @@ import {
 } from "../ast.ts";
 import { blockNode, describe, malformed, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../parse-expr.ts";
 import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
+import { withTestBinding, withTestValue } from "../parse-pattern.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
 export type BlockParser = (
@@ -197,7 +198,7 @@ export function ifStatement(parts: IfParts): IfStatement | undefined {
     return {
       kind: StatementKind.If,
       condition: parts.condition,
-      thenBranch: thenStatements,
+      thenBranch: withTestBinding(parts.condition, thenStatements),
       elseBranch: undefined,
     };
   }
@@ -208,7 +209,7 @@ export function ifStatement(parts: IfParts): IfStatement | undefined {
   return {
     kind: StatementKind.If,
     condition: parts.condition,
-    thenBranch: thenStatements,
+    thenBranch: withTestBinding(parts.condition, thenStatements),
     elseBranch: elseStatements,
   };
 }
@@ -263,7 +264,7 @@ export function ifExpression(ctx: Context, parts: IfParts): Step<Expr> {
     {
       kind: ExprKind.If,
       condition: parts.condition,
-      thenBranch: thenValue.value,
+      thenBranch: withTestValue(parts.condition, thenValue.value),
       elseBranch: elseValue.value,
     },
     parts.next,

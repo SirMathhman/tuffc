@@ -18,37 +18,18 @@ import {
   parsed,
   type Context,
   isAlias,
+  RESERVED,
   type Parsed,
   type Step,
 } from "./parse-base.ts";
 import { parseType } from "./types/parse-type.ts";
 import { parseRef } from "./parse-ref.ts";
+import { opensPattern, parseIsPattern, withTestValue } from "./parse-pattern.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 
 /** Words that cannot be used as names. */
-export const RESERVED = new Set([
-  "let",
-  "mut",
-  "true",
-  "false",
-  "if",
-  "else",
-  "while",
-  "fn",
-  "is",
-  "match",
-  "case",
-  "Bool",
-  "struct",
-  "type",
-  "U8",
-  "U16",
-  "U32",
-  "I8",
-  "I16",
-  "I32",
-]);
+export { RESERVED } from "./parse-base.ts";
 
 /** Counts the consecutive * tokens that start at pos. */
 export function countStars(ctx: Context, pos: number): number {
@@ -293,7 +274,7 @@ function parseIf(ctx: Context, pos: number): Step<Expr> {
     {
       kind: ExprKind.If,
       condition: condition.value.node,
-      thenBranch: thenBranch.value.node,
+      thenBranch: withTestValue(condition.value.node, thenBranch.value.node),
       elseBranch: elseBranch.value.node,
     },
     elseBranch.value.next,
@@ -406,6 +387,12 @@ function isIsWord(token: Token | undefined): boolean {
  */
 function continueEqualityFrom(ctx: Context, left: Parsed<Expr>): Step<Expr> {
   const token = ctx.tokens[left.next];
+  if (isIsWord(token) && opensPattern(ctx, left.next + 1)) {
+    const test = parseIsPattern(ctx, left.node, left.next + 1);
+    if (!test.ok) return test;
+
+    return continueEqualityFrom(ctx, test.value);
+  }
   if (isIsWord(token)) {
     const type = parseType(ctx, left.next + 1);
     if (!type.ok) return type;

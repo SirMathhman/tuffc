@@ -32,7 +32,7 @@ import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
-import { runLetPattern } from "./patterns.ts";
+import { runIsPattern, runLetPattern } from "./patterns.ts";
 import {
   ExprKind,
   StatementKind,
@@ -351,6 +351,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Array) return evaluateArray(source, expr.elements, scope, evaluate);
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return evaluateAccess(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Struct) return evaluateStruct(source, expr, scope, evaluate);
+  if (expr.kind === ExprKind.IsPattern) return runIsPattern(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Is) {
     const operand = evaluate(source, expr.operand, scope);
     if (!operand.ok) return operand;

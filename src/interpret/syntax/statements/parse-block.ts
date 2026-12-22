@@ -31,7 +31,7 @@ import { parseStruct } from "./parse-struct.ts";
 import { opensStructLiteral } from "../parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
-import { parsePattern } from "./parse-pattern.ts";
+import { parsePattern } from "../parse-pattern.ts";
 
 /**
  * Parses "let PATTERN = expression ;" for a pattern in brackets or braces, which takes no type. The

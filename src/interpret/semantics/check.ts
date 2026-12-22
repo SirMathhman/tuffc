@@ -10,7 +10,7 @@ import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
 import { armsKind, matchProblem } from "./match.ts";
-import { checkLetPattern } from "./patterns.ts";
+import { checkIsPattern, checkLetPattern } from "./patterns.ts";
 import { checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
   annotationMismatch,
@@ -246,6 +246,7 @@ function inferKind(
     return clash === undefined ? checkCall(source, expr, kinds, inferKind) : err(clash);
   }
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
+  if (expr.kind === ExprKind.IsPattern) return checkIsPattern(source, expr, kinds, inferKind, FILES.check);
 
   return checkIf(source, expr, kinds);
 }

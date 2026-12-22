@@ -24,6 +24,7 @@ export enum ExprKind {
   Binary = "binary",
   Not = "not",
   Is = "is",
+  IsPattern = "is-pattern",
   Block = "block",
   If = "if",
   Array = "array",
@@ -62,11 +63,16 @@ export interface Pattern {
   readonly parts: readonly PatternPart[];
 }
 
-/** let PATTERN = value; with a pattern, which binds each name of the pattern to a part of the value. */
+/**
+ * let PATTERN = value; with a pattern, which binds each name of the pattern to a part of the value.
+ * lenient is set on the let that an if with a pattern test adds, whose value the test has already
+ * matched: a length or field mismatch there is not an error, because the branch never runs.
+ */
 export interface LetPatternStatement {
   readonly kind: StatementKind.LetPattern;
   readonly pattern: Pattern;
   readonly value: Expr;
+  readonly lenient?: boolean;
 }
 
 export interface AssignStatement {
@@ -223,6 +229,13 @@ export interface NotExpr {
   readonly operand: Expr;
 }
 
+/** name is PATTERN: a test that the name has the pattern's shape. In the then-branch of an if it binds the pattern's names. */
+export interface IsPatternExpr {
+  readonly kind: ExprKind.IsPattern;
+  readonly operand: Expr;
+  readonly pattern: Pattern;
+}
+
 export interface BlockExpr {
   readonly kind: ExprKind.Block;
   readonly statements: readonly Statement[];
@@ -300,6 +313,7 @@ export interface MatchExpr {
 export type Expr =
   | LiteralExpr
   | IsExpr
+  | IsPatternExpr
   | BooleanExpr
   | IdentifierExpr
   | DerefExpr
