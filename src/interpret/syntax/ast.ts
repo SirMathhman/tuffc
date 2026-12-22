@@ -21,6 +21,7 @@ export enum ExprKind {
   Ref = "ref",
   Literal = "literal",
   Boolean = "boolean",
+  Void = "void",
   Identifier = "identifier",
   Binary = "binary",
   Not = "not",
@@ -219,6 +220,7 @@ export interface RefExpr {
 export enum TypeKind {
   Sized = "sized",
   Bool = "bool",
+  Void = "void",
   Array = "array",
   Struct = "struct",
   Ref = "ref",
@@ -236,6 +238,11 @@ export interface SizedType {
 
 export interface BoolType {
   readonly kind: TypeKind.Bool;
+}
+
+/** The return type of a fn that gives no value: its call is only ever a statement. */
+export interface VoidType {
+  readonly kind: TypeKind.Void;
 }
 
 export interface ArrayType {
@@ -304,7 +311,7 @@ export interface MethodDecl {
   readonly body: Expr;
 }
 
-export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType | UnionType | ParamType;
+export type TypeExpr = SizedType | BoolType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType;
 
 /** The return type of a method, which is written as the type of its body: it has no TypeExpr until the body is checked. */
 export interface InferredType {
@@ -338,6 +345,11 @@ export interface ThisScopeExpr {
 export interface BooleanExpr {
   readonly kind: ExprKind.Boolean;
   readonly value: boolean;
+}
+
+/** The value of a Void fn's body that ends in no expression. */
+export interface VoidExpr {
+  readonly kind: ExprKind.Void;
 }
 
 export interface IdentifierExpr {
@@ -452,6 +464,7 @@ export interface MatchExpr {
 
 export type Expr =
   | LiteralExpr
+  | VoidExpr
   | IsExpr
   | IsPatternExpr
   | BooleanExpr

@@ -8,13 +8,15 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
-import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
+import { narrowBranch, narrowedAssignment } from "./narrow.ts";
+import { voidValue } from "./call-errors.ts";
+import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "./match.ts";
 import { recordSized } from "./joined.ts";
 import { localKind, outProblem, thisKind } from "./this-scope.ts";
 import { checkOutFn } from "./out-fn.ts";
 import { checkIsPattern, checkLetPattern } from "./patterns.ts";
-import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
+import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type InferKind, type NameKinds } from "./functions.ts";
 import {
   annotationMismatch,
   assignFix,
@@ -159,7 +161,7 @@ function checkStatement(
     return ok(kinds);
   }
 
-  const value = inferKind(source, stmt.value, kinds);
+  const value = stmt.value.kind === ExprKind.Call ? checkCallExpr(source, stmt.value, kinds, inferKind) : inferKind(source, stmt.value, kinds);
   if (!value.ok) return value;
 
   return ok(kinds);
@@ -181,6 +183,7 @@ function inferKind(
     return ok(kind);
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
+  if (expr.kind === ExprKind.Void) return ok(ValueKind.Void);
   if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds, expr.out === true));
   if (expr.kind === ExprKind.Identifier && expr.local === true) return localKind(source, kinds, expr.name);
   if (expr.kind === ExprKind.Identifier) {
@@ -246,11 +249,7 @@ function inferKind(
 
     return target.ok ? fieldKind(source, referentOf(target.value), expr.name) : target;
   }
-  if (expr.kind === ExprKind.Call) {
-    const clash = narrowedCall(source, expr, kinds);
-
-    return clash === undefined ? checkCall(source, expr, kinds, inferKind) : err(clash);
-  }
+  if (expr.kind === ExprKind.Call) return checkValueCall(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
   if (expr.kind === ExprKind.IsPattern) return checkIsPattern(source, expr, kinds, inferKind, FILES.check);
 
@@ -264,6 +263,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
 
   const kind = letValueKind(source, stmt.value, stmt.annotation, kinds);
   if (!kind.ok) return kind;
+  if (kind.value === ValueKind.Void) return err(voidValue(source, "the value of this let"));
   if (stmt.annotation === undefined) return ok(bindName(kinds, stmt.name, kind.value, stmt.out === true, stmt.mutable));
 
   const declared = kindOfType(stmt.annotation);

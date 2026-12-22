@@ -128,7 +128,8 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
   if (!body.ok) return body;
 
   const { statements, result } = body.value.node;
-  if (result === undefined) {
+  // The body of a Void fn may end in no expression: its block then has the Void value.
+  if (result === undefined && ctx.voidBody !== pos) {
     return fail(
       ctx,
       `block at index ${opener.index} has no final expression, where a value is required`,
@@ -136,7 +137,7 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
     );
   }
 
-  return parsed(blockNode(statements, result), body.value.next + 1);
+  return parsed(blockNode(statements, result ?? { kind: ExprKind.Void }), body.value.next + 1);
 }
 
 /**

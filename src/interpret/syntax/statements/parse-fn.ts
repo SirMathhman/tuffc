@@ -48,6 +48,11 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
   }
 
+  const voidName = ctx.tokens[params.value.next + 1];
+  if (voidName?.kind === TokenKind.Identifier && voidName.text === "Void") {
+    return parseVoidFn(inside, name.text, typeParams.value.node, params.value.node, params.value.next + 2);
+  }
+
   const returnType = parseType(inside, params.value.next + 1);
   if (!returnType.ok) return returnType;
 
@@ -73,6 +78,27 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     },
     semi.value,
   );
+}
+
+/**
+ * Parses "fn NAME ( ... ) : Void => body ;". A braced body may end in no expression, and then it gives the Void value.
+ * pos is the arrow.
+ */
+function parseVoidFn(ctx: Context, name: string, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
+  const arrow = ctx.tokens[pos];
+  if (arrow?.kind !== TokenKind.FatArrow) {
+    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
+  }
+
+  const opener = ctx.tokens[pos + 1];
+  const inside: Context = opener?.kind === TokenKind.OpenBrace ? { ...ctx, voidBody: pos + 1 } : ctx;
+  const body = parseExpression(inside, pos + 1);
+  if (!body.ok) return body;
+
+  const semi = expectSemicolon(ctx, body.value.next);
+  if (!semi.ok) return semi;
+
+  return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType: { kind: TypeKind.Void }, body: body.value.node }, semi.value);
 }
 
 /** Whether the first parameter is a receiver, written &NAME.this, whose name holds a dot and so is never a plain name. */

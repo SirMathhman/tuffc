@@ -323,6 +323,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Boolean) {
     return ok(booleanValue(expr.value));
   }
+  if (expr.kind === ExprKind.Void) return ok({ kind: ValueKind.Void, value: 0n });
   if (expr.kind === ExprKind.ThisScope) return thisValue(source, scope, expr.out === true);
   if (expr.kind === ExprKind.Identifier && expr.local === true) {
     const local = lookupLocal(source, scope, expr.name);

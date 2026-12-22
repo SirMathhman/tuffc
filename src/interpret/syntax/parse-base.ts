@@ -27,6 +27,8 @@ export interface Context {
   readonly aliasParams: ReadonlyMap<string, readonly string[]>;
   /** The struct of the enclosing fn without a return type, while its body is read: its name is a type inside the body. */
   readonly enclosing?: StructType;
+  /** The token index of the body's "{" of a fn that returns Void, whose block may end in no expression. */
+  readonly voidBody?: number;
 }
 
 /** A parsed node and the position of the first token after it. */

@@ -24,6 +24,7 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
   // A union matches when exactly one member does: a plain number that fits two members has no one type.
   if (type.kind === TypeKind.Union) return membersHolding(value, type).length === 1;
   if (type.kind === TypeKind.Bool) return isTyped(value) && value.kind === ValueKind.Boolean;
+  if (type.kind === TypeKind.Void) return isTyped(value) && value.kind === ValueKind.Void;
   if (type.kind === TypeKind.Sized) {
     if (!isTyped(value)) return false;
 
@@ -56,6 +57,7 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
   // A reference's target is never a union: the parser reads a reference to one member only.
   if (type.kind === TypeKind.Union) return false;
   if (type.kind === TypeKind.Bool) return cell.kind === ValueKind.Boolean;
+  if (type.kind === TypeKind.Void) return cell.kind === ValueKind.Void;
   if (type.kind === TypeKind.Sized) return cell.kind === literalKind(type.suffix);
   if (type.kind === TypeKind.Struct) return "elements" in cell && isStructKind(cell.kind) && sameStruct(cell.kind.struct, type);
   if (type.kind === TypeKind.Ref) {
@@ -79,6 +81,7 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
 export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Union) return { members: type.members.map(kindOfType) };
   if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
+  if (type.kind === TypeKind.Void) return ValueKind.Void;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
   if (type.kind === TypeKind.Struct) return { struct: resolveStruct(type) };
   if (type.kind === TypeKind.Ref) return { referent: kindOfType(type.referent), writable: type.writable };

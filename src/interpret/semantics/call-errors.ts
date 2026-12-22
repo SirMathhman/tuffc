@@ -111,6 +111,18 @@ export function declaredOutFn(source: string, name: string): InterpretTuffError 
   );
 }
 
+/** A Void value used where a value is required: a Void call or block gives nothing to bind, pass, or operate on. */
+export function voidValue(source: string, use: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `${use} gives Void, where a value is required`,
+    "a fn declared Void gives no value, so its call can only be a statement, and a block that ends in a statement gives Void too.",
+    "call the fn as a statement ending in a semicolon, such as g();, and use a value that the code computes instead.",
+  );
+}
+
 /** An out let or out fn inside an out fn body: the body exports nothing, so the name would be dropped. */
 export function methodExport(source: string, name: string, label: string): InterpretTuffError {
   return interpretError(

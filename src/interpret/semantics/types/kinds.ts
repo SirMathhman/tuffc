@@ -10,6 +10,8 @@ import { typeName } from "../../syntax/types/type-name.ts";
 export enum ValueKind {
   Number = "number",
   Boolean = "boolean",
+  /** The value of a fn with no value, which is only ever a statement. */
+  Void = "void",
   U8 = "u8",
   U16 = "u16",
   U32 = "u32",

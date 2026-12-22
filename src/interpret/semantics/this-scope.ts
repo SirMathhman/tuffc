@@ -25,6 +25,7 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
   if (kind === undefined) return undefined;
   if (kind === ValueKind.Number) return { kind: TypeKind.Sized, suffix: "I32" };
   if (kind === ValueKind.Boolean) return { kind: TypeKind.Bool };
+  if (kind === ValueKind.Void) return { kind: TypeKind.Void };
   if (typeof kind === "string") return isSizedKind(kind) ? { kind: TypeKind.Sized, suffix: kind.toUpperCase() } : undefined;
   if (isStructKind(kind)) return kind.struct;
   if (isArrayKind(kind)) {

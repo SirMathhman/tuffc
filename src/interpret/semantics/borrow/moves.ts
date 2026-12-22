@@ -87,7 +87,7 @@ function close(source: string, outer: Flow, inner: Flow): Result<Flow, Interpret
  * whole array used as the value is moved out of its name.
  */
 function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
-  if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean) return ok(withResult(flow, NO_LOANS));
+  if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean || expr.kind === ExprKind.Void) return ok(withResult(flow, NO_LOANS));
   if (expr.kind === ExprKind.ThisScope) return walkThis(source, flow, expr.out === true);
   if (expr.kind === ExprKind.Identifier) return walkName(source, expr.name, flow, moving);
   if (expr.kind === ExprKind.Ref) return walkRef(source, expr, flow, walkExpr);

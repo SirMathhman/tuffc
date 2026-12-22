@@ -32,6 +32,7 @@
 
 - **Function declaration:** `fn NAME(param: T, ...) : R => expression;` is a statement, allowed wherever a `let` is. The parameter list may be empty, the return type is required, and the body is one expression.
 - **Generic function:** `fn NAME<T, ...>(param: T, ...) : R => expression;` declares type parameters that the parameter types, return type, and body may use.
+- **Void function:** `fn NAME(param: T, ...) : Void => { statements };` returns no value. Its braced body may end in a statement, and the Void value is its result. Void is not a type anywhere else.
 - **Call:** `NAME(argument, ...)`, an operand. A generic function is called with explicit type arguments, `NAME<U8>(argument, ...)`, one for each parameter. Functions and bindings are separate namespaces.
 
 ### Results and diagnostics
@@ -111,6 +112,10 @@ These are conservative checks made before the program runs.
 - A result outside a sized type's range is an `overflow` diagnostic when the program runs.
 - Arrays, structs, and references take no operator.
 
+### Invariants: void
+
+- `Void` is the return type of a fn that gives no value, and it is only written there. A call to a Void fn is a statement, such as `g();`, and any other use of its value is refused: a let, an argument, an operand, the final value of a block, or the program. A let of a block whose result is Void is refused the same way. A Void body may assign outer mut names, and a body that gives a value, such as `{ 5I32 }`, is refused against the Void return type.
+
 ### Invariants: literals and types
 
 - A number literal may take a size suffix, such as `100U8` or `1I32`. A literal outside its range is an `overflow` diagnostic. A plain number does not mix with a sized integer.
@@ -172,6 +177,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `method-call.ts`: runs NAME.f(...) as a method of the struct that NAME holds, with a body that sees only the struct's fields and its params.
 - `receiver-call.ts`: the plain call f(&NAME, ...) that a receiver call NAME.f(...) stands for, which checking and running share.
 - `call-errors.ts`: the diagnostics of a call, such as an unknown function or a wrong argument count, which checking and running share.
+- `void-call.ts`: checks a call, and refuses a Void call wherever its value is used rather than run as a statement.
 - `types/this-result.ts`: the checked struct of a this-fn, which the parser gives a placeholder return type. Checking records the result on the placeholder struct itself, and types and values read it through `resolveStruct`.
 - `match.ts`: case rules, shape cases, and selection.
 - `patterns.ts`: the names a let pattern binds, with their kinds before running, and their parts at run time.
@@ -261,6 +267,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Allow `&mut` of a union name, with a check of writes made while the name is narrowed.
 - Accept the full Tuff grammar: unary `-` and decimals.
 - Let a loop stop early with break and continue.
+- Accept an empty braced body in a Void fn, `fn g() : Void => { };`, which is refused today as empty braces.
 - Let a pattern take the parts of a reference, `let [a, b] = r;` with `r : &[U8; 2]`, without moving the array it refers to. Today the pattern rejects a reference, and the fix text must name the index form.
 - Let an unsuffixed number take the sized type its context needs in a let, argument, or return. An if or match result already does.
 - Compound assignment to an element or field, such as `a[i] += 1;`.

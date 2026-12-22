@@ -56,5 +56,7 @@ export function sameType(a: TypeExpr, b: TypeExpr): boolean {
       b.members.every((member) => a.members.some((other) => sameType(member, other)));
   }
 
+  if (a.kind === TypeKind.Void || b.kind === TypeKind.Void) return a.kind === b.kind;
+
   return a.kind === TypeKind.Bool && b.kind === TypeKind.Bool;
 }
