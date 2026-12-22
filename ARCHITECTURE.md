@@ -6,10 +6,10 @@
 
 - **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, and `false` are reserved and cannot be names.
 - **Value:** a typed number, boolean, or array. Boolean values retain their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
-- **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Nested arrays must agree on their element type, though their lengths may differ. `a[i]` reads element `i` from 0 up to one less than the length, and `a[i][j]` chains. The index is any expression that gives a number, and each array has its own storage for its elements.
+- **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Nested arrays must agree on their element type, though their lengths may differ. `a[i]` reads element `i` from 0 up to one less than the length, and `a[i][j]` chains. The index is any expression that gives a number, and each array has its own storage for its elements. A reference to an array is read and written as `r[i]`; `*r` cannot read or write a whole array.
 - **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
 - **Binding:** either a value binding or a reference binding. A value binding holds a name, its own typed value cell, and whether it is `mut`. A reference binding holds a name, whether it is `mut`, whether it is shared or `&mut`, the value cell at the end of its chain, and `target`, the binding it was borrowed from. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name without changing its value kind.
-- **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. `x` may be a value or another reference, so `let z = &y;` borrows a reference. A reference shares the cell of the value at the end of its chain, so reads through `*y` see later changes. Only `&mut` allows writes.
+- **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. `x` may be a value or another reference, so `let z = &y;` borrows a reference. A reference shares the cell of the value at the end of its chain, so reads through `*y` see later changes. Only `&mut` allows writes. A reference may also point to one element of an array, as in `let r = &a[i];`.
 
 ### Blocks
 
@@ -49,6 +49,7 @@
 - A reference is created only as the whole initializer of a let, and it is never read as a value. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a typed value.
 - A statement if's condition is a boolean. Its branches run in their own scope, and it has no value.
 - `NAME[index]... = expression;` writes one element. The name must be `mut`, each index is a number, and the value has the element's type. Whole-array assignment `NAME = [...]` follows the same rules as a scalar assignment.
+- A reference to an array, or to one element, is made with `let r = &[mut] a[i]...;`. Writes through `r[i] = v;` follow the `*` rule: the last reference in the chain must be `&mut`. `*r` on an array is rejected, since arrays are written one element at a time.
 - An array's elements all have the same type. A program whose final value is an array is rejected, since the result is a number. An index outside the array is an `index-out-of-range` diagnostic when the program runs, because the index is an expression that is only known then.
 - A compound assignment `NAME op= expression;` (with op one of `+ - * /`) stores `NAME op expression`. It reads the target first, and it follows the same rules as `=`: the target must be mutable and the kinds must match. The same holds for `*NAME op= expression;`.
 - Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
@@ -96,8 +97,9 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `check.ts`: walks the tree before anything runs, in every branch including the ones that would not run. It checks each if's condition kind, that both branches of an if-expression have the same kind, that each assignment's value kind matches its target, and that each operator's operands have the kinds it takes. Assignments through `*` chains are not checked, because their kind is not known before running. Unknown names, reference misuse, and forbidden writes are not yet checked here.
 - `evaluate.ts`: expression tree and scope to a value. Runs statements. Does no parsing.
 - `scope.ts`: bindings, lookup, `*` chain resolution, and the program's statement budget. Does not import the evaluator.
-- `evaluate-array.ts`: array literals and indexing. It receives `evaluate` as a parameter, so the two files do not import each other.
-- `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It receives `evaluate` as a parameter, like `evaluate-array.ts`.
+- `evaluate-array.ts`: array literals, indexing, and the walk from an array to one element. It receives `evaluate` as a parameter, so the two files do not import each other.
+- `references.ts`: `let` with `&` and `*` assignment. Each receives `evaluate` as a parameter, like the array modules.
+- `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It checks the reference chain before writing.
 - `operate.ts`: value and type models, and the meaning of each operator on evaluated values. A type is a scalar kind or an array of a type. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
 
 ### Folders and tests
@@ -122,6 +124,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - **Chained comparisons:** `1 < 2 < 3` parses and then fails as a type mismatch. A reader may expect a range test, so the fix text must say how to write one.
 - **Write rule through chains:** only the last reference of a `*` chain needs `&mut`, so a shared reference earlier in the chain does not block a write. A reader may expect the opposite, so the diagnostic must name the shared reference that blocks the write.
 - **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
+- **Unchecked array references:** `check.ts` does not follow references, so the kind of `r[i]` is unknown before running. A wrong element type through a reference, such as `r[0] + true`, is reported only when the program runs.
 - **Array copies:** reading an array name, or an element of one, copies the array, and nested arrays copy recursively. The cost grows with the array's size on each read. Moves, planned in Future Work, do not change this cost.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
 

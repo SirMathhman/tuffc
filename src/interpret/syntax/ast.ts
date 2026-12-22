@@ -34,14 +34,12 @@ export interface LetStatement {
   readonly value: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface AssignStatement {
   readonly kind: StatementKind.Assign;
   readonly name: string;
   readonly value: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface ExpressionStatement {
   readonly kind: StatementKind.Expression;
   readonly value: Expr;
@@ -53,17 +51,21 @@ export interface BlockStatement {
   readonly statements: readonly Statement[];
 }
 
-/** let NAME = &[mut] TARGET ; binds NAME to a reference to TARGET. */
+/**
+ * let NAME = &[mut] TARGET[index]... ; binds NAME to a reference to TARGET, or to
+ * one element of it when indexes are given.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once by the parser and never mutated
 export interface LetRefStatement {
   readonly kind: StatementKind.LetRef;
   readonly name: string;
   readonly mutable: boolean;
   readonly target: string;
+  readonly indexes: readonly Expr[];
   readonly writable: boolean;
 }
 
 /** *NAME = expression ; writes through the reference NAME. levels counts the * marks. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface AssignDerefStatement {
   readonly kind: StatementKind.AssignDeref;
   readonly name: string;
@@ -148,7 +150,6 @@ export interface NotExpr {
   readonly operand: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the statements of a block are built once by the parser and never mutated
 export interface BlockExpr {
   readonly kind: ExprKind.Block;
   readonly statements: readonly Statement[];
@@ -164,7 +165,6 @@ export interface IfExpr {
 }
 
 /** [element, ...]. Every element has the same type, and the array has at least one element. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the element list is built once by the parser and never mutated
 export interface ArrayExpr {
   readonly kind: ExprKind.Array;
   readonly elements: readonly Expr[];

@@ -14,47 +14,39 @@ import {
   checked,
   isTyped,
   kindName,
-  sameKind,
   scalarOperands,
   shortCircuits,
   ValueKind,
   type Value,
 } from "./operate.ts";
 import {
+  isScalarCell,
   MAX_PROGRAM_STEPS,
+  mismatchInto,
   ReferenceKind,
   lookup,
   misuse,
   resolveDeref,
   storeInto,
   toCell,
+  unknownName,
   valueOf,
-  type MutableCell,
   type Scope,
 } from "./scope.ts";
 import { evaluateArray, evaluateIndex } from "./evaluate-array.ts";
 import { runAssignElement } from "./assign-element.ts";
+import { runAssignDeref, runLetRef } from "./references.ts";
 import {
   ExprKind,
   StatementKind,
-  type AssignDerefStatement,
   type IfStatement,
   type WhileStatement,
   type Expr,
-  type LetRefStatement,
   type Statement,
 } from "../syntax/ast.ts";
 
 function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, fix);
-}
-
-function checkSameType(
-  source: string, target: string, cell: MutableCell, value: Value,
-): InterpretTuffError | undefined {
-  if (sameKind(cell.kind, value.kind)) return undefined;
-
-  return typeMismatch(source, `${target} holds ${aKind(cell.kind)}, but the new value is ${aKind(value.kind)}`, `assign a value of type ${kindName(cell.kind)}, or declare a new name with let.`);
 }
 
 /** Reads the truth of a condition. Only a boolean is accepted, since if and while need one. */
@@ -70,104 +62,6 @@ function conditionTruth(source: string, keyword: string, value: Value): Result<b
   }
 
   return ok(value.value === 1n);
-}
-
-/** Builds an unknown-identifier error for a name that is not in scope. */
-function unknownName(source: string, name: string): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.UnknownIdentifier,
-    FILES.evaluate,
-    echoInput(source),
-    `no binding named "${echoInput(name)}" is in scope`,
-    `declare "${echoInput(name)}" with let before using it, such as let ${echoInput(name)} = 1;`,
-  );
-}
-
-/** Runs let NAME = &[mut] TARGET. The new name refers to TARGET, which may be a reference. */
-function runLetRef(
-  source: string,
-  stmt: LetRefStatement,
-  scope: Scope,
-): Result<Scope, InterpretTuffError> {
-  const target = lookup(scope, stmt.target);
-  if (target === undefined) {
-    return err(unknownName(source, stmt.target));
-  }
-  if (stmt.writable && !target.mutable) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.evaluate,
-        echoInput(source),
-        `"${echoInput(stmt.target)}" was declared without mut, so it cannot be borrowed with &mut`,
-        `declare it as let mut ${echoInput(stmt.target)} = ...; to allow &mut ${echoInput(stmt.target)}.`,
-      ),
-    );
-  }
-
-  const bindings = new Map(scope.bindings);
-  bindings.set(stmt.name, {
-    mutable: stmt.mutable,
-    cell: target.cell,
-    reference: stmt.writable ? ReferenceKind.Mutable : ReferenceKind.Shared,
-    target,
-  });
-  return ok({ parent: scope.parent, bindings, budget: scope.budget });
-}
-
-/**
- * Runs *NAME = expression or **NAME = expression. The reference that the last *
- * dereferences must be mutable, and the number it points to must be a value.
- */
-function runAssignDeref(
-  source: string,
-  stmt: AssignDerefStatement,
-  scope: Scope,
-): Result<Scope, InterpretTuffError> {
-  const binding = lookup(scope, stmt.name);
-  if (binding === undefined) {
-    return err(unknownName(source, stmt.name));
-  }
-
-  const resolved = resolveDeref(source, stmt.name, binding, stmt.levels);
-  if (!resolved.ok) return resolved;
-
-  const { holder, place } = resolved.value;
-  if (holder.reference === ReferenceKind.Shared) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.evaluate,
-        echoInput(source),
-        `the * chain on "${echoInput(stmt.name)}" reaches a shared reference, which cannot be written through`,
-        `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
-      ),
-    );
-  }
-  if (place.reference !== ReferenceKind.Value) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `the * chain on "${echoInput(stmt.name)}" ends at a reference, so a number cannot be written into it`,
-        `add one more * to reach the number, such as ${echoInput("*".repeat(stmt.levels + 1))}${echoInput(stmt.name)} = ...;`,
-      ),
-    );
-  }
-
-  const value = evaluate(source, stmt.value, scope);
-  if (!value.ok) return value;
-
-  const mismatch = checkSameType(
-    source,
-    `the value reached through ${echoInput("*".repeat(stmt.levels))}${echoInput(stmt.name)}`,
-    place.cell,
-    value.value,
-  );
-  if (mismatch !== undefined) return err(mismatch);
-
-  storeInto(place.cell, value.value);
-  return ok(scope);
 }
 
 /** The most times one while loop may run its body. A loop that reaches it stops with a loop-limit diagnostic. */
@@ -260,10 +154,10 @@ function runStatement(
     return ok({ parent: scope.parent, bindings, budget: scope.budget });
   }
   if (stmt.kind === StatementKind.LetRef) {
-    return runLetRef(source, stmt, scope);
+    return runLetRef(source, stmt, scope, evaluate);
   }
   if (stmt.kind === StatementKind.AssignDeref) {
-    return runAssignDeref(source, stmt, scope);
+    return runAssignDeref(source, stmt, scope, evaluate);
   }
   if (stmt.kind === StatementKind.AssignElement) {
     return runAssignElement(source, stmt, scope, evaluate);
@@ -312,7 +206,14 @@ function runStatement(
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
 
-  const mismatch = checkSameType(source, echoInput(stmt.name), binding.cell, value.value);
+  const mismatch = mismatchInto(
+    FILES.evaluate,
+    source,
+    echoInput(stmt.name),
+    binding.cell,
+    value.value,
+    `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
+  );
   if (mismatch !== undefined) return err(mismatch);
 
   storeInto(binding.cell, value.value);
@@ -355,6 +256,46 @@ function runStatements(
   return ok(current);
 }
 
+/** Reads the number that a * chain on a name reaches. The chain must end at a number, not a reference or an array. */
+function evaluateDeref(
+  source: string,
+  name: string,
+  levels: number,
+  scope: Scope,
+): Result<Value, InterpretTuffError> {
+  const binding = lookup(scope, name);
+  if (binding === undefined) {
+    return err(unknownName(FILES.evaluate, source, name));
+  }
+
+  const resolved = resolveDeref(source, name, binding, levels);
+  if (!resolved.ok) return resolved;
+
+  const { place } = resolved.value;
+  if (place.reference !== ReferenceKind.Value) {
+    return err(
+      misuse(
+        FILES.evaluate,
+        source,
+        `the * chain on "${echoInput(name)}" ends at a reference, not a number`,
+        `add one more * to reach the number, such as ${echoInput("*".repeat(levels + 1))}${echoInput(name)}.`,
+      ),
+    );
+  }
+  if (!isScalarCell(place.cell)) {
+    return err(
+      misuse(
+        FILES.evaluate,
+        source,
+        `the * chain on "${echoInput(name)}" reaches an array, which cannot be read as a whole with *`,
+        `read one element instead, such as ${echoInput(name)}[0].`,
+      ),
+    );
+  }
+
+  return ok(valueOf(place.cell));
+}
+
 /**
  * Computes the value of an expression tree in a scope. Each intermediate
  * result must stay in the safe integer range. A block gets its own scope.
@@ -376,7 +317,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Identifier) {
     const binding = lookup(scope, expr.name);
     if (binding === undefined) {
-      return err(unknownName(source, expr.name));
+      return err(unknownName(FILES.evaluate, source, expr.name));
     }
 
     if (binding.reference !== ReferenceKind.Value) {
@@ -392,29 +333,7 @@ export function evaluate(
 
     return ok(valueOf(binding.cell));
   }
-  if (expr.kind === ExprKind.Deref) {
-    const binding = lookup(scope, expr.name);
-    if (binding === undefined) {
-      return err(unknownName(source, expr.name));
-    }
-
-    const resolved = resolveDeref(source, expr.name, binding, expr.levels);
-    if (!resolved.ok) return resolved;
-
-    const { place } = resolved.value;
-    if (place.reference !== ReferenceKind.Value) {
-      return err(
-        misuse(
-          FILES.evaluate,
-          source,
-          `the * chain on "${echoInput(expr.name)}" ends at a reference, not a number`,
-          `add one more * to reach the number, such as ${echoInput("*".repeat(expr.levels + 1))}${echoInput(expr.name)}.`,
-        ),
-      );
-    }
-
-    return ok(valueOf(place.cell));
-  }
+  if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr.name, expr.levels, scope);
   if (expr.kind === ExprKind.Block) {
     const inner = runStatements(source, expr.statements, {
       parent: scope,

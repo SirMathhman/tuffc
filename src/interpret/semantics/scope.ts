@@ -7,8 +7,10 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import {
+  aKind,
   isScalarKind,
   isTyped,
+  sameKind,
   type ArrayKind,
   type Value,
   type ValueKind,
@@ -140,6 +142,47 @@ export function lookup(scope: Scope, name: string): Binding | undefined {
   }
 
   return undefined;
+}
+
+/** Builds an unknown-identifier error for a name that is not in scope. */
+export function unknownName(file: string, source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.UnknownIdentifier,
+    file,
+    echoInput(source),
+    `no binding named "${echoInput(name)}" is in scope`,
+    `declare "${echoInput(name)}" with let before using it, such as let ${echoInput(name)} = 1;`,
+  );
+}
+
+/**
+ * The error when a value's type is not the type of the cell it would be stored
+ * into, or undefined when they match. target names the place in the message.
+ */
+export function mismatchInto(
+  file: string,
+  source: string,
+  target: string,
+  cell: MutableCell,
+  value: Value,
+  fix: string,
+): InterpretTuffError | undefined {
+  if (sameKind(cell.kind, value.kind)) return undefined;
+
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    file,
+    echoInput(source),
+    `${target} holds ${aKind(cell.kind)}, but the new value is ${aKind(value.kind)}`,
+    fix,
+  );
+}
+
+/** The number of references a binding passes through before it reaches a value. */
+export function referenceDepth(binding: Binding): number {
+  if (binding.reference === ReferenceKind.Value) return 0;
+
+  return 1 + referenceDepth(binding.target);
 }
 
 /** Builds a reference-misuse error for a reference used where a number or a plain name is needed. */

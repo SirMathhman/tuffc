@@ -78,6 +78,9 @@ function checkStatement(
     return ok(new Map(kinds).set(stmt.name, kind.value));
   }
   if (stmt.kind === StatementKind.LetRef) {
+    const indexes = checkIndexKinds(source, stmt.indexes, kinds);
+    if (!indexes.ok) return indexes;
+
     return ok(new Map(kinds).set(stmt.name, undefined));
   }
   if (stmt.kind === StatementKind.Block) {
@@ -133,18 +136,13 @@ function checkStatement(
   return ok(kinds);
 }
 
-/**
- * Checks NAME[index]... = value without running it. Each index must be a
- * number, the name must be an array to that depth, and the value must have the
- * element's kind. Each part is checked only when its kind is known.
- */
-function checkAssignElement(
+/** Checks that each index whose kind is known is a number. */
+function checkIndexKinds(
   source: string,
-  stmt: AssignElementStatement,
+  indexes: readonly Expr[],
   kinds: Kinds,
 ): Result<undefined, InterpretTuffError> {
-  let kind: Kind | undefined = kinds.get(stmt.name);
-  for (const index of stmt.indexes) {
+  for (const index of indexes) {
     const indexKind = inferKind(source, index, kinds);
     if (!indexKind.ok) return indexKind;
     if (indexKind.value !== undefined && indexKind.value !== ValueKind.Number) {
@@ -156,21 +154,51 @@ function checkAssignElement(
         ),
       );
     }
-    if (kind !== undefined) {
-      if (isScalarKind(kind)) {
-        return err(
-          typeMismatch(
-            source,
-            `[] needs an array, but the value indexed is ${aKind(kind)}`,
-            "index an array, such as let mut a = [1, 2]; a[0] = 3;.",
-          ),
-        );
-      }
-
-      kind = kind.element;
-    }
   }
 
+  return ok(undefined);
+}
+
+/**
+ * The kind reached by indexing a value of this kind depth times. It stays
+ * undefined when the kind is unknown, and it is an error when a level is not an array.
+ */
+function kindAfter(
+  source: string,
+  kind: Kind | undefined,
+  depth: number,
+): Result<Kind | undefined, InterpretTuffError> {
+  if (kind === undefined || depth === 0) return ok(kind);
+  if (isScalarKind(kind)) {
+    return err(
+      typeMismatch(
+        source,
+        `[] needs an array, but the value indexed is ${aKind(kind)}`,
+        "index an array, such as let mut a = [1, 2]; a[0] = 3;.",
+      ),
+    );
+  }
+
+  return kindAfter(source, kind.element, depth - 1);
+}
+
+/**
+ * Checks NAME[index]... = value without running it. Each index must be a
+ * number, the name must be an array to that depth, and the value must have the
+ * element's kind. Each part is checked only when its kind is known.
+ */
+function checkAssignElement(
+  source: string,
+  stmt: AssignElementStatement,
+  kinds: Kinds,
+): Result<undefined, InterpretTuffError> {
+  const indexes = checkIndexKinds(source, stmt.indexes, kinds);
+  if (!indexes.ok) return indexes;
+
+  const element = kindAfter(source, kinds.get(stmt.name), stmt.indexes.length);
+  if (!element.ok) return element;
+
+  const kind = element.value;
   const value = inferKind(source, stmt.value, kinds);
   if (!value.ok) return value;
   if (kind !== undefined && value.value !== undefined && !sameKind(kind, value.value)) {

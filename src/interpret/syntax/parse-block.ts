@@ -97,13 +97,40 @@ function parseRefInitializer(
     );
   }
 
-  const semi = expectSemicolon(ctx, p + 1);
+  const indexes = parseRefIndexes(ctx, p + 1);
+  if (!indexes.ok) return indexes;
+
+  const semi = expectSemicolon(ctx, indexes.value.next);
   if (!semi.ok) return semi;
 
   return parsed(
-    { kind: StatementKind.LetRef, name, mutable, target: target.text, writable },
+    {
+      kind: StatementKind.LetRef,
+      name,
+      mutable,
+      target: target.text,
+      indexes: indexes.value.node,
+      writable,
+    },
     semi.value,
   );
+}
+
+/** Parses the [index] suffixes of a reference target, such as [0][1] in &a[0][1]. */
+function parseRefIndexes(ctx: Context, pos: number): Step<readonly Expr[]> {
+  if (ctx.tokens[pos]?.kind !== TokenKind.OpenBracket) return parsed([], pos);
+
+  const index = parseExpression(ctx, pos + 1);
+  if (!index.ok) return index;
+
+  if (ctx.tokens[index.value.next]?.kind !== TokenKind.CloseBracket) {
+    return fail(ctx, `${describe(ctx.source, ctx.tokens[index.value.next])}, where "]" is required to close the index`);
+  }
+
+  const rest = parseRefIndexes(ctx, index.value.next + 1);
+  if (!rest.ok) return rest;
+
+  return parsed([index.value.node, ...rest.value.node], rest.value.next);
 }
 
 /**
