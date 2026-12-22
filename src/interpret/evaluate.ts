@@ -233,7 +233,7 @@ function runAssignDeref(
         FILES.evaluate,
         echoInput(source),
         `the * chain on "${stmt.name}" reaches a shared reference, which cannot be written through`,
-        `bind that reference with &mut, such as let mut y = &mut x;, to allow the write.`,
+        `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
       ),
     );
   }

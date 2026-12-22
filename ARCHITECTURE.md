@@ -2,30 +2,42 @@
 
 ## Definitions
 
+### Values and bindings
+
+- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let` and `mut` are reserved and cannot be names.
+- **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
+- **Binding:** either a value binding or a reference binding. A value binding holds a name, its own number cell, and whether it is `mut`. A reference binding holds a name, whether it is `mut`, whether it is shared or `&mut`, the number cell at the end of its chain, and `target`, the binding it was borrowed from. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name.
+- **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. `x` may be a number or another reference, so `let z = &y;` borrows a reference. A reference shares the cell of the number at the end of its chain, so reads through `*y` see later changes. Only `&mut` allows writes.
+
+### Blocks
+
+- **Block statement:** `{ statements }` with no final expression. It runs its statements in a child scope, takes no `;`, and can assign outer `mut` bindings.
+- **Block expression:** `{ statements; final-expression }`. It has a value and may be an operand, as in `{ 2 + 3 } * 4`. It cannot start a statement, so a `;` after one is malformed.
+
+### Results and diagnostics
+
 - **Source text:** the string a Tuff program is written as. Untrusted: it may come from a user file, a network client, or a model.
 - **Interpreter:** the function that turns source text into a value. `interpretTuff` is the current entry point.
 - **Diagnostic:** a structured error value with four parts: what the error is, the context that caused it (input and location), why it occurred, and how to fix it. Diagnostics are the only failure channel the interpreter exposes.
 - **Public entry:** the module that exports the public API and nothing else.
-- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let` and `mut` are reserved and cannot be names.
-- **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
-- **Binding:** a name, its value, and whether it is `mut`. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name.
-- **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. It shares the cell of `x`, so reads through `*y` see later changes to `x`. Only `&mut` allows writes through `*y = ...;`.
-- **Block statement:** `{ statements }` with no final expression. It runs its statements in a child scope, takes no `;`, and can assign outer `mut` bindings.
-- **Block expression:** `{ statements; final-expression }`. It has a value and may be an operand, as in `{ 2 + 3 } * 4`. It cannot start a statement, so a `;` after one is malformed.
 - **Result:** a discriminated union of `{ ok: true, value }` and `{ ok: false, error }`. Every stage and the public entry return one; nothing is thrown.
 
-Invariants:
+### Invariants: layers and input
 
 - Dependency direction is one way: public entry, then interpreter, then diagnostics. No layer imports from a layer above it.
 - Input is never evaluated as code. Source text is parsed, not executed.
 - Every diagnostic carries all four parts listed above.
 - Every token of the source is consumed by the grammar. Input with leftover tokens is rejected as a whole, never partly evaluated.
-- A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
-- A reference is created only as the whole initializer of a let, and it is never read as a number. Its value is read or written only through `*name`.
-- A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
 - No classes and no thrown exceptions in `src/`. Failures are values, and the lint configuration enforces both rules as errors.
 - Types are declared, never asserted. Object type literals, `as` and angle-bracket assertions, non-null assertions (`x!`), `any`, and `@ts-ignore` or `@ts-expect-error` comments are banned everywhere. The lint configuration enforces each as an error. Narrow a value with a type guard instead.
 - Blank lines separate control flow. A blank line follows each `if`, `while`, and `for` statement unless the next statement is also one of them. The lint configuration enforces this.
+
+### Invariants: language
+
+- A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
+- A reference is created only as the whole initializer of a let, and it is never read as a number. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a number.
+- A write through a `*` chain is allowed only when the last reference the chain passes through is `&mut`. Shared references earlier in the chain do not block it: `let mut x = 1; let mut y = &mut x; let z = &y; **z = 2;` is valid.
+- A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
 
 ## Structure
 
@@ -38,7 +50,7 @@ Target module layout:
 - `src/interpret/parse.ts`: entry point. Wires the parser together and re-exports the statement and expression types.
 - `src/interpret/parse-expr.ts`: tokens to an expression tree. One grammar rule per function, precedence encoded in the rules. Parentheses take one expression. Owns the parser context, which receives the block parser as a parameter so the two files do not import each other.
 - `src/interpret/parse-block.ts`: statements and braces. Statements are `let`, assignment, expression statements ending in `;`, and block statements. Braces hold statements followed by an optional final expression: without one, the braces are a block statement; with one, a block expression.
-- `src/interpret/evaluate.ts`: expression tree and scope to a value. Runs let and assignment statements against scopes. Does no parsing.
+- `src/interpret/evaluate.ts`: expression tree and scope to a value. Runs let and assignment statements against scopes, and follows `*` chains through reference bindings. Does no parsing.
 - `src/interpret/interpret-tuff.ts`: wires the three stages together.
 - `src/diagnostics/`: the diagnostic type and its formatting. Shared by all layers.
 - Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never sit beside their tests and never import from `tests/`. Tests of configuration files, such as the lint rules, live in `tests/config/`.
@@ -47,12 +59,18 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 ## Potential Problems
 
-- **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
+### Language and parsing
+
 - **Shared error reasons:** callers branch on the reason. Bad characters, malformed expressions, and leftover tokens need distinct reasons, or callers cannot tell them apart.
-- **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
-- **Two lint pipelines:** `bun run lint` chains `bun lint` (configured in `bunfig.toml`, which now holds only the plugin list) and the ESLint config, which holds every rule, including the size limits. Rules set in one do not reach the other, so a rule can look enabled and never fire.
 - **Leading-brace scan:** a brace at the start of a statement is a block statement or a block expression, depending on whether a final expression follows its `}`. The parser must scan to the closing brace to decide. Blocks with no statements are stored as bare expressions, so a `;` after a block is checked on tokens rather than on the tree. Any statement containing a block is rejected if it ends in `;`.
 - **Nesting depth:** the parser and evaluator recurse once per grouping level (parenthesis or brace). Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
+
+### Evaluation and tooling
+
+- **Write rule through chains:** only the last reference of a `*` chain needs `&mut`, so a shared reference earlier in the chain does not block a write. A reader may expect the opposite, so the diagnostic must name the shared reference that blocks the write.
+- **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
+- **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
+- **Two lint pipelines:** `bun run lint` chains `bun lint` (configured in `bunfig.toml`, which now holds only the plugin list) and the ESLint config, which holds every rule, including the size limits. Rules set in one do not reach the other, so a rule can look enabled and never fire.
 
 ## Future Work
 

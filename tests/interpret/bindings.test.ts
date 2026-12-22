@@ -183,6 +183,41 @@ test("a pointer to a pointer cannot write through a shared reference", () => {
   );
 });
 
+test("a shared reference later in a pointer chain does not block a write", () => {
+  expect(
+    interpretTuff("let mut x = 1; let mut y = &mut x; let z = &y; let w = &z; ***w = 5; x"),
+  ).toEqual(ok(5));
+});
+
+test("a pointer to a pointer cannot be dereferenced past its value", () => {
+  expectInterpretError("let x = 1; let y = &x; **y", "reference-misuse");
+});
+
+test("a pointer chain that stops at a reference cannot be read as a number", () => {
+  expectInterpretError("let x = 1; let y = &x; let z = &y; *z", "reference-misuse");
+});
+
+test("a pointer chain cannot write a reference", () => {
+  expectInterpretError(
+    "let mut x = 1; let mut y = &mut x; let mut z = &mut y; *z = 2; x",
+    "reference-misuse",
+  );
+});
+
+test("a mutable borrow of an immutable reference is rejected", () => {
+  expectInterpretError(
+    "let mut x = 1; let y = &mut x; let z = &mut y; **z = 2; x",
+    "immutable-assignment",
+  );
+});
+
+test("a deref chain longer than its references is rejected", () => {
+  expectInterpretError(
+    "let mut x = 1; let mut y = &mut x; 2 * **y",
+    "reference-misuse",
+  );
+});
+
 test("assigning to a reference name directly is rejected", () => {
   expectInterpretError(
     "let x = 1; let mut y = &x; y = 3; x",
