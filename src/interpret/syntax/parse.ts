@@ -64,6 +64,7 @@ export function parse(
       malformed(
         source,
         `input ends at index ${source.length} after a statement, where a final expression is required`,
+        "a program ends with a value, and its last statement was not followed by one.",
         `end the block or program with a final expression, such as { 1; 2 }`,
       ),
     );

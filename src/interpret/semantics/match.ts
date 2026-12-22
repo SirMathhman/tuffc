@@ -31,6 +31,7 @@ export function patternProblem(
       typeMismatch(
         source,
         `a case is a boolean, but the value of match is ${aKind(scrutinee)}`,
+        "a boolean case matches only a boolean value, and the value of match is not one.",
         `write a number case such as 1, or give match a boolean value.`,
       ),
     );
@@ -43,6 +44,7 @@ export function patternProblem(
       typeMismatch(
         source,
         `a case is a number, but the value of match is ${aKind(scrutinee)}`,
+        "a number case matches only a number value, and the value of match is not one.",
         `give match a number value, or write the case as true or false.`,
       ),
     );
@@ -54,6 +56,7 @@ export function patternProblem(
       typeMismatch(
         source,
         `the case is ${aKind(kind)}, but the value of match is ${aKind(scrutinee)}`,
+        "a case must have the type of the value of match, so the two can be compared.",
         `write the case with the type of the value of match, such as 1 for a number or 2U8 for a U8.`,
       ),
     );
@@ -80,6 +83,7 @@ export function matchProblem(
       FILES.check,
       echoInput(source),
       `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
+      "match compares a number or a boolean, and a reference is neither.",
       "match on the value it refers to, such as match (*r) { case _ => 1; }.",
     );
   }
@@ -87,6 +91,7 @@ export function matchProblem(
     return typeMismatch(
       source,
       `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
+      "match compares a number or a boolean, and a struct or an array is neither.",
       isStructKind(scrutinee)
         ? `match on one field of the struct, such as match (p.x) { case _ => 1; }.`
         : `match on one element of the array, such as match (a[0]) { case _ => 1; }.`,
@@ -121,6 +126,7 @@ export function armsKind(source: string, kinds: readonly (Kind | undefined)[]): 
         typeMismatch(
           source,
           `the cases of match must all have the same type, but one case is ${aKind(kind)} and another is ${aKind(joined)}`,
+          "every case yields a value of one type, and this case has another.",
           `make every case the same type, such as 1 and 2, or true and false.`,
         ),
       );
@@ -155,6 +161,7 @@ export function notCovered(source: string): InterpretTuffError {
     FILES.check,
     echoInput(source),
     `the cases of match do not cover every value`,
+    "a match with no catch-all case leaves some value without a case, so the program would have no result for it.",
     `add a case _ => value; as the last case, or cover both true and false.`,
   );
 }
@@ -189,6 +196,7 @@ export function evaluateMatch(
         FILES.evaluate,
         echoInput(source),
         `the value of match is ${aKind(value.kind)}, but match needs a number or boolean`,
+        "match compares a number or a boolean, and a struct or an array is neither.",
         `match on one element or field of it, such as match (a[0]) { case _ => 1; }.`,
       ),
     );
@@ -202,6 +210,7 @@ export function evaluateMatch(
         FILES.evaluate,
         echoInput(source),
         `no case of match matches the value`,
+        "a match must give a result for every value, and no case matched this one.",
         `add a case _ => value; as the last case, so that every value has a case.`,
       ),
     );

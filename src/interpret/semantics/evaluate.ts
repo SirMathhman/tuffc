@@ -41,8 +41,8 @@ import {
   type Statement,
 } from "../syntax/ast.ts";
 
-function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
-  return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, fix);
+function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
+  return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, why, fix);
 }
 
 /** Reads the truth of a condition. Only a boolean is accepted, since if and while need one. */
@@ -52,6 +52,7 @@ function conditionTruth(source: string, keyword: string, value: Value): Result<b
       typeMismatch(
         source,
         `the condition of "${keyword}" is ${aKind(value.kind)}, but a boolean is required`,
+        "if and while branch on a boolean, and this condition is not one.",
         `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
       ),
     );
@@ -85,6 +86,7 @@ function runWhile(
           FILES.evaluate,
           echoInput(source),
           `the while loop ran more than ${MAX_LOOP_ITERATIONS} times, so it was stopped`,
+          "a loop is stopped after a fixed number of runs, so a program cannot run forever.",
           `make the condition false sooner, such as by counting toward a bound, so the loop ends within ${MAX_LOOP_ITERATIONS} runs.`,
         ),
       );
@@ -170,6 +172,7 @@ function immutableName(source: string, name: string): InterpretTuffError {
     FILES.evaluate,
     echoInput(source),
     `"${echoInput(name)}" was declared without mut`,
+    "a name declared without mut is assigned only once, at its let, and this is a later assignment.",
     `declare it as let mut ${echoInput(name)} = ...; to allow assignment.`,
   );
 }
@@ -184,6 +187,7 @@ function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, s
         FILES.evaluate,
         source,
         `"${echoInput(stmt.name)}" is a reference, so only another reference can be assigned to it`,
+        "a reference is a place of its own, and a value assigned to the name would replace the reference, not the value it points to.",
         `write through it with *${echoInput(stmt.name)} = ...; instead, or assign a reference such as &x.`,
       ),
     );
@@ -196,6 +200,7 @@ function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, s
     echoInput(stmt.name),
     binding.cell,
     value.value,
+    "the name holds one type, and the new value has another.",
     `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
   );
   if (mismatch !== undefined) return err(mismatch);
@@ -206,6 +211,7 @@ function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, s
     echoInput(stmt.name),
     binding.cell,
     value.value,
+    "an array's length is part of its type, so a value with another length cannot be stored in the name.",
     "assign a reference to an array with the same number of elements, or declare a new name with let.",
   );
   if (lengths !== undefined) return err(lengths);
@@ -228,6 +234,7 @@ function runAssign(
         FILES.evaluate,
         echoInput(source),
         `no binding named "${echoInput(stmt.name)}" is in scope`,
+        "an assignment writes to a name, and no binding of that name is in scope.",
         `declare "${echoInput(stmt.name)}" with let before assigning to it.`,
       ),
     );
@@ -244,6 +251,7 @@ function runAssign(
     echoInput(stmt.name),
     binding.cell,
     value.value,
+    "the name holds one type, and the new value has another.",
     `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
   );
   if (mismatch !== undefined) return err(mismatch);
@@ -254,6 +262,7 @@ function runAssign(
     echoInput(stmt.name),
     binding.cell,
     value.value,
+    "an array's length is part of its type, so a value with another length cannot be stored in the name.",
     "assign an array with the same number of elements, or declare a new name with let.",
   );
   if (lengths !== undefined) return err(lengths);

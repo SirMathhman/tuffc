@@ -86,6 +86,7 @@ function frozenField(source: string, name: string): InterpretTuffError {
     FILES.evaluate,
     echoInput(source),
     `the field "${echoInput(name)}" was declared without mut, so nothing in it can be assigned`,
+    "a field declared without mut cannot be assigned, so nothing reached through it can change.",
     `declare the field as mut ${echoInput(name)} in its struct to allow assignment.`,
   );
 }
@@ -103,6 +104,9 @@ function notWritable(source: string, name: string, binding: Binding, shared: boo
     shared
       ? `"${echoInput(name)}" reaches its ${whole} through a shared reference, which cannot be written through`
       : `"${echoInput(name)}" was declared without mut, so its ${part}s cannot be assigned`,
+    shared
+      ? "a shared reference forbids writes through it, and only a &mut reference allows them."
+      : "a name declared without mut cannot have its parts assigned, and nothing reached through it can change.",
     shared
       ? `bind the shared reference in this chain with &mut instead of &, so the ${part} write is allowed.`
       : `declare it as let mut ${echoInput(name)} = ...; to allow ${part} assignment.`,
@@ -141,6 +145,7 @@ export function runAssignElement(
         FILES.evaluate,
         echoInput(source),
         `no binding named "${echoInput(stmt.name)}" is in scope`,
+        "a part can be assigned only once its name is bound, and no binding of that name is in scope.",
         `declare "${echoInput(stmt.name)}" with let before assigning to a part of it.`,
       ),
     );
@@ -168,6 +173,7 @@ export function runAssignElement(
     `an element of ${echoInput(stmt.name)}`,
     cell,
     value.value,
+    "an element keeps the type of its array, so the new value must have that type.",
     `assign a value of type ${kindName(cell.kind)}, so the element keeps its type.`,
   );
   if (mismatch !== undefined) return err(mismatch);
@@ -178,6 +184,7 @@ export function runAssignElement(
     `an element of ${echoInput(stmt.name)}`,
     cell,
     value.value,
+    "an array's length is part of its type, so the element cannot take a value of another length.",
     "assign an array with the same number of elements, so the element keeps its length.",
   );
   if (lengths !== undefined) return err(lengths);

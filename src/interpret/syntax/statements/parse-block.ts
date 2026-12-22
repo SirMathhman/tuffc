@@ -51,6 +51,7 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
     return fail(
       ctx,
       `${describe(ctx.source, nameTok)}, where a name is required after "let"`,
+      "a let declares a plain name, and the token after let is not one.",
     );
   }
 
@@ -61,7 +62,7 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   const eqPos = annotated?.ok ? annotated.value.next : p + 1;
   const eq = ctx.tokens[eqPos];
   if (eq?.kind !== TokenKind.Equals) {
-    return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`);
+    return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`, "a let binds its value with =, and the = is missing after the name or the type.");
   }
 
   const value = parseExpression(ctx, eqPos + 1);
@@ -87,6 +88,7 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
     return fail(
       ctx,
       `input ends at index ${ctx.source.length}, where "{" is required`,
+      "a block or a body opens with a brace, and the input ends before one.",
     );
   }
 
@@ -98,6 +100,7 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
     return fail(
       ctx,
       `block at index ${opener.index} has no final expression, where a value is required`,
+      "a block yields a value only through its final expression, and this block ends in a statement.",
     );
   }
 
@@ -154,10 +157,11 @@ export function parseBody(
         return fail(
           ctx,
           `empty braces starting at index ${opener.index}, where an expression is required inside "{}"`,
+          "a braced expression yields a value, and nothing is between the braces.",
         );
       }
 
-      return fail(ctx, `input has no expression, where a value is required`);
+      return fail(ctx, `input has no expression, where a value is required`, "the input has statements but no value, so the program has no result.");
     }
 
     return parsed({ statements, result: undefined }, pos);
@@ -166,6 +170,7 @@ export function parseBody(
     return fail(
       ctx,
       `input ends at index ${ctx.source.length}, where "}" is required`,
+      "the block is opened but not closed before the input ends.",
     );
   }
   if (token.kind === TokenKind.Identifier && token.text === "struct") {
@@ -309,6 +314,7 @@ function parseIndexStart(
       malformed(
         ctx.source,
         `found a compound assignment operator at index ${target.value.next}, where "=" is required after ${target.value.node.kind === ExprKind.Field ? "a field" : "an array element"}`,
+        "a compound operator reads its target and then writes it, and only a name is supported for that.",
         "compound assignment works on names only, so write the element as a plain assignment, such as a[0] = a[0] + 1;",
       ),
     );
@@ -350,6 +356,7 @@ function finishBody(
         malformed(
           ctx.source,
           `found ";" at index ${next.index}, but a statement cannot contain a block expression`,
+          "a block used as a statement is already complete, so a semicolon after it has nothing to end.",
           `remove the ";" after the block expression, or use the block as an operand, such as { 1 } * 1`,
         ),
       );
@@ -365,18 +372,20 @@ function finishBody(
       malformed(
         ctx.source,
         `${describe(ctx.source, next)}, where ";" or the end of the block is required`,
+        "a statement must end at a semicolon, or be the final value at the end of the block.",
         COMPOUND_VALUE_FIX,
       ),
     );
   }
   if (opener !== undefined) {
     if (next?.kind !== TokenKind.CloseBrace) {
-      return fail(ctx, `${describe(ctx.source, next)}, where "}" is required`);
+      return fail(ctx, `${describe(ctx.source, next)}, where "}" is required`, "the block was opened and must close after its final expression.");
     }
   } else if (next !== undefined) {
     return fail(
       ctx,
       `${describe(ctx.source, next)}, where an operator or end of input is required`,
+      "two values in a row cannot be read as one expression, so an operator or the end of the input must come between them.",
     );
   }
 

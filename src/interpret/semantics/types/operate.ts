@@ -109,6 +109,7 @@ export function checked(
         FILES.operate,
         echoInput(source),
         `result ${echoInput(value.toString())} is outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`,
+        "a plain number is computed exactly only within the safe integer range, and this result is outside it.",
         `keep every intermediate result within ±${Number.MAX_SAFE_INTEGER}.`,
       ),
     );
@@ -134,6 +135,7 @@ export function fitKind(kind: ValueKind, value: bigint, source: string): Result<
       FILES.operate,
       echoInput(source),
       `${value} is outside the range of ${kind}, which holds ${low} to ${high}`,
+      "a value must stay inside the range of its type, and this one leaves it.",
       `keep the value between ${low} and ${high}, or use a type with a wider range.`,
     ),
   );
@@ -146,18 +148,20 @@ export function booleanValue(value: boolean): Typed {
 function typeMismatch(
   source: string,
   cause: string,
+  why: string,
   fix: string,
 ): Result<Typed, InterpretTuffError> {
   return err(
-    interpretError(InterpretTuffReason.TypeMismatch, FILES.operate, echoInput(source), cause, fix),
+    interpretError(InterpretTuffReason.TypeMismatch, FILES.operate, echoInput(source), cause, why, fix),
   );
 }
 
 /** Computes + - * / on two numbers with compute. */
-/** What is wrong with applying op to operands of these kinds: the cause and the fix. Shared by the runtime and check.ts. */
+/** What is wrong with applying op to operands of these kinds: the cause, why, and fix. Shared by the runtime and check.ts. */
 export interface OperandProblem {
   readonly reason: InterpretTuffReason;
   readonly cause: string;
+  readonly why: string;
   readonly fix: string;
 }
 
@@ -167,6 +171,7 @@ function arrayProblem(op: Operator, kind: Kind): OperandProblem {
     return {
       reason: InterpretTuffReason.ReferenceMisuse,
       cause: `${op} is used with ${aKind(kind)}, where a number or boolean is required`,
+      why: "an operator reads a number or a boolean, and a reference is neither; the reference itself is not the value.",
       fix: "read the value it refers to with *, such as *r.",
     };
   }
@@ -174,6 +179,7 @@ function arrayProblem(op: Operator, kind: Kind): OperandProblem {
   return {
     reason: InterpretTuffReason.TypeMismatch,
     cause: `${op} is used with ${aKind(kind)}, where a number or boolean is required`,
+    why: "an operator reads a number or a boolean, and a struct or an array is neither.",
     fix: isStructKind(kind)
       ? "read one of its fields, such as p.x; operators do not apply to whole structs."
       : "index the array to use one of its elements, such as a[0]; operators do not apply to whole arrays.",
@@ -209,6 +215,7 @@ export function operandProblem(
     return {
       reason: InterpretTuffReason.TypeMismatch,
       cause: `${op} compares a ${left} with a ${right}, where both sides must have the same type`,
+      why: "== and != compare two values of one type, and these two have different types.",
       fix: isSizedKind(left) || isSizedKind(right)
         ? `compare two values of the same type, such as 1U8 ${op} 2U8.`
         : `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
@@ -220,6 +227,7 @@ export function operandProblem(
     return {
       reason: InterpretTuffReason.TypeMismatch,
       cause: `${op} is used with a ${left} and a ${right}, where two booleans are required`,
+      why: "&& and || combine two booleans, and a side here is not one.",
       fix: `use booleans on both sides of ${op}, such as true ${op} false, or compare the numbers first, such as 1 < 2.`,
     };
   }
@@ -229,6 +237,7 @@ export function operandProblem(
     return {
       reason: InterpretTuffReason.TypeMismatch,
       cause: `${op} is used with a ${left} and a ${right}, where both sides must have the same type`,
+      why: "a numeric operator needs both sides of one type, and these two differ.",
       fix: sizedMixFix(op, left, right),
     };
   }
@@ -236,6 +245,7 @@ export function operandProblem(
     return {
       reason: InterpretTuffReason.TypeMismatch,
       cause: `a boolean is used with the arithmetic operator ${op}, where a number is required`,
+      why: "+ - * / act on numbers, and a boolean is not one.",
       fix: "use numbers with + - * /, such as 1 + 1; combine booleans with && || or !.",
     };
   }
@@ -243,6 +253,7 @@ export function operandProblem(
   return {
     reason: InterpretTuffReason.TypeMismatch,
     cause: `${op} compares a ${left} with a ${right}, where two numbers are required`,
+    why: "the ordering operators compare numbers, and a boolean is not one.",
     fix: `use numbers on both sides of ${op}, such as 1 ${op} 2; booleans can only be compared with == or !=. To test a range, write 1 < x && x < 3.`,
   };
 }
@@ -260,6 +271,7 @@ function divide(
         FILES.operate,
         echoInput(source),
         "the divisor after / is 0",
+        "a number cannot be divided by zero, so the division has no result.",
         "use a non-zero divisor.",
       ),
     );
@@ -334,7 +346,7 @@ export function scalarOperands(
 
 /** The diagnostic for an operand problem found while running. */
 function problemError(source: string, problem: OperandProblem): InterpretTuffError {
-  return interpretError(problem.reason, FILES.operate, echoInput(source), problem.cause, problem.fix);
+  return interpretError(problem.reason, FILES.operate, echoInput(source), problem.cause, problem.why, problem.fix);
 }
 
 /** Wraps an arithmetic result as a value of the operands' type. */
@@ -356,6 +368,7 @@ export function applyNot(
         FILES.operate,
         echoInput(source),
         `! is used with ${aKind(operand.kind)}, where a boolean is required`,
+        "a ! reads a boolean, and a reference is not one.",
         "read the value it refers to with *, such as !*r.",
       ),
     );
@@ -364,6 +377,7 @@ export function applyNot(
     return typeMismatch(
       source,
       `! is used with ${aKind(operand.kind)}, where a boolean is required`,
+      "! inverts a boolean, and this value is not one.",
       "use ! on a boolean, such as !true or !(1 < 2).",
     );
   }

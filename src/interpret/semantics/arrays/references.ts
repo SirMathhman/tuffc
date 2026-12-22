@@ -75,6 +75,7 @@ export function evaluateRef(
         FILES.evaluate,
         echoInput(source),
         `"${echoInput(expr.name)}" is not mut and does not reach this place through a &mut reference, so it cannot be borrowed with &mut`,
+        "a &mut reference needs a place that may be written, and this name is not mut and is not reached through a &mut reference.",
         `declare it as let mut ${echoInput(expr.name)} = ...; to allow &mut ${echoInput(expr.name)}.`,
       ),
     );
@@ -99,6 +100,7 @@ function follow(
     FILES.scope,
     source,
     `the * chain on "${name}" reaches a value that is not a reference, so it cannot be dereferenced`,
+    "a * reads through a reference, and the value here is not one.",
     `remove a * from the chain, or bind a reference with let ${name} = &x; first.`,
   );
   if (!isRefValue(value.value)) return err(notReference);
@@ -133,6 +135,7 @@ export function evaluateDeref(
         FILES.evaluate,
         source,
         `the * chain on "${name}" ends at a reference, not a number`,
+        "a number is read by *, and the chain stops one level early, at a reference.",
         `add one more * to reach the number, such as ${echoInput("*".repeat(expr.levels + 1))}${name}.`,
       ),
     );
@@ -143,6 +146,7 @@ export function evaluateDeref(
         FILES.evaluate,
         source,
         `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"}, which cannot be read as a whole with *`,
+        "a struct or an array is not read as a whole, so the chain must reach one of its parts.",
         isStructKind(cell.kind) ? `read one field instead, such as ${name}.x.` : `read one element instead, such as ${name}[0].`,
       ),
     );
@@ -175,6 +179,7 @@ export function runAssignDeref(
         FILES.evaluate,
         echoInput(source),
         `the * chain on "${name}" reaches a shared reference, which cannot be written through`,
+        "a shared reference in the chain forbids writes through it.",
         `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
       ),
     );
@@ -185,6 +190,7 @@ export function runAssignDeref(
         FILES.evaluate,
         source,
         `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"}, which cannot be written as a whole with *`,
+        "a struct or an array is not written as a whole, so the chain must reach one of its parts.",
         isStructKind(cell.kind) ? `write one field instead, such as ${name}.x = ...;` : `write one element instead, such as ${name}[0] = ...;`,
       ),
     );
@@ -198,6 +204,7 @@ export function runAssignDeref(
         FILES.evaluate,
         source,
         `the * chain on "${name}" ends at a reference, so a number cannot be written into it`,
+        "a number is written by *, and the chain stops one level early, at a reference.",
         `add one more * to reach the number, such as ${stars}*${name} = ...;`,
       ),
     );
@@ -209,6 +216,7 @@ export function runAssignDeref(
     `the value reached through ${stars}${name}`,
     cell,
     value.value,
+    "the name holds one type, and the new value has another.",
     `assign a value of type ${kindName(cell.kind)}, or declare a new name with let.`,
   );
   if (mismatch !== undefined) return err(mismatch);
@@ -219,6 +227,7 @@ export function runAssignDeref(
     `the value reached through ${stars}${name}`,
     cell,
     value.value,
+    "an array's length is part of its type, so a value with another length cannot be stored there.",
     "assign a reference to an array with the same number of elements, or declare a new name with let.",
   );
   if (lengths !== undefined) return err(lengths);

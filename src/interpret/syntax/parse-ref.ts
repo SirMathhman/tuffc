@@ -17,7 +17,7 @@ export function parseRef(
   const at = writable ? pos + 2 : pos + 1;
   const target = ctx.tokens[at];
   if (target?.kind !== TokenKind.Identifier || reserved.has(target.text)) {
-    return fail(ctx, `${describe(ctx.source, target)}, where a name is required after "&"`);
+    return fail(ctx, `${describe(ctx.source, target)}, where a name is required after "&"`, "a reference borrows a variable, and the token after & is not a name.");
   }
 
   const indexes = parseRefIndexes(ctx, at + 1, expression);
@@ -34,7 +34,7 @@ function parseRefIndexes(ctx: Context, pos: number, expression: ExpressionParser
   if (!index.ok) return index;
 
   if (ctx.tokens[index.value.next]?.kind !== TokenKind.CloseBracket) {
-    return fail(ctx, `${describe(ctx.source, ctx.tokens[index.value.next])}, where "]" is required to close the index`);
+    return fail(ctx, `${describe(ctx.source, ctx.tokens[index.value.next])}, where "]" is required to close the index`, "the index opened by \"[\" has no matching \"]\" after its expression.");
   }
 
   const rest = parseRefIndexes(ctx, index.value.next + 1, expression);

@@ -33,6 +33,7 @@ export function interpretTuff(
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         `input is ${tuffSourceCode.length} characters, limit is ${MAX_SOURCE_LENGTH}`,
+        "the input is too long.",
         `use at most ${MAX_SOURCE_LENGTH} characters.`,
       ),
     );
@@ -44,6 +45,7 @@ export function interpretTuff(
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         "input is empty",
+        "an empty input has no expression to evaluate.",
         `write an expression, such as "1 + 2" or "true && false".`,
       ),
     );
@@ -72,6 +74,7 @@ export function interpretTuff(
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         `the program ends with ${aKind(result.kind)}, but a number or boolean is returned`,
+        "a program returns a number or a boolean, and a reference is neither.",
         "end the program with the value the reference points to, such as *r.",
       ),
     );
@@ -83,6 +86,7 @@ export function interpretTuff(
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         `the program ends with ${aKind(result.kind)}, but a number or boolean is returned`,
+        "a program returns a single number or boolean, and a struct or an array is neither.",
         isStructKind(result.kind)
           ? "end the program with a field of the struct, such as p.x, so it returns a single value."
           : "end the program with an element of the array, such as a[0], so it returns a single value.",

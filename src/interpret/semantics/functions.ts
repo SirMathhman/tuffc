@@ -85,6 +85,7 @@ function unknownFunction(file: string, source: string, name: string): InterpretT
     file,
     echoInput(source),
     `no function named "${echoInput(name)}" is declared before this call`,
+    "a call runs a function, and no function of that name is declared before this point.",
     `declare it with fn before the call, such as fn ${echoInput(name)}() : I32 => 1;`,
   );
 }
@@ -95,6 +96,7 @@ function arityMismatch(file: string, source: string, name: string, wanted: numbe
     file,
     echoInput(source),
     `"${echoInput(name)}" takes ${wanted} arguments, but the call passes ${given}`,
+    "a function's parameters fix how many arguments a call passes, and this call passes another number.",
     `pass exactly ${wanted} arguments to "${echoInput(name)}", or change its declaration.`,
   );
 }
@@ -128,6 +130,7 @@ export function checkCall(
         typeMismatch(
           source,
           `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
+          "an argument goes to a parameter of a fixed type, and this argument has another type.",
           `pass ${aKind(wanted)} as argument ${index + 1}, or change the parameter's type.`,
         ),
       );
@@ -164,6 +167,7 @@ export function checkFn(
       typeMismatch(
         source,
         `the body of "${echoInput(stmt.name)}" is ${aKind(body.value)}, but the return type is ${aKind(wanted)}`,
+        "a function's body must have the type its return type declares, and it has another.",
         `make the body ${aKind(wanted)}, or change the return type.`,
       ),
     );

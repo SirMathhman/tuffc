@@ -24,6 +24,7 @@ export function findField(file: string, source: string, kind: Kind, name: string
       file,
       echoInput(source),
       `.${echoInput(name)} is read from ${aKind(kind)}, which has no field of that name`,
+      "a field read names a field of a struct, and this struct declares no field of that name.",
       `use a field that the struct declares, such as p.x for struct P { x : I32 }.`,
     ),
   );

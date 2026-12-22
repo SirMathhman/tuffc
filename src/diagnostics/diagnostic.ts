@@ -36,16 +36,22 @@ export interface InterpretTuffError {
   readonly file: string;
   readonly input: string;
   readonly cause: string;
+  readonly why: string;
   readonly fix: string;
   readonly message: string;
 }
 
-/** Builds an InterpretTuffError from its four parts. The message joins them. */
+/**
+ * Builds an InterpretTuffError from its parts. cause says what failed, why says
+ * what made it fail, and fix says how to correct it. The message joins them. Each
+ * why and fix is a sentence that ends with its own period.
+ */
 export function interpretError(
   reason: InterpretTuffReason,
   file: string,
   input: string,
   cause: string,
+  why: string,
   fix: string,
 ): InterpretTuffError {
   return {
@@ -53,8 +59,9 @@ export function interpretError(
     file,
     input,
     cause,
+    why,
     fix,
-    message: `interpretTuff failed in ${file} on input ${JSON.stringify(input)}. Cause: ${cause}. Fix: ${fix}`,
+    message: `interpretTuff failed in ${file} on input ${JSON.stringify(input)}. Cause: ${cause}. Why: ${why} Fix: ${fix}`,
   };
 }
 

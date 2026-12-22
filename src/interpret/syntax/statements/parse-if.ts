@@ -157,6 +157,7 @@ export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockPar
       malformed(
         ctx.source,
         thenBranch.error.cause,
+        "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
         `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
       ),
     );
@@ -225,6 +226,7 @@ function branchValue(ctx: Context, branch: Branch): Result<Expr, InterpretTuffEr
       malformed(
         ctx.source,
         `found an assignment at index ${branch.index}, where a value is required by the if-expression`,
+        "an if-expression takes its value from each branch, and an assignment yields none.",
         `use braces with a final expression in each branch, such as if (c) { 2 } else { 3 }`,
       ),
     );
@@ -234,6 +236,7 @@ function branchValue(ctx: Context, branch: Branch): Result<Expr, InterpretTuffEr
       malformed(
         ctx.source,
         `block at index ${branch.index} has no final expression, where a value is required`,
+        "a block yields a value only through its final expression, and this block has none.",
         `add a final expression to the block, such as { 2 }`,
       ),
     );
@@ -249,6 +252,7 @@ export function ifExpression(ctx: Context, parts: IfParts): Step<Expr> {
       malformed(
         ctx.source,
         `${describe(ctx.source, ctx.tokens[parts.next])}, where "else" is required after the then branch of "if"`,
+        "an if without else has no value when its condition is false, so the parser requires else.",
         `add "else" and a value after the then branch, such as if (true) 2 else 3`,
       ),
     );

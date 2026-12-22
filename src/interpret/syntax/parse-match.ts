@@ -25,6 +25,7 @@ export function parseMatch(ctx: Context, pos: number, parsers: MatchParsers): St
       malformed(
         ctx.source,
         `${describe(ctx.source, ctx.tokens[pos + 1])}, where "(" is required after "match"`,
+        "a match takes its value in parentheses, and the token after match is not an opening parenthesis.",
         MATCH_PAREN_FIX,
       ),
     );
@@ -39,6 +40,7 @@ export function parseMatch(ctx: Context, pos: number, parsers: MatchParsers): St
       malformed(
         ctx.source,
         `${describe(ctx.source, open)}, where "{" is required after the value of "match"`,
+        "the cases are a braced list, and the token after the match value is not an opening brace.",
         `write the cases in braces after the value, such as match (x) { case _ => 1; }`,
       ),
     );
@@ -65,6 +67,7 @@ function parseArms(ctx: Context, pos: number, parsers: MatchParsers): Step<reado
       malformed(
         ctx.source,
         `a case _ is followed by another case, but _ matches every value, so the cases after it could never run`,
+        "_ matches every value, so a case after it would never be reached.",
         `move case _ to the end of the match, after the other cases`,
       ),
     );
@@ -84,6 +87,7 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
       malformed(
         ctx.source,
         `${describe(ctx.source, caseWord)}, where "case" is required`,
+        "a match needs at least one case before its closing brace, and the next token does not start one.",
         `write at least one case, such as case true => 1; and end the match with "}"`,
       ),
     );
@@ -102,6 +106,7 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
       malformed(
         ctx.source,
         `${describe(ctx.source, first)}, where a case pattern is required`,
+        "a case starts with a literal pattern or _, and the next token is neither.",
         `write a number or boolean literal such as 1, 2U8, or true, or _ to match any value.`,
       ),
     );
@@ -118,6 +123,7 @@ function parseCaseValue(ctx: Context, pos: number, pattern: Expr | undefined, pa
       malformed(
         ctx.source,
         `${describe(ctx.source, arrow)}, where "=>" is required after a case pattern`,
+        "each case is a pattern followed by =>, and the arrow is missing after the pattern.",
         `write each case as case PATTERN => value;, such as case true => 1;`,
       ),
     );
@@ -132,6 +138,7 @@ function parseCaseValue(ctx: Context, pos: number, pattern: Expr | undefined, pa
       malformed(
         ctx.source,
         `a case value is an expression, but an assignment was written after "=>"`,
+        "a case yields a value, and an assignment yields none.",
         `a case value is an expression, not an assignment; wrap the assignment in a block, such as { n += 1; 0 }`,
       ),
     );
@@ -146,6 +153,7 @@ function parseCaseValue(ctx: Context, pos: number, pattern: Expr | undefined, pa
       malformed(
         ctx.source,
         `${describe(ctx.source, semi)}, where ";" is required after the value of a case`,
+        "each case value must end at a semicolon so the next case can start, and it does not.",
         `end each case with ";", such as case true => 1;`,
       ),
     );

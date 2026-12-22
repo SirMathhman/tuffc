@@ -25,6 +25,7 @@ export function checkIndexKinds(
         typeMismatch(
           source,
           `the index is ${aKind(indexKind.value)}, but a number is required`,
+          "an array index must be a number, and this one is not.",
           "use a number as the index, such as a[0] or a[i + 1].",
         ),
       );
@@ -58,7 +59,7 @@ function placeAt(
   if ("index" in step) {
     if (!isArrayKind(kind)) {
       return err(
-        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(kind)}`, "index an array, such as let mut a = [1, 2]; a[0] = 3;."),
+        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(kind)}`, "only an array can be indexed, and this value is not one.", "index an array, such as let mut a = [1, 2]; a[0] = 3;."),
       );
     }
 
@@ -83,6 +84,7 @@ function frozenField(source: string, name: string): InterpretTuffError {
     FILES.check,
     echoInput(source),
     `the field "${echoInput(name)}" was declared without mut, so nothing in it can be assigned`,
+    "a field declared without mut is set once, and assigning to it or to a part of it is refused.",
     `declare the field as mut ${echoInput(name)} in its struct to allow assignment.`,
   );
 }
@@ -113,6 +115,7 @@ export function checkAssignElement(
       typeMismatch(
         source,
         `an element of ${stmt.name} holds ${aKind(kind)}, but the new value is ${aKind(value.value)}`,
+        "an element keeps the type of its array, so the new value must have that type.",
         `assign a value of type ${kindName(kind)}, so the element keeps its type.`,
       ),
     );

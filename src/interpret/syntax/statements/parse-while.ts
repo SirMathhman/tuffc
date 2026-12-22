@@ -30,6 +30,7 @@ export function parseWhile(
       malformed(
         ctx.source,
         `${describe(ctx.source, opener)}, where "{" is required after the condition of "while"`,
+        "the body of while is a braced block, and the token after the condition is not an opening brace.",
         `wrap the condition in parentheses, such as while (x < 4) { x += 1; }`,
       ),
     );
@@ -51,6 +52,7 @@ export function parseWhile(
       malformed(
         ctx.source,
         `the body of "while" at index ${opener.index} ends in a value, but a while loop has no value`,
+        "a while loop is a statement and has no value, so a final value in its body has nowhere to go.",
         `end the last value with ";", such as 1; in while (x < 4) { 1; }`,
       ),
     );

@@ -61,6 +61,7 @@ export function useAfterMove(source: string, name: string, path: string, through
       FILES.moves,
       echoInput(source),
       `${echoInput(name)} refers to ${noun === "array" ? "an" : "a"} ${noun} that was moved, so the reference cannot be used`,
+      "the reference points into a value that was moved out, so reading it would read a value that no longer exists.",
       `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = ${example};, or stop using it after the move.`,
     );
   }
@@ -70,6 +71,7 @@ export function useAfterMove(source: string, name: string, path: string, through
       FILES.moves,
       echoInput(source),
       `${echoInput(name)} was moved, so its ${noun} cannot be used until it is given a new value`,
+      "the whole value was moved out of its name, so the name holds nothing usable until it is given a new value.",
       `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = ${example};, or stop using it after the move.`,
     );
   }
@@ -80,6 +82,7 @@ export function useAfterMove(source: string, name: string, path: string, through
     FILES.moves,
     echoInput(source),
     `${echoInput(name)}${indexes} was moved out of ${echoInput(name)}, so ${echoInput(name)} cannot be used until ${echoInput(name)}${indexes} is given a new value`,
+    "a part of the value was moved out, and that part is not usable until it is given a new value.",
     `give ${echoInput(name)}${indexes} a new value, such as ${echoInput(name)}${indexes} = ...;, which makes ${echoInput(name)} usable again, or stop using ${echoInput(name)} after the move.`,
   );
 }

@@ -55,6 +55,7 @@ function borrowError(source: string, event: AccessEvent, borrower: Borrower): In
       FILES.moves,
       echoInput(source),
       `${owner} is moved, but ${reference} still refers to it and is used later`,
+      "moving a value takes it away from its name, and a reference that still points to it would be left with nothing.",
       `use ${reference} before moving ${owner}, or move ${owner} after ${reference} is no longer used.`,
     );
   }
@@ -64,6 +65,7 @@ function borrowError(source: string, event: AccessEvent, borrower: Borrower): In
       FILES.moves,
       echoInput(source),
       `${owner} is written while ${reference} borrows it, and ${reference} is used later`,
+      "a write to the owner changes what the reference sees, and the reference is still used after it.",
       `write through ${reference} instead, or use ${reference} only before writing ${owner}.`,
     );
   }
@@ -73,6 +75,7 @@ function borrowError(source: string, event: AccessEvent, borrower: Borrower): In
     FILES.moves,
     echoInput(source),
     `${owner} is read while ${reference} holds a &mut borrow of it, and ${reference} is used later`,
+    "a &mut borrow gives its holder exclusive use of the owner, and a read through another name breaks that.",
     `read through ${reference} instead, or use ${reference} only before reading ${owner}.`,
   );
 }
@@ -106,6 +109,7 @@ export function outlives(source: string, holder: string, owner: string): Interpr
     FILES.moves,
     echoInput(source),
     `${shortName(holder)} would refer to ${echoInput(owner)}, which goes out of scope first`,
+    "a reference must not outlive the value it points to, and the scope of that value ends first.",
     `declare ${echoInput(owner)} in an outer scope, or use its value instead of a reference to it.`,
   );
 }

@@ -8,18 +8,18 @@ import { expectSemicolon } from "./parse-assign.ts";
 /** The fix for a function declaration that is not written in full. */
 const FN_FIX = `write a function as fn name(x: I32) : I32 => x;`;
 
-function problem<T>(ctx: Context, cause: string): Step<T> {
-  return err(malformed(ctx.source, cause, FN_FIX));
+function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
+  return err(malformed(ctx.source, cause, why, FN_FIX));
 }
 
 /** Parses "fn NAME ( [NAME : TYPE, ...] ) : TYPE => expression ;". The "fn" is at pos. */
 export function parseFn(ctx: Context, pos: number): Step<Statement> {
   const name = ctx.tokens[pos + 1];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
-    return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "fn"`);
+    return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "fn"`, "a function is declared by a plain name, and the token after fn is not one.");
   }
   if (ctx.tokens[pos + 2]?.kind !== TokenKind.OpenParen) {
-    return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 2])}, where "(" is required after the name of a function`);
+    return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 2])}, where "(" is required after the name of a function`, "a function's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.");
   }
 
   const params = parseParams(ctx, pos + 3);
@@ -27,7 +27,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
 
   const colon = ctx.tokens[params.value.next];
   if (colon?.kind !== TokenKind.Colon) {
-    return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`);
+    return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
   }
 
   const returnType = parseType(ctx, params.value.next + 1);
@@ -35,7 +35,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
 
   const arrow = ctx.tokens[returnType.value.next];
   if (arrow?.kind !== TokenKind.FatArrow) {
-    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`);
+    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
   }
 
   const body = parseExpression(ctx, returnType.value.next + 1);
@@ -67,15 +67,15 @@ function parseParams(ctx: Context, pos: number): Step<readonly FnParam[]> {
 function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[]): Step<readonly FnParam[]> {
   const name = ctx.tokens[pos];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
-    return problem(ctx, `${describe(ctx.source, name)}, where a parameter name is required`);
+    return problem(ctx, `${describe(ctx.source, name)}, where a parameter name is required`, "each parameter starts with its name, and the token here is not a name.");
   }
   if (before.some((param) => param.name === name.text)) {
-    return problem(ctx, `the parameter "${name.text}" at index ${name.index} is declared twice`);
+    return problem(ctx, `the parameter "${name.text}" at index ${name.index} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
   }
 
   const colon = ctx.tokens[pos + 1];
   if (colon?.kind !== TokenKind.Colon) {
-    return problem(ctx, `${describe(ctx.source, colon)}, where ":" and a type are required after a parameter name`);
+    return problem(ctx, `${describe(ctx.source, colon)}, where ":" and a type are required after a parameter name`, "each parameter is written as its name, a colon, and its type.");
   }
 
   const type = parseType(ctx, pos + 2);
@@ -86,5 +86,5 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[]):
   if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, type.value.next + 1, params);
   if (next?.kind === TokenKind.CloseParen) return parsed(params, type.value.next + 1);
 
-  return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter`);
+  return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter`, "the parameter list has no comma or closing parenthesis after this parameter.");
 }

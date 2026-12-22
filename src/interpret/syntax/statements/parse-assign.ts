@@ -34,6 +34,7 @@ export function expectSemicolon(
       malformed(
         ctx.source,
         `${describe(ctx.source, semi)}, where ";" is required after the statement`,
+        "a statement ends at a semicolon, and the token after it is not one.",
         usedFix,
       ),
     );
@@ -77,6 +78,7 @@ export function parseAssignDeref(
       malformed(
         ctx.source,
         `found a compound assignment operator at index ${operator.index}, where "=" is required after this target of "*"`,
+        "a compound operator reads its target before it writes it, and a target reached through * is not read that way.",
         "compound assignment through * works on a name only, so write a plain assignment, such as *p.r = *p.r + 1;",
       ),
     );
@@ -110,6 +112,7 @@ export function parseAssign(
     return fail(
       ctx,
       `${describe(ctx.source, nameTok)}, where a name is required before "="`,
+      "an assignment writes a named value, and the token before = is not a name.",
     );
   }
 
@@ -145,6 +148,7 @@ export function parseAssignElement(
     return fail(
       ctx,
       `the target before "=" is not a name followed by [index] or .field, where a part of a named value is required`,
+      "only a named value, or a part of one, can be assigned, and the target has another form.",
     );
   }
 

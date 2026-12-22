@@ -25,6 +25,7 @@ export function checkFieldValue(
       typeMismatch(
         source,
         `the field "${echoInput(field.name)}" holds ${aKind(wanted)}, but the value given is ${aKind(kind)}`,
+        "each field has a declared type, and the value given has another.",
         `give the field ${aKind(wanted)}, or change its declared type.`,
       ),
     );

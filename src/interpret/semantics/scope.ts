@@ -126,6 +126,7 @@ export function spendStep(source: string, scope: Scope): InterpretTuffError | un
       FILES.evaluate,
       echoInput(source),
       `the program ran more than ${MAX_PROGRAM_STEPS} statements and calls in total, so it was stopped`,
+      "each statement and call uses one step of a fixed budget, so a program cannot run forever.",
       `reduce the nesting, the bounds of the loops, or the calls so the program runs fewer steps.`,
     );
   }
@@ -153,6 +154,7 @@ export function unknownName(file: string, source: string, name: string): Interpr
     file,
     echoInput(source),
     `no binding named "${echoInput(name)}" is in scope`,
+    "a name is read only where a let or a parameter of that name is in scope, and none is here.",
     `declare "${echoInput(name)}" with let before using it, such as let ${echoInput(name)} = 1;`,
   );
 }
@@ -164,6 +166,7 @@ export function aliasAsValue(file: string, source: string, name: string): Interp
     file,
     echoInput(source),
     `"${echoInput(name)}" is a type alias, which names a type and not a value, and no binding of that name is in scope`,
+    "an alias stands for a type, so reading it as a value needs a binding of its own name.",
     `use "${echoInput(name)}" only after a ":" in a let, parameter, return, or field, and read a variable with a name of its own.`,
   );
 }
@@ -178,6 +181,7 @@ export function mismatchInto(
   target: string,
   cell: MutableCell,
   value: Value,
+  why: string,
   fix: string,
 ): InterpretTuffError | undefined {
   if (acceptsKind(cell.kind, value.kind)) return undefined;
@@ -187,6 +191,7 @@ export function mismatchInto(
     file,
     echoInput(source),
     `${target} holds ${aKind(cell.kind)}, but the new value is ${aKind(value.kind)}`,
+    why,
     fix,
   );
 }
@@ -221,6 +226,7 @@ export function lengthMismatchInto(
   target: string,
   cell: MutableCell,
   value: Value,
+  why: string,
   fix: string,
 ): InterpretTuffError | undefined {
   const found = firstLengthMismatch(cell, value);
@@ -232,6 +238,7 @@ export function lengthMismatchInto(
     file,
     echoInput(source),
     `${target} has ${have} elements where the new value has ${got}`,
+    why,
     fix,
   );
 }
@@ -241,6 +248,7 @@ export function misuse(
   file: string,
   source: string,
   cause: string,
+  why: string,
   fix: string,
 ): InterpretTuffError {
   return interpretError(
@@ -248,6 +256,7 @@ export function misuse(
     file,
     echoInput(source),
     cause,
+    why,
     fix,
   );
 }

@@ -123,6 +123,7 @@ export function annotate(source: string, type: TypeExpr, value: Value): Result<V
         FILES.evaluate,
         echoInput(source),
         `${value.value} is outside the range of ${type.suffix}`,
+        "a value must fit the range of its sized type, and this one is outside it.",
         `write a value that fits ${type.suffix}, or annotate the let with a type that holds it.`,
       ),
     );
@@ -134,6 +135,7 @@ export function annotate(source: string, type: TypeExpr, value: Value): Result<V
       FILES.evaluate,
       echoInput(source),
       `the value does not have the annotated type ${typeName(type)}`,
+      "the annotated type is a promise about the value, and the value does not keep it.",
       `give the value the type ${typeName(type)}, or change the annotation to match the value.`,
     ),
   );

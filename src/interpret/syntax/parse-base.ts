@@ -40,6 +40,7 @@ const DEFAULT_FIX = `write numbers, true, false, or names separated by + - * / &
 export function malformed(
   source: string,
   cause: string,
+  why: string,
   fix: string = DEFAULT_FIX,
 ): InterpretTuffError {
   return interpretError(
@@ -47,6 +48,7 @@ export function malformed(
     FILES.parse,
     echoInput(source),
     cause,
+    why,
     fix,
   );
 }
@@ -62,6 +64,6 @@ export function parsed<T>(node: T, next: number): Step<T> {
   return ok({ node, next });
 }
 
-export function fail<T>(ctx: Context, cause: string): Step<T> {
-  return err(malformed(ctx.source, cause));
+export function fail<T>(ctx: Context, cause: string, why: string): Step<T> {
+  return err(malformed(ctx.source, cause, why));
 }

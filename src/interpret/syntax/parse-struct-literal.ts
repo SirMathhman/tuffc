@@ -18,8 +18,8 @@ export function opensStructLiteral(ctx: Context, pos: number): boolean {
   return ctx.tokens[pos + 1]?.kind === TokenKind.Identifier && ctx.tokens[pos + 2]?.kind === TokenKind.Colon;
 }
 
-function problem<T>(ctx: Context, cause: string, fix: string): Step<T> {
-  return err(malformed(ctx.source, cause, fix));
+function problem<T>(ctx: Context, cause: string, why: string, fix: string): Step<T> {
+  return err(malformed(ctx.source, cause, why, fix));
 }
 
 /** A struct literal written in full, for a fix message. */
@@ -34,6 +34,7 @@ export function parseStructLiteral(ctx: Context, name: string, pos: number, expr
     return problem(
       ctx,
       `no struct named "${name}" is declared before this literal`,
+      "a literal builds a value of a struct, and no struct of that name is declared before this point.",
       `declare it first, such as struct ${name} { x : I32 }`,
     );
   }
@@ -41,6 +42,7 @@ export function parseStructLiteral(ctx: Context, name: string, pos: number, expr
     return problem(
       ctx,
       `"${name}" is a type alias, and a struct literal needs the struct's own name`,
+      "a literal builds a struct value, and an alias names a type, not the struct's own name.",
       declared.kind === TypeKind.Struct
         ? `write the struct's own name, such as ${example(declared)}`
         : `write the name of a struct declared with struct, such as struct P { x : I32 } and P { x : 1 }.`,
@@ -54,7 +56,7 @@ export function parseStructLiteral(ctx: Context, name: string, pos: number, expr
 
   const missing = type.fields.find((field) => !fields.value.node.some((given) => given.name === field.name));
   if (missing !== undefined) {
-    return problem(ctx, `the literal of "${name}" gives no value for the field "${missing.name}"`, `give every field, as in ${example(type)}`);
+    return problem(ctx, `the literal of "${name}" gives no value for the field "${missing.name}"`, "every field of the struct needs a value, and this one has none.", `give every field, as in ${example(type)}`);
   }
 
   return parsed({ kind: ExprKind.Struct, type, fields: fields.value.node }, fields.value.next);
@@ -72,15 +74,15 @@ function parseFieldValues(
 
   const name = ctx.tokens[pos];
   const fix = `write the literal as ${example(type)}`;
-  if (name?.kind !== TokenKind.Identifier) return problem(ctx, `${describe(ctx.source, name)}, where a field name is required`, fix);
+  if (name?.kind !== TokenKind.Identifier) return problem(ctx, `${describe(ctx.source, name)}, where a field name is required`, "each field of a literal starts with its name.", fix);
   if (!type.fields.some((field) => field.name === name.text)) {
-    return problem(ctx, `the struct "${type.name}" has no field "${name.text}"`, fix);
+    return problem(ctx, `the struct "${type.name}" has no field "${name.text}"`, "a literal can only give fields that the struct declares.", fix);
   }
   if (before.some((given) => given.name === name.text)) {
-    return problem(ctx, `the field "${name.text}" is given twice in the literal of "${type.name}"`, fix);
+    return problem(ctx, `the field "${name.text}" is given twice in the literal of "${type.name}"`, "a field can take only one value, and the literal already gives it one.", fix);
   }
   if (ctx.tokens[pos + 1]?.kind !== TokenKind.Colon) {
-    return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 1])}, where ":" is required after a field name`, fix);
+    return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 1])}, where ":" is required after a field name`, "a field is written as its name, a colon, and its value.", fix);
   }
 
   const value = expression(ctx, pos + 2);
@@ -91,5 +93,5 @@ function parseFieldValues(
   if (next?.kind === TokenKind.Comma) return parseFieldValues(ctx, type, value.value.next + 1, fields, expression);
   if (next?.kind === TokenKind.CloseBrace) return parsed(fields, value.value.next + 1);
 
-  return problem(ctx, `${describe(ctx.source, next)}, where "," or "}" is required after a field`, fix);
+  return problem(ctx, `${describe(ctx.source, next)}, where "," or "}" is required after a field`, "the literal has no comma or closing brace after this field.", fix);
 }

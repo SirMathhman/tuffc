@@ -68,6 +68,7 @@ export function checkAssignDeref(
         FILES.check,
         echoInput(source),
         `the * chain on "${name}" reaches a shared reference, which cannot be written through`,
+        "a shared reference in the chain forbids writes through it.",
         `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
       ),
     );
@@ -83,6 +84,7 @@ export function checkAssignDeref(
       typeMismatch(
         source,
         `${through} holds ${aKind(place)}, but the new value is ${aKind(given)}`,
+        "the place holds one type, and the new value has another.",
         `assign a value of type ${kindName(place)}, or declare a new name with let.`,
       ),
     );
@@ -110,7 +112,7 @@ export function inferRef(
     const indexed = referentOf(referent);
     if (indexed !== undefined && !isArrayKind(indexed)) {
       return err(
-        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(indexed)}`, "index an array, such as let a = [1, 2]; &a[0]."),
+        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(indexed)}`, "only an array can be indexed, and this value is not one.", "index an array, such as let a = [1, 2]; &a[0]."),
       );
     }
 

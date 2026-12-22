@@ -238,6 +238,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
           FILES.tokenize,
           echoInput(source),
           `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "!", "=", ":", ";", ",", "&", parenthesis, bracket, brace, or space`,
+          "the tokenizer reads only the characters of the language, and this character is not one of them.",
           `use only digits 0-9, letters, the operators + - * / && || ! == != < > <= >=, "=", ";", ",", "&", parentheses, brackets, braces, and spaces.`,
         ),
       );

@@ -7,12 +7,13 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, compatibleKinds, kindName, ValueKind, type Kind } from "../types/kinds.ts";
 
-export function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
+export function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.TypeMismatch,
     FILES.check,
     echoInput(source),
     cause,
+    why,
     fix,
   );
 }
@@ -67,6 +68,7 @@ export function lengthMismatch(
     return typeMismatch(
       source,
       `${label} has ${target.length} elements, but the new value has ${value.length}`,
+      "an array's length is part of its type, so an array of another length cannot be stored there.",
       `assign an array of ${target.length} elements, or declare a new name with let.`,
     );
   }
@@ -102,6 +104,7 @@ export function annotationMismatch(source: string, declared: Kind, value: Kind |
     return typeMismatch(
       source,
       `the value has ${value.length} elements, but the annotation says ${declared.length}`,
+      "the annotation fixes the array length, and the value has another length.",
       `give the value ${declared.length} elements, or change the annotation's length to ${value.length}.`,
     );
   }
@@ -109,6 +112,7 @@ export function annotationMismatch(source: string, declared: Kind, value: Kind |
   return typeMismatch(
     source,
     `the value is ${aKind(value)}, but the annotation says ${aKind(declared)}`,
+    "the annotation fixes the type, and the value has a different one.",
     `write a value of type ${kindName(declared)}, or change the annotation.`,
   );
 }

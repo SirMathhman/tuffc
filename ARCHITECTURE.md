@@ -235,11 +235,6 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Type-check the whole program before running it, so no type error is left to the run.
 - Decide whether `&mut` is exclusive, and enforce the decision.
 
-#### Diagnostics
-
-- Give every diagnostic its own why field, so cause, why, and fix are each present; today the cause carries the what and the fix carries the how.
-- Name an alias or struct that is misused as a value or as a literal name, and say which form to write instead.
-
 ### Nonfunctional Requirements
 
 #### Maintainability

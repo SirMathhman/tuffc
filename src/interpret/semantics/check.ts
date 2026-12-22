@@ -131,6 +131,7 @@ function checkStatement(
           FILES.check,
           source,
           `"${echoInput(stmt.name)}" is a reference, so only another reference can be assigned to it`,
+          "a reference is a place of its own, and a value assigned to the name would replace the reference, not the value it points to.",
           `write through it with *${echoInput(stmt.name)} = ...; instead, or assign a reference such as &x.`,
         ),
       );
@@ -140,6 +141,7 @@ function checkStatement(
         typeMismatch(
           source,
           `${stmt.name} holds ${aKind(target)}, but the new value is ${aKind(value.value)}`,
+          "the name holds one type, and the new value has another.",
           assignFix(stmt.name, target, value.value),
         ),
       );
@@ -202,7 +204,7 @@ function inferKind(
     if (left.value !== undefined && right.value !== undefined) {
       const problem = operandProblem(expr.op, left.value, right.value);
       if (problem !== undefined) {
-        return err(interpretError(problem.reason, FILES.check, echoInput(source), problem.cause, problem.fix));
+        return err(interpretError(problem.reason, FILES.check, echoInput(source), problem.cause, problem.why, problem.fix));
       }
     }
 
@@ -262,6 +264,7 @@ function inferArray(
         typeMismatch(
           source,
           `the elements of an array must all have the same type, but one element is ${aKind(kind)} and another is ${aKind(joined)}`,
+          "an array holds elements of one type, and this element has another.",
           "make every element the same type, such as [1, 2, 3].",
         ),
       );
@@ -291,6 +294,7 @@ function inferIndex(
       typeMismatch(
         source,
         `the index is ${aKind(index.value)}, but a number is required`,
+        "the index selects an element by its position, and a position is a number.",
         "use a number as the index, such as a[0] or a[i + 1].",
       ),
     );
@@ -303,6 +307,7 @@ function inferIndex(
       typeMismatch(
         source,
         `[] needs an array, but the value indexed is ${aKind(indexed)}`,
+        "only an array can be indexed, and this value is not one.",
         "index an array, such as let a = [1, 2]; a[0].",
       ),
     );
@@ -325,6 +330,7 @@ function checkCondition(
       typeMismatch(
         source,
         `the condition of "${keyword}" is ${aKind(kind.value)}, but a boolean is required`,
+        "if and while branch on a boolean, and this condition is not one.",
         `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
       ),
     );
@@ -378,6 +384,7 @@ function checkIf(
       typeMismatch(
         source,
         `the branches of "if" must have the same type, but the then branch is ${aKind(thenType)} and the else branch is ${aKind(elseType)}`,
+        "an if yields one value, so both of its branches must have one type.",
         `make both branches the same type, such as 2 and 3, or true and false.`,
       ),
     );

@@ -79,7 +79,7 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
     if (ctx.tokens[next]?.kind === TokenKind.Dot) {
       const name = ctx.tokens[next + 1];
       if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
-        return fail(ctx, `${describe(ctx.source, name)}, where a field name is required after "."`);
+        return fail(ctx, `${describe(ctx.source, name)}, where a field name is required after "."`, "a \".\" selects a field, so the parser needs a name for the field to read.");
       }
 
       node = { kind: ExprKind.Field, target: node, name: name.text };
@@ -92,7 +92,7 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
 
     const close = ctx.tokens[index.value.next];
     if (close?.kind !== TokenKind.CloseBracket) {
-      return fail(ctx, `${describe(ctx.source, close)}, where "]" is required to close the index`);
+      return fail(ctx, `${describe(ctx.source, close)}, where "]" is required to close the index`, "the index opened by \"[\" has no matching \"]\" after its expression.");
     }
 
     node = { kind: ExprKind.Index, target: node, index: index.value.node };
@@ -106,16 +106,14 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
 function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> {
   const token = ctx.tokens[pos];
   if (token === undefined) {
-    return fail(
-      ctx,
-      `input ends at index ${ctx.source.length}, where a value is required`,
-    );
+    return fail(ctx, `input ends at index ${ctx.source.length}, where a value is required`, "the expression is unfinished, so the input ends before any value is read.");
   }
   if (token.kind === TokenKind.Ampersand || (token.kind === TokenKind.Operator && token.op === Operator.And)) {
     return err(
       malformed(
         ctx.source,
         `${describe(ctx.source, token)}, where a value is required, and a reference cannot be the operand of an operator`,
+        "a reference is a whole value, so it cannot be read as the operand of an operator.",
         `write & only where a whole value goes, such as let r = &x; and use references by name. && is one operator, so a reference to a reference is made with two lets.`,
       ),
     );
@@ -124,10 +122,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     const levels = countStars(ctx, pos);
     const name = ctx.tokens[pos + levels];
     if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
-      return fail(
-        ctx,
-        `${describe(ctx.source, name)}, where a name is required after "*"`,
-      );
+      return fail(ctx, `${describe(ctx.source, name)}, where a name is required after "*"`, "the operator \"*\" reads through a reference, so a name must follow it.");
     }
 
     // * applies to the operand with its suffixes, so *p.r reads through the reference in the field r.
@@ -158,6 +153,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
       return fail(
         ctx,
         `found reserved word "${token.text}" at index ${token.index}, where a number or name is required`,
+        "a reserved word is a keyword, not a value, so it cannot be read as one.",
       );
     }
 
@@ -172,6 +168,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     return fail(
       ctx,
       `found ${JSON.stringify(ctx.source.charAt(token.index))} at index ${token.index}, where a value is required`,
+      "only a number, a name, a boolean, a bracket, or a parenthesis can start a value.",
     );
   }
 
@@ -201,7 +198,7 @@ function parseCall(ctx: Context, name: string, pos: number): Step<Expr> {
 
   const close = ctx.tokens[args.value.next];
   if (close?.kind !== TokenKind.CloseParen) {
-    return fail(ctx, `${describe(ctx.source, close)}, where "," or ")" is required after an argument`);
+    return fail(ctx, `${describe(ctx.source, close)}, where "," or ")" is required after an argument`, "the argument list has no comma or closing parenthesis after this argument.");
   }
 
   return parsed({ kind: ExprKind.Call, name, args: args.value.node }, args.value.next + 1);
@@ -213,6 +210,7 @@ function parseArray(ctx: Context, opener: Token, pos: number): Step<Expr> {
     return fail(
       ctx,
       `empty brackets starting at index ${opener.index}, where an array needs at least one element inside "[]"`,
+      "an array holds at least one element, and nothing is between the brackets.",
     );
   }
 
@@ -221,7 +219,7 @@ function parseArray(ctx: Context, opener: Token, pos: number): Step<Expr> {
 
   const close = ctx.tokens[elements.value.next];
   if (close?.kind !== TokenKind.CloseBracket) {
-    return fail(ctx, `${describe(ctx.source, close)}, where "," or "]" is required after an array element`);
+    return fail(ctx, `${describe(ctx.source, close)}, where "," or "]" is required after an array element`, "the array has no comma or closing bracket after this element.");
   }
 
   return parsed(
@@ -256,6 +254,7 @@ function parseParenthesized(
     return fail(
       ctx,
       `empty parentheses starting at index ${opener.index}, where a value is required inside "()"`,
+      "a parenthesized expression holds a value, and nothing is between the parentheses.",
     );
   }
 
@@ -264,7 +263,7 @@ function parseParenthesized(
 
   const close = ctx.tokens[inner.value.next];
   if (close?.kind !== TokenKind.CloseParen) {
-    return fail(ctx, `${describe(ctx.source, close)}, where ")" is required`);
+    return fail(ctx, `${describe(ctx.source, close)}, where ")" is required`, "the parenthesis opened here has no matching closing parenthesis.");
   }
 
   return parsed(inner.value.node, inner.value.next + 1);
@@ -283,6 +282,7 @@ function parseIf(ctx: Context, pos: number): Step<Expr> {
       malformed(
         ctx.source,
         thenBranch.error.cause,
+        "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
         `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
       ),
     );
@@ -294,6 +294,7 @@ function parseIf(ctx: Context, pos: number): Step<Expr> {
       malformed(
         ctx.source,
         `${describe(ctx.source, elseToken)}, where "else" is required after the then branch of "if"`,
+        "an if without else has no value when its condition is false, so the parser requires else.",
         `add "else" and a value after the then branch, such as if (true) 2 else 3`,
       ),
     );

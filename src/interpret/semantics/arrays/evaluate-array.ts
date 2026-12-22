@@ -29,8 +29,8 @@ export type EvaluateExpr = (
   scope: Scope,
 ) => Result<Value, InterpretTuffError>;
 
-function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
-  return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, fix);
+function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
+  return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, why, fix);
 }
 
 /** Evaluates an array literal. Every element must have the type of the first element. */
@@ -53,6 +53,7 @@ export function evaluateArray(
         typeMismatch(
           source,
           `the elements of an array must all have the same type, but element ${values.length + 1} is ${aKind(value.value.kind)} and element 1 is ${aKind(first.kind)}`,
+          "an array holds elements of one type, and this element has a different type.",
           `make every element the same type, such as [1, 2, 3], or put arrays of one element type in an array of arrays.`,
         ),
       );
@@ -68,6 +69,7 @@ export function evaluateArray(
       typeMismatch(
         source,
         "an array has no elements, where at least one is required",
+        "an array needs an element to take its type from, and there is none.",
         "write at least one element between the brackets, such as [1, 2].",
       ),
     );
@@ -141,6 +143,7 @@ export function elementCell(
       typeMismatch(
         source,
         `[] needs an array, but the value indexed is ${aKind(cell.kind)}`,
+        "only an array can be indexed, and this value is not one.",
         "index an array, such as let a = [1, 2]; a[0].",
       ),
     );
@@ -165,6 +168,7 @@ export function indexValue(source: string, value: Value): Result<bigint, Interpr
       typeMismatch(
         source,
         `the index is ${aKind(value.kind)}, but a number is required`,
+        "the index selects an element by its position, and a position is a number.",
         "use a number as the index, such as a[0] or a[i + 1].",
       ),
     );
@@ -180,6 +184,7 @@ export function outOfRange(source: string, position: bigint, length: number): In
     FILES.evaluate,
     echoInput(source),
     `index ${position} is outside the array, which has ${length} elements`,
+    "the index selects an element, and no element exists at that position.",
     `use an index from 0 to ${length - 1}, such as a[0].`,
   );
 }
