@@ -37,6 +37,7 @@ export type { Expr, Statement } from "./ast.ts";
  *   IfExpression = "if" Operand (Operand | Ref) "else" (Operand | Ref)
  *   IfStatement  = "if" Operand Branch ("else" Branch)?   (no ";" after it)
  *   WhileStatement = "while" Operand "{" Statement* "}"   (no final value; no ";" after it)
+ *   ForStatement   = "for" "(" NAME "in" Operand ")" "{" Statement* "}"   (no final value; no ";" after it)
  *   Branch       = "{" Statement* "}" | Assign | AssignDeref   (no let in a bare branch)
  *   BlockExpression = "{" Statement* Expression "}"
  *

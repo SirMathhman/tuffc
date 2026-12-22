@@ -14,6 +14,7 @@ import { voidValue } from "../call-errors.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../matching/match.ts";
 import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
+import { checkFor } from "./check-for.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
@@ -83,6 +84,7 @@ function checkStatement(
   if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.OutFn) return checkOutFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.Block || stmt.kind === StatementKind.Namespace) return checkScoped(source, stmt, kinds, checkStatements);
+  if (stmt.kind === StatementKind.For) return checkFor(source, stmt, kinds, inferKind, checkStatements);
   if (stmt.kind === StatementKind.While) {
     const condition = checkCondition(source, stmt.condition, kinds, "while", inferKind);
     if (!condition.ok) return condition;

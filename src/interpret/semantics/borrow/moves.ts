@@ -42,6 +42,7 @@ import {
   walkRef,
 } from "./walk-borrows.ts";
 import { isRefKind, type Kind } from "../types/kinds.ts";
+import { walkFor } from "./walk-for.ts";
 import { accessChain, indexesOf } from "../../syntax/access.ts";
 import {
   ExprKind,
@@ -332,6 +333,9 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
     return close(source, flow, withResult(inner.value, NO_LOANS));
   }
   if (stmt.kind === StatementKind.If) return walkIfStatement(source, stmt, flow);
+  if (stmt.kind === StatementKind.For) {
+    return walkFor(source, stmt, flow, { expr: walkExpr, statements: walkStatements, close, kindOf: (at, expr, here) => kindOf(at, expr, kindsOf(here)) });
+  }
 
   return walkWhile(source, stmt, flow);
 }

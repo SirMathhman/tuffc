@@ -123,6 +123,8 @@ export const RESERVED = new Set([
   "if",
   "else",
   "while",
+  "for",
+  "in",
   "fn",
   "is",
   "match",

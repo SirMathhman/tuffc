@@ -34,6 +34,7 @@ import { opensModule, parseModule } from "./declarations/parse-module.ts";
 import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
+import { parseFor } from "./parse-for.ts";
 import { parseAnyPattern } from "../forms/parse-pattern.ts";
 
 /**
@@ -151,6 +152,15 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
  * Parses an if that starts a statement. It is a statement when its branches
  * allow, and otherwise the start of an expression that continues like any other.
  */
+/** Parses a while or for loop and then the rest of the sequence. pos is the word while or for. */
+function parseLeadingLoop(ctx: Context, opener: Token | undefined, statements: readonly Statement[], pos: number): Step<Body> {
+  const word = ctx.tokens[pos];
+  const stmt = word?.kind === TokenKind.Identifier && word.text === "for" ? parseFor(ctx, pos, parseBody) : parseWhile(ctx, pos, parseBody);
+  if (!stmt.ok) return stmt;
+
+  return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
+}
+
 function parseLeadingIf(
   ctx: Context,
   opener: Token | undefined,
@@ -251,11 +261,8 @@ export function parseBody(
   if (token.kind === TokenKind.Operator && token.op === Operator.Times) {
     return parseDerefStart(ctx, opener, statements, pos);
   }
-  if (token.kind === TokenKind.Identifier && token.text === "while") {
-    const stmt = parseWhile(ctx, pos, parseBody);
-    if (!stmt.ok) return stmt;
-
-    return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
+  if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for")) {
+    return parseLeadingLoop(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.Identifier && token.text === "if") {
     return parseLeadingIf(ctx, opener, statements, pos);

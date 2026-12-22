@@ -101,6 +101,17 @@ export interface WhileStatement {
   readonly body: readonly Statement[];
 }
 
+/**
+ * for (name in iterable) { statements }. The iterable is an array, which is borrowed for the whole loop. The name is a
+ * read-only copy of each element, bound in a scope of its own for each run, and a for has no value.
+ */
+export interface ForStatement {
+  readonly kind: StatementKind.For;
+  readonly name: string;
+  readonly iterable: Expr;
+  readonly body: readonly Statement[];
+}
+
 /** One parameter of a fn: its name and the type its argument must have. */
 export interface FnParam {
   readonly name: string;
@@ -149,6 +160,7 @@ export type Statement =
   | AssignDerefStatement
   | IfStatement
   | WhileStatement
+  | ForStatement
   | AssignElementStatement
   | FnStatement
   | OutFnStatement

@@ -35,6 +35,7 @@ export enum StatementKind {
   AssignDeref = "assign-deref",
   If = "if",
   While = "while",
+  For = "for",
   AssignElement = "assign-element",
   Fn = "fn",
   OutFn = "out-fn",

@@ -87,7 +87,7 @@ total
 
 You can state a type with `let x : U8 = 5;`. A plain number takes that type if it fits. Any other value must already have it.
 
-A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, `ISize`.
+A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `for`, `in`, `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, `ISize`.
 
 Braces open a new scope. A **block expression** ends in a value:
 
@@ -139,6 +139,18 @@ sum
 ```
 
 Conditions must be booleans. A loop may run 10000 times, and a whole program may run 1000000 statements and calls. There is no `break` or `continue` yet.
+
+`for` runs its body once for each element of an array. The name in the parentheses is a read-only copy of the element, and the array is borrowed while the loop runs, so the body cannot move or write it:
+
+<!-- expect: 6 -->
+```tuff
+let array = [1, 2, 3];
+let mut sum = 0;
+for (element in array) {
+  sum += element;
+}
+sum
+```
 
 ## 5. Functions
 

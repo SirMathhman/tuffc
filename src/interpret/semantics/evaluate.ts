@@ -6,8 +6,8 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { aKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
-import { applyBinary, applyNot, booleanValue, checked, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
+import { aKind, isArrayKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
+import { applyBinary, applyNot, booleanValue, checked, isElements, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
 import { annotate, kindOfType, matchesType, typedLiteralKind } from "./types/type-test.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
 import {
@@ -43,6 +43,7 @@ import {
   ExprKind,
   StatementKind,
   type AssignStatement,
+  type ForStatement,
   type IfStatement,
   type WhileStatement,
   type Expr,
@@ -105,6 +106,29 @@ function runWhile(
     const ran = runStatements(source, stmt.body, childScope(scope));
     if (!ran.ok) return ran;
   }
+}
+
+/**
+ * Runs a for loop: the body runs once for each element of the array, in a scope of its own, which binds the name to a
+ * read-only copy of that element. The checker has already found the iterable to be an array.
+ */
+function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Scope, InterpretTuffError> {
+  const iterable = evaluate(source, stmt.iterable, scope);
+  if (!iterable.ok) return iterable;
+
+  const array = iterable.value;
+  if (!isElements(array) || !isArrayKind(array.kind)) {
+    return err(typeMismatch(source, `the value after "in" in a for loop is not an array`, "a for loop goes through each element of an array.", "give the loop an array, such as for (element in array) { ... }."));
+  }
+
+  const element = array.kind.element;
+  for (const value of array.elements) {
+    const binding: Binding = { mutable: false, cell: toCell(value, element) };
+    const ran = runStatements(source, stmt.body, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) });
+    if (!ran.ok) return ran;
+  }
+
+  return ok(scope);
 }
 
 /** Runs the statement form of if. Only the branch the condition selects runs, in its own scope. */
@@ -184,6 +208,9 @@ function runStatement(
   }
   if (stmt.kind === StatementKind.While) {
     return runWhile(source, stmt, scope);
+  }
+  if (stmt.kind === StatementKind.For) {
+    return runFor(source, stmt, scope);
   }
 
   return runAssign(source, stmt, scope);
