@@ -60,3 +60,27 @@ test("a trailing semicolon after the final expression is malformed", () => {
 test("let cannot be used as a name", () => {
   expectInterpretError("let let = 1; 1", "malformed-expression");
 });
+
+test("a later let of the same name at the same level shadows the earlier one", () => {
+  expect(interpretTuff("let x = 1; let x = 2; x")).toBe(2);
+});
+
+test("assignment reads the current value of a mut binding", () => {
+  expect(interpretTuff("let mut x = 1; x = x + 1; x")).toBe(2);
+});
+
+test("a let initializer sees the outer binding of the same name", () => {
+  expect(interpretTuff("let x = 1; { let x = x + 1; x }")).toBe(2);
+});
+
+test("names may contain digits after the first character", () => {
+  expect(interpretTuff("let x1 = 1; x1")).toBe(1);
+});
+
+test("an expression statement is evaluated and its value discarded", () => {
+  expect(interpretTuff("1; 2")).toBe(2);
+});
+
+test("a block with an assignment statement can be used as an expression statement", () => {
+  expect(interpretTuff("let mut x = 1; { x = 2; 0 }; x")).toBe(2);
+});

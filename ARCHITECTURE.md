@@ -6,6 +6,9 @@
 - **Interpreter:** the function that turns source text into a value. `interpretTuff` is the current entry point.
 - **Diagnostic:** a structured error value with four parts: what the error is, the context that caused it (input and location), why it occurred, and how to fix it. Diagnostics are the only failure channel the interpreter exposes.
 - **Public entry:** the module that exports the public API and nothing else.
+- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let` and `mut` are reserved and cannot be names.
+- **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
+- **Binding:** a name, its value, and whether it is `mut`. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name.
 
 Invariants:
 
@@ -13,6 +16,7 @@ Invariants:
 - Input is never evaluated as code. Source text is parsed, not executed.
 - Every diagnostic carries all four parts listed above.
 - Every token of the source is consumed by the grammar. Input with leftover tokens is rejected as a whole, never partly evaluated.
+- A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 
 ## Structure
 
@@ -22,8 +26,8 @@ Target module layout:
 
 - `index.ts`: public entry. Re-exports only.
 - `src/interpret/tokenize.ts`: source text to tokens. Knows characters, not grammar.
-- `src/interpret/parse.ts`: tokens to an expression tree. One grammar rule per function, precedence encoded in the rules. Parentheses and braces are one grouping rule, driven by a table of opener and closer.
-- `src/interpret/evaluate.ts`: expression tree to a value. Does no parsing.
+- `src/interpret/parse.ts`: tokens to statements and an expression tree. One grammar rule per function, precedence encoded in the rules. Parentheses take one expression. The top level and braces take statements, where an expression statement ends in `;`, followed by a final expression. A block with no statements is its bare expression. The parser stays in one file, because expressions and blocks are mutually recursive.
+- `src/interpret/evaluate.ts`: expression tree and scope to a value. Runs let and assignment statements against scopes. Does no parsing.
 - `src/interpret/interpret-tuff.ts`: wires the three stages together.
 - `src/diagnostics/`: the diagnostic type and its formatting. Shared by all layers.
 - Tests sit next to the module they cover (`*.test.ts`).
@@ -43,7 +47,7 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 ### Functional Requirements
 
-- Accept the full Tuff grammar: signed operands, decimals, and unary operators, in the same expression grammar as the existing operators and grouping symbols.
+- Accept the full Tuff grammar: signed operands, decimals, and unary operators, in the same expression grammar as the existing operators, grouping, and bindings.
 - Report the line and column of the failing character in every diagnostic.
 - Return a typed result for each interpretation, so callers can branch without catching exceptions.
 
@@ -54,6 +58,7 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 - Make `interpretTuff` return a `Result` instead of throwing, which changes the public contract. Make diagnostics a discriminated union rather than a class with string messages.
 - Keep each function and file within the project's size limits, enforced by a linter. Enforce a folder-size limit and a nesting-depth limit as well, since recursive descent makes nesting depth the main structural risk.
 - Run every lint rule through one pipeline, with the functional rules (no thrown statements, immutable types) set as errors. Immutable types are the basis for the Result type above.
+- Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit and cannot be split across files.
 
 #### Performance
 

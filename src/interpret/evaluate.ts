@@ -10,13 +10,19 @@ const FILE = "src/interpret/evaluate.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
+/**
+ * The one mutable value in the evaluator. Assignment must update a binding
+ * in place, and the binding is shared by every scope that can see it.
+ */
+export type MutableCell = { value: bigint };
+
 /** A named value. Only a mutable binding may be assigned after its let. */
-export type Binding = { value: bigint; readonly mutable: boolean };
+export type Binding = { readonly mutable: boolean; readonly cell: MutableCell };
 
 /** Bindings visible at one nesting level, plus the scope they are nested in. */
 export type Scope = {
   readonly parent: Scope | undefined;
-  readonly bindings: Map<string, Binding>;
+  readonly bindings: ReadonlyMap<string, Binding>;
 };
 
 export function rootScope(): Scope {
@@ -81,20 +87,26 @@ function apply(
   }
 }
 
-/** Runs one let or assignment statement in the given scope. */
+/** Runs one statement and returns the scope the statements after it see. */
 function runStatement(
   source: string,
   stmt: Statement,
   scope: Scope,
-): Result<void, InterpretTuffError> {
+): Result<Scope, InterpretTuffError> {
+  if (stmt.kind === "expression") {
+    const value = evaluate(source, stmt.value, scope);
+    if (!value.ok) return value;
+    return ok(scope);
+  }
   if (stmt.kind === "let") {
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
-    scope.bindings.set(stmt.name, {
-      value: value.value,
+    const bindings = new Map(scope.bindings);
+    bindings.set(stmt.name, {
       mutable: stmt.mutable,
+      cell: { value: value.value },
     });
-    return ok(undefined);
+    return ok({ parent: scope.parent, bindings });
   }
   const binding = lookup(scope, stmt.name);
   if (binding === undefined) {
@@ -121,8 +133,23 @@ function runStatement(
   }
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
-  binding.value = value.value;
-  return ok(undefined);
+  binding.cell.value = value.value;
+  return ok(scope);
+}
+
+/** Runs statements in order, threading the scope through each one. */
+function runStatements(
+  source: string,
+  statements: readonly Statement[],
+  scope: Scope,
+): Result<Scope, InterpretTuffError> {
+  let current = scope;
+  for (const stmt of statements) {
+    const next = runStatement(source, stmt, current);
+    if (!next.ok) return next;
+    current = next.value;
+  }
+  return ok(current);
 }
 
 /**
@@ -150,15 +177,15 @@ export function evaluate(
         ),
       );
     }
-    return ok(binding.value);
+    return ok(binding.cell.value);
   }
   if (expr.kind === "block") {
-    const inner: Scope = { parent: scope, bindings: new Map() };
-    for (const stmt of expr.statements) {
-      const ran = runStatement(source, stmt, inner);
-      if (!ran.ok) return ran;
-    }
-    return evaluate(source, expr.result, inner);
+    const inner = runStatements(source, expr.statements, {
+      parent: scope,
+      bindings: new Map(),
+    });
+    if (!inner.ok) return inner;
+    return evaluate(source, expr.result, inner.value);
   }
   const left = evaluate(source, expr.left, scope);
   if (!left.ok) return left;
