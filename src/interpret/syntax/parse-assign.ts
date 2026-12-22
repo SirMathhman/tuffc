@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "./tokenize.ts";
-import { StatementKind, type Statement } from "./ast.ts";
+import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import {
   RESERVED,
   type Context,
@@ -35,6 +35,37 @@ export function expectSemicolon(
 }
 
 
+/** True for "=" and for a compound assignment such as "+=". */
+export function isAssignOperator(token: Token | undefined): boolean {
+  return token?.kind === TokenKind.Equals || token?.kind === TokenKind.CompoundAssign;
+}
+
+/** True when a statement that starts at pos is an assignment: NAME = or *NAME =, or either with a compound operator. */
+export function isAssignmentStart(ctx: Context, pos: number): boolean {
+  const token = ctx.tokens[pos];
+  if (token?.kind === TokenKind.Identifier) {
+    return isAssignOperator(ctx.tokens[pos + 1]);
+  }
+
+  return (
+    token?.kind === TokenKind.Operator &&
+    token.op === Operator.Times &&
+    isAssignOperator(ctx.tokens[pos + countStars(ctx, pos) + 1])
+  );
+}
+
+/**
+ * The value an assignment stores. A compound assignment "x op= e" stores
+ * "x op e", so the target is read first. A plain "=" stores e.
+ */
+function storedValue(operator: Token | undefined, target: Expr, value: Expr): Expr {
+  if (operator?.kind === TokenKind.CompoundAssign) {
+    return { kind: ExprKind.Binary, op: operator.op, left: target, right: value };
+  }
+
+  return value;
+}
+
 /** Parses "* NAME = expression ;" or "** NAME = expression ;". The first "*" is at pos. */
 export function parseAssignDeref(
   ctx: Context,
@@ -56,12 +87,13 @@ export function parseAssignDeref(
   const semi = expectSemicolon(ctx, value.value.next, fix);
   if (!semi.ok) return semi;
 
+  const target: Expr = { kind: ExprKind.Deref, name: nameTok.text, levels };
   return parsed(
     {
       kind: StatementKind.AssignDeref,
       name: nameTok.text,
       levels,
-      value: value.value.node,
+      value: storedValue(ctx.tokens[pos + levels + 1], target, value.value.node),
     },
     semi.value,
   );
@@ -87,8 +119,13 @@ export function parseAssign(
   const semi = expectSemicolon(ctx, value.value.next, fix);
   if (!semi.ok) return semi;
 
+  const target: Expr = { kind: ExprKind.Identifier, name: nameTok.text };
   return parsed(
-    { kind: StatementKind.Assign, name: nameTok.text, value: value.value.node },
+    {
+      kind: StatementKind.Assign,
+      name: nameTok.text,
+      value: storedValue(ctx.tokens[pos + 1], target, value.value.node),
+    },
     semi.value,
   );
 }

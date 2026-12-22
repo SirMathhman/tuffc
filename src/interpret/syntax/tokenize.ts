@@ -36,6 +36,7 @@ export enum TokenKind {
   CloseBrace = "close-brace",
   Ampersand = "ampersand",
   Not = "not",
+  CompoundAssign = "compound-assign",
 }
 
 export interface NumberToken {
@@ -69,8 +70,15 @@ export interface PunctuationToken {
   readonly index: number;
 }
 
+/** An arithmetic operator followed by "=", as in x += 2. The op is the operator before the "=". */
+export interface CompoundAssignToken {
+  readonly kind: TokenKind.CompoundAssign;
+  readonly op: Operator;
+  readonly index: number;
+}
+
 export type Token =
-  NumberToken | IdentifierToken | OperatorToken | PunctuationToken;
+  NumberToken | IdentifierToken | OperatorToken | PunctuationToken | CompoundAssignToken;
 
 function isDigit(c: string): boolean {
   return c >= "0" && c <= "9";
@@ -96,6 +104,19 @@ const OPERATORS: readonly Operator[] = [
   Operator.Greater,
 ];
 
+/** The arithmetic operators that take a "=" to form a compound assignment. */
+const COMPOUND_OPERATORS: readonly Operator[] = [
+  Operator.Plus,
+  Operator.Minus,
+  Operator.Times,
+  Operator.Divide,
+];
+
+/** The compound assignment operator whose text, plus "=", starts at index, if any. */
+function compoundAt(source: string, index: number): Operator | undefined {
+  return COMPOUND_OPERATORS.find((op) => source.startsWith(`${op}=`, index));
+}
+
 /** The operator whose text starts at index, if any. */
 function operatorAt(source: string, index: number): Operator | undefined {
   return OPERATORS.find((op) => source.startsWith(op, index));
@@ -108,6 +129,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
   while (i < source.length) {
     const c = source.charAt(i);
     const op = operatorAt(source, i);
+    const compound = compoundAt(source, i);
     if (c === " " || c === "\t") {
       i++;
     } else if (isDigit(c)) {
@@ -132,6 +154,9 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
         text: source.slice(start, i),
         index: start,
       });
+    } else if (compound !== undefined) {
+      tokens.push({ kind: TokenKind.CompoundAssign, op: compound, index: i });
+      i += compound.length + 1;
     } else if (op !== undefined) {
       tokens.push({ kind: TokenKind.Operator, op, index: i });
       i += op.length;

@@ -15,7 +15,13 @@ import {
   type Context,
   type Step,
 } from "./parse-expr.ts";
-import { expectSemicolon, parseAssign, parseAssignDeref } from "./parse-assign.ts";
+import {
+  expectSemicolon,
+  isAssignOperator,
+  isAssignmentStart,
+  parseAssign,
+  parseAssignDeref,
+} from "./parse-assign.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 
 /** Parses "let [mut] NAME = expression ;". The "let" is at pos. */
@@ -169,7 +175,7 @@ export function parseBody(
       stmt.value.node,
     ]);
   }
-  if (token.kind === TokenKind.Identifier && ctx.tokens[pos + 1]?.kind === TokenKind.Equals) {
+  if (token.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
     const stmt = parseAssign(ctx, pos);
     if (!stmt.ok) return stmt;
 
@@ -181,7 +187,7 @@ export function parseBody(
   if (
     token.kind === TokenKind.Operator &&
     token.op === Operator.Times &&
-    ctx.tokens[pos + countStars(ctx, pos) + 1]?.kind === TokenKind.Equals
+    isAssignmentStart(ctx, pos)
   ) {
     const stmt = parseAssignDeref(ctx, pos);
     if (!stmt.ok) return stmt;

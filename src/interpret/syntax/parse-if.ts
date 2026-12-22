@@ -11,7 +11,7 @@ import {
 } from "./ast.ts";
 import { blockNode, describe, malformed, parseOperand, parsed, type Context, type Step } from "./parse-expr.ts";
 import { countStars } from "./parse-expr.ts";
-import { parseAssign, parseAssignDeref } from "./parse-assign.ts";
+import { isAssignmentStart, parseAssign, parseAssignDeref } from "./parse-assign.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
 export type BlockParser = (
@@ -20,20 +20,6 @@ export type BlockParser = (
   pos: number,
   statements: readonly Statement[],
 ) => Step<Body>;
-
-/** True when a statement that starts at pos is an assignment: NAME = or *NAME =. */
-function isAssignmentStart(ctx: Context, pos: number): boolean {
-  const token = ctx.tokens[pos];
-  if (token?.kind === TokenKind.Identifier) {
-    return ctx.tokens[pos + 1]?.kind === TokenKind.Equals;
-  }
-
-  return (
-    token?.kind === TokenKind.Operator &&
-    token.op === Operator.Times &&
-    ctx.tokens[pos + countStars(ctx, pos) + 1]?.kind === TokenKind.Equals
-  );
-}
 
 /** Replaces the default fix when a bare branch assignment has no ";". */
 const BRANCH_SEMICOLON_FIX = `put ";" after the assignment in a bare branch, as in if (c) x = 2; else x = 3;`;

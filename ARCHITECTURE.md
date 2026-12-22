@@ -43,6 +43,7 @@
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A reference is created only as the whole initializer of a let, and it is never read as a value. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a typed value.
 - A statement if's condition is a boolean. Its branches run in their own scope, and it has no value.
+- A compound assignment `NAME op= expression;` (with op one of `+ - * /`) stores `NAME op expression`. It reads the target first, and it follows the same rules as `=`: the target must be mutable and the kinds must match. The same holds for `*NAME op= expression;`.
 - Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
 - A write through a `*` chain is allowed only when the last reference the chain passes through is `&mut`. Shared references earlier in the chain do not block it: `let mut x = 1; let mut y = &mut x; let z = &y; **z = 2;` is valid.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.

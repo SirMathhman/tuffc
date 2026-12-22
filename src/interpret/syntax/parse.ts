@@ -17,7 +17,7 @@ export type { Expr, Statement } from "./ast.ts";
  *   BlockStatement = "{" Statement* "}"      (no final expression)
  *   Let          = "let" "mut"? NAME "=" Expression ";"
  *   LetRef       = "let" "mut"? NAME "=" "&" "mut"? NAME ";"   (the whole initializer)
- *   Assign       = NAME "=" Expression ";"
+ *   Assign       = NAME ("=" | OP "=") Expression ";"   (OP "=" means NAME = NAME OP Expression, OP one of + - * /)
  *   AssignDeref  = "*" NAME "=" Expression ";"   (NAME must be a mutable reference)
  *   Expression   = And ("||" And)*           (every level is left associative)
  *   And          = Equality ("&&" Equality)*
