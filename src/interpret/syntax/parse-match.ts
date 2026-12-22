@@ -1,5 +1,5 @@
 import { err } from "../../diagnostics/result.ts";
-import { TokenKind } from "./tokenize.ts";
+import { Operator, TokenKind } from "./tokenize.ts";
 import { ExprKind, type Expr, type MatchArm, type Pattern } from "./ast.ts";
 import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
 import { namedPattern, parseAnyPattern } from "./parse-pattern.ts";
@@ -137,6 +137,18 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
     if (!named.ok) return named;
 
     return parseCaseValue(ctx, named.value.next, { pattern: undefined, shape: named.value.node }, parsers);
+  }
+
+  const after = ctx.tokens[pos + 2];
+  if (first?.kind === TokenKind.Identifier && (after?.kind === TokenKind.OpenBrace || (after?.kind === TokenKind.Operator && after.op === Operator.Less))) {
+    return err(
+      malformed(
+        ctx.source,
+        `${first.text} is not a struct, so a case cannot name it`,
+        `a case that names a struct, such as case Some<I32> { field } => field;, needs a struct declared earlier, and ${first.text} is not one.`,
+        `declare ${first.text} as a struct before the match, such as struct ${first.text}<T> { field : T }, or name a struct that is declared.`,
+      ),
+    );
   }
 
   const pattern = parsers.operand(ctx, pos + 1, false);

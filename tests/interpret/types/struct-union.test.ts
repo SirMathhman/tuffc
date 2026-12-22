@@ -19,7 +19,8 @@ test.each<[string, number]>([
 
 test.each<[string, InterpretTuffReason, string]>([
   [`${SOME_100}match (option) { case Some<I32> { field } => field; }`, InterpretTuffReason.MalformedExpression, "do not cover every value"],
-  [`${SOME_100}match (option) { case Other<I32> { field } => field; case _ => 0; }`, InterpretTuffReason.MalformedExpression, "where a case pattern is required"],
+  [`${SOME_100}match (option) { case Other<I32> { field } => field; case _ => 0; }`, InterpretTuffReason.MalformedExpression, "Other is not a struct"],
+  [`${SOME_100}match (option) { case Some<U8> { field } => 1; case None<I32> {} => 0; }`, InterpretTuffReason.TypeMismatch, "is not a member of"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
   const result = interpretTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });

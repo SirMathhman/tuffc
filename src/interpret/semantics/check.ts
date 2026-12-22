@@ -10,6 +10,7 @@ import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
 import { checkArms, matchProblem } from "./match.ts";
+import { recordSized } from "./joined.ts";
 import { checkIsPattern, checkLetPattern } from "./patterns.ts";
 import { checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
@@ -443,7 +444,9 @@ function checkIf(
     );
   }
 
-  return ok(joinKinds(thenType, elseType));
+  const joined = joinKinds(thenType, elseType);
+  const problem = recordSized(expr, joined, [expr.thenBranch, expr.elseBranch], source);
+  return problem === undefined ? ok(joined) : err(problem);
 }
 
 /**
@@ -462,7 +465,11 @@ function checkMatch(
   const problem = matchProblem(source, scrutinee.value, expr.arms);
   if (problem !== undefined) return err(problem);
 
-  return checkArms(source, expr.arms, scrutinee.value, kinds, inferKind);
+  const result = checkArms(source, expr.arms, scrutinee.value, kinds, inferKind);
+  if (!result.ok) return result;
+
+  const sizedProblem = recordSized(expr, result.value, expr.arms.map((arm) => arm.value), source);
+  return sizedProblem === undefined ? result : err(sizedProblem);
 }
 
 /** The kind of an expression, or undefined when it is not known before running. The move check uses it. */

@@ -102,7 +102,6 @@ export function matchProblem(
         : `match on one element of the array, such as match (a[0]) { case _ => 1; }, or add a case shape such as case [a, b] => 1;.`,
     );
   }
-  if (!coversEveryValue(arms, scrutinee)) return notCovered(source);
 
   const earlier: MatchArm[] = [];
   for (const arm of arms) {
@@ -120,7 +119,7 @@ export function matchProblem(
     }
   }
 
-  return undefined;
+  return coversEveryValue(arms, scrutinee) ? undefined : notCovered(source);
 }
 
 /**
@@ -189,7 +188,9 @@ function shapeProblem(source: string, scrutinee: Kind | undefined, arm: MatchArm
   if (named !== undefined && !namesMember(scrutinee, named)) {
     return typeMismatch(
       source,
-      `a case names the struct "${named.name}", but the value of match is ${aKind(scrutinee)}`,
+      isUnionKind(scrutinee)
+        ? `the case ${named.name} is not a member of ${aKind(scrutinee)}`
+        : `a case names the struct "${named.name}", but the value of match is ${aKind(scrutinee)}`,
       "a case with a struct name matches only a value of that struct, and the value of match is not one.",
       `write the case for the struct the value of match has, or match on a value of "${named.name}".`,
     );

@@ -28,6 +28,7 @@ import {
 } from "./scope.ts";
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./match.ts";
+import { sizedValue } from "./joined.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
@@ -343,11 +344,11 @@ export function evaluate(
     if (!truth.ok) return truth;
 
     const branch = truth.value ? expr.thenBranch : expr.elseBranch;
-    return evaluate(source, branch, scope);
+    return sizedValue(source, expr, evaluate(source, branch, scope));
   }
 
   if (expr.kind === ExprKind.Call) return evaluateCall(source, expr, scope, evaluate);
-  if (expr.kind === ExprKind.Match) return evaluateMatch(source, expr, scope, evaluate);
+  if (expr.kind === ExprKind.Match) return sizedValue(source, expr, evaluateMatch(source, expr, scope, evaluate));
   if (expr.kind === ExprKind.Array) return evaluateArray(source, expr.elements, scope, evaluate);
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return evaluateAccess(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Struct) return evaluateStruct(source, expr, scope, evaluate);
