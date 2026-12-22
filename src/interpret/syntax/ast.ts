@@ -1,3 +1,4 @@
+/* eslint-disable functional/type-declaration-immutability -- the parsed tree is built once and never mutated; the rule's verdict on these recursive types changes with the order files are linted in */
 import type { Operator } from "./tokenize.ts";
 
 /** The kind of each statement. Each member's value is the kind's name. */
@@ -31,7 +32,6 @@ export enum ExprKind {
   Call = "call",
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface LetStatement {
   readonly kind: StatementKind.Let;
   readonly name: string;
@@ -41,20 +41,17 @@ export interface LetStatement {
   readonly annotation?: TypeExpr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface AssignStatement {
   readonly kind: StatementKind.Assign;
   readonly name: string;
   readonly value: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface ExpressionStatement {
   readonly kind: StatementKind.Expression;
   readonly value: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface BlockStatement {
   readonly kind: StatementKind.Block;
   readonly statements: readonly Statement[];
@@ -64,7 +61,6 @@ export interface BlockStatement {
  * let NAME = &[mut] TARGET[index]... ; binds NAME to a reference to TARGET, or to
  * one element of it when indexes are given.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once by the parser and never mutated
 export interface LetRefStatement {
   readonly kind: StatementKind.LetRef;
   readonly name: string;
@@ -75,7 +71,6 @@ export interface LetRefStatement {
 }
 
 /** *NAME = expression ; writes through the reference NAME. levels counts the * marks. */
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface AssignDerefStatement {
   readonly kind: StatementKind.AssignDeref;
   readonly name: string;
@@ -87,7 +82,6 @@ export interface AssignDerefStatement {
  * if (condition) branch [else branch] as a statement. Each branch is a list of
  * statements, which runs in its own scope. A statement if has no value.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface IfStatement {
   readonly kind: StatementKind.If;
   readonly condition: Expr;
@@ -96,7 +90,6 @@ export interface IfStatement {
 }
 
 /** NAME[index]... = expression ; writes one element of the array NAME. The indexes apply from the outside in. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once by the parser and never mutated
 export interface AssignElementStatement {
   readonly kind: StatementKind.AssignElement;
   readonly name: string;
@@ -105,7 +98,6 @@ export interface AssignElementStatement {
 }
 
 /** while (condition) { statements }. The body runs in its own scope each time, and a while has no value. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface WhileStatement {
   readonly kind: StatementKind.While;
   readonly condition: Expr;
@@ -122,7 +114,6 @@ export interface FnParam {
  * fn NAME(params) : returnType => body ; declares a function. The statements after it can
  * call it, but its own body cannot, since the name is added after the body is captured.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- the declaration is built once by the parser and never mutated
 export interface FnStatement {
   readonly kind: StatementKind.Fn;
   readonly name: string;
@@ -131,7 +122,6 @@ export interface FnStatement {
   readonly body: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the statement lists are built once by the parser and never mutated
 export type Statement =
   | LetStatement
   | AssignStatement
@@ -192,7 +182,6 @@ export interface NotExpr {
   readonly operand: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface BlockExpr {
   readonly kind: ExprKind.Block;
   readonly statements: readonly Statement[];
@@ -208,7 +197,6 @@ export interface IfExpr {
 }
 
 /** [element, ...]. Every element has the same type, and the array has at least one element. */
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface ArrayExpr {
   readonly kind: ExprKind.Array;
   readonly elements: readonly Expr[];
@@ -225,14 +213,12 @@ export interface IndexExpr {
  * One case of a match: the value it matches, then the value of the case. A pattern of
  * undefined is _, which matches any value.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface MatchArm {
   readonly pattern: Expr | undefined;
   readonly value: Expr;
 }
 
 /** name(args). The arguments are passed in order, and each one must fit its parameter. */
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface CallExpr {
   readonly kind: ExprKind.Call;
   readonly name: string;
@@ -240,14 +226,12 @@ export interface CallExpr {
 }
 
 /** match (scrutinee) { case pattern => value; ... }. Only the case that matches runs. */
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface MatchExpr {
   readonly kind: ExprKind.Match;
   readonly scrutinee: Expr;
   readonly arms: readonly MatchArm[];
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
 export type Expr =
   | LiteralExpr
   | IsExpr
@@ -264,7 +248,6 @@ export type Expr =
   | CallExpr;
 
 /** A sequence of statements and the final expression that ends it, if any. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the body lists are built once by the parser and never mutated
 export interface Body {
   readonly statements: readonly Statement[];
   /** Absent when the sequence ends in a statement. */

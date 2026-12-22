@@ -23,10 +23,15 @@ interface Box {
 }
 
 /** How the edges of one row gap are stacked: each importer has its own horizontal line. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the links and tracks are built once and only read
+// eslint-disable-next-line functional/type-declaration-immutability -- every member is readonly, but the rule rates arrays of interfaces ReadonlyDeep
 interface Gap {
-  readonly links: readonly Link[];
-  readonly tracks: ReadonlyMap<string, number>;
+  readonly links: Readonly<readonly Link[]>;
+  readonly tracks: Readonly<ReadonlyMap<string, number>>;
+}
+
+/** The text with the characters that XML reserves written as entities. */
+function escape(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
 function widthOf(slot: Slot): number {
@@ -101,7 +106,7 @@ function node(box: Box, graph: Graph): string {
 
   return (
     `<rect x="${box.left}" y="${box.top}" width="${box.width}" height="${NODE_HEIGHT}" rx="4" fill="#111111" stroke="${color}"/>` +
-    `<text x="${center(box)}" y="${box.top + NODE_HEIGHT - 7}" fill="${color}">${box.slot.file}</text>`
+    `<text x="${center(box)}" y="${box.top + NODE_HEIGHT - 7}" fill="${color}">${escape(box.slot.file)}</text>`
   );
 }
 

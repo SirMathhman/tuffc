@@ -18,10 +18,10 @@ export interface Link {
   readonly source: string;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the rows and links are built once and only read
+// eslint-disable-next-line functional/type-declaration-immutability -- every member is readonly, but the rule rates arrays of interfaces ReadonlyDeep
 export interface Layout {
-  readonly rows: readonly (readonly Slot[])[];
-  readonly links: readonly Link[];
+  readonly rows: Readonly<readonly Readonly<readonly Slot[]>[]>;
+  readonly links: Readonly<readonly Link[]>;
 }
 
 /** How many times the rows are reordered to shorten and uncross the edges. */

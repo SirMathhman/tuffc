@@ -91,6 +91,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `index.ts`: public entry. Re-exports only.
 - `src/interpret/interpret-tuff.ts`: wires the stages together: tokenize, parse, evaluate. `check.ts` and then `moves.ts` run before evaluate.
 - `src/diagnostics/`: the diagnostic type, its formatting, and input truncation. Shared by all layers.
+- `scripts/`: developer tooling outside `src/`. It reads the import graph of `index.ts` and `src/`, and draws `diagrams/modules.svg`. It imports nothing from `src/`, and nothing in `src/` imports it.
 
 ### Syntax modules
 
@@ -128,7 +129,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 
 Syntax modules live in `src/interpret/syntax/`, and semantic modules in `src/interpret/semantics/`. Each is grouped by responsibility: `syntax/types/` and `syntax/statements/`, and `semantics/arrays/` and `semantics/types/`. Folders hold at most 10 direct files and 10 direct subdirectories; past that, group by responsibility into further subfolders. The root holds configuration and the public entry only; diagrams live in `diagrams/`.
 
-Tests live in `tests/`. The interpreter tests in `tests/interpret/` are grouped into `arrays/`, `statements/`, `operators/`, and `types/`, and the rest stay at the top. Production modules never sit beside their tests and never import from `tests/`. Tests of configuration files, such as the lint rules, live in `tests/config/`.
+Tests live in `tests/`. The interpreter tests in `tests/interpret/` are grouped into `arrays/`, `statements/`, `operators/`, and `types/`, and the rest stay at the top. Production modules never sit beside their tests and never import from `tests/`. Tests of configuration files, such as the lint rules, live in `tests/config/`. Tests of the developer scripts live in `tests/scripts/`.
 
 ## Potential Problems
 
