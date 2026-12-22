@@ -148,10 +148,6 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
   return parsed(blockNode(statements, result ?? { kind: ExprKind.Void }), body.value.next + 1);
 }
 
-/**
- * Parses an if that starts a statement. It is a statement when its branches
- * allow, and otherwise the start of an expression that continues like any other.
- */
 /** Parses a while or for loop and then the rest of the sequence. pos is the word while or for. */
 function parseLeadingLoop(ctx: Context, opener: Token | undefined, statements: readonly Statement[], pos: number): Step<Body> {
   const word = ctx.tokens[pos];
@@ -161,6 +157,10 @@ function parseLeadingLoop(ctx: Context, opener: Token | undefined, statements: r
   return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
 }
 
+/**
+ * Parses an if that starts a statement. It is a statement when its branches
+ * allow, and otherwise the start of an expression that continues like any other.
+ */
 function parseLeadingIf(
   ctx: Context,
   opener: Token | undefined,

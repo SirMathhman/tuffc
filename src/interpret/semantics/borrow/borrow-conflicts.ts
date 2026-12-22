@@ -34,10 +34,15 @@ export interface AccessEvent {
   readonly owner: number;
   readonly write: boolean;
   readonly moving: boolean;
+  /** Set for a &mut borrow of the owner, which conflicts with the loop's borrow of it. */
+  readonly exclusive: boolean;
   readonly borrowers: readonly Borrower[];
 }
 
 export type FlowEvent = UseEvent | AccessEvent;
+
+/** The name of the borrow that a for loop holds on its array. It has a space, so no name in the source can clash with it. */
+export const LOOP_BORROWER = "the loop";
 
 /** A name from the source, cut short for a message. A description such as "a temporary value" has a space and stays whole. */
 function shortName(name: string): string {
@@ -47,6 +52,16 @@ function shortName(name: string): string {
 function borrowError(source: string, event: AccessEvent, borrower: Borrower): InterpretTuffError {
   const owner = echoInput(event.name);
   const reference = shortName(borrower.name);
+  if (event.exclusive && borrower.name === LOOP_BORROWER) {
+    return interpretError(
+      InterpretTuffReason.ReferenceMisuse,
+      FILES.moves,
+      echoInput(source),
+      `${owner} is borrowed with &mut while the loop borrows it, and the loop is used later`,
+      "a for loop borrows its array for the whole loop, so the array cannot be borrowed with &mut while the loop runs.",
+      `borrow ${owner} with & instead, or make the &mut borrow after the loop.`,
+    );
+  }
   if (event.moving) {
     return interpretError(
       InterpretTuffReason.MoveRejected,
@@ -88,7 +103,8 @@ export function borrowConflicts(source: string, events: readonly FlowEvent[]): I
     if (event.kind !== EventKind.Access) continue;
 
     for (const borrower of event.borrowers) {
-      if (!event.write && !borrower.writable) continue;
+      const conflicts = event.write || borrower.writable || (event.exclusive && borrower.name === LOOP_BORROWER);
+      if (!conflicts) continue;
 
       const used = events
         .slice(index + 1)

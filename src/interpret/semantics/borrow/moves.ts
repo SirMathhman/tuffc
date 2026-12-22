@@ -18,7 +18,6 @@ import {
   withMoved,
   withEvent,
   rebound,
-  settled,
   withResult,
   stored,
   storedIn,
@@ -42,7 +41,7 @@ import {
   walkRef,
 } from "./walk-borrows.ts";
 import { isRefKind, type Kind } from "../types/kinds.ts";
-import { walkFor } from "./walk-for.ts";
+import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
 import { accessChain, indexesOf } from "../../syntax/access.ts";
 import {
   ExprKind,
@@ -58,7 +57,6 @@ import {
   type IndexExpr,
   type MatchExpr,
   type Statement,
-  type WhileStatement,
 } from "../../syntax/ast.ts";
 
 /** The moved path of a chain, such as "0.x", or undefined when an index is not a literal. */
@@ -333,12 +331,18 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
     return close(source, flow, withResult(inner.value, NO_LOANS));
   }
   if (stmt.kind === StatementKind.If) return walkIfStatement(source, stmt, flow);
-  if (stmt.kind === StatementKind.For) {
-    return walkFor(source, stmt, flow, { expr: walkExpr, statements: walkStatements, close, kindOf: (at, expr, here) => kindOf(at, expr, kindsOf(here)) });
-  }
+  if (stmt.kind === StatementKind.For) return walkFor(source, stmt, flow, LOOP_WALK);
 
-  return walkWhile(source, stmt, flow);
+  return walkWhile(source, stmt, flow, LOOP_WALK);
 }
+
+/** The walks that loops use. */
+const LOOP_WALK: LoopWalk = {
+  expr: walkExpr,
+  statements: walkStatements,
+  close,
+  kindOf: (source, expr, flow) => kindOf(source, expr, kindsOf(flow)),
+};
 
 /** Walks NAME = value. The value moves, and a whole new value makes NAME usable again. */
 function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<Flow, InterpretTuffError> {
@@ -416,41 +420,6 @@ function walkIfStatement(source: string, stmt: IfStatement, flow: Flow): Result<
   if (!elseClosed.ok) return elseClosed;
 
   return ok(merge(condition.value, thenClosed.value, elseClosed.value));
-}
-
-/**
- * Walks a while loop. The body may run many times, so it is walked again from the flow that
- * joins the loop's entry and the end of each run, at least twice, until the names declared
- * before the loop stop changing. Borrows and moves only grow, so it ends.
- */
-function walkWhile(source: string, stmt: WhileStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const condition = walkExpr(source, stmt.condition, flow, false);
-  if (!condition.ok) return condition;
-
-  const first = walkBody(source, stmt.body, condition.value);
-  if (!first.ok) return first;
-
-  let entry = merge(condition.value, condition.value, first.value);
-  while (true) {
-    const again = walkExpr(source, stmt.condition, entry, false);
-    if (!again.ok) return again;
-
-    const run = walkBody(source, stmt.body, again.value);
-    if (!run.ok) return run;
-
-    const next = merge(entry, entry, leave(entry, run.value));
-    if (settled(entry, next, condition.value.next)) return ok(next);
-
-    entry = next;
-  }
-}
-
-/** Walks one run of a loop body, which is a scope of its own. */
-function walkBody(source: string, statements: readonly Statement[], flow: Flow): Result<Flow, InterpretTuffError> {
-  const inner = walkStatements(source, statements, flow);
-  if (!inner.ok) return inner;
-
-  return close(source, flow, withResult(inner.value, NO_LOANS));
 }
 
 /** The program itself: its names live as long as its value, so the top level is not closed. */

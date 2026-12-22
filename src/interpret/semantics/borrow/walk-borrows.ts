@@ -137,7 +137,7 @@ export function walkRef(source: string, expr: RefExpr, flow: Flow, walk: Walk): 
   if (!indexed.ok) return indexed;
 
   const current = withEvent(indexed.value, { kind: EventKind.Use, id: entry.id });
-  const seen = withEvent(current, accessAt(current, expr.name, entry.id, false, false));
+  const seen = withEvent(current, accessAt(current, expr.name, entry.id, false, false, expr.writable));
   const held = loansOf(seen, entry.id);
   const through = expr.indexes.length > 0 && entry.kind !== undefined && isRefKind(entry.kind);
 

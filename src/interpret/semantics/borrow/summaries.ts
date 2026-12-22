@@ -33,8 +33,8 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
       continue;
     }
 
-    const { name, owner, write, moving } = event;
-    if (!isOwn(owner, mark)) accesses.set(`${owner} ${write} ${moving}`, { name, owner, write, moving });
+    const { name, owner, write, moving, exclusive } = event;
+    if (!isOwn(owner, mark)) accesses.set(`${owner} ${write} ${moving} ${exclusive}`, { name, owner, write, moving, exclusive });
   }
 
   const stores = [...body.holders].flatMap(([id, holder]): readonly (readonly [number, Loans])[] => {
@@ -49,8 +49,8 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
 /** Does again what a function's body does to the outer bindings: its accesses, its uses, and its stores. */
 export function replay(flow: Flow, summary: Summary): Flow {
   let current = flow;
-  for (const { name, owner, write, moving } of summary.accesses) {
-    current = withEvent(current, accessAt(current, name, owner, write, moving));
+  for (const { name, owner, write, moving, exclusive } of summary.accesses) {
+    current = withEvent(current, accessAt(current, name, owner, write, moving, exclusive));
   }
   for (const id of summary.uses) current = withEvent(current, { kind: EventKind.Use, id });
 

@@ -24,3 +24,31 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) fails", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+// Reviewer-provided (follow-up review of a35e482).
+test.each([
+  "struct S { mut items : [I32; 2] } let mut s = S { items : [1, 2] }; for (x in s.items) { s.items[0] = 5; } 0",
+  "let mut a = [[1], [2]]; for (x in a[0]) { a[0][0] = 9; } 0",
+  "let mut n = 1; let z = 0; let mut out = &z; for (r in [&n]) { out = r; } n = 5; *out",
+])("the loop keeps its borrows: %p", (input) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
+});
+
+test.each([
+  "let mut a = [1, 2]; for (x in a) { let m = &mut a; m[1] = 9; } 0",
+  "let mut a = [1, 2]; fn w() : I32 => { let m = &mut a; m[0] = 9; 1 }; for (x in a) { let q = w(); } 0",
+])("the body cannot borrow the array with &mut: %p", (input) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
+});
+
+test("empty nested loops are stopped by the step budget", () => {
+  const array = `[${Array(200).fill(1).join(",")}]`;
+  const input = `let a = ${array}; for (x in a) { for (y in a) { for (z in a) {} } } 1`;
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
+});
+
+// Reviewer-provided, with the reason changed: the second run of the body moves a again, and a use-after-move is
+// reported before a borrow conflict (ARCHITECTURE.md, error precedence), so the program is still rejected as a move of a.
+test("this cannot move the array the loop borrows", () => {
+  expect(interpretTuff("let a = [1, 2]; for (x in a) { let t = this; 1; } 0")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UseAfterMove } });
+});

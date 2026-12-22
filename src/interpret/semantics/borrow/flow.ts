@@ -11,6 +11,7 @@ export interface OuterAccess {
   readonly owner: number;
   readonly write: boolean;
   readonly moving: boolean;
+  readonly exclusive: boolean;
 }
 
 /** What a function's body does to the bindings outside it, which each call does again. */
@@ -214,8 +215,8 @@ function borrowersOf(flow: Flow, id: number): readonly Borrower[] {
 }
 
 /** An access to the binding with this id, recorded with the borrows that are visible at it. */
-export function accessAt(flow: Flow, name: string, id: number, write: boolean, moving: boolean): AccessEvent {
-  return { kind: EventKind.Access, name, owner: id, write, moving, borrowers: borrowersOf(flow, id) };
+export function accessAt(flow: Flow, name: string, id: number, write: boolean, moving: boolean, exclusive = false): AccessEvent {
+  return { kind: EventKind.Access, name, owner: id, write, moving, exclusive, borrowers: borrowersOf(flow, id) };
 }
 
 export function sameLoans(a: Loans, b: Loans): boolean {

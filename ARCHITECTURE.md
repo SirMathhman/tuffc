@@ -59,6 +59,13 @@ Lint enforces the last three.
 - A `copy` struct's fields are copy types, checked where it is declared. It is valid wherever a struct is, including in a namespace.
 - The run copies every aggregate it reads, so each copy has its own `mut` fields.
 
+### Loops
+
+- A `for` loop borrows the place it iterates, down to the name it starts from, for every run of the body. The body cannot write it, move it, or borrow it with `&mut`, directly or through a call.
+- The loop variable is read-only, and borrows whatever the elements borrow.
+- A holder the borrow checker makes for itself is never a name in scope, so no `this` or lookup can reach it.
+- Every element of a `for` loop spends a step of the budget, even when the body is empty.
+
 ### Operators that stand for calls
 
 `==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
@@ -114,7 +121,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Syntax: statements and types
 
-- `statements/`: blocks, assignments, `if`, and `while`.
+- `statements/`: blocks, assignments, `if`, `while`, and `for`.
 - `statements/declarations/`: `fn`, `struct` and `copy struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn with a braced body, and an out fn of a module with a braced body, takes an optional `;`. Every other fn needs one.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
@@ -132,6 +139,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `check.ts`: infers types in every branch.
 - `check-if.ts`: conditions and both forms of `if`.
+- `check-for.ts`: the iterable and body of a `for` loop.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `is` test, and assignment to narrowed names.
@@ -172,6 +180,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `moves.ts`: walks statements and expressions.
 - `walk-borrows.ts`: references, containers, and calls.
+- `walk-loops.ts`: `while` and `for`, over one shared fixed point.
 - `flow.ts`: the state at one point, with pure copy and join helpers.
 - `summaries.ts`: what a function does to outer names and parameters, replayed at each call.
 - `loans.ts`: loan sets and which kinds can hold a reference.
@@ -269,6 +278,11 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Read a whole `copy` struct through a reference, `*r`.
 - Let an array of copy types be a copy type, once its length limits the cost.
 
+#### Loops
+
+- Iterate an array through a reference, `for (x in r)`, and over a range of numbers.
+- Bind each element by reference, so a loop can read a large element without copying it, or change it.
+
 #### Operators
 
 - Compare array fields element by element, and union fields by member and then value.
@@ -316,6 +330,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Performance
 
 - Compare struct values directly at run time instead of expanding every field into syntax.
+- Iterate an array in place. A `for` loop copies it first, though the borrow rules forbid changing it.
 - Move an array to its new owner without copying it.
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, and error formatting near linear in input length. Nested loop checks are exponential now.

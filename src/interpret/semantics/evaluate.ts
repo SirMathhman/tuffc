@@ -123,6 +123,9 @@ function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Scope,
 
   const element = array.kind.element;
   for (const value of array.elements) {
+    const spent = spendStep(source, scope);
+    if (spent !== undefined) return err(spent);
+
     const binding: Binding = { mutable: false, cell: toCell(value, element) };
     const ran = runStatements(source, stmt.body, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) });
     if (!ran.ok) return ran;

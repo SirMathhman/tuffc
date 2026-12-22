@@ -144,21 +144,21 @@
 <path fill="#8a8a8a" d="M616.1666666666669,1812L619.6666666666669,1819L623.1666666666669,1812Z"/>
 <path fill="none" stroke="#8a8a8a" d="M546.6,1766V1789H619.6666666666669V1819"/>
 <path fill="none" stroke="#5fafd7" d="M520.2,1766V1782H458.80000000000007V1819"/>
-<g transform="translate(344.80000000000007,0)"><rect width="279.8" height="470" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="139.9" y="17" fill="#c6c5fe">borrow/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" d="M101.50000000000001,24V40H39.2V115"/>
-<path fill="none" stroke="#8a8a8a" d="M114.70000000000002,24V47H59.2V115"/>
-<path fill="none" stroke="#8a8a8a" d="M154.3,24V54H216.60000000000002V115"/>
-<path fill="none" stroke="#8a8a8a" d="M141.10000000000002,24V61H196.60000000000002V115"/>
+<g transform="translate(344.80000000000007,0)"><rect width="279.8" height="470" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="139.9" y="17" fill="#c6c5fe">borrow/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" d="M101.50000000000001,24V40H31.80000000000001V115"/>
+<path fill="none" stroke="#8a8a8a" d="M114.70000000000002,24V47H51.80000000000001V115"/>
+<path fill="none" stroke="#8a8a8a" d="M154.3,24V54H224V115"/>
+<path fill="none" stroke="#8a8a8a" d="M141.10000000000002,24V61H204V115"/>
 <path fill="none" stroke="#8a8a8a" d="M127.9,24V68H127.9V91"/>
 <path fill="#8a8a8a" d="M124.4,84L127.9,91L131.4,84Z"/>
-<path fill="none" stroke="#8a8a8a" d="M39.2,115V131H34.400000000000006V199"/>
-<path fill="none" stroke="#8a8a8a" d="M59.2,115V138H54.400000000000006V199"/>
-<path fill="none" stroke="#8a8a8a" d="M216.60000000000002,115V145H221.4V199"/>
-<path fill="none" stroke="#8a8a8a" d="M196.60000000000002,115V152H137.9V175"/>
+<path fill="none" stroke="#8a8a8a" d="M31.80000000000001,115V131H34.400000000000006V199"/>
+<path fill="none" stroke="#8a8a8a" d="M51.80000000000001,115V138H54.400000000000006V199"/>
+<path fill="none" stroke="#8a8a8a" d="M224,115V145H221.4V199"/>
+<path fill="none" stroke="#8a8a8a" d="M204,115V152H137.9V175"/>
 <path fill="#8a8a8a" d="M134.4,168L137.9,175L141.4,168Z"/>
-<path fill="none" stroke="#8a8a8a" d="M97.48,115V131H34.400000000000006V199"/>
-<path fill="none" stroke="#8a8a8a" d="M117.76,115V138H54.400000000000006V199"/>
-<path fill="none" stroke="#8a8a8a" d="M158.32,115V145H221.4V199"/>
-<path fill="none" stroke="#8a8a8a" d="M138.04000000000002,115V152H137.9V175"/>
+<path fill="none" stroke="#8a8a8a" d="M93.04000000000002,115V131H34.400000000000006V199"/>
+<path fill="none" stroke="#8a8a8a" d="M116.28000000000002,115V138H54.400000000000006V199"/>
+<path fill="none" stroke="#8a8a8a" d="M162.76000000000002,115V145H221.4V199"/>
+<path fill="none" stroke="#8a8a8a" d="M139.52,115V152H137.9V175"/>
 <path fill="none" stroke="#8a8a8a" d="M34.400000000000006,199V215H45.5V283"/>
 <path fill="none" stroke="#8a8a8a" d="M54.400000000000006,199V222H65.5V283"/>
 <path fill="none" stroke="#8a8a8a" d="M221.4,199V229H210.3V283"/>
@@ -181,7 +181,7 @@
 <path fill="none" stroke="#8a8a8a" d="M74,360V376H80.3V406"/>
 <path fill="none" stroke="#8a8a8a" d="M181.8,360V383H216.2V406"/>
 <g transform="translate(88.30000000000001,0)"><rect width="79.2" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="39.6" y="17" fill="#c6c5fe">moves.ts</text></g>
-<g transform="translate(77.2,91)"><rect width="101.4" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="50.7" y="17" fill="#c6c5fe">walk-for.ts</text></g>
+<g transform="translate(69.80000000000001,91)"><rect width="116.2" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="58.1" y="17" fill="#c6c5fe">walk-loops.ts</text></g>
 <g transform="translate(72.4,175)"><rect width="131" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="65.5" y="17" fill="#c6c5fe">walk-borrows.ts</text></g>
 <g transform="translate(83.5,259)"><rect width="108.80000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="54.400000000000006" y="17" fill="#c6c5fe">summaries.ts</text></g>
 <g transform="translate(92,336)"><rect width="71.80000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="35.900000000000006" y="17" fill="#c6c5fe">flow.ts</text></g>
