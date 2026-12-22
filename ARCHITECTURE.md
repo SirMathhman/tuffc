@@ -51,7 +51,7 @@
 ### Invariants: language
 
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
-- A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one.
+- A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one. Every name in a body must be declared when the function is declared, even if the function is never called.
 - A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let` for the declared type. An array argument moves into its parameter. Each call spends one step of the program's budget.
 - A reference is created only as the whole initializer of a let, and it is never read as a value. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a typed value.
 - A statement if's condition is a boolean. Its branches run in their own scope, and it has no value.
@@ -117,6 +117,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `references.ts`: `let` with `&` and `*` assignment. Each receives `evaluate` as a parameter, like the array modules.
 - `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It checks the reference chain before writing.
 - `moves.ts`: the static move check, run after `check.ts`. It tracks each binding by id, with the paths moved out of it: the whole array, or an element path such as `0` or `0.1`. Branches join their moved paths, a match's cases join the same way, and each loop body is walked twice.
+- `flow.ts`: what the move check knows at one point, and the pure helpers that copy and join it.
 - `borrow-conflicts.ts`: the last-use check, run after the walk. It compares each owner access with the later uses of the references that borrow it.
 - `type-test.ts`: whether a value matches a type after `is`.
 - `match.ts`: the static rules for match cases and the runtime choice of the case that runs. Takes the expression evaluator as a parameter, so it does not import `evaluate.ts`.
@@ -141,7 +142,7 @@ Tests live in `tests/`. The interpreter tests in `tests/interpret/` are grouped 
 
 - **Nested loop budget:** the 10000-run limit applies to each loop separately, so nested loops can run up to the product of their limits, but the program's step budget of 1000000 stops the total. Only statement runs and calls are counted, so loop conditions and the operands of expressions are not budgeted; the source cap bounds those.
 - **Unchecked dereferences:** `check.ts` checks the operands of every operator in every branch, so `false && 1` and `if (false) { 1 + true } else 2` are rejected. A `*` operand has no kind until the program runs, so `if (false) { *r + true } else 2` is accepted. Only the untaken branch hides this, so the fix needs a pass that follows references.
-- **Function bodies are not move-checked:** the move check moves a call's arguments but never walks the body, so a body that reads an outer array after it moved is accepted. The run copies the array, so it does not crash.
+- **Function bodies are move-checked once:** the walk happens at the declaration. An outer array that moves between the declaration and a call, and is read by the body, is accepted, and a body that moves an outer array leaves it usable outside. A run copies the array, so neither crashes.
 - **Suffix on every operand:** a sized integer combines only with a literal that carries the same suffix, so `let x = 1U8; x + 1` is a type mismatch. The fix text must say to suffix the literal, such as `x + 1U8`, not to remove the suffix from the typed name.
 - **Equality-level `is` chains:** `is` binds at the equality level, left to right, so `1 is U8 == 1` is `(1 is U8) == 1`, a type mismatch, and `1 == 1 is U8` is `(1 == 1) is U8`, which gives 0. A reader may expect `is` to bind tighter. The fix text must say to parenthesize.
 - **Arithmetic under an annotation:** the compile-time check range-checks every plain literal that can be the value of an annotated let, in every branch of an if, in every array element, in every case of a match, and in a block's result. A literal inside arithmetic is not checked until the program runs, so `let x: U8 = if (true) 1 else (300 + 1); x` gives 1, because the else branch with its arithmetic does not run. Such an arithmetic result is checked at run time only.

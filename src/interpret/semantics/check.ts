@@ -9,7 +9,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { armsKind, matchProblem } from "./match.ts";
-import { checkCall, checkFn, variableKind, type NameKinds } from "./functions.ts";
+import { checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
   annotationMismatch,
   assignFix,
@@ -92,6 +92,10 @@ function checkStatement(
 
     return ok(new Map(kinds).set(stmt.name, declared));
   }
+
+  const written = writtenName(stmt);
+  const found = written === undefined ? undefined : resolveName(source, kinds, written);
+  if (found !== undefined && !found.ok) return found;
   if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.LetRef) {
     const indexes = checkIndexKinds(source, stmt.indexes, kinds);
@@ -252,8 +256,11 @@ function inferKind(
     return ok(kind);
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
-  if (expr.kind === ExprKind.Identifier) return ok(variableKind(kinds, expr.name));
-  if (expr.kind === ExprKind.Deref) return ok(undefined);
+  if (expr.kind === ExprKind.Identifier) return resolveName(source, kinds, expr.name);
+  if (expr.kind === ExprKind.Deref) {
+    const found = resolveName(source, kinds, expr.name);
+    return found.ok ? ok(undefined) : found;
+  }
   if (expr.kind === ExprKind.Not) {
     const operand = inferKind(source, expr.operand, kinds);
     if (!operand.ok) return operand;

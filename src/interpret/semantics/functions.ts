@@ -6,10 +6,10 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { CallExpr, Expr, FnStatement, TypeExpr } from "../syntax/ast.ts";
+import { StatementKind, type CallExpr, type Expr, type FnStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
 import { compatibleKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
-import { childScope, lookupFunction, ReferenceKind, spendStep, toCell, type Binding, type Scope } from "./scope.ts";
+import { childScope, lookupFunction, ReferenceKind, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind, type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
 
@@ -42,6 +42,33 @@ export function signatureOf(stmt: FnStatement): FnSignature {
 
 function isSignature(entry: NameKind): entry is FnSignature {
   return typeof entry === "object" && "params" in entry;
+}
+
+/** Set in the names of a function body. It starts with a space, so no name or signature key equals it. */
+const BODY_KEY = " body";
+
+/**
+ * The kind of a name. In a function body every name must be declared, since the body may
+ * never run. Elsewhere an unknown name is reported when the program runs.
+ */
+export function resolveName(source: string, kinds: NameKinds, name: string): Result<Kind | undefined, InterpretTuffError> {
+  if (kinds.has(BODY_KEY) && !kinds.has(name)) return err(unknownName(FILES.check, source, name));
+
+  return ok(variableKind(kinds, name));
+}
+
+/** The existing name a statement writes to or borrows, if it has one. */
+export function writtenName(stmt: Statement): string | undefined {
+  if (stmt.kind === StatementKind.LetRef) return stmt.target;
+  if (
+    stmt.kind === StatementKind.Assign ||
+    stmt.kind === StatementKind.AssignDeref ||
+    stmt.kind === StatementKind.AssignElement
+  ) {
+    return stmt.name;
+  }
+
+  return undefined;
 }
 
 /** The kind of a variable, or undefined when it is not known before running. */
@@ -123,6 +150,8 @@ export function checkFn(
 ): Result<NameKinds, InterpretTuffError> {
   const inside = new Map(kinds);
   for (const param of stmt.params) inside.set(param.name, kindOfType(param.type));
+
+  inside.set(BODY_KEY, undefined);
 
   const body = inferKind(source, stmt.body, inside);
   if (!body.ok) return body;

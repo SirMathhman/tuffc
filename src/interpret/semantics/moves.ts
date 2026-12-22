@@ -7,7 +7,21 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { kindOf } from "./check.ts";
-import { signatureKey, signatureOf, type FnSignature, type NameKind, type NameKinds } from "./functions.ts";
+import { signatureKey, signatureOf } from "./functions.ts";
+import {
+  type Entry,
+  type Flow,
+  type IndexChain,
+  START,
+  isArray,
+  kindsOf,
+  usable,
+  withMoved,
+  withEvent,
+  leave,
+  merge,
+} from "./flow.ts";
+import { kindOfType } from "./types/type-test.ts";
 import {
   EventKind,
   borrowConflicts,
@@ -16,7 +30,7 @@ import {
   type FlowEvent,
   type UseEvent,
 } from "./borrow-conflicts.ts";
-import { isScalarKind, type Kind } from "./types/operate.ts";
+import type { Kind } from "./types/operate.ts";
 import {
   ExprKind,
   StatementKind,
@@ -24,6 +38,7 @@ import {
   type AssignElementStatement,
   type AssignStatement,
   type Expr,
+  type FnStatement,
   type IfExpr,
   type IfStatement,
   type IndexExpr,
@@ -32,93 +47,6 @@ import {
   type Statement,
   type WhileStatement,
 } from "../syntax/ast.ts";
-
-/**
- * A name in scope for the move check: the id of the binding it names, the kind
- * of its value, and, for a reference, the id of the array it borrows and
- * whether the borrow is &mut.
- */
-interface Entry {
-  readonly id: number;
-  readonly kind: Kind | undefined;
-  readonly borrows: number | undefined;
-  readonly writable: boolean;
-  /** Set for a declared function, stored under its signature key. */
-  readonly signature?: FnSignature;
-}
-
-/**
- * The paths each binding has moved out of. "" is the whole array; "0" and "0.1"
- * are the elements that were moved out by index.
- */
-// eslint-disable-next-line functional/type-declaration-immutability -- the moved sets are copied when they change, never mutated in place
-type Moved = ReadonlyMap<number, ReadonlySet<string>>;
-
-/**
- * What the move check knows at one point: the names in scope, which paths have
- * moved, the next binding id, and the events so far. Ids keep shadowed names apart.
- */
-// eslint-disable-next-line functional/type-declaration-immutability -- the flow is copied at each step, never mutated in place
-interface Flow {
-  readonly scope: ReadonlyMap<string, Entry>;
-  readonly moved: Moved;
-  readonly next: number;
-  readonly events: readonly FlowEvent[];
-}
-
-/** An index chain such as a[i][j]: the expression it starts from, and the indexes from the outside in. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once from the tree and never mutated
-interface IndexChain {
-  readonly root: Expr;
-  readonly indexes: readonly Expr[];
-}
-
-const START: Flow = { scope: new Map(), moved: new Map(), next: 0, events: [] };
-
-function isArray(kind: Kind | undefined): boolean {
-  return kind !== undefined && !isScalarKind(kind);
-}
-
-function kindsOf(flow: Flow): NameKinds {
-  return new Map([...flow.scope].map(([name, entry]): [string, NameKind] => [name, entry.signature ?? entry.kind]));
-}
-
-function usable(flow: Flow, id: number): boolean {
-  return (flow.moved.get(id)?.size ?? 0) === 0;
-}
-
-function withMoved(flow: Flow, id: number, paths: ReadonlySet<string>): Flow {
-  return { ...flow, moved: new Map(flow.moved).set(id, paths) };
-}
-
-function withEvent(flow: Flow, event: FlowEvent): Flow {
-  return { ...flow, events: [...flow.events, event] };
-}
-
-/** The flow after a block or branch ends: its names go out of scope, but what it did stays. */
-function leave(outer: Flow, inner: Flow): Flow {
-  return { scope: outer.scope, moved: inner.moved, next: inner.next, events: inner.events };
-}
-
-/**
- * The flow after two alternative paths join. base is the flow where they split,
- * and b's events after base follow a's. A path moved on either side is possibly moved.
- */
-function merge(base: Flow, a: Flow, b: Flow): Flow {
-  const ids = new Set([...a.moved.keys(), ...b.moved.keys()]);
-  const moved = new Map(
-    [...ids].map((id): [number, ReadonlySet<string>] => [
-      id,
-      new Set([...(a.moved.get(id) ?? []), ...(b.moved.get(id) ?? [])]),
-    ]),
-  );
-  return {
-    scope: a.scope,
-    moved,
-    next: Math.max(a.next, b.next),
-    events: [...a.events, ...b.events.slice(base.events.length)],
-  };
-}
 
 /** The references that borrow the binding with this id, as they are visible now. */
 function borrowersOf(flow: Flow, id: number): readonly Borrower[] {
@@ -340,10 +268,7 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
 /** Walks one statement and returns the flow the statements after it see. */
 function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
   if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
-  if (stmt.kind === StatementKind.Fn) {
-    const entry: Entry = { id: flow.next, kind: undefined, borrows: undefined, writable: false, signature: signatureOf(stmt) };
-    return ok({ ...flow, scope: new Map(flow.scope).set(signatureKey(stmt.name), entry), next: flow.next + 1 });
-  }
+  if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow);
   if (stmt.kind === StatementKind.Let) {
     const value = walkExpr(source, stmt.value, flow, true);
     if (!value.ok) return value;
@@ -365,6 +290,28 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
   if (stmt.kind === StatementKind.If) return walkIfStatement(source, stmt, flow);
 
   return walkWhile(source, stmt, flow);
+}
+
+/**
+ * Walks a function's body once, with its parameters as new bindings, and records its
+ * signature. The body runs only when called, so what it moves or borrows stays inside it.
+ */
+function walkFn(source: string, stmt: FnStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  let inside = flow;
+  for (const param of stmt.params) {
+    const entry: Entry = { id: inside.next, kind: kindOfType(param.type), borrows: undefined, writable: false };
+    inside = { ...inside, scope: new Map(inside.scope).set(param.name, entry), next: inside.next + 1 };
+  }
+
+  const body = walkExpr(source, stmt.body, inside, true);
+  if (!body.ok) return body;
+
+  const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));
+  if (conflict !== undefined) return err(conflict);
+
+  const id = body.value.next;
+  const entry: Entry = { id, kind: undefined, borrows: undefined, writable: false, signature: signatureOf(stmt) };
+  return ok({ ...flow, scope: new Map(flow.scope).set(signatureKey(stmt.name), entry), next: id + 1 });
 }
 
 /** Walks let NAME = &[mut] TARGET[index]... . The new name borrows the array that the target belongs to. */
