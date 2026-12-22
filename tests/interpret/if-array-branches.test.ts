@@ -1,0 +1,21 @@
+import { expect, test } from "bun:test";
+import { interpretTuff } from "../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../src/diagnostics/result.ts";
+
+test.each<[string, number]>([
+  ["let x = if (true) [1] else [2]; x[0]", 1],
+  ["let mut a = [0]; a = if (true) [1] else [1, 2]; a[0]", 1],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each<string>(["if (true) [1] else [2]", "if (false) [1] else [2][0]"])(
+  "interpretTuff(%p) is a type mismatch, not a parse error",
+  (input) => {
+    expect(interpretTuff(input)).toMatchObject({
+      ok: false,
+      error: { reason: InterpretTuffReason.TypeMismatch },
+    });
+  },
+);

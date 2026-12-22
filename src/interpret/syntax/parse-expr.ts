@@ -80,9 +80,9 @@ export function countStars(ctx: Context, pos: number): number {
  * Parses one operand: a primary value followed by any number of [index]
  * suffixes. A ! before an operand applies to the whole operand, indexes included.
  */
-export function parseOperand(ctx: Context, pos: number): Step<Expr> {
+export function parseOperand(ctx: Context, pos: number, suffixes = true): Step<Expr> {
   const first = parsePrimary(ctx, pos);
-  if (!first.ok) return first;
+  if (!first.ok || !suffixes) return first;
 
   return continueIndex(ctx, first.value);
 }
@@ -229,7 +229,7 @@ function parseParenthesized(
 
 /** Parses "if operand operand else operand". The "if" is at pos. */
 function parseIf(ctx: Context, pos: number): Step<Expr> {
-  const condition = parseOperand(ctx, pos + 1);
+  const condition = parseOperand(ctx, pos + 1, false);
   if (!condition.ok) return condition;
 
   const thenBranch = parseOperand(ctx, condition.value.next);

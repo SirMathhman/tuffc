@@ -137,7 +137,7 @@ interface IfParts {
 
 /** Parses "if operand branch [else branch]" that starts at pos. Both forms are built from these parts. */
 export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockParser): Result<IfParts, InterpretTuffError> {
-  const condition = parseOperand(ctx, pos + 1);
+  const condition = parseOperand(ctx, pos + 1, false);
   if (!condition.ok) return condition;
 
   const thenBranch = parseBranch(ctx, condition.value.next, parseBlockBody);
