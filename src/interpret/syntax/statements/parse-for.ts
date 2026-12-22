@@ -1,7 +1,7 @@
 import { err } from "../../../diagnostics/result.ts";
 import { TokenKind } from "../tokenize.ts";
 import { StatementKind, type ForStatement, type Statement } from "../ast.ts";
-import { RESERVED, describe, malformed, parseOperand, parsed, type Context, type Step } from "../parse-expr.ts";
+import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../parse-expr.ts";
 import type { BlockParser } from "./parse-if.ts";
 
 /**
@@ -45,7 +45,7 @@ export function parseFor(ctx: Context, pos: number, parseBlockBody: BlockParser)
     );
   }
 
-  const iterable = parseOperand(ctx, pos + 4);
+  const iterable = parseExpression(ctx, pos + 4);
   if (!iterable.ok) return iterable;
 
   const close = ctx.tokens[iterable.value.next];

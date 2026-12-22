@@ -4,7 +4,7 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
 import { accessChain } from "../../syntax/access.ts";
 import { ExprKind, type Expr, type ForStatement, type Statement, type WhileStatement } from "../../syntax/ast.ts";
-import { isArrayKind, type Kind } from "../types/kinds.ts";
+import { arrayOf, type Kind } from "../types/kinds.ts";
 import { EventKind, LOOP_BORROWER } from "./borrow-conflicts.ts";
 import { NO_LOANS, loansOfKind } from "./loans.ts";
 import { declare, leave, merge, settled, withEvent, withHolder, withResult, type Flow } from "./flow.ts";
@@ -82,8 +82,7 @@ export function walkFor(source: string, stmt: ForStatement, flow: Flow, walk: Lo
   const holder = borrowed.value.next;
   const borrowing: Flow = { ...withHolder(borrowed.value, holder, LOOP_BORROWER, borrowed.value.result), next: holder + 1 };
 
-  const arrayKind = walk.kindOf(source, stmt.iterable, flow);
-  const elementKind = arrayKind !== undefined && isArrayKind(arrayKind) ? arrayKind.element : undefined;
+  const elementKind = arrayOf(walk.kindOf(source, stmt.iterable, flow))?.element;
   const elementLoans = loansOfKind(elementKind, contents.value.result);
 
   const run = (entry: Flow): Walked => {

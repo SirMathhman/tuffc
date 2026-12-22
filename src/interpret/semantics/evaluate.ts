@@ -116,7 +116,9 @@ function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Scope,
   const iterable = evaluate(source, stmt.iterable, scope);
   if (!iterable.ok) return iterable;
 
-  const array = iterable.value;
+  // A reference to an array goes through the array it points to.
+  const held = iterable.value;
+  const array = isRefValue(held) ? valueOf(held.target) : held;
   if (!isElements(array) || !isArrayKind(array.kind)) {
     return err(typeMismatch(source, `the value after "in" in a for loop is not an array`, "a for loop goes through each element of an array.", "give the loop an array, such as for (element in array) { ... }."));
   }

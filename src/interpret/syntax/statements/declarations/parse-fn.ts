@@ -5,6 +5,7 @@ import { Operator, TokenKind } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType, type TypeExpr } from "../../ast.ts";
 import type { Token } from "../../tokenize.ts";
 import { parseType } from "../../types/parse-type.ts";
+import { typeName } from "../../types/type-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { expectSemicolon } from "../parse-assign.ts";
 import { parseTypeParams } from "./parse-type-params.ts";
@@ -340,18 +341,57 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter`, "the parameter list has no comma or closing parenthesis after this parameter.");
 }
 
-/** Whether the tokens at pos start a receiver: a reference, &NAME.this or &mut NAME.this, or a struct value, NAME.this. */
+/**
+ * Whether the tokens at pos start a receiver: a reference, a type followed by .this, or [ for an array type. A plain
+ * parameter is NAME : TYPE, so an opening bracket can only start a receiver.
+ */
 function isReceiverStart(ctx: Context, pos: number): boolean {
-  if (ctx.tokens[pos]?.kind === TokenKind.Ampersand) return true;
+  if (ctx.tokens[pos]?.kind === TokenKind.Ampersand || ctx.tokens[pos]?.kind === TokenKind.OpenBracket) return true;
 
   return ctx.tokens[pos]?.kind === TokenKind.Identifier && ctx.tokens[pos + 1]?.kind === TokenKind.Dot;
 }
 
 /**
- * Parses the receiver at pos, then the rest of the parameters. The receiver is written &NAME.this for a shared reference,
- * &mut NAME.this for a mutable reference, or NAME.this for the struct value itself. It is named NAME.this, which no plain name can be.
+ * Parses the receiver at pos, then the rest of the parameters. The receiver is written T.this for a value of any type T, &T.this for a
+ * shared reference, or &mut T.this for a mutable one. It is named T.this, which no plain name can be. An out fn keeps the struct rules.
  */
 function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly FnParam[]> {
+  if (outFn) return parseOutReceiver(ctx, pos, outFn);
+
+  const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
+  const word = ctx.tokens[pos + 1];
+  const writable = amp && word?.kind === TokenKind.Identifier && word.text === "mut";
+  const at = amp ? pos + (writable ? 2 : 1) : pos;
+  const typed = parseType(ctx, at);
+  if (!typed.ok) return typed;
+
+  const dot = ctx.tokens[typed.value.next];
+  const this_ = ctx.tokens[typed.value.next + 1];
+  if (dot?.kind !== TokenKind.Dot || this_?.kind !== TokenKind.Identifier || this_.text !== "this") {
+    return problem(ctx, `${describe(ctx.source, dot)}, where ".this" is required after the type of the receiver`, "a method's first parameter is the receiver, written T.this, &T.this, or &mut T.this, and the tokens after its type are not that.");
+  }
+
+  const value = typed.value.node;
+  if (value.kind === TypeKind.Struct && value.params.length > 0) {
+    return problem(ctx, `"${value.name}" is a struct with type parameters`, "a receiver has one type, and a generic struct has no single type until it is given arguments.");
+  }
+
+  const type: TypeExpr = amp ? { kind: TypeKind.Ref, referent: value, writable } : value;
+  const head = ctx.tokens[at];
+  const named = head?.kind === TokenKind.Identifier && typed.value.next === at + 1 ? head.text : typeName(value);
+  const params: readonly FnParam[] = [{ name: `${named}.this`, type }];
+  const next = ctx.tokens[typed.value.next + 2];
+  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, typed.value.next + 3, params, outFn);
+  if (next?.kind === TokenKind.CloseParen) return parsed(params, typed.value.next + 3);
+
+  return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after the receiver`, "the receiver is the only parameter before the rest of the list, so a comma or closing parenthesis must follow it.");
+}
+
+/**
+ * Parses the receiver of an out fn at pos: &NAME.this for a shared reference, &mut NAME.this for a mutable reference, or NAME.this
+ * for the struct value itself. NAME must be the struct of the enclosing fn, or a struct without type parameters.
+ */
+function parseOutReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly FnParam[]> {
   const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
   const word = ctx.tokens[pos + 1];
   const writable = amp && word?.kind === TokenKind.Identifier && word.text === "mut";

@@ -28,7 +28,7 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${POINT}fn set(&Point.this) => { Point.this.x = 5; 1 }; 1`, InterpretTuffReason.ImmutableAssignment, "shared reference, so its fields cannot be assigned"],
   [`${POINT}fn manhattan(&Point.this, k : I32) => Point.this.x + k; let point = Point { x : 3, y : 4 }; manhattan(point)`, InterpretTuffReason.TypeMismatch, "takes 2 arguments, but the call passes 1"],
   [`${POINT}fn manhattan(&Point.this) => Point.this.x; let point = Point { x : 3, y : 4 }; point.manhattan(); manhattan()`, InterpretTuffReason.TypeMismatch, "takes 1 argument"],
-  [`${POINT}fn manhattan(&Nope.this) => 1; 1`, InterpretTuffReason.MalformedExpression, "is not a struct declared"],
+  [`${POINT}fn manhattan(&Nope.this) => 1; 1`, InterpretTuffReason.MalformedExpression, "where a type is required"],
   [`${POINT}fn manhattan(&Point.this, &Point.this) => 1; 1`, InterpretTuffReason.MalformedExpression, "found \"&\" at index"],
   [`${POINT}fn manhattan(&Point.this) => Point.this.x; let point = Point { x : 3, y : 4 }; Point.this.x`, InterpretTuffReason.UnknownIdentifier, "Point.this"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {

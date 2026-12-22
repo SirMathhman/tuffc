@@ -4,7 +4,8 @@ import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStru
 import { RESERVED, fail, malformed, moduleName, parsed, describe, type Context, type Step } from "../parse-base.ts";
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "../tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr } from "../ast.ts";
-import { parseTypeArguments } from "../types/parse-type.ts";
+import { parseType, parseTypeArguments } from "../types/parse-type.ts";
+import { typeName } from "../types/type-name.ts";
 
 /** Parses a list of expressions after "(", through the ")". Passed in so the two modules do not import each other. */
 type ElementsParser = (ctx: Context, pos: number) => Step<readonly Expr[]>;
@@ -43,6 +44,21 @@ export function parseMethodCall(ctx: Context, receiver: string, pos: number, ele
   if (call === undefined || !call.ok || call.value.node.kind !== ExprKind.Call) return call;
 
   return parsed({ ...call.value.node, receiver }, call.value.next);
+}
+
+/**
+ * Parses "T.this" at pos, where T is a type in brackets, such as [I32; 3].this: the receiver of that type, named as its
+ * receiver is declared. Undefined when the tokens are not a type followed by .this, so an array literal is read instead.
+ */
+export function typeReceiverOperand(ctx: Context, pos: number): Step<Expr> | undefined {
+  const typed = parseType(ctx, pos);
+  if (!typed.ok) return undefined;
+
+  const dot = ctx.tokens[typed.value.next];
+  const word = ctx.tokens[typed.value.next + 1];
+  if (dot?.kind !== TokenKind.Dot || word?.kind !== TokenKind.Identifier || word.text !== "this") return undefined;
+
+  return parsed({ kind: ExprKind.Identifier, name: `${typeName(typed.value.node)}.this`, alias: false }, typed.value.next + 2);
 }
 
 /**

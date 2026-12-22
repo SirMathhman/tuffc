@@ -3,6 +3,14 @@
 /** The separator of a path into a namespace, such as Foo::get. */
 export const PATH_SEPARATOR = "::";
 
+/** The suffix of a receiver's name, such as Point.this or [I32; 3].this. A plain name cannot contain a dot, so no variable has it. */
+export const RECEIVER_SUFFIX = ".this";
+
+/** Whether a name is a receiver's, which holds the value of the first parameter of a method. */
+export function isReceiverName(name: string): boolean {
+  return name.endsWith(RECEIVER_SUFFIX);
+}
+
 /** The path of a member of a namespace: the namespace's name, the separator, then the member's name. */
 export function memberPath(namespace: string, member: string): string {
   return `${namespace}${PATH_SEPARATOR}${member}`;

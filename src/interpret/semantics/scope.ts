@@ -252,6 +252,10 @@ export function mismatchInto(
   const plain = isScalarCell(cell) && cell.union === undefined && compatibleKinds(declared, value.kind);
   if (acceptsKind(declared, value.kind) || plain) return fitsCell(source, declared, value);
 
+  // A plain number also takes the sized type of the first sized value stored into it, as the checker lets it.
+  const adopts = isScalarCell(cell) && cell.union === undefined && cell.kind === ValueKind.Number && typeof value.kind === "string" && isSizedKind(value.kind);
+  if (adopts) return fitsCell(source, value.kind, value);
+
   return interpretError(
     InterpretTuffReason.TypeMismatch,
     file,

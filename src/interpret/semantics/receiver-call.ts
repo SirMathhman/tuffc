@@ -1,6 +1,9 @@
 import { ExprKind, TypeKind, type CallExpr, type Expr, type TypeExpr } from "../syntax/ast.ts";
+import { isRefValue } from "./types/operate.ts";
 import { lookup, lookupFunction, valueOf, type Scope } from "./scope.ts";
-import { isStructKind } from "./types/kinds.ts";
+import { compatibleKinds, isStructKind, type Kind } from "./types/kinds.ts";
+import { kindOfType } from "./types/type-test.ts";
+import { sameLengths } from "./arrays/kind-lengths.ts";
 
 /** The helpers that turn a method call NAME.f(...) into the plain call f(...) with the receiver as its first argument. */
 
@@ -16,11 +19,15 @@ export function plainCall(expr: CallExpr, receiver: string, first: TypeExpr): Ca
   return { kind: ExprKind.Call, name: expr.name, typeArgs: expr.typeArgs, args: [receiverArg(receiver, first), ...expr.args] };
 }
 
-/** Whether a parameter type takes a receiver of the struct: the struct itself, or a reference to it. */
-export function takesReceiver(type: TypeExpr | undefined, struct: string): boolean {
-  const value = type?.kind === TypeKind.Ref ? type.referent : type;
+/**
+ * Whether a parameter type takes a receiver of this kind. The receiver is passed as the call passes an argument: as a reference
+ * when the parameter is one, so the receiver fits the parameter by the same rule as any argument.
+ */
+export function takesReceiver(type: TypeExpr | undefined, held: Kind): boolean {
+  if (type === undefined) return false;
 
-  return value?.kind === TypeKind.Struct && value.name === struct;
+  const passed: Kind = type.kind === TypeKind.Ref ? { referent: held, writable: type.writable } : held;
+  return compatibleKinds(kindOfType(type), passed);
 }
 
 /** The plain call that NAME.f(...) stands for at run time, as plainCallOnHeld gives it for the checker. */
@@ -29,9 +36,9 @@ export function plainCallOnValue(expr: CallExpr, receiver: string, scope: Scope)
   if (binding === undefined) return undefined;
 
   const held = valueOf(binding.cell);
-  if (!("elements" in held) || !isStructKind(held.kind)) return undefined;
-  if (held.kind.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
+  if (isRefValue(held)) return undefined;
+  if (isStructKind(held.kind) && held.kind.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
 
   const first = lookupFunction(scope, expr.name)?.params[0]?.type;
-  return first !== undefined && takesReceiver(first, held.kind.struct.name) ? plainCall(expr, receiver, first) : undefined;
+  return first !== undefined && takesReceiver(first, held.kind) ? plainCall(expr, receiver, first) : undefined;
 }

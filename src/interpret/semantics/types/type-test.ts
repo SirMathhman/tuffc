@@ -58,13 +58,21 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
   if (type.kind === TypeKind.Union) return false;
   if (type.kind === TypeKind.Bool) return cell.kind === ValueKind.Boolean;
   if (type.kind === TypeKind.Void) return cell.kind === ValueKind.Void;
-  if (type.kind === TypeKind.Sized) return cell.kind === literalKind(type.suffix);
+  if (type.kind === TypeKind.Sized) {
+    const kind = literalKind(type.suffix);
+    if (cell.kind === kind) return true;
+
+    // Behind a shared reference a plain number fits the sized type when its value does, as it does by value.
+    return !invariant && cell.kind === ValueKind.Number && "value" in cell && inRange(kind, cell.value);
+  }
   if (type.kind === TypeKind.Struct) return "elements" in cell && isStructKind(cell.kind) && sameStruct(cell.kind.struct, type);
   if (type.kind === TypeKind.Ref) {
     if (!("target" in cell)) return false;
 
     const fits = invariant ? cell.kind.writable === type.writable : !type.writable || cell.kind.writable;
-    return fits && holdsType(cell.target, type.referent, invariant || type.writable);
+    // Only an array behind a shared reference takes plain numbers as sized, as it does by value.
+    const arrayOfShared = !type.writable && type.referent.kind === TypeKind.Array;
+    return fits && holdsType(cell.target, type.referent, invariant || type.writable || !arrayOfShared);
   }
 
   if (type.kind !== TypeKind.Array) return false;

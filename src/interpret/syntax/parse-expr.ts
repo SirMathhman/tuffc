@@ -10,7 +10,7 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts"
 import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./forms/parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./forms/parse-struct-literal.ts";
-import { bareModule, callOnValue, receiverOperand, parseMethodCall, parseNamedCall, parsePathValue } from "./forms/parse-call.ts";
+import { bareModule, callOnValue, receiverOperand, typeReceiverOperand, parseMethodCall, parseNamedCall, parsePathValue } from "./forms/parse-call.ts";
 import {
   describe,
   fail,
@@ -33,7 +33,8 @@ export { describe, fail, malformed, parsed, type Context, type Parsed, type Step
 export { RESERVED, blockNode } from "./parse-base.ts";
 import { blockNode, countStars } from "./parse-base.ts";
 
-/**
+
+/**
  * Parses one operand: a primary value followed by any number of [index] and .field
  * suffixes. A ! before an operand applies to the whole operand, suffixes included.
  */
@@ -129,7 +130,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     return parsed({ kind: ExprKind.Not, operand: operand.value.node }, operand.value.next);
   }
   if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
-  if (token.kind === TokenKind.OpenBracket) return parseArray(ctx, token, pos);
+  if (token.kind === TokenKind.OpenBracket) return typeReceiverOperand(ctx, pos) ?? parseArray(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Path) return parsePathValue(ctx, token, pos, { elements: parseElements, expression: parseExpression });
   if (token.kind === TokenKind.Identifier) {

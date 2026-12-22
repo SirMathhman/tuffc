@@ -7,6 +7,7 @@ import { checkIndexKinds } from "../structs/check-place.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "../types/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/ast.ts";
 import { placeText } from "../../syntax/access.ts";
+import { isReceiverName } from "../../syntax/ast-kinds.ts";
 
 /** What a * chain reaches: its kind, and whether the last reference passed through is &mut. */
 interface Reached {
@@ -130,6 +131,25 @@ export function inferRef(
         `borrow it with & instead, such as &${echoInput(expr.name)}, or give ${echoInput(expr.name)} one type when it needs &mut.`,
       ),
     );
+  }
+
+  // A receiver that already is a reference is reborrowed: &T.this is that same reference, not a reference to it.
+  const held = found.value;
+  if (isReceiverName(expr.name) && expr.indexes.length === 0 && held !== undefined && isRefKind(held)) {
+    if (expr.writable && !held.writable) {
+      return err(
+        interpretError(
+          InterpretTuffReason.ReferenceMisuse,
+          FILES.check,
+          echoInput(source),
+          `"${echoInput(expr.name)}" is a shared reference, so it cannot be borrowed with &mut`,
+          "a &mut borrow needs a mutable reference, and this receiver is a shared one.",
+          `declare the receiver as &mut ${echoInput(expr.name)} in the fn, or borrow it with &.`,
+        ),
+      );
+    }
+
+    return ok(held);
   }
 
   let referent = found.value;

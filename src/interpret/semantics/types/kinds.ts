@@ -133,6 +133,12 @@ export function isArrayKind(kind: Kind): kind is ArrayKind {
   return !isScalarKind(kind) && "element" in kind;
 }
 
+/** The array that a loop goes through: the kind itself, or the array a reference points to. Undefined for anything else. */
+export function arrayOf(kind: Kind | undefined): ArrayKind | undefined {
+  const array = kind !== undefined && isRefKind(kind) ? kind.referent : kind;
+  return array !== undefined && isArrayKind(array) ? array : undefined;
+}
+
 export function isStructKind(kind: Kind): kind is StructKind {
   return !isScalarKind(kind) && "struct" in kind;
 }
@@ -163,7 +169,9 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
     if (rule.invariant ? target.writable !== value.writable : target.writable && !value.writable) return false;
     if (target.referent === undefined || value.referent === undefined) return true;
 
-    const inner = { widen: false, lengths: rule.lengths, invariant: rule.invariant || target.writable };
+    // A shared reference to an array only reads it, so its plain numbers fit as they do by value. A &mut does not.
+    const arrayOfShared = !target.writable && target.referent !== undefined && isArrayKind(target.referent);
+    const inner = { widen: rule.widen && arrayOfShared && !rule.invariant, lengths: rule.lengths, invariant: rule.invariant || target.writable };
     return fits(target.referent, value.referent, inner);
   }
   if (isArrayKind(target)) {

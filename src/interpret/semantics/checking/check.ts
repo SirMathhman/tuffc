@@ -15,6 +15,7 @@ import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../matching/match.ts";
 import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
+import { adoptable, adoptedFrom } from "./adopt.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
@@ -92,14 +93,9 @@ function checkStatement(
     const body = checkStatements(source, stmt.body, new Map(kinds));
     if (!body.ok) return body;
 
-    return ok(kinds);
+    return ok(adoptedFrom(kinds, body.value));
   }
-  if (stmt.kind === StatementKind.If) {
-    const branches = checkStatementIf(source, stmt, kinds, inferKind, checkStatements);
-    if (!branches.ok) return branches;
-
-    return ok(kinds);
-  }
+  if (stmt.kind === StatementKind.If) return checkStatementIf(source, stmt, kinds, inferKind, checkStatements);
 
   const fieldProblem = stmt.kind === StatementKind.Assign || stmt.kind === StatementKind.AssignElement ? fieldWriteProblem(source, stmt.name, kinds) : undefined;
   if (fieldProblem !== undefined) return err(fieldProblem);
@@ -119,6 +115,8 @@ function checkStatement(
     if (!value.ok) return value;
 
     const target = variableKind(kinds, stmt.name);
+    const sized = adoptable(value.value);
+    if (target === ValueKind.Number && sized !== undefined) return ok(new Map(kinds).set(stmt.name, sized));
     if (target !== undefined && isRefKind(target) && value.value !== undefined && !isRefKind(value.value)) {
       return err(
         misuse(

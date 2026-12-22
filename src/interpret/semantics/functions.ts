@@ -260,12 +260,12 @@ export function checkCall(
 export function plainCallOnHeld(expr: CallExpr, kinds: NameKinds): CallExpr | undefined {
   const receiver = expr.receiver;
   const held = receiver === undefined ? undefined : variableKind(kinds, receiver);
-  if (receiver === undefined || held === undefined || !isStructKind(held)) return undefined;
-  if (held.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
+  if (receiver === undefined || held === undefined) return undefined;
+  if (isStructKind(held) && held.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
 
   const signature = kinds.get(signatureKey(expr.name));
   const first = isSignature(signature) ? signature.params[0] : undefined;
-  return first !== undefined && takesReceiver(first, held.struct.name) ? plainCall(expr, receiver, first) : undefined;
+  return first !== undefined && takesReceiver(first, held) ? plainCall(expr, receiver, first) : undefined;
 }
 
 /** The method NAME.f of the struct that NAME holds, as a signature. Undefined when the kind of NAME is not known before running. */

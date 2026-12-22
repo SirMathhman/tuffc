@@ -24,6 +24,7 @@ import {
 } from "../scope.ts";
 import type { AssignDerefStatement, DerefExpr, Expr, RefExpr } from "../../syntax/ast.ts";
 import { placeText } from "../../syntax/access.ts";
+import { isReceiverName } from "../../syntax/ast-kinds.ts";
 
 /** A cell and whether it may be written through the way it was reached. */
 interface Place {
@@ -63,6 +64,13 @@ export function evaluateRef(
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<RefValue, InterpretTuffError> {
+  // A receiver that already is a reference is reborrowed, as the checker gives it: the reference is returned itself.
+  const binding = lookup(scope, expr.name);
+  if (isReceiverName(expr.name) && expr.indexes.length === 0 && binding !== undefined && isRefCell(binding.cell)) {
+    const held = valueOf(binding.cell);
+    if (isRefValue(held)) return ok(held);
+  }
+
   const place = placeOf(source, expr, scope, evaluateExpr);
   if (!place.ok) return place;
 

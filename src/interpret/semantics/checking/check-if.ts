@@ -7,6 +7,7 @@ import type { InferKind, NameKinds } from "../functions.ts";
 import { recordSized } from "../matching/joined.ts";
 import { aKind, joinKind, ValueKind, type Kind } from "../types/kinds.ts";
 import { narrowBranch } from "./narrow.ts";
+import { joinAdoptions } from "./adopt.ts";
 
 /** Checks statements in order, as checkStatements does in check.ts. Passed in so the two modules do not import each other. */
 type CheckStatements = (source: string, statements: readonly Statement[], kinds: NameKinds) => Result<NameKinds, InterpretTuffError>;
@@ -42,19 +43,22 @@ export function checkStatementIf(
   kinds: NameKinds,
   inferKind: InferKind,
   checkStatements: CheckStatements,
-): Result<undefined, InterpretTuffError> {
+): Result<NameKinds, InterpretTuffError> {
   const condition = checkCondition(source, stmt.condition, kinds, "if", inferKind);
   if (!condition.ok) return condition;
 
   const thenPart = checkStatements(source, stmt.thenBranch, narrowBranch(kinds, stmt.condition, true));
   if (!thenPart.ok) return thenPart;
 
+  const branches = [thenPart.value];
   if (stmt.elseBranch !== undefined) {
     const elsePart = checkStatements(source, stmt.elseBranch, narrowBranch(kinds, stmt.condition, false));
     if (!elsePart.ok) return elsePart;
+
+    branches.push(elsePart.value);
   }
 
-  return ok(undefined);
+  return joinAdoptions(kinds, branches);
 }
 
 /**
