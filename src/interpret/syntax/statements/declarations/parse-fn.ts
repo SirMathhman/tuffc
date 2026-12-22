@@ -334,7 +334,7 @@ function parseParams(ctx: Context, pos: number, outFn = false): Step<readonly Fn
 
 /** Parses one "[out] NAME : TYPE" at pos, then the rest. before holds the parameters already parsed. */
 function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], outFn: boolean): Step<readonly FnParam[]> {
-  if (before.length === 0 && isReceiverStart(ctx, pos)) return parseReceiver(ctx, pos, outFn);
+  if (before.length === 0 && (isReceiverStart(ctx, pos) || (outFn && isThisWord(ctx, pos)))) return parseReceiver(ctx, pos, outFn);
 
   const first = ctx.tokens[pos];
   const marked = first?.kind === TokenKind.Identifier && first.text === "out" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier;
@@ -379,6 +379,12 @@ function isReceiverStart(ctx: Context, pos: number): boolean {
   return ctx.tokens[pos]?.kind === TokenKind.Identifier && ctx.tokens[pos + 1]?.kind === TokenKind.Dot;
 }
 
+/** Whether the token at pos is the word this, which starts a receiver written without its struct. */
+function isThisWord(ctx: Context, pos: number): boolean {
+  const token = ctx.tokens[pos];
+  return token?.kind === TokenKind.Identifier && token.text === "this";
+}
+
 /**
  * Parses the receiver at pos, then the rest of the parameters. The receiver is written T.this for a value of any type T, &T.this for a
  * shared reference, or &mut T.this for a mutable one. It is named T.this, which no plain name can be. An out fn keeps the struct rules.
@@ -415,13 +421,17 @@ function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly
 
 /**
  * Parses the receiver of an out fn at pos: &NAME.this for a shared reference, &mut NAME.this for a mutable reference, or NAME.this
- * for the struct value itself. NAME must be the struct of the enclosing fn, or a struct without type parameters.
+ * for the struct value itself. NAME must be the struct of the enclosing fn, or a struct without type parameters. NAME. may be
+ * left out, so &this, &mut this, and this name the struct of the enclosing fn.
  */
 function parseOutReceiver(ctx: Context, pos: number): Step<readonly FnParam[]> {
   const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
   const word = ctx.tokens[pos + 1];
   const writable = amp && word?.kind === TokenKind.Identifier && word.text === "mut";
   const at = amp ? pos + (writable ? 2 : 1) : pos;
+  const short = isThisWord(ctx, at) && ctx.tokens[at + 1]?.kind !== TokenKind.Dot;
+  if (short) return parseShortReceiver(ctx, at, amp, writable);
+
   const struct = ctx.tokens[at];
   const dot = ctx.tokens[at + 1];
   const this_ = ctx.tokens[at + 2];
@@ -438,10 +448,29 @@ function parseOutReceiver(ctx: Context, pos: number): Step<readonly FnParam[]> {
   }
 
   const type: TypeExpr = amp ? { kind: TypeKind.Ref, referent: declared, writable } : declared;
-  const params: readonly FnParam[] = [{ name: `${struct.text}.this`, type }];
-  const next = ctx.tokens[at + 3];
-  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, at + 4, params, true);
-  if (next?.kind === TokenKind.CloseParen) return parsed(params, at + 4);
+  return parseAfterOutReceiver(ctx, at + 3, { name: `${struct.text}.this`, type });
+}
+
+/** Parses the receiver written as this alone, at pos, which names the struct of the enclosing fn. */
+function parseShortReceiver(ctx: Context, pos: number, amp: boolean, writable: boolean): Step<readonly FnParam[]> {
+  const enclosing = ctx.enclosing;
+  if (enclosing === undefined) {
+    return problem(
+      ctx,
+      `the receiver "this" at index ${ctx.tokens[pos]?.index ?? ctx.source.length} has no enclosing struct`,
+      "this, &this, and &mut this name the struct of the nearest enclosing fn without a return type, and this out fn is in none.",
+    );
+  }
+
+  const type: TypeExpr = amp ? { kind: TypeKind.Ref, referent: enclosing, writable } : enclosing;
+  return parseAfterOutReceiver(ctx, pos + 1, { name: `${enclosing.name}.this`, type });
+}
+
+/** Parses the rest of an out fn's parameter list after its receiver, from the token at pos. */
+function parseAfterOutReceiver(ctx: Context, pos: number, receiver: FnParam): Step<readonly FnParam[]> {
+  const next = ctx.tokens[pos];
+  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, pos + 1, [receiver], true);
+  if (next?.kind === TokenKind.CloseParen) return parsed([receiver], pos + 1);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after the receiver`, "the receiver is the only parameter before the rest of the list, so a comma or closing parenthesis must follow it.");
 }

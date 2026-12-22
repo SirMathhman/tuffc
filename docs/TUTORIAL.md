@@ -517,6 +517,40 @@ Some rules for out functions:
 - A method can use `out let` fields declared after it.
 - Calling a method that changes the object counts as writing the variable, so an older reference to it can no longer be used.
 
+### Receiver shorthands
+
+In the receiver of an `out fn`, the name of the enclosing function may be left out:
+
+| Shorthand | Means |
+| --- | --- |
+| `&this` | `&Wrapper.this` |
+| `&mut this` | `&mut Wrapper.this` |
+| `this` | `Wrapper.this` |
+
+The shorthand is only for the parameter list. In the body the receiver is still `Wrapper.this`. A bare `this` there is not the receiver: it is the scope of the method itself (its fields and parameters), so `this is Wrapper` is `false` even when the parameter was written `this`. `Wrapper.this is Wrapper` is `true`. With an `&this` receiver, `Wrapper.this` is a reference, so it `is &Wrapper`.
+
+The type after `is` may be written as a receiver is, and the answer follows the declared receiver:
+
+| Receiver | `is Wrapper.this` | `is &Wrapper.this` | `is &mut Wrapper.this` |
+| --- | --- | --- | --- |
+| `this` | `true` | `false` | `false` |
+| `&this` | `false` | `true` | `false` |
+| `&mut this` | `false` | `true` | `true` |
+
+<!-- expect: 10 -->
+```tuff
+fn Wrapper() => {
+  out fn receiver(this) => Wrapper.this is Wrapper;
+  out fn scope(this) => this is Wrapper;
+  this
+}
+let a = Wrapper();
+let b = Wrapper();
+let x = if (a.receiver()) 10 else 0;
+let y = if (b.scope()) 1 else 0;
+x + y
+```
+
 ### Receiver functions
 
 You can also add a method to any struct from outside. The first parameter, the **receiver**, is written `Name.this`. A receiver may also be a value of another type, such as an alias or an array type. A union type cannot be a receiver:

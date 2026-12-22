@@ -24,7 +24,7 @@ import {
   type Parsed,
   type Step,
 } from "./parse-base.ts";
-import { parseType } from "./types/parse-type.ts";
+import { parseType, receiverType } from "./types/parse-type.ts";
 import { parseRef } from "./forms/parse-ref.ts";
 import { opensLambda, parseLambda } from "./forms/parse-lambda.ts";
 import { opensPattern, parseIsPattern, withTestValue } from "./forms/parse-pattern.ts";
@@ -385,6 +385,17 @@ function isIsWord(token: Token | undefined): boolean {
 }
 
 /**
+ * The context that reads the type after "is": the name of the enclosing fn without a return type is its struct inside its own
+ * body, so a method can test Wrapper.this is Wrapper.
+ */
+function withEnclosingType(ctx: Context): Context {
+  const enclosing = ctx.enclosing;
+  if (enclosing === undefined || ctx.types.has(enclosing.name)) return ctx;
+
+  return { ...ctx, types: new Map(ctx.types).set(enclosing.name, enclosing) };
+}
+
+/**
  * Applies one == != or "is" to the left operand, then the next one. "is" takes a type on
  * its right; == and != take an ordering. Operators associate to the left.
  */
@@ -397,7 +408,9 @@ function continueEqualityFrom(ctx: Context, left: Parsed<Expr>): Step<Expr> {
     return continueEqualityFrom(ctx, test.value);
   }
   if (isIsWord(token)) {
-    const type = parseType(ctx, left.next + 1);
+    // The type may be written as a receiver is, such as Wrapper.this or &mut Wrapper.this.
+    const typed = withEnclosingType(ctx);
+    const type = receiverType(typed, left.next + 1) ?? parseType(typed, left.next + 1);
     if (!type.ok) return type;
 
     return continueEqualityFrom(ctx, {

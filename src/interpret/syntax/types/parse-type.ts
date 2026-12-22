@@ -342,10 +342,10 @@ function parseFnParams(ctx: Context, pos: number, before: readonly TypeExpr[]): 
 }
 
 /**
- * Parses a parameter of a function type written as a receiver: NAME.this for the struct NAME, &NAME.this for a reference to it, or
+ * Parses a type written as a receiver, as a parameter of a function type or after "is": NAME.this for the struct NAME, &NAME.this for a reference to it, or
  * &mut NAME.this for a mutable one, as a receiver is written in a fn. Undefined when the tokens at pos are not one.
  */
-function receiverType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
+export function receiverType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
   const mut = ctx.tokens[pos + 1];
   const writable = amp && mut?.kind === TokenKind.Identifier && mut.text === "mut";
@@ -356,7 +356,7 @@ function receiverType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   if (name?.kind !== TokenKind.Identifier || dot?.kind !== TokenKind.Dot || word?.kind !== TokenKind.Identifier || word.text !== "this") return undefined;
 
   const struct = ctx.types.get(name.text);
-  if (struct?.kind !== TypeKind.Struct) return fail(ctx, `"${echoInput(name.text)}" at index ${name.index} is not a struct in scope, where a receiver type is required`, "a receiver type names a struct, which must be declared before the function type that uses it.");
+  if (struct?.kind !== TypeKind.Struct) return fail(ctx, `"${echoInput(name.text)}" at index ${name.index} is not a struct in scope, where a receiver type is required`, "a receiver type names a struct, which must be declared before the type that uses it.");
 
   return parsed(amp ? { kind: TypeKind.Ref, referent: struct, writable } : struct, at + 3);
 }
