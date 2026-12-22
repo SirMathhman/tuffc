@@ -62,7 +62,7 @@ test("reassigning the moved element restores the array (reviewer-provided)", () 
 });
 
 test("reassigning an element other than the moved one does not restore it (reviewer-provided)", () => {
-  expect(interpretTuff("let mut a = [[1, 2], [3]]; let b = a[0]; a[0] = [5]; a[0][0] + b[0]")).toEqual(ok(6));
+  expect(interpretTuff("let mut a = [[1, 2], [3]]; let b = a[0]; a[0] = [5, 6]; a[0][0] + b[0]")).toEqual(ok(6));
 });
 
 test("the fix for an element move names that element (reviewer-provided)", () => {

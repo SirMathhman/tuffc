@@ -214,6 +214,9 @@ function checkAssignElement(
     );
   }
 
+  const lengths = lengthMismatch(source, `an element of ${stmt.name}`, kind, value.value);
+  if (lengths !== undefined) return err(lengths);
+
   return ok(undefined);
 }
 
@@ -268,26 +271,29 @@ function inferArray(
   elements: readonly Expr[],
   kinds: Kinds,
 ): Result<Kind | undefined, InterpretTuffError> {
-  let element: Kind | undefined = undefined;
-  for (const expr of elements) {
-    const kind = inferKind(source, expr, kinds);
-    if (!kind.ok) return kind;
-    if (kind.value === undefined) continue;
-
-    if (element === undefined) {
-      element = kind.value;
-    } else if (!sameKind(element, kind.value)) {
-      return err(
-        typeMismatch(
-          source,
-          `the elements of an array must all have the same type, but one element is ${aKind(kind.value)} and another is ${aKind(element)}`,
-          "make every element the same type, such as [1, 2, 3].",
-        ),
-      );
-    }
+  const parts = elements.map((expr) => inferKind(source, expr, kinds));
+  for (const part of parts) {
+    if (!part.ok) return part;
   }
 
-  return ok(element === undefined ? undefined : { element, length: elements.length });
+  const known = parts.flatMap((part) => (part.ok && part.value !== undefined ? [part.value] : []));
+  const element = known[0];
+  if (element === undefined) return ok(undefined);
+
+  const other = known.find((kind) => !sameKind(element, kind));
+  if (other !== undefined) {
+    return err(
+      typeMismatch(
+        source,
+        `the elements of an array must all have the same type, but one element is ${aKind(other)} and another is ${aKind(element)}`,
+        "make every element the same type, such as [1, 2, 3].",
+      ),
+    );
+  }
+
+  // The element kind keeps its lengths only when every element has the same lengths.
+  const uniform = parts.every((part) => part.ok && part.value !== undefined && sameLengths(part.value, element));
+  return ok({ element: uniform ? element : withoutLengths(element), length: elements.length });
 }
 
 /** The kind of target[index]: the element kind of an array, when the array's kind is known. */
@@ -323,45 +329,52 @@ function inferIndex(
     );
   }
 
-  return ok(withoutLength(indexed.element));
+  return ok(indexed.element);
 }
 
-/** An element read: its length may change when the element is reassigned, so it is not known before running. */
-function withoutLength(kind: Kind): Kind {
-  return isScalarKind(kind) ? kind : { element: kind.element };
+/** Whether two kinds have the same lengths at every position where both are arrays. */
+function sameLengths(a: Kind, b: Kind): boolean {
+  if (isScalarKind(a) || isScalarKind(b)) return isScalarKind(a) && isScalarKind(b);
+
+  return a.length === b.length && sameLengths(a.element, b.element);
 }
 
-/** The kind of a value that is one of two branches. Its length is known only when both branches have that length. */
+/** The same kind with no lengths, for a value whose lengths differ between its positions or branches. */
+function withoutLengths(kind: Kind): Kind {
+  return isScalarKind(kind) ? kind : { element: withoutLengths(kind.element) };
+}
+
+/** The kind of a value that is one of two branches. Its lengths are kept only when both branches have the same lengths. */
 function joinKinds(thenKind: Kind | undefined, elseKind: Kind | undefined): Kind | undefined {
   const kind = thenKind ?? elseKind;
-  if (kind === undefined || isScalarKind(kind)) return kind;
+  if (kind === undefined) return undefined;
+  if (thenKind !== undefined && elseKind !== undefined && sameLengths(thenKind, elseKind)) return kind;
 
-  const same =
-    thenKind !== undefined &&
-    elseKind !== undefined &&
-    !isScalarKind(thenKind) &&
-    !isScalarKind(elseKind) &&
-    thenKind.length === elseKind.length;
-  return same ? kind : { element: kind.element };
+  return withoutLengths(kind);
 }
 
-/** The error for assigning an array of another length to a name, when both lengths are known before running. */
+/**
+ * The error for assigning an array whose length differs from the target's. Every position
+ * where both kinds have a known length is compared, so a nested array keeps its length too.
+ */
 function lengthMismatch(
   source: string,
-  name: string,
+  label: string,
   target: Kind | undefined,
   value: Kind | undefined,
 ): InterpretTuffError | undefined {
   if (target === undefined || value === undefined) return undefined;
   if (isScalarKind(target) || isScalarKind(value)) return undefined;
-  if (target.length === undefined || value.length === undefined) return undefined;
-  if (target.length === value.length) return undefined;
 
-  return typeMismatch(
-    source,
-    `${name} has ${target.length} elements, but the new value has ${value.length}`,
-    `assign an array of ${target.length} elements, or declare a new name with let.`,
-  );
+  if (target.length !== undefined && value.length !== undefined && target.length !== value.length) {
+    return typeMismatch(
+      source,
+      `${label} has ${target.length} elements, but the new value has ${value.length}`,
+      `assign an array of ${target.length} elements, or declare a new name with let.`,
+    );
+  }
+
+  return lengthMismatch(source, `an element of ${label}`, target.element, value.element);
 }
 
 /** Checks the condition of an if. It must be a boolean when its kind is known before running. */

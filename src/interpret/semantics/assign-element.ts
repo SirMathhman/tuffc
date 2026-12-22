@@ -10,6 +10,7 @@ import { kindName } from "./operate.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
 import {
   lookup,
+  lengthMismatchInto,
   mismatchInto,
   ReferenceKind,
   referenceDepth,
@@ -99,6 +100,16 @@ export function runAssignElement(
     `assign a value of type ${kindName(element.value.kind)}, so the element keeps its type.`,
   );
   if (mismatch !== undefined) return err(mismatch);
+
+  const lengths = lengthMismatchInto(
+    FILES.evaluate,
+    source,
+    `an element of ${echoInput(stmt.name)}`,
+    element.value,
+    value.value,
+    "assign an array with the same number of elements, so the element keeps its length.",
+  );
+  if (lengths !== undefined) return err(lengths);
 
   storeInto(element.value, value.value);
   return ok(scope);

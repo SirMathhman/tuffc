@@ -179,9 +179,27 @@ export function mismatchInto(
 }
 
 /**
- * The error for assigning an array of another number of elements to an array name, or
- * undefined when the lengths match. The static check catches the cases where both lengths
- * are known before running; this one catches the rest, such as a value read through a reference.
+ * The lengths that differ between a cell and a value, at the top or at the same position
+ * in a nested array, or undefined when every position has the same length. The first
+ * difference found is returned as [length in the cell, length in the value].
+ */
+function firstLengthMismatch(cell: MutableCell, value: Value): readonly [number, number] | undefined {
+  if (isScalarCell(cell) || isTyped(value)) return undefined;
+  if (cell.elements.length !== value.elements.length) return [cell.elements.length, value.elements.length];
+
+  for (const [index, element] of cell.elements.entries()) {
+    const other = value.elements[index];
+    const found = other === undefined ? undefined : firstLengthMismatch(element, other);
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
+/**
+ * The error for storing a value whose arrays have other lengths than the cell's, or undefined
+ * when they match. The static check catches the cases where both lengths are known before
+ * running; this one catches the rest, such as a value read through a reference.
  */
 export function lengthMismatchInto(
   file: string,
@@ -191,14 +209,15 @@ export function lengthMismatchInto(
   value: Value,
   fix: string,
 ): InterpretTuffError | undefined {
-  if (isScalarCell(cell) || isTyped(value)) return undefined;
-  if (cell.elements.length === value.elements.length) return undefined;
+  const found = firstLengthMismatch(cell, value);
+  if (found === undefined) return undefined;
 
+  const [have, got] = found;
   return interpretError(
     InterpretTuffReason.TypeMismatch,
     file,
     echoInput(source),
-    `${target} has ${cell.elements.length} elements, but the new value has ${value.elements.length}`,
+    `${target} has ${have} elements where the new value has ${got}`,
     fix,
   );
 }
