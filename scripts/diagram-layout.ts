@@ -16,6 +16,14 @@ export interface Link {
   readonly from: string;
   readonly to: string;
   readonly source: string;
+  /** Set when the import points up, from the lower row to the upper one. */
+  readonly back: boolean;
+}
+
+/** An import that closes a cycle, so the imported module sits above its importer. */
+export interface BackEdge {
+  readonly importer: string;
+  readonly imported: string;
 }
 
 // eslint-disable-next-line functional/type-declaration-immutability -- every member is readonly, but the rule rates arrays of interfaces ReadonlyDeep
@@ -54,7 +62,7 @@ export function rowsOf(graph: Graph): ReadonlyMap<string, number> {
 }
 
 /** The slots and links for a graph in which every module has a row. */
-function place(graph: Graph, rowOf: ReadonlyMap<string, number>): Layout {
+function place(graph: Graph, rowOf: ReadonlyMap<string, number>, back: Readonly<readonly BackEdge[]>): Layout {
   const rows: Slot[][] = Array.from({ length: Math.max(...rowOf.values()) + 1 }, () => []);
   for (const [file, row] of rowOf) rows[row]?.push({ key: file, file, passing: false });
 
@@ -66,14 +74,27 @@ function place(graph: Graph, rowOf: ReadonlyMap<string, number>): Layout {
     for (let row = top + 1; row < bottom; row++) {
       const key = `${source}@${row}`;
       rows[row]?.push({ key, file: source, passing: true });
-      links.push({ from: chain.at(-1) ?? source, to: key, source });
+      links.push({ from: chain.at(-1) ?? source, to: key, source, back: false });
       chain.push(key);
     }
 
     for (const file of imports) {
       const from = chain[(rowOf.get(file) ?? 0) - top - 1] ?? source;
-      links.push({ from, to: file, source });
+      links.push({ from, to: file, source, back: false });
     }
+  }
+
+  // A back edge is a chain of its own, from the imported module down to the importer.
+  for (const { importer, imported } of back) {
+    let from = imported;
+    for (let row = (rowOf.get(imported) ?? 0) + 1; row < (rowOf.get(importer) ?? 0); row++) {
+      const key = `${importer}^${imported}@${row}`;
+      rows[row]?.push({ key, file: importer, passing: true });
+      links.push({ from, to: key, source: importer, back: true });
+      from = key;
+    }
+
+    links.push({ from, to: importer, source: importer, back: true });
   }
 
   return { rows, links };
@@ -97,8 +118,9 @@ function reorder(row: readonly Slot[], beside: readonly Slot[], links: readonly 
     .map(({ slot }) => slot);
 }
 
-export function layout(graph: Graph, rowOf: ReadonlyMap<string, number>): Layout {
-  const { rows, links } = place(graph, rowOf);
+/** graph holds the imports that point down; back holds the ones that point up. */
+export function layout(graph: Graph, rowOf: ReadonlyMap<string, number>, back: Readonly<readonly BackEdge[]> = []): Layout {
+  const { rows, links } = place(graph, rowOf, back);
   const ordered = [...rows];
   for (let sweep = 0; sweep < SWEEPS; sweep++) {
     const down = sweep % 2 === 0;

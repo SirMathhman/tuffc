@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { problem, readGraph, type Graph } from "../../scripts/diagram-graph.ts";
 import { layout, rowsOf } from "../../scripts/diagram-layout.ts";
+import { drawNested, levelGraph, splitCycles } from "../../scripts/diagram-nest.ts";
 import { draw } from "../../scripts/diagram-svg.ts";
 
 const diamond: Graph = new Map([
@@ -85,4 +86,45 @@ test("draw escapes the characters XML reserves in labels", () => {
 
   expect(svg).toContain("a&amp;b.ts");
   expect(svg).not.toMatch(/&(?!amp;|lt;|gt;|quot;)/);
+});
+
+test("levelGraph joins the neighbors where two paths first differ", () => {
+  const graph: Graph = new Map([
+    ["a.ts", ["b/c/d.ts"]],
+    ["b/c/d.ts", []],
+    ["e/f/g.ts", ["h.ts", "e/i.ts"]],
+    ["e/i.ts", []],
+    ["h.ts", []],
+    ["j/k.ts", ["l/m.ts"]],
+    ["l/m.ts", []],
+  ]);
+
+  expect(levelGraph(graph, "")).toEqual(
+    new Map([
+      ["a.ts", ["b/"]],
+      ["b/", []],
+      ["e/", ["h.ts"]],
+      ["h.ts", []],
+      ["j/", ["l/"]],
+      ["l/", []],
+    ]),
+  );
+  expect(levelGraph(graph, "e/")).toEqual(
+    new Map([
+      ["f/", ["i.ts"]],
+      ["i.ts", []],
+    ]),
+  );
+});
+
+test("folders that import each other are still drawn", () => {
+  const graph: Graph = new Map([
+    ["a/x.ts", ["b/y.ts"]],
+    ["a/z.ts", []],
+    ["b/y.ts", []],
+    ["b/w.ts", ["a/z.ts"]],
+  ]);
+
+  expect(splitCycles(levelGraph(graph, "")).back).toEqual([{ importer: "b/", imported: "a/" }]);
+  expect(drawNested(graph)).toContain(">w.ts</text>");
 });

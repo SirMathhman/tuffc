@@ -1,15 +1,14 @@
-// Writes diagrams/modules.svg: the module dependency graph, drawn top to bottom with orthogonal edges.
+// Writes diagrams/modules.svg: the module dependency graph, drawn as nested folders, top to bottom, with orthogonal edges.
 import { problem, readGraph } from "./diagram-graph.ts";
-import { layout, rowsOf } from "./diagram-layout.ts";
-import { draw } from "./diagram-svg.ts";
+import { rowsOf } from "./diagram-layout.ts";
+import { drawNested } from "./diagram-nest.ts";
 
 const OUTPUT = "diagrams/modules.svg";
 
 const graph = await readGraph();
-const rows = rowsOf(graph);
-const found = problem(graph, rows);
+const found = problem(graph, rowsOf(graph));
 if (found === undefined) {
-  await Bun.write(OUTPUT, draw(graph, layout(graph, rows)));
+  await Bun.write(OUTPUT, drawNested(graph));
   console.log(`wrote ${OUTPUT}`);
 } else {
   console.error(found);

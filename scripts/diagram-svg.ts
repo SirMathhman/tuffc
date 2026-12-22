@@ -12,21 +12,36 @@ const LABEL_PADDING = 20;
 const ROW_SPACING = 32;
 const TRACK_SPACING = 7;
 const MARGIN = 20;
+/** The space inside a folder box around its contents, and the height of its name. */
+const FOLDER_PADDING = 12;
+const TITLE_HEIGHT = 28;
+/** How far from the middle of a module an edge that points up meets it. */
+const BACK_OFFSET = 10;
 /** One color for the edges from each module, so a line can be followed back to its importer. */
 const EDGE_COLORS = ["#8a8a8a", "#d7875f", "#5fafd7", "#87af5f", "#d787af", "#d7af5f", "#5fd7af", "#af87d7"];
+
+/** A drawing with its top left corner at 0,0. */
+export interface Content {
+  readonly width: number;
+  readonly height: number;
+  readonly body: string;
+}
 
 interface Box {
   readonly slot: Slot;
   readonly left: number;
   readonly width: number;
   readonly top: number;
+  readonly height: number;
 }
 
-/** How the edges of one row gap are stacked: each importer has its own horizontal line. */
+/** A row of boxes and the horizontal lines below it: each importer has its own. */
 // eslint-disable-next-line functional/type-declaration-immutability -- every member is readonly, but the rule rates arrays of interfaces ReadonlyDeep
-interface Gap {
+interface Row {
+  readonly slots: Readonly<readonly Slot[]>;
   readonly links: Readonly<readonly Link[]>;
   readonly tracks: Readonly<ReadonlyMap<string, number>>;
+  readonly height: number;
 }
 
 /** The text with the characters that XML reserves written as entities. */
@@ -34,44 +49,50 @@ function escape(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-function widthOf(slot: Slot): number {
-  return slot.passing ? PASSING_WIDTH : slot.file.length * CHARACTER_WIDTH + LABEL_PADDING;
+function labelWidth(name: string): number {
+  return name.length * CHARACTER_WIDTH + LABEL_PADDING;
 }
 
-function rowWidth(row: readonly Slot[]): number {
-  return row.reduce((sum, slot) => sum + widthOf(slot) + NODE_SPACING, -NODE_SPACING);
+function colorOf(leaf: boolean): string {
+  return leaf ? "#cfffac" : "#c6c5fe";
 }
 
-function center(box: Box): number {
-  return box.left + box.width / 2;
+function rectangle(width: number, height: number, color: string): string {
+  return `<rect width="${width}" height="${height}" rx="4" fill="#111111" stroke="${color}"/>`;
 }
 
-function gapBelow(row: readonly Slot[], links: readonly Link[]): Gap {
-  const keys = new Set(row.map((slot) => slot.key));
-  const leaving = links.filter((link) => keys.has(link.from));
-  const sources = row.map((slot) => slot.file).filter((file) => leaving.some((link) => link.source === file));
-
-  return { links: leaving, tracks: new Map(sources.map((source, index) => [source, index])) };
+function label(name: string, width: number, color: string): string {
+  return `<text x="${width / 2}" y="${NODE_HEIGHT - 7}" fill="${color}">${escape(name)}</text>`;
 }
 
-/** Each slot's box, with every row centered on the widest one. */
-function boxesOf(layout: Layout, gaps: readonly Gap[], width: number): ReadonlyMap<string, Box> {
-  const boxes = new Map<string, Box>();
-  let top = MARGIN;
-  for (const [index, row] of layout.rows.entries()) {
-    let left = MARGIN + (width - rowWidth(row)) / 2;
-    for (const slot of row) {
-      boxes.set(slot.key, { slot, left, width: widthOf(slot), top });
-      left += widthOf(slot) + NODE_SPACING;
-    }
+/** A module's box. leaf is set when the module imports nothing. */
+export function fileBox(name: string, leaf: boolean): Content {
+  const width = labelWidth(name);
+  const color = colorOf(leaf);
 
-    top += NODE_HEIGHT + ROW_SPACING + (gaps[index]?.tracks.size ?? 0) * TRACK_SPACING;
-  }
-
-  return boxes;
+  return { width, height: NODE_HEIGHT, body: rectangle(width, NODE_HEIGHT, color) + label(name, width, color) };
 }
 
-/** Where an edge enters a module: the edges into it are spread along its top, left to right. */
+/** A folder's box around the drawing of what it holds. */
+export function box(name: string, leaf: boolean, inside: Content): Content {
+  const width = Math.max(inside.width, labelWidth(name)) + 2 * FOLDER_PADDING;
+  const height = TITLE_HEIGHT + inside.height + FOLDER_PADDING;
+  const color = colorOf(leaf);
+  const body = `<g transform="translate(${(width - inside.width) / 2},${TITLE_HEIGHT})">${inside.body}</g>`;
+
+  return { width, height, body: rectangle(width, height, color) + label(name, width, color) + body };
+}
+
+function center(of: Box): number {
+  return of.left + of.width / 2;
+}
+
+/** Where an edge leaves the upper box. An edge that points up stays clear of the others. */
+function exitX(from: Box, link: Link): number {
+  return center(from) + (link.back && !from.slot.passing ? BACK_OFFSET : 0);
+}
+
+/** Where an edge meets the lower box: the edges there are spread along its top, left to right. */
 function entryX(target: Box, link: Link, links: readonly Link[], boxes: ReadonlyMap<string, Box>): number {
   if (target.slot.passing) return center(target);
 
@@ -86,47 +107,102 @@ function entryX(target: Box, link: Link, links: readonly Link[], boxes: Readonly
   return target.left + (target.width * (sources.indexOf(link) + 1)) / (sources.length + 1);
 }
 
-function edge(link: Link, gap: Gap, links: readonly Link[], boxes: ReadonlyMap<string, Box>, color: string): string {
+function arrow(x: number, y: number, direction: 1 | -1, color: string): string {
+  return `<path fill="${color}" d="M${x - 3.5},${y - 7 * direction}L${x},${y}L${x + 3.5},${y - 7 * direction}Z"/>`;
+}
+
+function edge(link: Link, row: Row, links: readonly Link[], boxes: ReadonlyMap<string, Box>, color: string): string {
   const from = boxes.get(link.from);
   const to = boxes.get(link.to);
   if (from === undefined || to === undefined) return "";
 
-  const track = from.top + NODE_HEIGHT + ROW_SPACING / 2 + (gap.tracks.get(link.source) ?? 0) * TRACK_SPACING;
+  const track = from.top + row.height + ROW_SPACING / 2 + (row.tracks.get(link.source) ?? 0) * TRACK_SPACING;
+  const start = exitX(from, link);
   const x = entryX(to, link, links, boxes);
-  // A passing slot is crossed from top to bottom; an edge into a module ends at its top with an arrow.
-  const end = to.slot.passing ? to.top + NODE_HEIGHT : to.top;
-  const line = `<path fill="none" stroke="${color}" d="M${center(from)},${from.top + NODE_HEIGHT}V${track}H${x}V${end}"/>`;
-  if (to.slot.passing) return line;
+  const bottom = from.top + from.height;
+  // A passing slot is crossed from top to bottom; an edge into a box ends at its top.
+  const end = to.slot.passing ? to.top + to.height : to.top;
+  const line = `<path fill="none" stroke="${color}" d="M${start},${bottom}V${track}H${x}V${end}"/>`;
+  if (link.back) return from.slot.passing ? line : line + arrow(start, bottom, -1, color);
 
-  return `${line}<path fill="${color}" d="M${x - 3.5},${end - 7}L${x},${end}L${x + 3.5},${end - 7}Z"/>`;
+  return to.slot.passing ? line : line + arrow(x, end, 1, color);
 }
 
-function node(box: Box, graph: Graph): string {
-  const color = (graph.get(box.slot.file)?.length ?? 0) === 0 ? "#cfffac" : "#c6c5fe";
+function rowOf(slots: readonly Slot[], links: readonly Link[], contents: ReadonlyMap<string, Content>): Row {
+  const keys = new Set(slots.map((slot) => slot.key));
+  const leaving = slots.flatMap((slot) => links.filter((link) => link.from === slot.key));
+  const sources = [...new Set(leaving.map((link) => link.source))];
+  const heights = slots.map((slot) => (slot.passing ? NODE_HEIGHT : (contents.get(slot.file)?.height ?? NODE_HEIGHT)));
 
-  return (
-    `<rect x="${box.left}" y="${box.top}" width="${box.width}" height="${NODE_HEIGHT}" rx="4" fill="#111111" stroke="${color}"/>` +
-    `<text x="${center(box)}" y="${box.top + NODE_HEIGHT - 7}" fill="${color}">${escape(box.slot.file)}</text>`
+  return {
+    slots,
+    links: links.filter((link) => keys.has(link.from)),
+    tracks: new Map(sources.map((source, index) => [source, index])),
+    height: Math.max(...heights),
+  };
+}
+
+/** Each slot's box, with every row centered on the widest one. */
+function boxesOf(rows: readonly Row[], contents: ReadonlyMap<string, Content>, width: number): ReadonlyMap<string, Box> {
+  const boxes = new Map<string, Box>();
+  const widthOf = (slot: Slot): number => (slot.passing ? PASSING_WIDTH : (contents.get(slot.file)?.width ?? 0));
+  let top = 0;
+  for (const row of rows) {
+    let left = (width - rowWidth(row.slots, contents)) / 2;
+    for (const slot of row.slots) {
+      const height = slot.passing ? row.height : (contents.get(slot.file)?.height ?? NODE_HEIGHT);
+      boxes.set(slot.key, { slot, left, width: widthOf(slot), top, height });
+      left += widthOf(slot) + NODE_SPACING;
+    }
+
+    top += row.height + ROW_SPACING + row.tracks.size * TRACK_SPACING;
+  }
+
+  return boxes;
+}
+
+function rowWidth(slots: readonly Slot[], contents: ReadonlyMap<string, Content>): number {
+  return slots.reduce(
+    (sum, slot) => sum + (slot.passing ? PASSING_WIDTH : (contents.get(slot.file)?.width ?? 0)) + NODE_SPACING,
+    -NODE_SPACING,
   );
 }
 
-export function draw(graph: Graph, layout: Layout): string {
-  const width = Math.max(...layout.rows.map(rowWidth));
-  const gaps = layout.rows.map((row) => gapBelow(row, layout.links));
-  const boxes = boxesOf(layout, gaps, width);
-  const height = Math.max(...[...boxes.values()].map((box) => box.top)) + NODE_HEIGHT + MARGIN;
-  const sources = [...graph.keys()];
-  const color = (source: string): string => EDGE_COLORS[sources.indexOf(source) % EDGE_COLORS.length] ?? "#8a8a8a";
-  const edges = gaps.flatMap((gap) => gap.links.map((link) => edge(link, gap, layout.links, boxes, color(link.source))));
-  const nodes = [...boxes.values()].filter((box) => !box.slot.passing).map((box) => node(box, graph));
-  const size = `${Math.ceil(width + 2 * MARGIN)}`;
+/** The drawing of one layout. names orders the edge colors; contentOf draws each box. */
+export function drawLevel(names: readonly string[], layout: Layout, contentOf: (name: string) => Content): Content {
+  const contents = new Map(names.map((name) => [name, contentOf(name)]));
+  const rows = layout.rows.map((slots) => rowOf(slots, layout.links, contents));
+  const width = Math.max(...layout.rows.map((slots) => rowWidth(slots, contents)));
+  const boxes = boxesOf(rows, contents, width);
+  const height = Math.max(...[...boxes.values()].map((placed) => placed.top + placed.height));
+  const color = (source: string): string => EDGE_COLORS[names.indexOf(source) % EDGE_COLORS.length] ?? "#8a8a8a";
+  const edges = rows.flatMap((row) => row.links.map((link) => edge(link, row, layout.links, boxes, color(link.source))));
+  const nodes = [...boxes.values()]
+    .filter((placed) => !placed.slot.passing)
+    .map((placed) => `<g transform="translate(${placed.left},${placed.top})">${contents.get(placed.slot.file)?.body ?? ""}</g>`);
+
+  return { width, height, body: [...edges, ...nodes].join("\n") };
+}
+
+/** The SVG file that shows one drawing. */
+export function page(content: Content): string {
+  const width = Math.ceil(content.width + 2 * MARGIN);
+  const height = Math.ceil(content.height + 2 * MARGIN);
 
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${height}" viewBox="0 0 ${size} ${height}" font-family="Arial, sans-serif" font-size="14" text-anchor="middle">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, sans-serif" font-size="14" text-anchor="middle">`,
     `<rect width="100%" height="100%" fill="#111111"/>`,
-    ...edges,
-    ...nodes,
+    `<g transform="translate(${MARGIN},${MARGIN})">`,
+    content.body,
+    `</g>`,
     `</svg>`,
     "",
   ].join("\n");
+}
+
+/** One layout as an SVG file, with a plain box for every module. */
+export function draw(graph: Graph, layout: Layout): string {
+  const names = [...graph.keys()];
+
+  return page(drawLevel(names, layout, (name) => fileBox(name, (graph.get(name)?.length ?? 0) === 0)));
 }
