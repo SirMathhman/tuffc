@@ -70,6 +70,8 @@ export interface StructType {
   readonly args: readonly TypeExpr[];
   readonly template?: StructType;
   readonly fields: readonly FieldDecl[];
+  /** The placeholder of a fn without a return type holds the struct its body gives. The checker sets it, once per parse. */
+  resolution?: StructType;
 }
 
 export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType | UnionType | ParamType;

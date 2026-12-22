@@ -3,16 +3,14 @@ import { TypeKind, type StructType, type TypeExpr } from "../../syntax/ast.ts";
 import { isStructKind, type StructKind } from "./kinds.ts";
 import type { Value } from "./operate.ts";
 
-const resolved = new WeakMap<StructType, StructType>();
-
 /** Records the struct that a placeholder stands for, which the checker takes from the body of its fn. */
 export function setResult(placeholder: StructType, struct: StructType): void {
-  resolved.set(placeholder, struct);
+  placeholder.resolution = struct;
 }
 
 /** The struct a type stands for: the resolved struct of a fn's placeholder, or the type itself. */
 export function resolveStruct(struct: StructType): StructType {
-  return resolved.get(struct) ?? struct;
+  return struct.resolution ?? struct;
 }
 
 /** The value of a fn's result, labelled with the struct its placeholder resolves to, so the return check accepts it. */

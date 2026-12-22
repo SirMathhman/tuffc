@@ -1,5 +1,5 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
-import { outKey, SCOPE_MARK, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
+import { mutOutKey, outKey, SCOPE_MARK, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
 import { isRefKind, isScalarKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 
@@ -28,6 +28,8 @@ export interface Entry {
   readonly kind: Kind | undefined;
   /** Set for an out let, whose name a bare this that ends a fn holds. */
   readonly out?: boolean;
+  /** Set for an out let declared mut, whose exported field is mutable. */
+  readonly mutable?: boolean;
   /** Set for a declared function, stored under its signature key. */
   readonly signature?: FnSignature;
   /** Set for a declared function: what a call of it does to the names outside it. */
@@ -73,7 +75,12 @@ export function isAggregate(kind: Kind | undefined): boolean {
 export function kindsOf(flow: Flow): NameKinds {
   const named = (entries: [string, Entry][]): [string, NameKind][] => entries.flatMap(([name, entry]): [string, NameKind][] => {
     const pair: [string, NameKind] = [name, entry.signature ?? entry.kind];
-    return entry.out === true ? [pair, [outKey(name), undefined]] : [pair];
+    if (entry.out !== true) return [pair];
+
+    const marks: [string, NameKind][] = [[outKey(name), undefined]];
+    if (entry.mutable === true) marks.push([mutOutKey(name), undefined]);
+
+    return [pair, ...marks];
   });
   if (flow.fnStart === undefined) return new Map(named([...flow.scope]));
 
@@ -111,12 +118,12 @@ export function withHolder(flow: Flow, id: number, name: string, loans: Loans): 
 }
 
 /** The flow after a new name is bound to a value that borrows these loans. */
-/** The flow with the entry of name marked as an out let. */
-export function withOutEntry(flow: Flow, name: string): Flow {
+/** The flow with the entry of name marked as an out let, mutable when the let is mut. */
+export function withOutEntry(flow: Flow, name: string, mutable: boolean): Flow {
   const entry = flow.scope.get(name);
   if (entry === undefined) return flow;
 
-  return { ...flow, scope: new Map(flow.scope).set(name, { ...entry, out: true }) };
+  return { ...flow, scope: new Map(flow.scope).set(name, { ...entry, out: true, mutable }) };
 }
 
 export function declare(flow: Flow, name: string, kind: Kind | undefined, loans: Loans): Flow {

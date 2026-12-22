@@ -304,7 +304,7 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
 
     const kind = stmt.annotation === undefined ? kindOf(source, stmt.value, kindsOf(flow)) : kindOfType(stmt.annotation);
     const declared = declare(value.value, stmt.name, kind, loansOfKind(kind, value.value.result));
-    return ok(stmt.out === true ? withOutEntry(declared, stmt.name) : declared);
+    return ok(stmt.out === true ? withOutEntry(declared, stmt.name, stmt.mutable) : declared);
   }
   if (stmt.kind === StatementKind.LetPattern) return walkLetPattern(source, stmt, flow);
   if (stmt.kind === StatementKind.Assign) return walkAssign(source, stmt, flow);

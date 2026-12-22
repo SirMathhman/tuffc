@@ -2,7 +2,7 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FieldDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
-import { isSignature, outKey, SCOPE_MARK, type NameKinds } from "./functions.ts";
+import { isSignature, mutOutKey, outKey, SCOPE_MARK, type NameKinds } from "./functions.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
@@ -46,9 +46,8 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
 }
 
 /** The struct type of a bare this: one field for each name, in the order given. */
-function thisStruct(fields: readonly (readonly [string, TypeExpr])[]): StructType {
-  const declared: FieldDecl[] = fields.map(([name, type]) => ({ name, type, mutable: false }));
-  return { kind: TypeKind.Struct, name: THIS_NAME, id: THIS_ID, params: [], args: [], fields: declared };
+function thisStruct(fields: readonly FieldDecl[]): StructType {
+  return { kind: TypeKind.Struct, name: THIS_NAME, id: THIS_ID, params: [], args: [], fields };
 }
 
 /** Sorts the entries by name, so the fields of a bare this always come in one order. */
@@ -85,18 +84,49 @@ export function lookupLocal(source: string, scope: Scope, name: string): Result<
 export function thisKind(kinds: NameKinds, outOnly: boolean): Kind | undefined {
   const entries = [...kinds];
   const start = entries.reduce((found, [name], index) => (name === SCOPE_MARK ? index : found), -1);
-  const fields: (readonly [string, TypeExpr])[] = [];
+  const fields: (readonly [string, FieldDecl])[] = [];
   for (const [name, kind] of entries.slice(start + 1)) {
     if (!IDENTIFIER.test(name) || isSignature(kind) || (outOnly && !kinds.has(outKey(name)))) continue;
 
     const type = typeOfKind(kind);
     if (type === undefined) return undefined;
 
-    fields.push([name, type]);
+    fields.push([name, { name, type, mutable: kinds.has(mutOutKey(name)) }]);
   }
 
-  const struct: StructKind = { struct: thisStruct(byName(fields)) };
+  const struct: StructKind = { struct: thisStruct(byName(fields).map(([, field]) => field)) };
   return struct;
+}
+
+/**
+ * The error for an out let that cannot export its name: one outside any fn, which has no struct to export to, or one
+ * whose name an earlier out let of the same fn already exports. Undefined when the out let is valid.
+ */
+export function outLetProblem(source: string, name: string, kinds: NameKinds): InterpretTuffError | undefined {
+  const entries = [...kinds];
+  const start = entries.reduce((found, [key], index) => (key === SCOPE_MARK ? index : found), -1);
+  if (start === -1) {
+    return interpretError(
+      InterpretTuffReason.MalformedExpression,
+      FILES.check,
+      echoInput(source),
+      `the out let "${echoInput(name)}" is outside any fn, so there is no struct for it to be a field of`,
+      "out makes a name a field of the struct that a fn returns, and only a name in a fn body has such a struct.",
+      `move the out let into the body of a fn that ends in this, such as fn Pt() => { out let ${echoInput(name)} = 1; this }.`,
+    );
+  }
+  if (entries.slice(start + 1).some(([key]) => key === outKey(name))) {
+    return interpretError(
+      InterpretTuffReason.MalformedExpression,
+      FILES.check,
+      echoInput(source),
+      `the field "${echoInput(name)}" is exported by two out lets of one fn`,
+      "a struct holds each field once, so each out name of a fn can appear in one out let only.",
+      `remove the second out let of "${echoInput(name)}", or give it another name.`,
+    );
+  }
+
+  return undefined;
 }
 
 /** A plain number becomes an I32, since a bare this declares each field with a type. Aggregates are changed inside. */
@@ -145,7 +175,7 @@ export function thisValue(source: string, scope: Scope, outOnly: boolean): Resul
     if (current.fnScope === true) break;
   }
 
-  const fields: (readonly [string, TypeExpr])[] = [];
+  const fields: FieldDecl[] = [];
   const elements: Value[] = [];
   for (const [name, binding] of byName([...found])) {
     if (outOnly && binding.out !== true) continue;
@@ -167,7 +197,7 @@ export function thisValue(source: string, scope: Scope, outOnly: boolean): Resul
     const element = withTypedNumbers(source, valueOf(binding.cell));
     if (!element.ok) return element;
 
-    fields.push([name, type]);
+    fields.push({ name, type, mutable: binding.out === true && binding.mutable });
     elements.push(element.value);
   }
 

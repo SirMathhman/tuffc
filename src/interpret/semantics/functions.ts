@@ -43,13 +43,15 @@ export type InferKind = (source: string, expr: Expr, kinds: NameKinds) => Result
 export const SCOPE_MARK = " scope";
 
 /** The names with name bound to kind: a copy of kinds in which the name is the last one declared. */
-export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = false): Map<string, NameKind> {
+export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = false, mutable = false): Map<string, NameKind> {
   const next = new Map(kinds);
   next.delete(name);
   next.delete(outKey(name));
+  next.delete(mutOutKey(name));
   next.set(name, kind);
 
   if (out) next.set(outKey(name), undefined);
+  if (out && mutable) next.set(mutOutKey(name), undefined);
 
   return next;
 }
@@ -57,6 +59,11 @@ export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = f
 /** The key that marks a name as an out let. It has a space, so no name equals it. */
 export function outKey(name: string): string {
   return `out ${name}`;
+}
+
+/** The key that marks an out let as mut, so its field of the returned struct is mutable. It has a space, so no name equals it. */
+export function mutOutKey(name: string): string {
+  return `out mut ${name}`;
 }
 
 /** A function signature is stored under this key, which no variable name can equal. */

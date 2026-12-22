@@ -24,3 +24,23 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
+
+test("an out let declared mut exports a mutable field", () => {
+  expect(interpretTuff("fn Pt() => { out let mut x = 1U8; this }; let mut p = Pt(); p.x = 3U8; p.x")).toEqual(ok(3));
+});
+
+test("two out lets of one fn cannot export the same name", () => {
+  const result = interpretTuff("fn Pt() => { out let x = 1U8; out let x = 2U8; this }; Pt().x");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  if (!result.ok) expect(result.error.cause).toContain("two out lets of one fn");
+});
+
+test("an out let outside any fn is rejected", () => {
+  const result = interpretTuff("out let x = 1U8; 2");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  if (!result.ok) expect(result.error.cause).toContain("outside any fn");
+});
+
+test("a nested block whose only content is this exports the out names", () => {
+  expect(interpretTuff("fn Pt() => { out let x = 1U8; { this } }; Pt().x")).toEqual(ok(1));
+});
