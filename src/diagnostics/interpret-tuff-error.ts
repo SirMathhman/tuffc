@@ -1,5 +1,5 @@
 export type InterpretTuffReason =
-  | "not-decimal-integer"
+  | "unknown-character"
   | "malformed-expression"
   | "too-long"
   | "too-large"

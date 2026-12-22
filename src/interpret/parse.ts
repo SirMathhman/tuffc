@@ -38,6 +38,13 @@ export function parse(source: string, tokens: Token[]): Expr {
     }
     if (token.kind === "open-paren") {
       pos++;
+      const first = tokens[pos];
+      if (first?.kind === "close-paren") {
+        throw malformed(
+          source,
+          `empty parentheses starting at index ${token.index}, where a number is required inside "()"`,
+        );
+      }
       const inner = parseExpression();
       const close = tokens[pos];
       if (close === undefined) {

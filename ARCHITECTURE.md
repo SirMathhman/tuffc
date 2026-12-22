@@ -36,12 +36,13 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 - **Hardcoded location:** each stage names its own file in a constant (for example, `src/interpret/tokenize.ts`). Moving a stage requires updating its constant by hand.
 - **Shared error reasons:** callers branch on the reason. Bad characters, malformed expressions, and leftover tokens need distinct reasons, or callers cannot tell them apart.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
+- **Nesting depth:** the parser and evaluator recurse once per parenthesis level. Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
 
 ## Future Work
 
 ### Functional Requirements
 
-- Accept the full Tuff grammar: signed operands, decimals, parentheses, and unary operators, on top of the binary operators `+ - * /` already supported.
+- Accept the full Tuff grammar: signed operands, decimals, and unary operators, in the same expression grammar as `+ - * /` and parentheses.
 - Report the line and column of the failing character in every diagnostic.
 - Return a typed result for each interpretation, so callers can branch without catching exceptions.
 
@@ -50,7 +51,7 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 #### Maintainability
 
 - Replace thrown errors with a Result type, and make diagnostics a discriminated union rather than string messages.
-- Keep each function and file within the project's size limits, enforced by a linter.
+- Keep each function and file within the project's size limits, enforced by a linter. Enforce a folder-size limit and a nesting-depth limit as well, since recursive descent makes nesting depth the main structural risk.
 
 #### Performance
 

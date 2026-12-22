@@ -8,7 +8,11 @@ import { tokenize } from "./tokenize.ts";
 
 const SOURCE_FILE = "src/interpret/interpret-tuff.ts";
 
-/** Longest source text accepted, in characters. Longer input is rejected before it is scanned. */
+/**
+ * Longest source text accepted, in characters. Longer input is rejected before it is scanned.
+ * The cap also bounds stack depth: the parser and evaluator recurse once per nesting level,
+ * so raising this cap requires a nesting-depth limit first.
+ */
 export const MAX_SOURCE_LENGTH = 1024;
 
 /** Evaluates a Tuff expression of decimal integers joined by + - * /. */

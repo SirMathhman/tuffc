@@ -48,7 +48,7 @@ export function tokenize(source: string): Token[] {
       i++;
     } else {
       throw new InterpretTuffError(
-        "not-decimal-integer",
+        "unknown-character",
         FILE,
         echoInput(source),
         `found ${JSON.stringify(c)} at index ${i}, which is not a digit, operator, parenthesis, or space`,
