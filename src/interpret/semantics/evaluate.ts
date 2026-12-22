@@ -28,6 +28,7 @@ import {
   StatementKind,
   type AssignDerefStatement,
   type IfStatement,
+  type WhileStatement,
   type Expr,
   type LetRefStatement,
   type Statement,
@@ -143,6 +144,47 @@ function runAssignDeref(
   return ok(scope);
 }
 
+/** The most times one while loop may run its body. A loop that reaches it stops with a loop-limit diagnostic. */
+export const MAX_LOOP_ITERATIONS = 10000;
+
+/** Runs a while loop. The condition is checked before each run of the body, which runs in its own scope. */
+function runWhile(
+  source: string,
+  stmt: WhileStatement,
+  scope: Scope,
+): Result<Scope, InterpretTuffError> {
+  let runs = 0;
+  while (true) {
+    const condition = evaluate(source, stmt.condition, scope);
+    if (!condition.ok) return condition;
+    if (condition.value.kind !== ValueKind.Boolean) {
+      return err(
+        typeMismatch(
+          source,
+          `the condition of "while" is a ${condition.value.kind}, but a boolean is required`,
+          `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
+        ),
+      );
+    }
+    if (condition.value.value === 0n) return ok(scope);
+    if (runs === MAX_LOOP_ITERATIONS) {
+      return err(
+        interpretError(
+          InterpretTuffReason.LoopLimit,
+          FILES.evaluate,
+          echoInput(source),
+          `the while loop ran more than ${MAX_LOOP_ITERATIONS} times, so it was stopped`,
+          `make the condition false sooner, such as by counting toward a bound, so the loop ends within ${MAX_LOOP_ITERATIONS} runs.`,
+        ),
+      );
+    }
+
+    runs++;
+    const ran = runStatements(source, stmt.body, { parent: scope, bindings: new Map() });
+    if (!ran.ok) return ran;
+  }
+}
+
 /** Runs the statement form of if. Only the branch the condition selects runs, in its own scope. */
 function runIfStatement(
   source: string,
@@ -210,6 +252,9 @@ function runStatement(
   }
   if (stmt.kind === StatementKind.If) {
     return runIfStatement(source, stmt, scope);
+  }
+  if (stmt.kind === StatementKind.While) {
+    return runWhile(source, stmt, scope);
   }
 
   const binding = lookup(scope, stmt.name);

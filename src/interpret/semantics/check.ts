@@ -76,6 +76,15 @@ function checkStatement(
 
     return ok(kinds);
   }
+  if (stmt.kind === StatementKind.While) {
+    const condition = checkCondition(source, stmt.condition, kinds, "while");
+    if (!condition.ok) return condition;
+
+    const body = checkStatements(source, stmt.body, new Map(kinds));
+    if (!body.ok) return body;
+
+    return ok(kinds);
+  }
   if (stmt.kind === StatementKind.If) {
     const branches = checkStatementIf(source, stmt, kinds);
     if (!branches.ok) return branches;
@@ -154,6 +163,7 @@ function checkCondition(
   source: string,
   condition: Expr,
   kinds: Kinds,
+  keyword: string,
 ): Result<undefined, InterpretTuffError> {
   const kind = inferKind(source, condition, kinds);
   if (!kind.ok) return kind;
@@ -161,7 +171,7 @@ function checkCondition(
     return err(
       typeMismatch(
         source,
-        `the condition of "if" is a ${kind.value}, but a boolean is required`,
+        `the condition of "${keyword}" is a ${kind.value}, but a boolean is required`,
         `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
       ),
     );
@@ -176,7 +186,7 @@ function checkStatementIf(
   stmt: IfStatement,
   kinds: Kinds,
 ): Result<undefined, InterpretTuffError> {
-  const condition = checkCondition(source, stmt.condition, kinds);
+  const condition = checkCondition(source, stmt.condition, kinds, "if");
   if (!condition.ok) return condition;
 
   const thenPart = checkStatements(source, stmt.thenBranch, new Map(kinds));
@@ -199,7 +209,7 @@ function checkIf(
   expr: IfExpr,
   kinds: Kinds,
 ): Result<ValueKind | undefined, InterpretTuffError> {
-  const condition = checkCondition(source, expr.condition, kinds);
+  const condition = checkCondition(source, expr.condition, kinds, "if");
   if (!condition.ok) return condition;
 
   const thenKind = inferKind(source, expr.thenBranch, kinds);

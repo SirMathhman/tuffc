@@ -25,6 +25,7 @@ import {
   parseAssignDeref,
 } from "./parse-assign.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
+import { parseWhile } from "./parse-while.ts";
 
 /** Parses "let [mut] NAME = expression ;". The "let" is at pos. */
 function parseLet(ctx: Context, pos: number): Step<Statement> {
@@ -133,6 +134,34 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
 }
 
 /**
+ * Parses an if that starts a statement. It is a statement when its branches
+ * allow, and otherwise the start of an expression that continues like any other.
+ */
+function parseLeadingIf(
+  ctx: Context,
+  opener: Token | undefined,
+  statements: readonly Statement[],
+  pos: number,
+): Step<Body> {
+  const parts = parseIfParts(ctx, pos, parseBody);
+  if (!parts.ok) return parts;
+
+  const statement = ifStatement(parts.value);
+  if (statement !== undefined) {
+    return parseBody(ctx, opener, parts.value.next, [...statements, statement]);
+  }
+
+  const value = ifExpression(ctx, parts.value);
+  return finishBody(
+    ctx,
+    opener,
+    statements,
+    pos,
+    value.ok ? continueExpression(ctx, value.value) : value,
+  );
+}
+
+/**
  * Parses statements and an optional final expression, up to the "}" of a
  * block (opener set) or the end of input (opener undefined). The returned
  * position is the terminator, not consumed. A block with no final expression
@@ -199,23 +228,14 @@ export function parseBody(
       stmt.value.node,
     ]);
   }
+  if (token.kind === TokenKind.Identifier && token.text === "while") {
+    const stmt = parseWhile(ctx, pos, parseBody);
+    if (!stmt.ok) return stmt;
+
+    return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
+  }
   if (token.kind === TokenKind.Identifier && token.text === "if") {
-    const parts = parseIfParts(ctx, pos, parseBody);
-    if (!parts.ok) return parts;
-
-    const statement = ifStatement(parts.value);
-    if (statement !== undefined) {
-      return parseBody(ctx, opener, parts.value.next, [...statements, statement]);
-    }
-
-    const value = ifExpression(ctx, parts.value);
-    return finishBody(
-      ctx,
-      opener,
-      statements,
-      pos,
-      value.ok ? continueExpression(ctx, value.value) : value,
-    );
+    return parseLeadingIf(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.OpenBrace) {
     const braced = parseBody(ctx, token, pos + 1, []);

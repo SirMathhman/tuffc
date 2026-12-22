@@ -1,0 +1,56 @@
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { TokenKind } from "./tokenize.ts";
+import { StatementKind, type Statement, type WhileStatement } from "./ast.ts";
+import {
+  describe,
+  malformed,
+  parseOperand,
+  parsed,
+  type Context,
+  type Step,
+} from "./parse-expr.ts";
+import type { BlockParser } from "./parse-if.ts";
+
+/**
+ * Parses "while operand { statements }" that starts at pos. The body is a braced
+ * block with no final value, and no ";" follows its closing brace.
+ */
+export function parseWhile(
+  ctx: Context,
+  pos: number,
+  parseBlockBody: BlockParser,
+): Step<Statement> {
+  const condition = parseOperand(ctx, pos + 1);
+  if (!condition.ok) return condition;
+
+  const opener = ctx.tokens[condition.value.next];
+  if (opener?.kind !== TokenKind.OpenBrace) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, opener)}, where "{" is required after the condition of "while"`,
+        `wrap the condition in parentheses, such as while (x < 4) { x += 1; }`,
+      ),
+    );
+  }
+
+  const body = parseBlockBody(ctx, opener, condition.value.next + 1, []);
+  if (!body.ok) return body;
+  if (body.value.node.result !== undefined) {
+    return err(
+      malformed(
+        ctx.source,
+        `the body of "while" at index ${opener.index} ends in a value, but a while loop has no value`,
+        `end the last value with ";", such as 1; in while (x < 4) { 1; }`,
+      ),
+    );
+  }
+
+  const node: WhileStatement = {
+    kind: StatementKind.While,
+    condition: condition.value.node,
+    body: body.value.node.statements,
+  };
+  return parsed(node, body.value.next + 1);
+}

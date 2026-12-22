@@ -9,6 +9,7 @@ export enum InterpretTuffReason {
   ImmutableAssignment = "immutable-assignment",
   ReferenceMisuse = "reference-misuse",
   TypeMismatch = "type-mismatch",
+  LoopLimit = "loop-limit",
 }
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */

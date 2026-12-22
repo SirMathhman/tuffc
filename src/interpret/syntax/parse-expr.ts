@@ -10,7 +10,7 @@ import { Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, type Expr, type Statement } from "./ast.ts";
 
 /** Words that cannot be used as names. */
-export const RESERVED = new Set(["let", "mut", "true", "false", "if", "else"]);
+export const RESERVED = new Set(["let", "mut", "true", "false", "if", "else", "while"]);
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses

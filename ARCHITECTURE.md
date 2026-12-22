@@ -20,6 +20,10 @@
 - **If-expression:** `if (condition) thenBranch else elseBranch`. It is an operand, so it may appear anywhere an operand can. The condition and each branch are single operands, so `if (true) 2 else 3 + 1` is `(if (true) 2 else 3) + 1`. Only the branch the condition selects runs.
 - **If-statement:** `if (condition) branch [else branch]` with no value. Each branch is a braced block with no final expression, or a single assignment. The else part is optional. A braced branch takes no `;`; a bare assignment branch ends with its own `;`, so `if (c) x = 2; else x = 3;` has one `;` per assignment.
 
+### Loops
+
+- **While-statement:** `while (condition) { statements }` with no value and no `;` after it. The condition is checked before each run of the body, and the body runs in its own scope. A loop that runs its body more than 10000 times stops with a loop-limit diagnostic. The limit applies to each loop's own runs.
+
 ### Results and diagnostics
 
 - **Source text:** the string a Tuff program is written as. Untrusted: it may come from a user file, a network client, or a model.
@@ -79,6 +83,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `parse-expr.ts`: tokens to an expression tree. One grammar rule per function, precedence encoded in the rules. Owns the parser context, which receives the block parser as a parameter so the two files do not import each other.
 - `parse-assign.ts`: assignments and the `;` that ends them.
 - `parse-if.ts`: the if form, as a statement or an expression. Parses each branch once. It takes the block parser as a parameter, so it does not import parse-block.
+- `parse-while.ts`: the while form. Takes the block parser as a parameter, like parse-if.ts.
 - `parse-block.ts`: statements and braces.
 
 ### Semantic modules
@@ -104,6 +109,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 
 ### Evaluation and tooling
 
+- **Nested loop budget:** the 10000-run limit applies to each loop separately, so a nested loop can run up to the product of the limits of its loops. The total work of a program is not budgeted.
 - **Unchecked dereferences:** `check.ts` checks the operands of every operator in every branch, so `false && 1` and `if (false) { 1 + true } else 2` are rejected. A `*` operand has no kind until the program runs, so `if (false) { *r + true } else 2` is accepted. Only the untaken branch hides this, so the fix needs a pass that follows references.
 - **Single-operand branches:** a condition or branch containing an operator must be parenthesized or braced. `if 1 < 2 2 else 3` and `if (true) 2 * 3 else 4` are rejected. `if (true) 1 else 2 == 2` is `(if (true) 1 else 2) == 2`, so it gives 0. The condition is not an expression because `if a *b` would be read as multiplication, not dereference. The fix text must say to parenthesize.
 - **Chained comparisons:** `1 < 2 < 3` parses and then fails as a type mismatch. A reader may expect a range test, so the fix text must say how to write one.
@@ -117,7 +123,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 
 - Accept the full Tuff grammar: signed operands (unary `-`) and decimals, in the same expression grammar as the existing operators, grouping, and bindings.
 - Type-check the whole program before running it, so an ill-typed program is rejected even where the faulty code would not execute.
-- Add loops driven by boolean conditions, which needs an evaluation budget so a program always terminates.
+- Let a loop stop early with break and continue.
 - Report the line and column of the failing character in every diagnostic.
 
 ### Nonfunctional Requirements

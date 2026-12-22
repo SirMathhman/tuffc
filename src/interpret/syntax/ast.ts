@@ -9,6 +9,7 @@ export enum StatementKind {
   LetRef = "let-ref",
   AssignDeref = "assign-deref",
   If = "if",
+  While = "while",
 }
 
 /** The kind of each expression. Each member's value is the kind's name. */
@@ -74,6 +75,13 @@ export interface IfStatement {
   readonly elseBranch: readonly Statement[] | undefined;
 }
 
+/** while (condition) { statements }. The body runs in its own scope each time, and a while has no value. */
+export interface WhileStatement {
+  readonly kind: StatementKind.While;
+  readonly condition: Expr;
+  readonly body: readonly Statement[];
+}
+
 // eslint-disable-next-line functional/type-declaration-immutability -- the statement lists are built once by the parser and never mutated
 export type Statement =
   | LetStatement
@@ -82,7 +90,8 @@ export type Statement =
   | BlockStatement
   | LetRefStatement
   | AssignDerefStatement
-  | IfStatement;
+  | IfStatement
+  | WhileStatement;
 
 /** *NAME reads the value that the reference NAME points to. **NAME follows two references. levels counts the * marks. */
 export interface DerefExpr {
