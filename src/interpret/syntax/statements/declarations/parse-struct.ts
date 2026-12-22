@@ -54,15 +54,36 @@ export function parseStruct(ctx: Context, pos: number, copied = false): Step<Str
   for (const field of fields.value.node) {
     const copyable = field.type.kind === TypeKind.Sized || field.type.kind === TypeKind.Bool || (field.type.kind === TypeKind.Struct && field.type.copy === true);
     if (!copyable) {
-      return problem(
-        ctx,
-        `the field "${field.name}" of the copy struct "${name.text}" has type ${typeName(field.type)}, which is not copied`,
-        "a copy struct is copied instead of moved, so each of its fields must be copied too: a number, a boolean, or another copy struct.",
+      return err(
+        malformed(
+          ctx.source,
+          `the field "${field.name}" of the copy struct "${name.text}" has type ${typeName(field.type)}, which is not copied`,
+          "a copy struct is copied instead of moved, so each of its fields must be copied too: a number, a boolean, or another copy struct.",
+          `make the field "${field.name}" a number, a boolean, or a copy struct, or remove copy from struct "${name.text}".`,
+        ),
       );
     }
   }
 
   return parsed({ ...struct, copy: true }, fields.value.next);
+}
+
+/** Whether a struct declaration starts at pos: the word struct, or copy just before it. */
+export function opensStruct(ctx: Context, pos: number): boolean {
+  const token = ctx.tokens[pos];
+  if (token?.kind !== TokenKind.Identifier) return false;
+  if (token.text === "struct") return true;
+
+  const following = ctx.tokens[pos + 1];
+  return token.text === "copy" && following?.kind === TokenKind.Identifier && following.text === "struct";
+}
+
+/** Parses a struct declaration that opensStruct accepts: the optional copy word, then the struct at pos. */
+export function parseStructDeclaration(ctx: Context, pos: number): Step<StructType> {
+  const first = ctx.tokens[pos];
+  const copied = first?.kind === TokenKind.Identifier && first.text === "copy";
+
+  return parseStruct(ctx, copied ? pos + 1 : pos, copied);
 }
 
 /** Parses one "[mut] NAME : TYPE" at pos, then the rest, through the "}". before holds the fields already parsed. */

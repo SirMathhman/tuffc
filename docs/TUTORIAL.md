@@ -349,7 +349,7 @@ let b = a;
 a[0]
 ```
 
-Passing an array or struct to a function moves it too. Numbers and booleans are copied, and so is a `copy` struct:
+Passing an array or struct to a function moves it too. Moving one element makes the whole array unusable until you assign that element again. Numbers and booleans are copied, and so is a `copy` struct:
 
 <!-- expect: 7 -->
 ```tuff
@@ -359,7 +359,7 @@ let other = pt;
 pt.x + other.y
 ```
 
-A `copy` struct's fields must be numbers, booleans, or other `copy` structs, so an array, a reference, or a struct that is not `copy` is an error. Moving one element makes the whole array unusable until you assign that element again.
+A `copy` struct can also be declared in a namespace or a module. Its fields must be numbers, booleans, or other `copy` structs, so an array, a reference, a struct that is not `copy`, or a generic type parameter is an error.
 
 A reference **borrows** its owner until the last time the reference is used. During that time you cannot move or change the owner, and you cannot read it while a `&mut` borrow is still in use:
 

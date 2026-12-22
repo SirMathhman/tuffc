@@ -18,7 +18,6 @@ import {
   declareEntry,
   sameLoans,
   type Holder,
-  isAggregate,
   kindsOf,
   loansOf,
   usable,

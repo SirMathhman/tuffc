@@ -5,7 +5,7 @@ import { TokenKind } from "../../tokenize.ts";
 import { StatementKind, TypeKind, type NamespaceStatement, type Statement, type TypeExpr } from "../../ast.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { parseFn, parseOutFn } from "./parse-fn.ts";
-import { parseStruct } from "./parse-struct.ts";
+import { opensStruct, parseStructDeclaration } from "./parse-struct.ts";
 import { parseAlias } from "./parse-alias.ts";
 
 /** The fix for a namespace that is not written as declarations in braces. */
@@ -104,7 +104,7 @@ function parseMember(members: Members, pos: number, out: boolean): Step<Members>
   const token = ctx.tokens[pos];
   const word = token?.kind === TokenKind.Identifier ? token.text : undefined;
   if (word === "fn") return out ? parseExportedFn(members, pos) : parsePrivateFn(members, pos);
-  if (word === "struct") return parseStructMember(members, pos, out);
+  if (opensStruct(ctx, pos)) return parseStructMember(members, pos, out);
   if (word === "type") return parseAliasMember(members, pos, out);
   if (opensNamespace(ctx, pos)) return parseNestedMember(members, pos, out);
 
@@ -148,10 +148,10 @@ function parsePrivateFn(members: Members, pos: number): Step<Members> {
   return parsed({ ...members, inside, statements: [...members.statements, node] }, declared.value.next);
 }
 
-/** Parses a struct, which leaves no statement behind. An out struct is also a type of the outer scope. */
+/** Parses a struct, which may be a copy struct and leaves no statement behind. An out struct is also a type of the outer scope. */
 function parseStructMember(members: Members, pos: number, out: boolean): Step<Members> {
   const ctx = members.inside;
-  const declared = parseStruct(ctx, pos);
+  const declared = parseStructDeclaration(ctx, pos);
   if (!declared.ok) return declared;
 
   const struct = declared.value.node;

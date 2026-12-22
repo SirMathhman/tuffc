@@ -22,3 +22,19 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
+
+test.each<[string, number]>([
+  ["copy struct G<T> { x : I32 } let g = G<I32> { x : 1 }; let h = g; g.x", 1],
+  ["copy struct G<T> { x : I32 } copy struct H { g : G<I32> } let h = H { g : G<I32> { x : 1 } }; let i = h; h.g.x", 1],
+  ["copy struct P { x : I32 } namespace N { out copy struct Q { p : P } } let q = N::Q { p : P { x : 1 } }; let r = q; q.p.x", 1],
+])("a copy struct stays copied in %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test("a namespace can declare a copy struct", () => {
+  expect(interpretTuff("namespace N { out copy struct P { x : I32 } } let p = N::P { x : 1 }; let q = p; p.x")).toEqual(ok(1));
+});
+
+test("a rejected field says how to fix it", () => {
+  expect(interpretTuff("copy struct Bag { xs : [I32; 2] } 1")).toMatchObject({ ok: false, error: { fix: expect.stringContaining("remove copy") } });
+});

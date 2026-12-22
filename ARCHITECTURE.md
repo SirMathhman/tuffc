@@ -13,6 +13,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
 - **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point.
 - **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
+- **Copy type:** a number, a boolean, a reference, or a struct declared `copy`. Reading one leaves its name usable. Any other array or struct moves.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
@@ -50,6 +51,13 @@ Lint enforces the last three.
 - Integers are computed as `bigint`, so a sized value is exact through its whole range. A plain number stays within the safe integer range.
 - A plain literal that the checker gives a sized type is evaluated in that type, so its range is the type's own.
 - A program whose result cannot be held exactly by the public entry's `number` gets a diagnostic. It is never rounded.
+
+### Moves and copies
+
+- One predicate in the borrow checker decides whether a read moves. Every consumer of a value goes through it: lets, arguments, receivers, patterns, literals, and a bare `this`.
+- `copy` belongs to the declaration. Every struct type built from it, including each generic instance and namespace path, keeps it.
+- A `copy` struct's fields are copy types, checked where it is declared. It is valid wherever a struct is, including in a namespace.
+- The run copies every aggregate it reads, so each copy has its own `mut` fields.
 
 ### Operators that stand for calls
 
@@ -107,7 +115,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Syntax: statements and types
 
 - `statements/`: blocks, assignments, `if`, and `while`.
-- `statements/declarations/`: `fn`, `struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn with a braced body, and an out fn of a module with a braced body, takes an optional `;`. Every other fn needs one.
+- `statements/declarations/`: `fn`, `struct` and `copy struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn with a braced body, and an out fn of a module with a braced body, takes an optional `;`. Every other fn needs one.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
@@ -229,6 +237,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 ### Runtime and tooling
 
 - **Loop budget:** only statement runs and calls are counted. Conditions and operands are bounded by the source cap alone.
+- **Copy struct cost:** each read of a `copy` struct copies all of its nested fields.
 - **Array copies:** reading an array name copies it recursively, even after a move was proved.
 - **Moves through references:** `let x = r[0];` copies and is never a static move.
 - **Error precedence:** a use-after-move is reported before a borrow conflict.
@@ -253,6 +262,12 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Allow compound assignment to an element or field, `a[i] += 1;`.
 - Allow `&pt.x`, so a field can be borrowed like an element.
 - Report the line and column of the failing character in every diagnostic.
+
+#### Copy types
+
+- Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type.
+- Read a whole `copy` struct through a reference, `*r`.
+- Let an array of copy types be a copy type, once its length limits the cost.
 
 #### Operators
 
@@ -287,6 +302,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Maintainability
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
+- Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
 - Group the call modules under `semantics/calls/` before `semantics/` reaches 10 files.
 - Resolve every decision the checker makes into one typed tree, so later passes need no side tables.
 - Fail to type-check when a semantic pass does not handle a statement kind.

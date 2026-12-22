@@ -28,7 +28,8 @@ import {
   parseAssignElement,
 } from "./parse-assign.ts";
 import { opensNamespace } from "./declarations/parse-namespace.ts";
-import { opensStruct, parseAfterAlias, parseAfterFn, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
+import { parseAfterAlias, parseAfterFn, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
+import { opensStruct } from "./declarations/parse-struct.ts";
 import { opensModule, parseModule } from "./declarations/parse-module.ts";
 import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";

@@ -27,7 +27,7 @@ export type { Expr, Statement } from "./ast.ts";
  *   Sum          = Term (("+" | "-") Term)*
  *   Term         = Operand (("*" | "/") Operand)*
  *   TypeAlias    = "type" NAME "=" Type ";"   (no value; the name stands for exactly Type)
- *   Struct       = "struct" NAME "{" "mut"? NAME ":" Type ("," "mut"? NAME ":" Type)* "}"   (no ";" after it)
+ *   Struct       = "copy"? "struct" NAME "{" "mut"? NAME ":" Type ("," "mut"? NAME ":" Type)* "}"   (no ";" after it)
  *   Namespace    = "namespace" NAME "{" ("out"? (Fn | OutFn | Struct | TypeAlias | Namespace))* "}"
  *   Path         = NAME ("::" NAME)+   (reaches an out member: a call, a literal, or a type)
  *   Literal      = NAME "{" NAME ":" Expression ("," NAME ":" Expression)* "}"
