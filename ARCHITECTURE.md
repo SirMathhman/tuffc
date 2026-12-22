@@ -16,33 +16,34 @@ Invariants:
 
 ## Structure
 
-![Dependency direction between layers](architecture-layers.svg)
+![Dependency direction between layers](diagrams/architecture-layers.svg)
 
 Target module layout:
 
 - `index.ts`: public entry. Re-exports only.
 - `src/interpret/tokenize.ts`: source text to tokens. Knows characters, not grammar.
-- `src/interpret/parse.ts`: tokens to an expression tree. One grammar rule per function, precedence encoded in the rules.
+- `src/interpret/parse.ts`: tokens to an expression tree. One grammar rule per function, precedence encoded in the rules. Parentheses and braces are one grouping rule, driven by a table of opener and closer.
 - `src/interpret/evaluate.ts`: expression tree to a value. Does no parsing.
 - `src/interpret/interpret-tuff.ts`: wires the three stages together.
 - `src/diagnostics/`: the diagnostic type and its formatting. Shared by all layers.
 - Tests sit next to the module they cover (`*.test.ts`).
 
-Folders hold at most 10 direct files and 10 direct subdirectories. Split by responsibility when a folder reaches that count.
+Folders hold at most 10 direct files and 10 direct subdirectories. Split by responsibility when a folder reaches that count. The root holds configuration and the public entry only; diagrams live in `diagrams/`.
 
 ## Potential Problems
 
-- **Exception-based failure:** diagnostics are thrown. Callers must remember to catch them, and the type system does not show that a function can throw.
+- **Exception-based failure at the boundary:** the stages return a `Result`, but `interpretTuff` still throws the diagnostic. Callers must remember to catch it, and the type system does not show that the function can throw.
 - **Hardcoded location:** each stage names its own file in a constant (for example, `src/interpret/tokenize.ts`). Moving a stage requires updating its constant by hand.
 - **Shared error reasons:** callers branch on the reason. Bad characters, malformed expressions, and leftover tokens need distinct reasons, or callers cannot tell them apart.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
-- **Nesting depth:** the parser and evaluator recurse once per parenthesis level. Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
+- **Two lint pipelines:** `bun lint` (configured in `bunfig.toml`) and the ESLint config run separately. Rules set in one do not reach the other, so a rule can look enabled and never fire.
+- **Nesting depth:** the parser and evaluator recurse once per grouping level (parenthesis or brace). Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
 
 ## Future Work
 
 ### Functional Requirements
 
-- Accept the full Tuff grammar: signed operands, decimals, and unary operators, in the same expression grammar as `+ - * /` and parentheses.
+- Accept the full Tuff grammar: signed operands, decimals, and unary operators, in the same expression grammar as the existing operators and grouping symbols.
 - Report the line and column of the failing character in every diagnostic.
 - Return a typed result for each interpretation, so callers can branch without catching exceptions.
 
@@ -50,8 +51,9 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 #### Maintainability
 
-- Replace thrown errors with a Result type, and make diagnostics a discriminated union rather than string messages.
+- Make `interpretTuff` return a `Result` instead of throwing, which changes the public contract. Make diagnostics a discriminated union rather than a class with string messages.
 - Keep each function and file within the project's size limits, enforced by a linter. Enforce a folder-size limit and a nesting-depth limit as well, since recursive descent makes nesting depth the main structural risk.
+- Run every lint rule through one pipeline, with the functional rules (no thrown statements, immutable types) set as errors. Immutable types are the basis for the Result type above.
 
 #### Performance
 

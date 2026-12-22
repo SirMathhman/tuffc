@@ -7,4 +7,3 @@ plugins = ["eslint-plugin-functional"]
 # "eqeqeq" = ["error", "smart"]
 "eslint/max-lines" = ["warn", { "max" = 500 }]
 "eslint/max-lines-per-function" = ["warn", { "max" = 100 }]
-"functional/no-throw-statements" = "warn"

@@ -2,13 +2,25 @@ import {
   InterpretTuffError,
   echoInput,
 } from "../diagnostics/interpret-tuff-error.ts";
+import { err, ok, type Result } from "../diagnostics/result.ts";
 import type { Operator, Token } from "./tokenize.ts";
 
 const FILE = "src/interpret/parse.ts";
 
 export type Expr =
-  | { kind: "literal"; value: bigint }
-  | { kind: "binary"; op: Operator; left: Expr; right: Expr };
+  | { readonly kind: "literal"; readonly value: bigint }
+  | {
+      readonly kind: "binary";
+      readonly op: Operator;
+      readonly left: Expr;
+      readonly right: Expr;
+    };
+
+/** Each grouping symbol: the token that closes it, the closing character, and a name for messages. */
+const GROUPS = {
+  "open-paren": { closeKind: "close-paren", closer: ")", label: "parentheses" },
+  "open-brace": { closeKind: "close-brace", closer: "}", label: "braces" },
+} as const;
 
 function malformed(source: string, cause: string): InterpretTuffError {
   return new InterpretTuffError(
@@ -25,92 +37,114 @@ function malformed(source: string, cause: string): InterpretTuffError {
  * operators associate to the left, and parentheses or braces group a sub-expression
  * into one operand. Every token must be consumed.
  */
-export function parse(source: string, tokens: Token[]): Expr {
+export function parse(
+  source: string,
+  tokens: Token[],
+): Result<Expr, InterpretTuffError> {
   let pos = 0;
 
-  function parseOperand(): Expr {
+  function parseOperand(): Result<Expr, InterpretTuffError> {
     const token = tokens[pos];
     if (token === undefined) {
-      throw malformed(
-        source,
-        `input ends at index ${source.length}, where a number is required`,
+      return err(
+        malformed(
+          source,
+          `input ends at index ${source.length}, where a number is required`,
+        ),
       );
     }
     if (token.kind === "open-paren" || token.kind === "open-brace") {
+      const group = GROUPS[token.kind];
       const opener = source.charAt(token.index);
-      const closeKind =
-        token.kind === "open-paren" ? "close-paren" : "close-brace";
-      const closer = token.kind === "open-paren" ? ")" : "}";
-      const label = token.kind === "open-paren" ? "parentheses" : "braces";
       pos++;
       const first = tokens[pos];
-      if (first?.kind === closeKind) {
-        throw malformed(
-          source,
-          `empty ${label} starting at index ${token.index}, where a number is required inside "${opener}${closer}"`,
+      if (first?.kind === group.closeKind) {
+        return err(
+          malformed(
+            source,
+            `empty ${group.label} starting at index ${token.index}, where a number is required inside "${opener}${group.closer}"`,
+          ),
         );
       }
       const inner = parseExpression();
+      if (!inner.ok) return inner;
       const close = tokens[pos];
       if (close === undefined) {
-        throw malformed(
-          source,
-          `input ends at index ${source.length}, where "${closer}" is required`,
+        return err(
+          malformed(
+            source,
+            `input ends at index ${source.length}, where "${group.closer}" is required`,
+          ),
         );
       }
-      if (close.kind !== closeKind) {
-        throw malformed(
-          source,
-          `found ${JSON.stringify(source.charAt(close.index))} at index ${close.index}, where "${closer}" is required`,
+      if (close.kind !== group.closeKind) {
+        return err(
+          malformed(
+            source,
+            `found ${JSON.stringify(source.charAt(close.index))} at index ${close.index}, where "${group.closer}" is required`,
+          ),
         );
       }
       pos++;
       return inner;
     }
     if (token.kind !== "number") {
-      throw malformed(
-        source,
-        `found ${JSON.stringify(source.charAt(token.index))} at index ${token.index}, where a number is required`,
+      return err(
+        malformed(
+          source,
+          `found ${JSON.stringify(source.charAt(token.index))} at index ${token.index}, where a number is required`,
+        ),
       );
     }
     pos++;
-    return { kind: "literal", value: BigInt(token.text) };
+    return ok({ kind: "literal", value: BigInt(token.text) });
   }
 
-  function parseTerm(): Expr {
-    let left = parseOperand();
+  function parseTerm(): Result<Expr, InterpretTuffError> {
+    const first = parseOperand();
+    if (!first.ok) return first;
+    let left = first.value;
     let token = tokens[pos];
     while (
       token?.kind === "operator" &&
       (token.op === "*" || token.op === "/")
     ) {
       pos++;
-      left = { kind: "binary", op: token.op, left, right: parseOperand() };
+      const right = parseOperand();
+      if (!right.ok) return right;
+      left = { kind: "binary", op: token.op, left, right: right.value };
       token = tokens[pos];
     }
-    return left;
+    return ok(left);
   }
 
-  function parseExpression(): Expr {
-    let left = parseTerm();
+  function parseExpression(): Result<Expr, InterpretTuffError> {
+    const first = parseTerm();
+    if (!first.ok) return first;
+    let left = first.value;
     let token = tokens[pos];
     while (
       token?.kind === "operator" &&
       (token.op === "+" || token.op === "-")
     ) {
       pos++;
-      left = { kind: "binary", op: token.op, left, right: parseTerm() };
+      const right = parseTerm();
+      if (!right.ok) return right;
+      left = { kind: "binary", op: token.op, left, right: right.value };
       token = tokens[pos];
     }
-    return left;
+    return ok(left);
   }
 
   const tree = parseExpression();
+  if (!tree.ok) return tree;
   const leftover = tokens[pos];
   if (leftover !== undefined) {
-    throw malformed(
-      source,
-      `found ${JSON.stringify(source.charAt(leftover.index))} at index ${leftover.index}, where an operator or end of input is required`,
+    return err(
+      malformed(
+        source,
+        `found ${JSON.stringify(source.charAt(leftover.index))} at index ${leftover.index}, where an operator or end of input is required`,
+      ),
     );
   }
   return tree;
