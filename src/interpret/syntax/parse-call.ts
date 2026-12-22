@@ -1,4 +1,4 @@
-import { fail, parsed, describe, type Context, type Step } from "./parse-base.ts";
+import { RESERVED, fail, parsed, describe, type Context, type Step } from "./parse-base.ts";
 import { Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, type Expr, type TypeExpr } from "./ast.ts";
 import { parseTypeArguments } from "./types/parse-type.ts";
@@ -40,6 +40,18 @@ export function parseMethodCall(ctx: Context, receiver: string, pos: number, ele
   if (call === undefined || !call.ok || call.value.node.kind !== ExprKind.Call) return call;
 
   return parsed({ ...call.value.node, receiver }, call.value.next);
+}
+
+/**
+ * Parses "NAME.this" at pos, the receiver NAME of a method: a reference to its struct, so NAME.this.field reads a field
+ * of it. Undefined when the tokens are not NAME.this.
+ */
+export function receiverOperand(ctx: Context, name: string, pos: number): Step<Expr> | undefined {
+  const dot = ctx.tokens[pos + 1];
+  const word = ctx.tokens[pos + 2];
+  if (RESERVED.has(name) || dot?.kind !== TokenKind.Dot || word?.kind !== TokenKind.Identifier || word.text !== "this") return undefined;
+
+  return parsed({ kind: ExprKind.Identifier, name: `${name}.this`, alias: false }, pos + 3);
 }
 
 /**

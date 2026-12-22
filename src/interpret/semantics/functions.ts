@@ -6,8 +6,8 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnStatement, type MethodDecl, type Statement, type TypeExpr } from "../syntax/ast.ts";
-import { compatibleKinds, isStructKind } from "./types/kinds.ts";
+import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr } from "../syntax/ast.ts";
+import { compatibleKinds, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, setResult } from "./types/this-result.ts";
 import {
   typeMismatch,
@@ -15,6 +15,8 @@ import {
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
+import { arityMismatch, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { plainCall, plainCallOnValue, receiverRef, takesReceiver } from "./receiver-call.ts";
 import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -25,11 +27,13 @@ export interface FnSignature {
   /** The type parameters, such as T; a call gives one type argument for each, in order. */
   readonly typeParams: readonly string[];
   readonly params: readonly TypeExpr[];
-  readonly result: TypeExpr;
+  readonly result: ReturnTypeExpr;
   /** A superset of the names the body writes, directly or through the functions it calls. */
   readonly assigns: ReadonlySet<string>;
   /** Set for an out fn: the method, with its body, that a call NAME.f(...) runs. */
   readonly method?: MethodDecl;
+  /** The kind of the body, for a method whose return type is inferred. Undefined when it is not known before running. */
+  readonly inferred?: Kind;
 }
 
 /** What the checker holds for a name: the kind of a variable, or the signature of a function. */
@@ -85,7 +89,7 @@ export function signatureKey(name: string): string {
  * The signature of a declared function. Its assigns set adds the names that the functions it
  * calls assign, which are declared before it, so the set covers calls made through other calls.
  */
-export function signatureOf(stmt: FnStatement, kinds: NameKinds): FnSignature {
+export function signatureOf(stmt: FnStatement, kinds: NameKinds, inferred?: Kind): FnSignature {
   const written = new Set<string>();
   const callees = new Set<string>();
   collectWrites(stmt.body, written, callees);
@@ -96,7 +100,7 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds): FnSignature {
     }
   }
 
-  return { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), result: stmt.returnType, assigns: written };
+  return { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), result: stmt.returnType, assigns: written, inferred };
 }
 
 /**
@@ -154,52 +158,6 @@ export function variableKind(kinds: NameKinds, name: string): Kind | undefined {
   return isSignature(entry) ? undefined : entry;
 }
 
-function unknownFunction(file: string, source: string, name: string): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.UnknownIdentifier,
-    file,
-    echoInput(source),
-    `no function named "${echoInput(name)}" is declared before this call`,
-    "a call runs a function, and no function of that name is declared before this point.",
-    `declare it with fn before the call, such as fn ${echoInput(name)}() : I32 => 1;`,
-  );
-}
-
-function typeArityMismatch(file: string, source: string, name: string, wanted: number, given: number): InterpretTuffError {
-  const word = (count: number): string => `${count} type argument${count === 1 ? "" : "s"}`;
-
-  return interpretError(
-    InterpretTuffReason.TypeMismatch,
-    file,
-    echoInput(source),
-    `"${echoInput(name)}" takes ${word(wanted)}, but the call gives ${given}`,
-    "a generic function's type parameters fix how many type arguments a call gives, and this call gives another number.",
-    `give exactly ${word(wanted)} in angle brackets after "${echoInput(name)}", or remove them when the function has no type parameters.`,
-  );
-}
-
-function nestedParamMismatch(source: string, name: string, param: string): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.MalformedExpression,
-    FILES.check,
-    echoInput(source),
-    `the function "${echoInput(name)}" names the type parameter ${param} of an enclosing function, which a nested function cannot see`,
-    "a nested function is declared inside a generic body, and that body's type arguments are not passed to it.",
-    `declare "${echoInput(name)}" outside the generic body, or pass the value of type ${param} as a parameter.`,
-  );
-}
-
-function arityMismatch(file: string, source: string, name: string, wanted: number, given: number): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.TypeMismatch,
-    file,
-    echoInput(source),
-    `"${echoInput(name)}" takes ${wanted} argument${wanted === 1 ? "" : "s"}, but the call passes ${given}`,
-    "a function's parameters fix how many arguments a call passes, and this call passes another number.",
-    `pass exactly ${wanted} argument${wanted === 1 ? "" : "s"} to "${echoInput(name)}", or change its declaration.`,
-  );
-}
-
 /** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
 function localFunction(kinds: NameKinds, name: string): NameKind {
   const entries = [...kinds];
@@ -240,6 +198,9 @@ export function checkCall(
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
   if (expr.receiver !== undefined) {
+    const plain = plainCallOnHeld(expr, kinds);
+    if (plain !== undefined) return checkCall(source, plain, kinds, inferKind);
+
     const method = receiverMethod(source, expr.receiver, expr.name, kinds);
     if (!method.ok) return method;
     if (method.value === undefined) return ok(undefined);
@@ -251,6 +212,26 @@ export function checkCall(
   if (!isSignature(signature)) return err(unknownFunction(FILES.check, source, expr.name));
 
   return checkSignedCall(source, expr, signature, kinds, inferKind);
+}
+
+/**
+ * NAME.f(...) as the plain call f(&NAME, ...), when the struct that NAME holds has no method f and a fn f takes a
+ * reference to that struct first. Undefined when the call is a method, or when the kind of NAME is not known.
+ */
+function plainCallOnHeld(expr: CallExpr, kinds: NameKinds): CallExpr | undefined {
+  const receiver = expr.receiver;
+  const held = receiver === undefined ? undefined : variableKind(kinds, receiver);
+  if (receiver === undefined || held === undefined || !isStructKind(held)) return undefined;
+  if (held.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
+
+  const signature = kinds.get(signatureKey(expr.name));
+  return isSignature(signature) && takesReceiver(signatureParam(signature), held.struct.name) ? plainCall(expr, receiver) : undefined;
+}
+
+/** The first parameter type of a signature, as a param for takesReceiver. */
+function signatureParam(signature: FnSignature): FnParam | undefined {
+  const type = signature.params[0];
+  return type === undefined ? undefined : { name: "", type };
 }
 
 /** The method NAME.f of the struct that NAME holds, as a signature. Undefined when the kind of NAME is not known before running. */
@@ -317,6 +298,8 @@ function checkSignedCall(
     if (!fits.ok) return fits;
   }
 
+  if (signature.result.kind === TypeKind.Inferred) return ok(signature.inferred);
+
   return ok(kindOfType(substitute(signature.result, typeArgs)));
 }
 
@@ -333,7 +316,8 @@ export function checkFn(
   let inside = bindName(kinds, SCOPE_MARK, undefined);
   for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
 
-  const outer = [stmt.returnType, ...stmt.params.map((param) => param.type)]
+  const declaredTypes: readonly TypeExpr[] = stmt.returnType.kind === TypeKind.Inferred ? [] : [stmt.returnType];
+  const outer = [...declaredTypes, ...stmt.params.map((param) => param.type)]
     .flatMap(paramNames)
     .find((name) => !stmt.typeParams.includes(name));
   if (outer !== undefined) return err(nestedParamMismatch(source, stmt.name, outer));
@@ -348,9 +332,13 @@ export function checkFn(
     if (problem !== undefined) return err(problem);
   }
 
-  const wanted = kindOfType(stmt.returnType);
+  // A method without a return type has the type of its body, so only a declared return type is checked against the body.
+  const declared = stmt.returnType.kind !== TypeKind.Inferred;
+  if (!declared && body.value !== undefined && isRefKind(body.value)) return err(referenceMethod(source, stmt.name));
+
+  const wanted = declared ? kindOfType(stmt.returnType) : undefined;
   // A fn whose body ends in this returns the struct built from that body, so the return type matches by construction.
-  if (stmt.thisResult !== true && body.value !== undefined && !compatibleKinds(wanted, body.value)) {
+  if (declared && stmt.thisResult !== true && body.value !== undefined && wanted !== undefined && !compatibleKinds(wanted, body.value)) {
     return err(
       typeMismatch(
         source,
@@ -361,10 +349,14 @@ export function checkFn(
     );
   }
 
-  const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
-  if (!fits.ok) return fits;
+  if (declared) {
+    const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
+    if (!fits.ok) return fits;
+  }
 
-  return ok(bindName(kinds, signatureKey(stmt.name), signatureOf(stmt, kinds)));
+  // A generic body may have the kind of a type parameter, which is not a kind a call can have, so its result stays unknown.
+  const inferred = declared || stmt.typeParams.length > 0 ? undefined : body.value;
+  return ok(bindName(kinds, signatureKey(stmt.name), signatureOf(stmt, kinds, inferred)));
 }
 
 /**
@@ -393,7 +385,7 @@ export function evaluateCall(
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
-  if (expr.receiver !== undefined) return evaluateMethodCall(source, expr, expr.receiver, scope, evaluateExpr);
+  if (expr.receiver !== undefined) return evaluateReceiverCall(source, expr, expr.receiver, scope, evaluateExpr);
 
   const spent = spendStep(source, scope);
   if (spent !== undefined) return err(spent);
@@ -424,8 +416,28 @@ export function evaluateCall(
   const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings, typeArgs, fnScope: true });
   if (!body.ok) return body;
 
+  // A method without a return type has the type of its body, which is not checked against a declared type at run time.
+  if (declared.returnType.kind === TypeKind.Inferred) return ok(body.value);
+
   const result = declared.thisResult === true ? labelResult(body.value, declared.returnType) : body.value;
   return annotate(source, substitute(declared.returnType, typeArgs), result);
+}
+
+/**
+ * Runs NAME.f(...). When the struct that NAME holds has no method f, and a fn f takes a reference to that struct first,
+ * the call is the plain call f(&NAME, ...). Otherwise it is a method of the struct.
+ */
+function evaluateReceiverCall(
+  source: string,
+  expr: CallExpr,
+  receiver: string,
+  scope: Scope,
+  evaluateExpr: EvaluateExpr,
+): Result<Value, InterpretTuffError> {
+  const plain = plainCallOnValue(expr, receiver, scope);
+  if (plain !== undefined) return evaluateCall(source, plain, scope, evaluateExpr);
+
+  return evaluateMethodCall(source, expr, receiver, scope, evaluateExpr);
 }
 
 /**

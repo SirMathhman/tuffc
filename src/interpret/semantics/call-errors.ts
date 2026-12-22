@@ -1,0 +1,61 @@
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+
+/** The errors of a call to a fn, which the checker and the run both report. */
+
+export function unknownFunction(file: string, source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.UnknownIdentifier,
+    file,
+    echoInput(source),
+    `no function named "${echoInput(name)}" is declared before this call`,
+    "a call runs a function, and no function of that name is declared before this point.",
+    `declare it with fn before the call, such as fn ${echoInput(name)}() : I32 => 1;`,
+  );
+}
+
+export function typeArityMismatch(file: string, source: string, name: string, wanted: number, given: number): InterpretTuffError {
+  const word = (count: number): string => `${count} type argument${count === 1 ? "" : "s"}`;
+
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    file,
+    echoInput(source),
+    `"${echoInput(name)}" takes ${word(wanted)}, but the call gives ${given}`,
+    "a generic function's type parameters fix how many type arguments a call gives, and this call gives another number.",
+    `give exactly ${word(wanted)} in angle brackets after "${echoInput(name)}", or remove them when the function has no type parameters.`,
+  );
+}
+
+export function nestedParamMismatch(source: string, name: string, param: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `the function "${echoInput(name)}" names the type parameter ${param} of an enclosing function, which a nested function cannot see`,
+    "a nested function is declared inside a generic body, and that body's type arguments are not passed to it.",
+    `declare "${echoInput(name)}" outside the generic body, or pass the value of type ${param} as a parameter.`,
+  );
+}
+
+export function arityMismatch(file: string, source: string, name: string, wanted: number, given: number): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    file,
+    echoInput(source),
+    `"${echoInput(name)}" takes ${wanted} argument${wanted === 1 ? "" : "s"}, but the call passes ${given}`,
+    "a function's parameters fix how many arguments a call passes, and this call passes another number.",
+    `pass exactly ${wanted} argument${wanted === 1 ? "" : "s"} to "${echoInput(name)}", or change its declaration.`,
+  );
+}
+
+/** A method without a return type whose body is a reference: its result would point at a copy of the struct. */
+export function referenceMethod(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `the body of the method "${echoInput(name)}" is a reference, which a method cannot return`,
+    "a method's result is a value, since a reference to a field would point at the copy of the struct that the call reads.",
+    "give the body the value that the reference points to, instead of a reference to it.",
+  );
+}

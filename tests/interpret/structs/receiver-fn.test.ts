@@ -1,0 +1,34 @@
+import { expect, test } from "bun:test";
+import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../src/diagnostics/result.ts";
+
+const POINT = "struct Point { x : I32, y : I32 } ";
+
+test.each<[string, number]>([
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x + Point.this.y; let point = Point { x : 3, y : 4 }; point.manhattan()`, 7],
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x + Point.this.y; let point = Point { x : 3, y : 4 }; let a = point.manhattan(); point.x + a`, 10],
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x + Point.this.y; let point = Point { x : 3, y : 4 }; point.manhattan() + point.manhattan()`, 14],
+  [`${POINT}fn get(&Point.this, k : I32) => Point.this.x + k; let point = Point { x : 3, y : 4 }; point.get(10)`, 13],
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x + Point.this.y; let point = Point { x : 3, y : 4 }; manhattan(&point)`, 7],
+  [`${POINT}let z = 5I32; fn f(&Point.this) => Point.this.x + z; let point = Point { x : 3, y : 4 }; point.f()`, 8],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason, string]>([
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x + Point.this.y; let point = Point { x : 3, y : 4 }; let p2 = point; point.manhattan()`, InterpretTuffReason.UseAfterMove, "point was moved"],
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x; let point = Point { x : 3, y : 4 }; point.nope()`, InterpretTuffReason.UnknownIdentifier, "point.nope"],
+  [`${POINT}fn manhattan(&Point.this) => z; let point = Point { x : 3, y : 4 }; point.manhattan()`, InterpretTuffReason.UnknownIdentifier, "no binding named \"z\""],
+  [`${POINT}fn manhattan(&Point.this) => Point.this; let point = Point { x : 3, y : 4 }; point.manhattan()`, InterpretTuffReason.TypeMismatch, "is a reference, which a method cannot return"],
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x; let point = Point { x : 3, y : 4 }; point.manhattan(1)`, InterpretTuffReason.TypeMismatch, "takes 1 argument, but the call passes 2"],
+  [`${POINT}fn manhattan(&Point.this, k : I32) => Point.this.x + k; let point = Point { x : 3, y : 4 }; manhattan(point)`, InterpretTuffReason.TypeMismatch, "takes 2 arguments, but the call passes 1"],
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x; let point = Point { x : 3, y : 4 }; point.manhattan(); manhattan()`, InterpretTuffReason.TypeMismatch, "takes 1 argument"],
+  [`${POINT}fn manhattan(&Nope.this) => 1; 1`, InterpretTuffReason.MalformedExpression, "is not a struct declared"],
+  [`${POINT}fn manhattan(&Point.this, &Point.this) => 1; 1`, InterpretTuffReason.MalformedExpression, "found \"&\" at index"],
+  [`${POINT}fn manhattan(&Point.this) => Point.this.x; let point = Point { x : 3, y : 4 }; Point.this.x`, InterpretTuffReason.UnknownIdentifier, "Point.this"],
+])("interpretTuff(%p) fails", (input, reason, cause) => {
+  const result = interpretTuff(input);
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  if (!result.ok) expect(result.error.cause).toContain(cause);
+});

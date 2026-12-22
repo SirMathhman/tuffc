@@ -165,7 +165,7 @@ export interface FnStatement {
   /** The type parameters, such as T in fn id<T>(x: T) : T. Empty for an ordinary function. */
   readonly typeParams: readonly string[];
   readonly params: readonly FnParam[];
-  readonly returnType: TypeExpr;
+  readonly returnType: ReturnTypeExpr;
   readonly body: Expr;
   /** True for a fn without a return type, whose body ends in this: returnType is then the struct the name stands for. */
   readonly thisResult?: boolean;
@@ -222,6 +222,8 @@ export enum TypeKind {
   Ref = "ref",
   Union = "union",
   Param = "param",
+  /** The return type of a method, which is the type of its body. Known only once the body is checked. */
+  Inferred = "inferred",
 }
 
 export interface SizedType {
@@ -300,6 +302,13 @@ export interface MethodDecl {
 }
 
 export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType | UnionType | ParamType;
+
+/** The return type of a method, which is written as the type of its body: it has no TypeExpr until the body is checked. */
+export interface InferredType {
+  readonly kind: TypeKind.Inferred;
+}
+
+export type ReturnTypeExpr = TypeExpr | InferredType;
 
 /** operand is type: true when the operand has the type. Its type is boolean. */
 export interface IsExpr {

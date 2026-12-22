@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../tokenize.ts";
-import { ExprKind, StatementKind, type Body, type Expr, type Statement, type TypeExpr } from "../ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../ast.ts";
 import { parseType } from "../types/parse-type.ts";
 import {
   RESERVED,
@@ -306,7 +306,7 @@ function parseAfterFn(
   if (!declared.ok) return declared;
 
   const stmt = declared.value.node;
-  if (stmt.kind !== StatementKind.Fn || stmt.thisResult !== true) {
+  if (stmt.kind !== StatementKind.Fn || stmt.thisResult !== true || stmt.returnType.kind === TypeKind.Inferred) {
     return parseBody(ctx, opener, declared.value.next, [...statements, stmt]);
   }
 

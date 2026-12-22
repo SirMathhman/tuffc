@@ -5,7 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
-import type { Expr, FnParam, TypeExpr } from "../syntax/ast.ts";
+import type { Expr, FnParam, ReturnTypeExpr, TypeExpr } from "../syntax/ast.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, isArrayKind, isScalarKind, isStructKind, isUnionKind, type Kind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
@@ -100,7 +100,7 @@ export interface StepBudget {
 export interface FunctionDef {
   readonly typeParams: readonly string[];
   readonly params: readonly FnParam[];
-  readonly returnType: TypeExpr;
+  readonly returnType: ReturnTypeExpr;
   readonly body: Expr;
   readonly scope: Scope;
   /** True for a fn without a return type, whose returnType is the placeholder of the struct it returns. */

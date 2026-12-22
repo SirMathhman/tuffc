@@ -44,7 +44,7 @@ import {
 } from "./borrow-conflicts.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
 import { isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
-import { ExprKind, type CallExpr, type Expr, type FnStatement, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
 export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
@@ -220,7 +220,8 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
     if (holdsMutRef(kindOfType(substitute(type, typeArgs)))) current = storedIn(current, owners, all);
   }
 
-  return ok(withResult(current, loansOfKind(kindOfType(substitute(declared.signature.result, typeArgs)), all)));
+  const returned = declared.signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(substitute(declared.signature.result, typeArgs));
+  return ok(withResult(current, loansOfKind(returned, all)));
 }
 
 /** The flow inside a function, and the holder that each parameter's references point to, if it has any. */
@@ -313,7 +314,9 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));
   if (conflict !== undefined) return err(conflict);
 
-  const result = withResult(body.value, loansOfKind(kindOfType(stmt.returnType), body.value.result));
+  // A method without a return type returns a value, since a reference result is refused when it is checked.
+  const returned = stmt.returnType.kind === TypeKind.Inferred ? undefined : kindOfType(stmt.returnType);
+  const result = withResult(body.value, loansOfKind(returned, body.value.result));
   const escape = bodyEscape(source, result, mark);
   if (escape !== undefined) return err(escape);
 

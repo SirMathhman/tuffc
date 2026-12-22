@@ -63,6 +63,11 @@
 - A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let` for the declared type. An array or struct argument moves into its parameter.
 - A generic function's body is checked once, with each type parameter opaque: it is a kind of its own, equal only to itself, so the body may move, store, and return a `T` but may not use it as a number. Each call substitutes its type arguments into the parameter and result types, and the run binds them for the body, so no check sees an unresolved parameter from a call. In a generic body, `x is U8` on an opaque `T` reads the run-time value and gives a boolean. It never narrows `T`, so no branch treats `T` as a concrete type.
 
+### Invariants: receivers
+
+- `fn f(&NAME.this, ...) => body;` declares a method of the struct NAME, and it must be the first parameter. The receiver is a shared reference to a value of NAME, named `NAME.this`, and `NAME.this.field` reads a field through it. A fn with a receiver has no return type: its type is the type of its body, which must not be a reference. Its body sees the names visible where the fn is declared, plus the receiver and its params.
+- `NAME.f(...)` calls the out fn f of the struct that NAME holds when it has one. Otherwise it calls the plain fn f, whose first parameter is a reference to that struct, with `&NAME` as the first argument. The name is still shared after the call.
+
 ### Invariants: assignment and programs
 
 - `NAME[index]... = expression;` writes one element, and `NAME.field = expression;` writes one field, possibly through a longer path. The name must be `let mut` or a `&mut` reference, every field on the path must be `mut`, and the value must have the part's type.
@@ -164,6 +169,8 @@ Modules that need a function from a module that imports them receive it as a par
 - `functions.ts`: static and runtime rules for declarations and calls.
 - `this-scope.ts`: the struct value of a bare `this` and the names of `this.name`, checked and run.
 - `out-fn.ts`: checks an out fn, whose body sees only the out lets and params of its fn. A method call is run by `functions.ts`.
+- `receiver-call.ts`: the plain call f(&NAME, ...) that a receiver call NAME.f(...) stands for, which checking and running share.
+- `call-errors.ts`: the diagnostics of a call, such as an unknown function or a wrong argument count, which checking and running share.
 - `types/this-result.ts`: the checked struct of a this-fn, which the parser gives a placeholder return type. Checking records the result on the placeholder struct itself, and types and values read it through `resolveStruct`.
 - `match.ts`: case rules, shape cases, and selection.
 - `patterns.ts`: the names a let pattern binds, with their kinds before running, and their parts at run time.
@@ -266,6 +273,9 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Decide whether a shape case should read its subject without moving it, as a pattern test does, and make the document and the check agree.
 - Accept a nested block with statements whose last expression is bare `this` as the last value of a fn body, such as `fn Pt() => { out let x = 1U8; { let y = 2U8; this } }`. Today only a braced `{ this }` is accepted.
 - Let an out fn return a reference. Loans are not tracked through a method call yet, so a reference result is refused.
+- Let a receiver method return a reference, which is refused for the same reason as an out fn's.
+- Report the arity of a receiver call without the receiver, so `point.manhattan(1)` says the method takes 0 arguments. Today it counts the receiver.
+- Track loans through a receiver call to a plain fn. The move checker reads the receiver as a shared use and replays no summary for it.
 - Let a plain-number out let join an `out` param of a sized type, so `out let x = 2; out fn f(out n : I32) => x + n` checks. Today the plain number is a Number kind inside a method body and the sum is a type mismatch.
 
 ### Nonfunctional Requirements
