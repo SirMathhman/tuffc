@@ -1,4 +1,5 @@
 [lint]
+plugins = ["eslint-plugin-functional"]
 # typeAware = true   # also run the rules that need types
 
 [lint.rules]
