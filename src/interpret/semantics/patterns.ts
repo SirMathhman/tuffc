@@ -5,7 +5,7 @@ import type { Scope, Binding } from "./scope.ts";
 import { isAggregateCell, toCell } from "./scope.ts";
 import { evaluateRef } from "./arrays/references.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
-import type { InferKind, NameKinds } from "./functions.ts";
+import { bindName, type InferKind, type NameKinds } from "./functions.ts";
 import { aKind, isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind, type RefKind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
 import { booleanValue, type MutableCell, type Value } from "./types/operate.ts";
@@ -218,8 +218,8 @@ export function checkLetPattern(source: string, stmt: LetPatternStatement, kinds
   const bound = boundNames(file, source, stmt.pattern, value.value, stmt.lenient === true);
   if (!bound.ok) return bound;
 
-  const next = new Map(kinds);
-  for (const name of bound.value) next.set(name.name, name.kind);
+  let next: NameKinds = kinds;
+  for (const name of bound.value) next = bindName(next, name.name, name.kind);
 
   return ok(next);
 }

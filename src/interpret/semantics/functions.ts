@@ -38,6 +38,17 @@ export type NameKinds = ReadonlyMap<string, NameKind>;
 /** Infers the kind of an expression, as inferKind does in check.ts. Passed in so the two modules do not import each other. */
 export type InferKind = (source: string, expr: Expr, kinds: NameKinds) => Result<Kind | undefined, InterpretTuffError>;
 
+/** Set in the names of a fn's scope, before its parameters. A bare this takes the names after the last one. */
+export const SCOPE_MARK = " scope";
+
+/** The names with name bound to kind: a copy of kinds in which the name is the last one declared. */
+export function bindName(kinds: NameKinds, name: string, kind: NameKind): Map<string, NameKind> {
+  const next = new Map(kinds);
+  next.delete(name);
+  next.set(name, kind);
+  return next;
+}
+
 /** A function signature is stored under this key, which no variable name can equal. */
 export function signatureKey(name: string): string {
   return `fn ${name}`;
@@ -220,8 +231,8 @@ export function checkFn(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<NameKinds, InterpretTuffError> {
-  const inside = new Map(kinds);
-  for (const param of stmt.params) inside.set(param.name, kindOfType(param.type));
+  let inside = bindName(kinds, SCOPE_MARK, undefined);
+  for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
 
   const outer = [stmt.returnType, ...stmt.params.map((param) => param.type)]
     .flatMap(paramNames)
@@ -302,7 +313,7 @@ export function evaluateCall(
     bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(type)) });
   }
 
-  const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings, typeArgs });
+  const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings, typeArgs, fnScope: true });
   if (!body.ok) return body;
 
   return annotate(source, substitute(declared.returnType, typeArgs), body.value);

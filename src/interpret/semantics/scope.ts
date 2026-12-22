@@ -113,6 +113,8 @@ export interface Scope {
   readonly functions: ReadonlyMap<string, FunctionDef>;
   readonly typeArgs: Bindings;
   readonly budget: StepBudget;
+  /** Set on the scope of a fn call, which holds its parameters. A bare this stops there. */
+  readonly fnScope?: boolean;
 }
 
 export function rootScope(): Scope {

@@ -282,7 +282,7 @@ function afterBody(before: Flow, body: Flow): ReadonlyMap<number, Holder> {
 export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
   const inside = withParams(stmt, flow);
-  const body = walk(source, stmt.body, inside.flow, true);
+  const body = walk(source, stmt.body, { ...inside.flow, fnStart: mark }, true);
   if (!body.ok) return body;
 
   const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));

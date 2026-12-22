@@ -11,8 +11,9 @@ import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
 import { checkArms, matchProblem } from "./match.ts";
 import { recordSized } from "./joined.ts";
+import { thisKind } from "./this-scope.ts";
 import { checkIsPattern, checkLetPattern } from "./patterns.ts";
-import { checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
+import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
   annotationMismatch,
   assignFix,
@@ -178,6 +179,7 @@ function inferKind(
     return ok(kind);
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
+  if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds));
   if (expr.kind === ExprKind.Identifier) {
     const found = resolveName(source, kinds, expr.name);
     return !found.ok && expr.alias ? err(aliasAsValue(FILES.check, source, expr.name)) : found;
@@ -258,7 +260,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const kind = letValueKind(source, stmt.value, stmt.annotation, kinds);
   if (!kind.ok) return kind;
 
-  if (stmt.annotation === undefined) return ok(new Map(kinds).set(stmt.name, kind.value));
+  if (stmt.annotation === undefined) return ok(bindName(kinds, stmt.name, kind.value));
 
   const declared = kindOfType(stmt.annotation);
   const problem = annotationMismatch(source, declared, kind.value);
@@ -267,7 +269,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
   if (!fits.ok) return fits;
 
-  return ok(new Map(kinds).set(stmt.name, declared));
+  return ok(bindName(kinds, stmt.name, declared));
 }
 
 /** The kind of a let's value. An array literal under an array annotation is checked element by element. */

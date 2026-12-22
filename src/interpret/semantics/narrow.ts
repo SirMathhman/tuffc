@@ -1,6 +1,6 @@
 import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ExprKind, type CallExpr, type Expr } from "../syntax/ast.ts";
-import { isSignature, signatureKey, variableKind, type NameKinds } from "./functions.ts";
+import { bindName, isSignature, signatureKey, variableKind, type NameKinds } from "./functions.ts";
 import { kindOfType } from "./types/type-test.ts";
 import { isUnionKind, sameKind, type Kind } from "./types/kinds.ts";
 
@@ -26,7 +26,7 @@ export function narrowBranch(kinds: NameKinds, condition: Expr, isThen: boolean)
   const [only] = rest;
   const narrowed: Kind = isThen ? tested : rest.length === 1 && only !== undefined ? only : { members: rest };
 
-  return new Map(kinds).set(name, narrowed).set(NARROWED_PREFIX + name, current);
+  return bindName(kinds, name, narrowed).set(NARROWED_PREFIX + name, current);
 }
 
 /**

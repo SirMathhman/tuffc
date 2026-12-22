@@ -24,7 +24,7 @@ import {
   merge,
 } from "./flow.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { loansOfKind, NO_LOANS } from "./loans.ts";
+import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import {
   accessProblem,
@@ -86,6 +86,7 @@ function close(source: string, outer: Flow, inner: Flow): Result<Flow, Interpret
  */
 function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean) return ok(withResult(flow, NO_LOANS));
+  if (expr.kind === ExprKind.ThisScope) return walkThis(source, flow);
   if (expr.kind === ExprKind.Identifier) return walkName(source, expr.name, flow, moving);
   if (expr.kind === ExprKind.Ref) return walkRef(source, expr, flow, walkExpr);
   if (expr.kind === ExprKind.Deref) {
@@ -213,6 +214,29 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
   if (!move) return ok(read);
 
   return ok(withMoved(read, entry.id, new Set([""])));
+}
+
+/**
+ * Walks a bare this. It reads each name of the nearest fn, or of the root outside any fn, and moves each
+ * aggregate among them, as a use of the whole struct does. Scalars are copied and stay usable.
+ */
+function walkThis(source: string, flow: Flow): Result<Flow, InterpretTuffError> {
+  const start = flow.fnStart ?? 0;
+  const names = [...flow.scope]
+    .filter(([, entry]) => entry.signature === undefined && entry.id >= start)
+    .map(([name]) => name)
+    .sort();
+  let current = flow;
+  const loans: Loans[] = [];
+  for (const name of names) {
+    const step = walkName(source, name, current, true);
+    if (!step.ok) return step;
+
+    loans.push(step.value.result);
+    current = step.value;
+  }
+
+  return ok(withResult(current, unionLoans(loans)));
 }
 
 /** Whether a chain of [index] and .field passes through a reference, so what it reads is not part of its name. */

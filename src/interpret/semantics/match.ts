@@ -11,7 +11,7 @@ import { sameStruct } from "../syntax/types/same-type.ts";
 import { joinKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { Scope } from "./scope.ts";
-import type { InferKind, NameKinds } from "./functions.ts";
+import { bindName, type InferKind, type NameKinds } from "./functions.ts";
 import { borrowBound, boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
 import { aKind, isRefKind, isScalarKind, isStructKind, isUnionKind, literalKind, joinKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Typed, type Value } from "./types/operate.ts";
@@ -215,8 +215,8 @@ function withShape(source: string, shape: Pattern | undefined, scrutinee: Kind |
   const bound = boundNames(FILES.check, source, shape, scrutinee, false);
   if (!bound.ok) return bound;
 
-  const next = new Map(kinds);
-  for (const name of bound.value) next.set(name.name, name.kind);
+  let next: NameKinds = kinds;
+  for (const name of bound.value) next = bindName(next, name.name, name.kind);
 
   return ok(next);
 }

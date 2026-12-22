@@ -9,6 +9,10 @@ test.each<[string, number]>([
   ["let mut x = 1; this.x = 3; x", 3],
   ["let x = [1, 2]; this.x[1]", 2],
   ["struct P { x : U8 } let p = P { x : 1U8 }; this.p.x", 1],
+  ["let x = 1; let a = [1, 2]; let t = this; x", 1],
+  ["let a = [1, 2]; fn f() : I32 => { let t = this; a[0] }; f()", 1],
+  ["fn f() : I32 => { let a = [1, 2]; let t = this; 5 }; f()", 5],
+  ["let x = 2; { let y = 1; let t = this; y }", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
@@ -18,8 +22,11 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn f() : U8 => 1U8; this.f", InterpretTuffReason.UnknownIdentifier, "f"],
   ["let this = 3; this", InterpretTuffReason.MalformedExpression, "where a name is required"],
   ["struct P { x : U8 } let this = P { x : 1U8 }; this.x", InterpretTuffReason.MalformedExpression, "where a name is required"],
-  ["let x = 1; this.if", InterpretTuffReason.MalformedExpression, "reserved word"],
-  ["let x = 1; this", InterpretTuffReason.MalformedExpression, "reserved word"],
+  ["let x = 1; this.if", InterpretTuffReason.MalformedExpression, "where a field name is required"],
+  ["let x = 1; this", InterpretTuffReason.TypeMismatch, "ends with a struct this"],
+  ["let array = [1, 2, 3]; let moved = this; array[0]", InterpretTuffReason.UseAfterMove, "array was moved"],
+  ["fn f() : I32 => { let a = [1, 2]; let t = this; a[1] }; f()", InterpretTuffReason.UseAfterMove, "a was moved"],
+  ["let x = 3000000000; let t = this; 1", InterpretTuffReason.Overflow, "outside the range of i32"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
   const result = interpretTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });

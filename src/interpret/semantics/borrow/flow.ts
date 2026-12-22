@@ -1,5 +1,5 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
-import type { FnSignature, NameKind, NameKinds } from "../functions.ts";
+import { SCOPE_MARK, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
 import { isRefKind, isScalarKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 
@@ -56,6 +56,8 @@ export interface Flow {
   readonly next: number;
   readonly events: readonly FlowEvent[];
   readonly result: Loans;
+  /** The id of the first binding declared in the fn whose body is being walked; undefined at the top level. */
+  readonly fnStart?: number;
 }
 
 export const START: Flow = { scope: new Map(), holders: new Map(), moved: new Map(), next: 0, events: [], result: NO_LOANS };
@@ -65,8 +67,17 @@ export function isAggregate(kind: Kind | undefined): boolean {
   return kind !== undefined && !isScalarKind(kind) && !isRefKind(kind);
 }
 
+/** The kinds of the names in scope. Inside a fn, the fn's own names follow the scope marker, as the check expects. */
 export function kindsOf(flow: Flow): NameKinds {
-  return new Map([...flow.scope].map(([name, entry]): [string, NameKind] => [name, entry.signature ?? entry.kind]));
+  const named = (entries: [string, Entry][]): [string, NameKind][] => entries.map(([name, entry]): [string, NameKind] => [name, entry.signature ?? entry.kind]);
+  if (flow.fnStart === undefined) return new Map(named([...flow.scope]));
+
+  const start = flow.fnStart;
+  const byId = [...flow.scope].sort(([, a], [, b]) => a.id - b.id);
+  const outer = named(byId.filter(([, entry]) => entry.id < start));
+  const inner = named(byId.filter(([, entry]) => entry.id >= start));
+  const marked: [string, NameKind][] = [...outer, [SCOPE_MARK, undefined], ...inner];
+  return new Map(marked);
 }
 
 export function usable(flow: Flow, id: number): boolean {

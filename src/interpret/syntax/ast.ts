@@ -33,6 +33,7 @@ export enum ExprKind {
   Call = "call",
   Struct = "struct",
   Field = "field",
+  ThisScope = "this-scope",
 }
 
 export interface LetStatement {
@@ -212,6 +213,11 @@ export interface LiteralExpr {
   readonly suffix: string;
 }
 
+/** A bare this: a struct of the names visible in the nearest fn, or in the root scope outside any fn. */
+export interface ThisScopeExpr {
+  readonly kind: ExprKind.ThisScope;
+}
+
 /** true or false. */
 export interface BooleanExpr {
   readonly kind: ExprKind.Boolean;
@@ -339,7 +345,8 @@ export type Expr =
   | MatchExpr
   | CallExpr
   | StructExpr
-  | FieldExpr;
+  | FieldExpr
+  | ThisScopeExpr;
 
 /** A sequence of statements and the final expression that ends it, if any. */
 export interface Body {
