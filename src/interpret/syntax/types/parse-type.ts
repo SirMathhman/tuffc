@@ -26,14 +26,14 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
   }
 
   const index = ctx.tokens[pos]?.index ?? ctx.source.length;
-  const other = members.find((member) => member.kind !== TypeKind.Sized && member.kind !== TypeKind.Bool);
+  const other = members.find((member) => member.kind !== TypeKind.Sized && member.kind !== TypeKind.Bool && member.kind !== TypeKind.Struct);
   if (other !== undefined) {
     return err(
       malformed(
         ctx.source,
-        `the union at index ${index} has a member that is ${KIND_WORDS.get(other.kind) ?? "another type"}, but a union member must be a sized type or Bool`,
-        "a union holds a number or a boolean, and a reference, array, or struct cannot be told apart by its member type at run time.",
-        `write the union from sized types and Bool only, such as U8 | Bool.`,
+        `the union at index ${index} has a member that is ${KIND_WORDS.get(other.kind) ?? "another type"}, but a union member must be a sized type, Bool, or a struct`,
+        "a union holds a number, a boolean, or a struct, and a reference or array cannot be told apart by its member type at run time.",
+        `write the union from sized types, Bool, and structs only, such as U8 | Bool or Some<I32> | None<I32>.`,
       ),
     );
   }

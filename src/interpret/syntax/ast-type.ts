@@ -33,8 +33,8 @@ export interface RefType {
 }
 
 /**
- * A union written A | B | ...: a value of one of the members. Each member is a sized type or Bool,
- * so a union holds numbers and booleans and never a reference, array, or struct.
+ * A union written A | B | ...: a value of one of the members. Each member is a sized type, Bool, or a
+ * struct, so a union holds numbers, booleans, and structs, and never a reference or array.
  */
 export interface UnionType {
   readonly kind: TypeKind.Union;

@@ -39,10 +39,13 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let mut x: U8 | Bool = 1U8; fn f() : Bool => { x = true; true }; if (x is U8) { f(); x } else { 0U8 }", InterpretTuffReason.ImmutableAssignment, "a call made here assigns it"],
   ["let mut x: U8 | Bool = 1U8; fn f() : Bool => { x = true; true }; if (x is U8) { let y = f(); 1 } else 0", InterpretTuffReason.ImmutableAssignment, "a call made here assigns it"],
   ["let mut x: U8 | Bool = 1U8; fn f2() : Bool => { x = true; true }; fn g() : Bool => { f2() }; if (x is U8) { g(); 1 } else 0", InterpretTuffReason.ImmutableAssignment, "a call made here assigns it"],
-  ["struct P { v : U8 } let x: U8 | P = 1U8; x", InterpretTuffReason.MalformedExpression, "has a member that is a struct"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
   const result = interpretTuff(input);
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
+});
+
+test("a union with a struct member holds a number of its other member", () => {
+  expect(interpretTuff("struct P { v : U8 } let x: U8 | P = 1U8; x")).toEqual(ok(1));
 });

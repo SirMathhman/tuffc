@@ -76,7 +76,7 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
 
 /** The kind of a declared type. An array type keeps its length. */
 export function kindOfType(type: TypeExpr): Kind {
-  if (type.kind === TypeKind.Union) return { members: type.members.map(kindOfType).filter(isScalarKind) };
+  if (type.kind === TypeKind.Union) return { members: type.members.map(kindOfType) };
   if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
   if (type.kind === TypeKind.Struct) return { struct: type };

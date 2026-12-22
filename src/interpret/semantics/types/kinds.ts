@@ -66,11 +66,11 @@ export interface RefKind {
 }
 
 /**
- * The type of a value that is one of several number or boolean types, such as U8 | Bool. Its
- * members are never a union, a reference, an array, or a struct.
+ * The type of a value that is one of several types, such as U8 | Bool or Some<I32> | None<I32>. Its
+ * members are sized types, Bool, or structs: never a union, a reference, or an array.
  */
 export interface UnionKind {
-  readonly members: readonly ValueKind[];
+  readonly members: readonly Kind[];
 }
 
 /**
@@ -154,7 +154,7 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
 /** Whether two types are the same. Lengths are not compared here; assignment checks them separately. */
 export function sameKind(a: Kind, b: Kind): boolean {
   if (isUnionKind(a) || isUnionKind(b)) {
-    return isUnionKind(a) && isUnionKind(b) && a.members.length === b.members.length && a.members.every((member) => b.members.includes(member));
+    return isUnionKind(a) && isUnionKind(b) && a.members.length === b.members.length && a.members.every((member) => b.members.some((other) => sameKind(member, other)));
   }
 
   return fits(a, b, { widen: false, lengths: false, invariant: true });
@@ -183,7 +183,7 @@ export function joinKind(a: Kind, b: Kind): Kind | undefined {
 
     // A member joined with a union that holds it is the union.
     const [union, other] = isUnionKind(a) ? [a, b] : [b, a];
-    return isUnionKind(union) && isScalarKind(other) && union.members.includes(other) ? union : undefined;
+    return isUnionKind(union) && !isUnionKind(other) && union.members.some((member) => sameKind(member, other)) ? union : undefined;
   }
   if (isRefKind(a) && isRefKind(b)) {
     const writable = a.writable && b.writable;
@@ -198,6 +198,10 @@ export function joinKind(a: Kind, b: Kind): Kind | undefined {
     return element === undefined ? undefined : { element, length: a.length === b.length ? a.length : undefined };
   }
 
+  // A plain number takes the sized type of the other result, so 0 joins with an I32 as I32.
+  if (a === ValueKind.Number && isScalarKind(b) && isSizedKind(b)) return b;
+  if (b === ValueKind.Number && isScalarKind(a) && isSizedKind(a)) return a;
+
   return sameKind(a, b) ? a : undefined;
 }
 
@@ -207,7 +211,7 @@ export function kindName(kind: Kind): string {
   if (isParamKind(kind)) return kind.param;
   if (isStructKind(kind)) return typeName(kind.struct);
   if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
-  if (isUnionKind(kind)) return kind.members.join(" | ");
+  if (isUnionKind(kind)) return kind.members.map(kindName).join(" | ");
 
   return `array of ${kindName(kind.element)}`;
 }

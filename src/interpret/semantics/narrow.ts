@@ -2,7 +2,7 @@ import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTu
 import { ExprKind, type CallExpr, type Expr } from "../syntax/ast.ts";
 import { isSignature, signatureKey, variableKind, type NameKinds } from "./functions.ts";
 import { kindOfType } from "./types/type-test.ts";
-import { isScalarKind, isUnionKind, type Kind } from "./types/kinds.ts";
+import { isUnionKind, sameKind, type Kind } from "./types/kinds.ts";
 
 /** The key that marks a name as narrowed in a branch. The space keeps it from being a name. */
 const NARROWED_PREFIX = " narrowed ";
@@ -20,9 +20,9 @@ export function narrowBranch(kinds: NameKinds, condition: Expr, isThen: boolean)
   if (current === undefined || !isUnionKind(current)) return kinds;
 
   const tested = kindOfType(condition.type);
-  if (!isScalarKind(tested) || !current.members.includes(tested)) return kinds;
+  if (!current.members.some((member) => sameKind(member, tested))) return kinds;
 
-  const rest = current.members.filter((member) => member !== tested);
+  const rest = current.members.filter((member) => !sameKind(member, tested));
   const [only] = rest;
   const narrowed: Kind = isThen ? tested : rest.length === 1 && only !== undefined ? only : { members: rest };
 

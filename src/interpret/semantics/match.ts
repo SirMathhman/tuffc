@@ -6,14 +6,14 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, PatternKind, type Expr, type MatchArm, type MatchExpr, type Pattern } from "../syntax/ast.ts";
+import { ExprKind, PatternKind, type Expr, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../syntax/ast.ts";
 import { sameStruct } from "../syntax/types/same-type.ts";
 import { joinKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { Scope } from "./scope.ts";
 import type { InferKind, NameKinds } from "./functions.ts";
 import { borrowBound, boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
-import { aKind, isRefKind, isScalarKind, isStructKind, literalKind, joinKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, isUnionKind, literalKind, joinKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Typed, type Value } from "./types/operate.ts";
 
 /**
@@ -144,6 +144,19 @@ function coversShape(covering: MatchArm, later: MatchArm, knownStruct: boolean):
   return earlier.parts.every((part) => fields.includes(part.field));
 }
 
+/** Whether a case names the struct that a member of a union is. */
+function armNames(arm: MatchArm, member: Kind): boolean {
+  const named = arm.shape?.named;
+  return named !== undefined && isStructKind(member) && sameStruct(member.struct, named);
+}
+
+/** Whether a matched kind has the struct a case names: that struct itself, or a union with it as a member. */
+function namesMember(scrutinee: Kind, named: StructType): boolean {
+  if (isUnionKind(scrutinee)) return scrutinee.members.some((member) => isStructKind(member) && sameStruct(member.struct, named));
+
+  return isStructKind(scrutinee) && sameStruct(scrutinee.struct, named);
+}
+
 /** The kind a case's names are bound from: the struct it names, or else the kind of the matched value. */
 export function armKind(arm: MatchArm, scrutinee: Kind | undefined): Kind | undefined {
   if (arm.shape?.named === undefined) return scrutinee;
@@ -171,12 +184,14 @@ function unreachableCase(source: string): InterpretTuffError {
 function shapeProblem(source: string, scrutinee: Kind | undefined, arm: MatchArm): InterpretTuffError | undefined {
   const shape = arm.shape;
   if (shape === undefined || scrutinee === undefined) return undefined;
-  if (arm.shape?.named !== undefined && !(isStructKind(scrutinee) && sameStruct(scrutinee.struct, arm.shape?.named))) {
+
+  const named = shape.named;
+  if (named !== undefined && !namesMember(scrutinee, named)) {
     return typeMismatch(
       source,
-      `a case names the struct "${arm.shape?.named.name}", but the value of match is ${aKind(scrutinee)}`,
+      `a case names the struct "${named.name}", but the value of match is ${aKind(scrutinee)}`,
       "a case with a struct name matches only a value of that struct, and the value of match is not one.",
-      `write the case for the struct the value of match has, or match on a value of "${arm.shape?.named.name}".`,
+      `write the case for the struct the value of match has, or match on a value of "${named.name}".`,
     );
   }
   if (isScalarKind(scrutinee)) {
@@ -271,6 +286,7 @@ function booleanPattern(pattern: Expr | undefined): boolean | undefined {
  */
 export function coversEveryValue(arms: readonly MatchArm[], scrutinee: Kind | undefined): boolean {
   if (arms.some((arm) => arm.pattern === undefined && arm.shape === undefined)) return true;
+  if (scrutinee !== undefined && isUnionKind(scrutinee)) return scrutinee.members.every((member) => arms.some((arm) => armNames(arm, member)));
   if (scrutinee !== undefined && !isScalarKind(scrutinee) && arms.some((arm) => arm.shape !== undefined)) return true;
 
   const booleans = arms.map((arm) => booleanPattern(arm.pattern));

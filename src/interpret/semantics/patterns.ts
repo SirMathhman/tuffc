@@ -6,7 +6,7 @@ import { isAggregateCell, toCell } from "./scope.ts";
 import { evaluateRef } from "./arrays/references.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { InferKind, NameKinds } from "./functions.ts";
-import { aKind, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind, type RefKind } from "./types/kinds.ts";
+import { aKind, isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind, type RefKind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
 import { booleanValue, type MutableCell, type Value } from "./types/operate.ts";
 import { sameStruct } from "../syntax/types/same-type.ts";
@@ -77,6 +77,14 @@ function bindKind(pattern: Pattern, kind: Kind | undefined): Kind | undefined {
  */
 export function boundNames(file: string, source: string, pattern: Pattern, value: Kind | undefined, lenient: boolean): Result<readonly Bound[], InterpretTuffError> {
   if (value === undefined) return ok(unknownKinds(pattern));
+
+  const named = pattern.named;
+  if (named !== undefined && isUnionKind(value)) {
+    const member = value.members.find((candidate) => isStructKind(candidate) && sameStruct(candidate.struct, named));
+    if (member === undefined) return lenient ? ok(unknownKinds(pattern)) : err(shapeMismatch(file, source, pattern, aKind(value), referencesAggregate(value)));
+
+    return boundNames(file, source, pattern, member, lenient);
+  }
   if (pattern.named !== undefined && isStructKind(value) && !sameStruct(value.struct, pattern.named)) {
     return lenient ? ok(unknownKinds(pattern)) : err(shapeMismatch(file, source, pattern, aKind(value), referencesAggregate(value)));
   }
