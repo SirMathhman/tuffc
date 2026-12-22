@@ -165,6 +165,53 @@ function wordEnd(source: string, at: number): number {
   return i;
 }
 
+/** The kinds of token that a type argument list holds, besides its angle brackets. */
+const TYPE_LIST_KINDS: ReadonlySet<TokenKind> = new Set([
+  TokenKind.Identifier,
+  TokenKind.Path,
+  TokenKind.Number,
+  TokenKind.Comma,
+  TokenKind.Colon,
+  TokenKind.Semicolon,
+  TokenKind.Ampersand,
+  TokenKind.Pipe,
+  TokenKind.FatArrow,
+  TokenKind.OpenParen,
+  TokenKind.CloseParen,
+  TokenKind.OpenBracket,
+  TokenKind.CloseBracket,
+]);
+
+/** Whether the name of a type list at at is declared by "type", or written as the type after ":", such as : &mut S<I32>. */
+function namesType(tokens: readonly Token[], at: number): boolean {
+  const token = tokens[at];
+  if (token?.kind === TokenKind.Colon) return true;
+  if (token?.kind === TokenKind.Ampersand) return namesType(tokens, at - 1);
+  if (token?.kind !== TokenKind.Identifier) return false;
+
+  return token.text === "type" || (token.text === "mut" && namesType(tokens, at - 1));
+}
+
+/**
+ * Whether a ">=" after these tokens is the ">" that closes a type list and then the "=" of a declaration, as in
+ * type O<T>=S<T>; or let x : S<I32>=s;.
+ */
+function closesTypeList(tokens: readonly Token[]): boolean {
+  let depth = 1;
+  for (let at = tokens.length - 1; at > 1; at--) {
+    const token = tokens[at];
+    if (token === undefined) return false;
+
+    if (token.kind === TokenKind.Operator && token.op === Operator.Greater) depth++;
+    else if (token.kind === TokenKind.Operator && token.op === Operator.Less) {
+      depth--;
+      if (depth === 0) return tokens[at - 1]?.kind === TokenKind.Identifier && namesType(tokens, at - 2);
+    } else if (!TYPE_LIST_KINDS.has(token.kind)) return false;
+  }
+
+  return false;
+}
+
 /** Splits source text into tokens. Spaces and tabs separate tokens and are dropped. */
 export function tokenize(source: string): Result<Token[], InterpretTuffError> {
   const tokens: Token[] = [];
@@ -200,7 +247,10 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       tokens.push({ kind: TokenKind.CompoundAssign, op: compound, index: i });
       i += compound.length + 1;
     } else if (op !== undefined) {
-      tokens.push({ kind: TokenKind.Operator, op, index: i });
+      if (op === Operator.GreaterEqual && closesTypeList(tokens)) {
+        tokens.push({ kind: TokenKind.Operator, op: Operator.Greater, index: i }, { kind: TokenKind.Equals, index: i + 1 });
+      } else tokens.push({ kind: TokenKind.Operator, op, index: i });
+
       i += op.length;
     } else if (c === "|") {
       tokens.push({ kind: TokenKind.Pipe, index: i });

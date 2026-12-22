@@ -105,8 +105,11 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
   return ok({ typeParams: [], params: method.params.map((param) => param.type), receiver: false, result: method.returnType, assigns: new Set<string>(), method });
 }
 
-/** For a call that writes no type arguments, records the ones its arguments give, when they give every one. */
-function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds: NameKinds, inferKind: InferKind): Result<undefined, InterpretTuffError> {
+/**
+ * For a call that writes no type arguments, records the ones its arguments give, when they give every one. It returns the
+ * argument kinds it read, so the caller does not check them again, which would take exponential time for nested calls.
+ */
+function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds: NameKinds, inferKind: InferKind): Result<readonly (Kind | undefined)[] | undefined, InterpretTuffError> {
   if (expr.typeArgs.length > 0 || signature.typeParams.length === 0) return ok(undefined);
 
   const given: (Kind | undefined)[] = [];
@@ -121,7 +124,7 @@ function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds
   const args = signature.typeParams.flatMap((name) => found.get(name) ?? []);
   if (args.length === signature.typeParams.length) recordTypeArgs(expr, args);
 
-  return ok(undefined);
+  return ok(given);
 }
 
 /** Checks the arguments of a call against its signature, and gives the call's result kind. */
@@ -154,7 +157,7 @@ function checkSignedCall(
     if (argument === undefined) continue;
 
     const type = substitute(parameter, typeArgs);
-    const kind = inferKind(source, argument, kinds);
+    const kind = inferred.value === undefined ? inferKind(source, argument, kinds) : ok(inferred.value[index]);
     if (!kind.ok) return kind;
 
     const wanted = kindOfType(type);

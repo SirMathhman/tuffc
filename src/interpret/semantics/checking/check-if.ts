@@ -5,7 +5,7 @@ import type { Expr, IfExpr, IfStatement, Statement } from "../../syntax/ast.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
 import type { InferKind, NameKinds } from "../calls/signature.ts";
 import { recordSized } from "../matching/joined.ts";
-import { aKind, joinKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, joinKind, structUnion, ValueKind, type Kind } from "../types/kinds.ts";
 import { narrowBranch } from "./narrow.ts";
 
 /** Checks statements in order, as checkStatements does in check.ts. Passed in so the two modules do not import each other. */
@@ -78,7 +78,7 @@ export function checkIf(
 
   const thenType = thenKind.value;
   const elseType = elseKind.value;
-  if (thenType !== undefined && elseType !== undefined && joinKind(thenType, elseType) === undefined) {
+  if (thenType !== undefined && elseType !== undefined && (joinKind(thenType, elseType) ?? structUnion(thenType, elseType)) === undefined) {
     return err(
       typeMismatch(
         source,

@@ -1,6 +1,7 @@
 // A plain-number let takes the sized type of the sized values assigned to it, found by the checker. The record is kept per
 // let, so a shadowing name is a declaration of its own, and the checker and the run both read the same type for it.
 import type { LetStatement } from "../syntax/ast.ts";
+import { isQuery } from "./query.ts";
 import { isIntParam, isSizedKind, sameKind, ValueKind, type Kind, type ParamKind } from "./types/kinds.ts";
 
 /**
@@ -28,6 +29,8 @@ export function adoptedKind(stmt: LetStatement): Adopted | undefined {
  * two assignments that disagree. Returns undefined when the let takes kind, now or before.
  */
 export function recordAdoption(stmt: LetStatement, kind: Adopted): Adopted | undefined {
+  if (isQuery()) return undefined;
+
   const previous = adopted.get(stmt);
   if (previous === undefined) {
     adopted.set(stmt, kind);

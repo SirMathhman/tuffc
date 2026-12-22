@@ -5,7 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
-import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, compatibleKinds, kindName, suffixOf, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, structUnion, compatibleKinds, kindName, suffixOf, ValueKind, type Kind } from "../types/kinds.ts";
 
 export function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(
@@ -46,7 +46,7 @@ export function joinKinds(thenKind: Kind | undefined, elseKind: Kind | undefined
   if (known === undefined) return undefined;
   if (thenKind === undefined || elseKind === undefined) return withoutLengths(known);
 
-  const joined = joinKind(thenKind, elseKind) ?? known;
+  const joined = joinKind(thenKind, elseKind) ?? structUnion(thenKind, elseKind) ?? known;
   return sameLengths(thenKind, elseKind) ? joined : withoutLengths(joined);
 }
 

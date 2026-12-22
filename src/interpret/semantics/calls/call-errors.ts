@@ -5,7 +5,27 @@ import { kindOfType } from "../types/type-test.ts";
 
 /** The errors of a call to a fn, which the checker and the run both report. */
 
+/** Starts the name of the temporary that holds a value a method is called on. It has a space, so no program can write it. */
+const TEMPORARY = " receiver ";
+
+/** How a message names a call's receiver: the name, or the value before .method when the receiver is a temporary. */
+function receiverText(receiver: string, method: string): string {
+  return receiver.startsWith(TEMPORARY) ? `the value before .${echoInput(method)}` : `"${echoInput(receiver)}"`;
+}
+
 export function unknownFunction(file: string, source: string, name: string): InterpretTuffError {
+  if (name.startsWith(TEMPORARY)) {
+    const method = name.slice(name.lastIndexOf(".") + 1);
+    return interpretError(
+      InterpretTuffReason.UnknownIdentifier,
+      file,
+      echoInput(source),
+      `the value before .${echoInput(method)} has no method named "${echoInput(method)}"`,
+      "a method call runs a method of the value, or a function that takes it as its receiver, and there is neither.",
+      `declare a function with a receiver before the call, or call a method that the value has.`,
+    );
+  }
+
   return interpretError(
     InterpretTuffReason.UnknownIdentifier,
     file,
@@ -180,9 +200,11 @@ export function receiverMismatch(source: string, receiver: string, name: string,
     InterpretTuffReason.TypeMismatch,
     FILES.check,
     echoInput(source),
-    `"${echoInput(receiver)}" is ${aKind(held)}, but "${echoInput(name)}" takes ${aKind(kindOfType(wanted))} as its receiver`,
-    "a receiver is matched by its type, so the value the name holds must have the type the method takes.",
-    `give "${echoInput(receiver)}" the type the receiver takes, by annotating its let, such as let mut ${echoInput(receiver)} : [I32; 2] = [1, 2];.`,
+    `${receiverText(receiver, name)} is ${aKind(held)}, but "${echoInput(name)}" takes ${aKind(kindOfType(wanted))} as its receiver`,
+    "a receiver is matched by its type, so the value before the dot must have the type the method takes.",
+    receiver.startsWith(TEMPORARY)
+      ? `call "${echoInput(name)}" on a value of the type it takes.`
+      : `give "${echoInput(receiver)}" the type the receiver takes, by annotating its let, such as let mut ${echoInput(receiver)} : [I32; 2] = [1, 2];.`,
   );
 }
 
@@ -192,7 +214,7 @@ export function noMethod(source: string, receiver: string, name: string, held: K
     InterpretTuffReason.TypeMismatch,
     FILES.check,
     echoInput(source),
-    `"${echoInput(receiver)}" is ${aKind(held)}, which has no method named "${echoInput(name)}"`,
+    `${receiverText(receiver, name)} is ${aKind(held)}, which has no method named "${echoInput(name)}"`,
     "only a struct has methods, and the methods of a struct are the out fns of the fn that returns it.",
     `call the method on the struct that a fn with out fns returns, or call a plain fn as ${echoInput(name)}(...).`,
   );

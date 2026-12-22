@@ -38,6 +38,11 @@ test.each<[string, number]>([
   [`${OPTION} orElse(getSomeValue(), 0)`, 1],
   // A case of a generic fn names its struct with the fn's type parameter, which the call replaces.
   ["struct W<T> { v : T } struct E<T> {} type O<T> = W<T> | E<T>; fn f<T>(o : O<T>, d : T) : T => match (o) { case W<T> { v } => v; case _ => d; }; f(W<I32> { v : 4 }, 0)", 4],
+  ["fn id<T>(a : T) : T => a; let mut x = 0; x = 5U8; let y = id(x); y", 5],
+  ["fn id<T>(a : T) : T => a; let mut x = 0; x = 300I64; let y = id(x); y", 300],
+  [`fn id<T>(a : T) : T => a; ${"id(".repeat(24)}1${")".repeat(24)}`, 1],
+  [`${OPTION} fn pick(b : Bool) : Option<I32> => if (b) Some<I32> { field : 1 } else None<I32>; pick(true).orElse(0)`, 1],
+  ["struct S<T> {} type O<T>=S<T>; 1", 1],
 ])("interpretTuff(%p) returns %p (Option)", (input, value) => {
   expect(interpretTuff(input)).toEqual(ok(value));
 });
@@ -50,4 +55,11 @@ test.each<[string, InterpretTuffReason, string]>([
   ["struct A { x : I32 } struct B { x : I32 } fn f(b : Bool) : B => match (b) { case true => B { x : 1 }; case false => A { x : 2 }; }; 1", InterpretTuffReason.TypeMismatch, "union"],
 ])("interpretTuff(%p) fails with %p (inference and unions)", (input, reason, cause) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+});
+
+test.each([
+  "struct B { v : I32 } fn get(B.this) : I32 => 1; struct C { v : I32 } C { v : 1 }.get()",
+  "struct B { v : I32 } fn get(B.this) : I32 => 1; 5.get()",
+])("interpretTuff(%p) names no temporary", (input) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { cause: expect.not.stringContaining(" receiver ") } });
 });

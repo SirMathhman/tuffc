@@ -40,6 +40,8 @@ Lint enforces the last three.
 
 - The language rules in [the tutorial](docs/TUTORIAL.md) are checked before the program runs wherever the kinds are known.
 - One compatibility relation decides every place that accepts a type.
+- The checker's passes over the program are the only writers of what later passes read. A query of a kind, as the move check makes, records nothing.
+- `match` cases and `if` branches that give different structs give their union.
 - The parser resolves type aliases, so no check sees an alias name.
 - A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. Member names clash exactly where they would at the top level. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope. One helper builds a path, and one lists the members a pass exports under it, so no pass can miss a kind of member.
 - A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding, so no semantic pass knows about modules. This holds wherever it is declared, and a path reaches an `out` module exactly as a name reaches a top-level one: the same reads, writes, calls, and diagnostics.
@@ -85,7 +87,7 @@ Lint enforces the last three.
 
 ### Receivers
 
-- A receiver may have any type but a union, written `T.this`, `&T.this`, or `&mut T.this`. Every place that reads that form builds the same name. An `out fn` and a type share one scanner of its tokens.
+- A receiver may have any type, including a generic struct or a union alias such as `Option<T>`, written `T.this`, `&T.this`, or `&mut T.this`. Every place that reads that form builds the same name. An `out fn` and a type share one scanner of its tokens.
 - A receiver is named by its type as its declaration writes it, and its body uses the same spelling.
 - In the parameter list of an `out fn`, `this`, `&this`, and `&mut this` stand for the receiver of the enclosing struct-fn. They are the long forms in every later pass.
 - Inside its own body a struct-fn's name is a type, also written as a receiver after `is`. A bare `this` in a method is the method's scope, never the receiver.
@@ -97,6 +99,8 @@ Lint enforces the last three.
 - A generic body is checked once, with each parameter opaque. A parameter bounded by `Int` takes part in arithmetic, and a plain number assigned to it adopts it.
 - A length parameter is a `USize` parameter, written only where a fn's array type has a length. Any other use of it is rejected at the declaration, and two length parameters are different lengths.
 - The run resolves each parameter through the type arguments of the call.
+- A call that writes no type arguments takes them from the kinds of its receiver and arguments. A sized value decides a parameter before a plain number does. A parameter found only in the result must be written.
+- Each argument's kind is inferred once per check of its call, so checking cost grows linearly with nesting.
 
 ### Function values
 
@@ -197,6 +201,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `check-if.ts`: conditions and both forms of `if`.
 - `plain-let.ts`: binds an unannotated `let` of a plain number, and records the sized type an assignment gives it.
 - `adoption.ts` (semantics): the record of each `let`'s adopted type, which the run reads when it creates the binding.
+- `query.ts` (semantics): marks a kind query, so the records of the check are not written during it.
 - `check-for.ts`: the iterable and body of a `for` loop.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
@@ -216,6 +221,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `functions.ts`: static and run-time rules for declarations: a fn body, its return type, and the names it sees.
 - `calls/signature.ts`: the signature a declaration gives a fn, and the names bound for its body.
 - `calls/check-call.ts`: static rules for calls.
+- `calls/infer-type-args.ts`: the type arguments of a call, written or inferred, for every pass.
 - `calls/evaluate-call.ts`: runs a call.
 - `calls/method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
 - `calls/receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
@@ -249,6 +255,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `types/values.ts`: the values that evaluate produces and the cells that hold them.
 - `types/operate.ts`: operator meaning on values.
 - `types/type-test.ts`: type matching, annotation, and `is`.
+- `types/kind-type.ts`: the type that writes a kind, for inference and for fields read off a fn body.
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
 - `arrays/evaluate-array.ts`, `assign-element.ts`, `references.ts`: array access, element writes, and `&` and `*` at run time.
 - `arrays/field-cell.ts`, `kind-lengths.ts`: field lookup and length compatibility.
@@ -386,14 +393,15 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Choose a method by its receiver's type, so two types can each have a method of one name.
 - Let an out fn call a receiver fn on one of its fields, such as `q.get()`, which fails today with no function named `q.get`. A top-level fn is not visible inside an out fn either.
 - Give a method value a result kind from its body, so a block that ends in a call of it does not keep the loan on the receiver.
-- Allow generic receivers on structs, `fn get<T>(&Box<T>.this)`. Arrays of a bounded type parameter already work.
 
 #### Generics
 
 - Compare values of an `Int` parameter with `==` and `<`, against each other and against plain numbers.
 - Let a plain number be written where an `Int` parameter is required, `let s : T = 0;`, checking its range for each type argument.
 - Let a struct or alias bound its parameters, and take a length parameter.
-- Infer type and length arguments from the receiver and arguments, so `array.computeSum()` works.
+- Infer a type argument from the type a call's result goes to, so `let y : U8 = id(5);` works.
+- Let a plain number passed to an inferred parameter still take the sized type a later use gives it.
+- Borrow a plain number where a sized reference is required, `id(&x)` for `a : &T`.
 
 #### Operators
 
@@ -423,7 +431,6 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Accept a nested block ending in bare `this` as the last value of a fn body, `{ let y = 2U8; this }`. Only `{ this }` works today.
 - Accept a Void body that ends in a Void call, `{ g() }`.
 - Let `Counter().increment().amount` pass the borrow check. The walker does not know the kind of that field, so it keeps the loans.
-- Name the temporary clearly in every message. Some still show ` receiver N`.
 
 ### Nonfunctional Requirements
 

@@ -16,6 +16,7 @@ import { checkArms, matchProblem } from "../matching/match.ts";
 import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../adoption.ts";
+import { asQuery } from "../query.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
@@ -430,7 +431,7 @@ export function kindOf(
   expr: Expr,
   kinds: NameKinds,
 ): Kind | undefined {
-  const kind = inferKind(source, expr, kinds);
+  const kind = asQuery(() => inferKind(source, expr, kinds));
   return kind.ok ? kind.value : undefined;
 }
 

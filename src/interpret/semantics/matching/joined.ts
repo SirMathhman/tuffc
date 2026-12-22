@@ -2,6 +2,7 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, type Expr, type LiteralExpr } from "../../syntax/ast.ts";
 import { isScalarKind, isSizedKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { isQuery } from "../query.ts";
 import { fitKind, isTyped, type Value } from "../types/operate.ts";
 
 /**
@@ -25,7 +26,8 @@ export function recordSized(expr: Expr, joined: Kind | undefined, branches: read
     if (!fit.ok) return fit.error;
   }
 
-  sizedResults.set(expr, joined);
+  if (!isQuery()) sizedResults.set(expr, joined);
+
   return undefined;
 }
 

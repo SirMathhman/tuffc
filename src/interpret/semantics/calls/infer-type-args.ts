@@ -1,6 +1,7 @@
 // The type arguments of a call that writes none, taken from the kinds of its arguments.
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { TypeKind, type CallExpr, type TypeExpr } from "../../syntax/ast.ts";
+import { isQuery } from "../query.ts";
 import { typeOfKind } from "../types/kind-type.ts";
 import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind } from "../types/kinds.ts";
 
@@ -14,7 +15,7 @@ export function typeArgsOf(expr: CallExpr): readonly TypeExpr[] {
 
 /** Keeps the arguments inferred for a call, for the borrow check and the run. */
 export function recordTypeArgs(expr: CallExpr, args: readonly TypeExpr[]): void {
-  inferred.set(expr.typeArgs, args);
+  if (!isQuery()) inferred.set(expr.typeArgs, args);
 }
 
 /** What the parameter types of a call give for the type parameters, so far. A plain number is taken only when plain is set. */
