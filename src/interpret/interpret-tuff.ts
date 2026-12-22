@@ -9,7 +9,9 @@ export const MAX_SOURCE_LENGTH = 1024;
 const MAX_ECHO_LENGTH = 16;
 
 function echo(source: string): string {
-  return source.length > MAX_ECHO_LENGTH ? `${source.slice(0, MAX_ECHO_LENGTH)}...` : source;
+  return source.length > MAX_ECHO_LENGTH
+    ? `${source.slice(0, MAX_ECHO_LENGTH)}...`
+    : source;
 }
 
 function notDecimal(source: string, cause: string): InterpretTuffError {
@@ -38,7 +40,10 @@ export function interpretTuff(tuffSourceCode: string): number {
   const badIndex = tuffSourceCode.search(/[^0-9]/);
   if (badIndex !== -1) {
     const bad = tuffSourceCode.charAt(badIndex);
-    throw notDecimal(tuffSourceCode, `found ${JSON.stringify(bad)} at index ${badIndex}, which is not a digit`);
+    throw notDecimal(
+      tuffSourceCode,
+      `found ${JSON.stringify(bad)} at index ${badIndex}, which is not a digit`,
+    );
   }
   const value = Number(tuffSourceCode);
   if (!Number.isSafeInteger(value)) {

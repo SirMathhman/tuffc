@@ -14,14 +14,17 @@ test("interpretTuff returns the largest safe integer exactly", () => {
   expect(interpretTuff("9007199254740991")).toBe(Number.MAX_SAFE_INTEGER);
 });
 
-test.each(["", "-3", "1.5", "1\n", "abc"])("interpretTuff rejects %p as not a decimal integer", (input) => {
-  expect(() => interpretTuff(input)).toThrow(InterpretTuffError);
-  try {
-    interpretTuff(input);
-  } catch (error) {
-    expect((error as InterpretTuffError).reason).toBe("not-decimal-integer");
-  }
-});
+test.each(["", "-3", "1.5", "1\n", "abc"])(
+  "interpretTuff rejects %p as not a decimal integer",
+  (input) => {
+    expect(() => interpretTuff(input)).toThrow(InterpretTuffError);
+    try {
+      interpretTuff(input);
+    } catch (error) {
+      expect((error as InterpretTuffError).reason).toBe("not-decimal-integer");
+    }
+  },
+);
 
 test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
   expect(() => interpretTuff("abc")).toThrow(
