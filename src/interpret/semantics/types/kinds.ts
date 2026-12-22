@@ -18,6 +18,10 @@ export enum ValueKind {
   I8 = "i8",
   I16 = "i16",
   I32 = "i32",
+  /** The pointer-sized unsigned integer. It is 64 bits wide. */
+  USize = "usize",
+  /** The pointer-sized signed integer. It is 64 bits wide. */
+  ISize = "isize",
 }
 
 /** The smallest and largest value of each sized integer type. */
@@ -28,7 +32,14 @@ export const RANGES: ReadonlyMap<ValueKind, readonly [bigint, bigint]> = new Map
   [ValueKind.I8, [-128n, 127n]],
   [ValueKind.I16, [-32768n, 32767n]],
   [ValueKind.I32, [-2147483648n, 2147483647n]],
+  [ValueKind.USize, [0n, 18446744073709551615n]],
+  [ValueKind.ISize, [-9223372036854775808n, 9223372036854775807n]],
 ]);
+
+/** The suffix that names a sized integer type, such as U8 or USize. Most are the kind's name in capitals. */
+export function suffixOf(kind: ValueKind): string {
+  return kind === ValueKind.USize ? "USize" : kind === ValueKind.ISize ? "ISize" : kind.toUpperCase();
+}
 
 /** Whether a value is inside the range of a sized type. */
 export function inRange(kind: ValueKind, value: bigint): boolean {
@@ -43,7 +54,7 @@ export function isSizedKind(kind: ValueKind): boolean {
 
 /** The type of a number literal with this suffix, such as U8 for 100U8. Without a suffix it is a Number. */
 export function literalKind(suffix: string): ValueKind {
-  return [...RANGES.keys()].find((kind) => kind.toUpperCase() === suffix) ?? ValueKind.Number;
+  return [...RANGES.keys()].find((kind) => suffixOf(kind) === suffix) ?? ValueKind.Number;
 }
 
 /**

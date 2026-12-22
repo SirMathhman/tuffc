@@ -111,7 +111,7 @@ function isDigit(c: string): boolean {
  * The suffixes that make a number literal a sized integer, such as 100U8. The same list is
  * mapped to types in operate.ts.
  */
-export const NUMBER_SUFFIXES: readonly string[] = ["U8", "U16", "U32", "I8", "I16", "I32"];
+export const NUMBER_SUFFIXES: readonly string[] = ["U8", "U16", "U32", "I8", "I16", "I32", "USize", "ISize"];
 
 /** The length of a number suffix that starts at at and is not followed by a letter or digit, or 0 when there is none. */
 function suffixLength(source: string, at: number): number {

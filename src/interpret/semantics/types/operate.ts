@@ -21,6 +21,7 @@ import {
   isSizedKind,
   isStructKind,
   RANGES,
+  suffixOf,
 } from "./kinds.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -189,10 +190,10 @@ function arrayProblem(op: Operator, kind: Kind): OperandProblem {
  */
 function sizedMixFix(op: Operator, left: ValueKind, right: ValueKind): string {
   if (left === ValueKind.Number && isSizedKind(right)) {
-    return `give the plain number the suffix ${right.toUpperCase()}, such as 1${right.toUpperCase()} ${op} 2${right.toUpperCase()}.`;
+    return `give the plain number the suffix ${suffixOf(right)}, such as 1${suffixOf(right)} ${op} 2${suffixOf(right)}.`;
   }
   if (isSizedKind(left) && right === ValueKind.Number) {
-    return `give the plain number the suffix ${left.toUpperCase()}, such as 1${left.toUpperCase()} ${op} 2${left.toUpperCase()}.`;
+    return `give the plain number the suffix ${suffixOf(left)}, such as 1${suffixOf(left)} ${op} 2${suffixOf(left)}.`;
   }
 
   return `give both sides the same type, such as 1U8 ${op} 2U8, using one suffix for both.`;

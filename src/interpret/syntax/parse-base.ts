@@ -136,6 +136,8 @@ export const RESERVED = new Set([
   "I8",
   "I16",
   "I32",
+  "USize",
+  "ISize",
 ]);
 
 /** Whether a token can name a type or a function where one is used: a name, or a path into a namespace. */
