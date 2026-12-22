@@ -1,6 +1,17 @@
 import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
 
 /** Whether a type still has a type parameter in it, which no checked type may have. */
+/** The names of the type parameters that a type uses, one for each use. */
+export function paramNames(type: TypeExpr): readonly string[] {
+  if (type.kind === TypeKind.Param) return [type.name];
+  if (type.kind === TypeKind.Ref) return paramNames(type.referent);
+  if (type.kind === TypeKind.Array) return paramNames(type.element);
+  if (type.kind === TypeKind.Union) return type.members.flatMap(paramNames);
+  if (type.kind === TypeKind.Struct) return type.args.flatMap(paramNames);
+
+  return [];
+}
+
 export function containsParam(type: TypeExpr): boolean {
   if (type.kind === TypeKind.Param) return true;
   if (type.kind === TypeKind.Ref) return containsParam(type.referent);

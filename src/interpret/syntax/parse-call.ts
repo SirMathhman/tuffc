@@ -16,9 +16,27 @@ export function parseNamedCall(ctx: Context, name: string, pos: number, elements
   if (after?.kind !== TokenKind.Operator || after.op !== Operator.Less) return undefined;
 
   const typeArgs = parseTypeArguments(ctx, pos + 1);
-  if (!typeArgs.ok || ctx.tokens[typeArgs.value.next]?.kind !== TokenKind.OpenParen) return undefined;
+  if (typeArgs.ok) {
+    if (ctx.tokens[typeArgs.value.next]?.kind !== TokenKind.OpenParen) return undefined;
 
-  return parseArgs(ctx, name, typeArgs.value.node, typeArgs.value.next, elements);
+    return parseArgs(ctx, name, typeArgs.value.node, typeArgs.value.next, elements);
+  }
+
+  return namesCallWithBadType(ctx, pos) ? typeArgs : undefined;
+}
+
+/**
+ * Whether the tokens at pos read as "name<Word>(", a call whose one type argument is a word.
+ * Such a call is reported as a bad type argument, not as a comparison, when the word is not a type.
+ */
+function namesCallWithBadType(ctx: Context, pos: number): boolean {
+  const word = ctx.tokens[pos + 2];
+  const greater = ctx.tokens[pos + 3];
+  const open = ctx.tokens[pos + 4];
+
+  return word?.kind === TokenKind.Identifier
+    && greater?.kind === TokenKind.Operator && greater.op === Operator.Greater
+    && open?.kind === TokenKind.OpenParen;
 }
 
 /** Parses the arguments of a call, with the "(" at open. The name and its type arguments are already read. */

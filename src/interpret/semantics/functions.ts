@@ -13,6 +13,7 @@ import {
 } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
+import { paramNames } from "../syntax/types/same-type.ts";
 import { childScope, lookupFunction, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -139,14 +140,25 @@ function typeArityMismatch(file: string, source: string, name: string, wanted: n
   );
 }
 
+function nestedParamMismatch(source: string, name: string, param: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `the function "${echoInput(name)}" names the type parameter ${param} of an enclosing function, which a nested function cannot see`,
+    "a nested function is declared inside a generic body, and that body's type arguments are not passed to it.",
+    `declare "${echoInput(name)}" outside the generic body, or pass the value of type ${param} as a parameter.`,
+  );
+}
+
 function arityMismatch(file: string, source: string, name: string, wanted: number, given: number): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.TypeMismatch,
     file,
     echoInput(source),
-    `"${echoInput(name)}" takes ${wanted} arguments, but the call passes ${given}`,
+    `"${echoInput(name)}" takes ${wanted} argument${wanted === 1 ? "" : "s"}, but the call passes ${given}`,
     "a function's parameters fix how many arguments a call passes, and this call passes another number.",
-    `pass exactly ${wanted} arguments to "${echoInput(name)}", or change its declaration.`,
+    `pass exactly ${wanted} argument${wanted === 1 ? "" : "s"} to "${echoInput(name)}", or change its declaration.`,
   );
 }
 
@@ -210,6 +222,11 @@ export function checkFn(
 ): Result<NameKinds, InterpretTuffError> {
   const inside = new Map(kinds);
   for (const param of stmt.params) inside.set(param.name, kindOfType(param.type));
+
+  const outer = [stmt.returnType, ...stmt.params.map((param) => param.type)]
+    .flatMap(paramNames)
+    .find((name) => !stmt.typeParams.includes(name));
+  if (outer !== undefined) return err(nestedParamMismatch(source, stmt.name, outer));
 
   inside.set(BODY_KEY, undefined);
 

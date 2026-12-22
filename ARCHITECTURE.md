@@ -55,7 +55,7 @@
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one. Every name in a body must be declared, even if the function is never called.
 - A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let` for the declared type. An array or struct argument moves into its parameter.
-- A generic function's body is checked once, with each type parameter opaque: it is a kind of its own, equal only to itself, so the body may move, store, and return a `T` but may not use it as a number. Each call substitutes its type arguments into the parameter and result types, and the run binds them for the body, so no check sees an unresolved parameter from a call.
+- A generic function's body is checked once, with each type parameter opaque: it is a kind of its own, equal only to itself, so the body may move, store, and return a `T` but may not use it as a number. Each call substitutes its type arguments into the parameter and result types, and the run binds them for the body, so no check sees an unresolved parameter from a call. In a generic body, `x is U8` on an opaque `T` reads the run-time value and gives a boolean. It never narrows `T`, so no branch treats `T` as a concrete type.
 
 ### Invariants: assignment and programs
 
@@ -207,6 +207,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - **Conservative replay:** a call repeats every access, use, and store of the body, whichever path would run, so some safe programs are rejected.
 - **One walk per body:** a function body is checked once, where declared. A move inside it does not leave the outer name moved.
 - **Loop cost:** each loop body is walked at least twice, so the check's time doubles with each level of loop nesting.
+- **Opaque moves:** a generic body treats each `T` as a type that may be an array, so `[x, x]` with `x : T` is a use-after-move even when every call passes a number. The check is conservative by design.
 - **Exclusivity is undecided:** `&mut x` can be made, and written through, while `&x` is still used later. The language owner must decide whether `&mut` is exclusive.
 
 ### Static and runtime split
@@ -214,7 +215,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - **Unknown kinds:** a value whose kind or length is not known before running is checked when it runs. The borrow checker must treat an unknown kind as holding references.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **Unreachable no-case diagnostic:** exhaustiveness makes the runtime match failure a backstop only.
-- **Parameter kind:** a type parameter has its own kind, `ParamKind`, which fits only the same parameter. Uses substitute type arguments before checks, so the kind appears only in a generic body. A let annotation that still holds a parameter is reported as a malformed expression. A function declared inside a generic body does not inherit the outer type arguments, so a parameter it names is reported the same way rather than resolved.
+- **Parameter kind:** a type parameter has its own kind, `ParamKind`, which fits only the same parameter. Uses substitute type arguments before checks, so the kind appears only in a generic body. A let annotation that still holds a parameter is reported as a malformed expression. A function declared inside a generic body is rejected when it names the outer type parameter in its parameters or return type, since it does not inherit the outer type arguments. A let inside such a body that names the parameter is still reported when it runs.
 
 ### Runtime and tooling
 

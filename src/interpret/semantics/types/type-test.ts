@@ -127,8 +127,8 @@ export function annotate(source: string, type: TypeExpr, value: Value): Result<V
         FILES.evaluate,
         echoInput(source),
         `a type parameter reached a check, in the annotation of the let, which names the type ${typeName(type)}`,
-        "every use of a generic struct or function replaces its parameters before a check, but a function declared inside a generic body does not receive the outer type arguments, so its annotation still names the parameter.",
-        "declare the function outside the generic body, or pass the type it needs as a parameter.",
+        "every use of a generic struct or function replaces its parameters before a check, but a let inside a nested function's body names a parameter of an enclosing function, which that body cannot see.",
+        "declare the let's type outside the nested function, or pass the value of that type as a parameter.",
       ),
     );
   }
