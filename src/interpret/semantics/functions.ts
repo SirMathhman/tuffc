@@ -19,7 +19,7 @@ import { arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, ty
 import { plainCall, plainCallOnValue, takesReceiver } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
-import { aKind, type Kind } from "./types/kinds.ts";
+import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
 
@@ -384,7 +384,7 @@ export function checkFn(
     return err(
       typeMismatch(
         source,
-        `the body of "${echoInput(stmt.name)}" is ${aKind(body.value)}, but the return type is ${aKind(wanted)}`,
+        `the body of "${echoInput(stmt.name)}" is ${aKind(body.value)}, but the return type is ${wanted === ValueKind.Void ? "Void" : aKind(wanted)}`,
         "a function's body must have the type its return type declares, and it has another.",
         `make the body ${aKind(wanted)}, or change the return type.`,
       ),

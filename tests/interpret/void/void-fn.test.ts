@@ -18,9 +18,26 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn g() : Void => { let x = 1I32; }; g() + 1I32", InterpretTuffReason.TypeMismatch, "gives Void, where a value is required"],
   ["fn g() : Void => { let x = 1I32; }; fn h(x : I32) : I32 => x; h(g())", InterpretTuffReason.TypeMismatch, "gives Void, where a value is required"],
   ["fn g() : Void => { let x = 1I32; }; fn h() : Void => g(); h(); 9I32", InterpretTuffReason.TypeMismatch, "gives Void, where a value is required"],
-  ["fn g() : Void => { 5I32 }; 1I32", InterpretTuffReason.TypeMismatch, "but the return type is a void"],
+  ["fn g() : Void => { 5I32 }; 1I32", InterpretTuffReason.TypeMismatch, "but the return type is Void"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
   const result = interpretTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
+});
+
+test.each<[string, number]>([
+  ["fn g() : Void => { }; g(); 7I32", 7],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test("a Void type argument is refused by the parser", () => {
+  const result = interpretTuff("fn g() : Void => { let a = 1I32; a; }; fn id<T>(v : T) : T => v; id<Void>(g()); 2I32");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});
+
+test("a Void body with a value names Void in its message", () => {
+  const result = interpretTuff("fn g() : Void => { 5I32 }; g(); 1I32");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  if (!result.ok) expect(result.error.cause).toContain("Void");
 });

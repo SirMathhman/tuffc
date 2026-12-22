@@ -32,7 +32,7 @@
 
 - **Function declaration:** `fn NAME(param: T, ...) : R => expression;` is a statement, allowed wherever a `let` is. The parameter list may be empty, the return type is required, and the body is one expression.
 - **Generic function:** `fn NAME<T, ...>(param: T, ...) : R => expression;` declares type parameters that the parameter types, return type, and body may use.
-- **Void function:** `fn NAME(param: T, ...) : Void => { statements };` returns no value. Its braced body may end in a statement, and the Void value is its result. Void is not a type anywhere else.
+- **Void function:** `fn NAME(param: T, ...) : Void => { statements };` returns no value. Its braced body may end in a statement, or be empty, and its call gives no value. Void is not a type anywhere else.
 - **Call:** `NAME(argument, ...)`, an operand. A generic function is called with explicit type arguments, `NAME<U8>(argument, ...)`, one for each parameter. Functions and bindings are separate namespaces.
 
 ### Results and diagnostics
@@ -114,7 +114,7 @@ These are conservative checks made before the program runs.
 
 ### Invariants: void
 
-- `Void` is the return type of a fn that gives no value, and it is only written there. A call to a Void fn is a statement, such as `g();`, and any other use of its value is refused: a let, an argument, an operand, the final value of a block, or the program. A let of a block whose result is Void is refused the same way. A Void body may assign outer mut names, and a body that gives a value, such as `{ 5I32 }`, is refused against the Void return type.
+- `Void` is the return type of a fn that gives no value, and it is only written there. A call to a Void fn is a statement, such as `g();`, and any other use of its value is refused: a let, an argument, an operand, the final value of a block, or the program. A let of a block whose result is Void is refused the same way. A body may not end in a Void call, such as `{ g() }`, which is refused, since its value is used. A Void body may assign outer mut names, and a body that gives a value, such as `{ 5I32 }`, is refused against the Void return type.
 
 ### Invariants: literals and types
 
@@ -267,7 +267,6 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Allow `&mut` of a union name, with a check of writes made while the name is narrowed.
 - Accept the full Tuff grammar: unary `-` and decimals.
 - Let a loop stop early with break and continue.
-- Accept an empty braced body in a Void fn, `fn g() : Void => { };`, which is refused today as empty braces.
 - Let a pattern take the parts of a reference, `let [a, b] = r;` with `r : &[U8; 2]`, without moving the array it refers to. Today the pattern rejects a reference, and the fix text must name the index form.
 - Let an unsuffixed number take the sized type its context needs in a let, argument, or return. An if or match result already does.
 - Compound assignment to an element or field, such as `a[i] += 1;`.
@@ -280,6 +279,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Decide whether `&mut` is exclusive, and enforce the decision.
 - Decide whether a shape case should read its subject without moving it, as a pattern test does, and make the document and the check agree.
 - Accept a nested block with statements whose last expression is bare `this` as the last value of a fn body, such as `fn Pt() => { out let x = 1U8; { let y = 2U8; this } }`. Today only a braced `{ this }` is accepted.
+- Accept a Void body that ends in a Void call, `fn k() : Void => { g() };`, since it gives no value. Today it is refused.
 - Let an out fn return a reference. Loans are not tracked through a method call yet, so a reference result is refused.
 - Let a receiver method return a reference, which is refused for the same reason as an out fn's.
 - Let a plain-number out let join an `out` param of a sized type, so `out let x = 2; out fn f(out n : I32) => x + n` checks. Today the plain number is a Number kind inside a method body and the sum is a type mismatch.

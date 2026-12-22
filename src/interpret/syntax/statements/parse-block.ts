@@ -185,16 +185,17 @@ export function parseBody(
   const atEnd =
     opener === undefined ? token === undefined : token?.kind === TokenKind.CloseBrace;
   if (atEnd) {
-    if (statements.length === 0) {
-      if (opener !== undefined) {
-        return fail(
-          ctx,
-          `empty braces starting at index ${opener.index}, where an expression is required inside "{}"`,
-          "a braced expression yields a value, and nothing is between the braces.",
-        );
-      }
-
+    if (statements.length === 0 && opener === undefined) {
       return fail(ctx, `input has no expression, where a value is required`, "the input has statements but no value, so the program has no result.");
+    }
+
+    // The braces of a Void fn's body may hold no statement: the body then gives the Void value.
+    if (statements.length === 0 && opener !== undefined && ctx.tokens[ctx.voidBody ?? -1] !== opener) {
+      return fail(
+        ctx,
+        `empty braces starting at index ${opener.index}, where an expression is required inside "{}"`,
+        "a braced expression yields a value, and nothing is between the braces.",
+      );
     }
 
     return parsed({ statements, result: undefined }, pos);
