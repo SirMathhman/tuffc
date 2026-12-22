@@ -132,6 +132,20 @@ export function childScope(parent: Scope): Scope {
   return { parent, bindings: new Map(), functions: new Map(), typeArgs: parent.typeArgs, budget: parent.budget };
 }
 
+/** The nearest function of this name in the nearest fn's scope, or in the root outside any fn. */
+export function lookupLocalFunction(scope: Scope, name: string): FunctionDef | undefined {
+  let current: Scope | undefined = scope;
+  while (current !== undefined) {
+    const declared = current.functions.get(name);
+    if (declared !== undefined) return declared;
+    if (current.fnScope === true) break;
+
+    current = current.parent;
+  }
+
+  return undefined;
+}
+
 /** The nearest function of this name, looking outward from scope. */
 export function lookupFunction(scope: Scope, name: string): FunctionDef | undefined {
   let current: Scope | undefined = scope;

@@ -47,6 +47,13 @@ export function countStars(ctx: Context, pos: number): number {
  * Parses one operand: a primary value followed by any number of [index] and .field
  * suffixes. A ! before an operand applies to the whole operand, suffixes included.
  */
+/** Marks a call parsed after this. as local, so the function must be one of the names a bare this holds. */
+function localCall(call: Step<Expr>): Step<Expr> {
+  if (!call.ok || call.value.node.kind !== ExprKind.Call) return call;
+
+  return parsed({ ...call.value.node, local: true }, call.value.next);
+}
+
 export function parseOperand(ctx: Context, pos: number, suffixes = true): Step<Expr> {
   const first = parsePrimary(ctx, pos, suffixes);
   if (!first.ok || !suffixes) return first;
@@ -137,6 +144,9 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     // A bare this is the struct of the names in scope.
     const field = ctx.tokens[pos + 2];
     if (token.text === "this" && ctx.tokens[pos + 1]?.kind === TokenKind.Dot && field?.kind === TokenKind.Identifier && !RESERVED.has(field.text)) {
+      const call = parseNamedCall(ctx, field.text, pos + 2, parseElements);
+      if (call !== undefined) return localCall(call);
+
       return parsed({ kind: ExprKind.Identifier, name: field.text, alias: isAlias(ctx, field.text), local: true }, pos + 3);
     }
     if (token.text === "this") return parsed({ kind: ExprKind.ThisScope }, pos + 1);

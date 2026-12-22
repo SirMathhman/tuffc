@@ -54,7 +54,7 @@
 
 ### Invariants: names and calls
 
-- `this.name` reads, assigns, and indexes the name in the same set a bare `this` holds: inside a fn, the fn's parameters and body names, and outside any fn, the root names. An outer name inside a fn is unknown to `this.name`. `this` is reserved, so it is never a binding, and `this.name` never reads a field of a struct value.
+- `this.name` reads, assigns, and indexes the name in the same set a bare `this` holds: inside a fn, the fn's parameters and body names, and outside any fn, the root names. An outer name inside a fn is unknown to `this.name`. `this.f()` calls a fn by the same rule, so a root fn is unknown inside a fn. `this` is reserved, so it is never a binding, and `this.name` never reads a field of a struct value.
 - A bare `this` is a struct value of the names in scope: inside a fn, the parameters and the body names visible at that point, and outside any fn, the root names visible there. Names of closed blocks are not in it. Fields are sorted by name. A plain number is an I32 field, a scalar is copied, and an aggregate moves when `this` is moved.
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one. Every name in a body must be declared, even if the function is never called.

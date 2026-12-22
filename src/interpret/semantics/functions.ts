@@ -14,7 +14,7 @@ import {
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
-import { childScope, lookupFunction, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
+import { childScope, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
@@ -173,6 +173,13 @@ function arityMismatch(file: string, source: string, name: string, wanted: numbe
   );
 }
 
+/** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
+function localFunction(kinds: NameKinds, name: string): NameKind {
+  const entries = [...kinds];
+  const start = entries.reduce((found, [key], index) => (key === SCOPE_MARK ? index : found), -1);
+  return entries.slice(start + 1).find(([key]) => key === signatureKey(name))?.[1];
+}
+
 /**
  * Checks a call without running it: the function is declared, the count of arguments
  * matches, and each argument fits its parameter. The result is the declared return type.
@@ -183,7 +190,7 @@ export function checkCall(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
-  const signature = kinds.get(signatureKey(expr.name));
+  const signature = expr.local === true ? localFunction(kinds, expr.name) : kinds.get(signatureKey(expr.name));
   if (!isSignature(signature)) return err(unknownFunction(FILES.check, source, expr.name));
   if (expr.typeArgs.length !== signature.typeParams.length) {
     return err(typeArityMismatch(FILES.check, source, expr.name, signature.typeParams.length, expr.typeArgs.length));
@@ -259,7 +266,7 @@ export function checkFn(
   const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
   if (!fits.ok) return fits;
 
-  return ok(new Map(kinds).set(signatureKey(stmt.name), signatureOf(stmt, kinds)));
+  return ok(bindName(kinds, signatureKey(stmt.name), signatureOf(stmt, kinds)));
 }
 
 /**
@@ -290,7 +297,7 @@ export function evaluateCall(
   const spent = spendStep(source, scope);
   if (spent !== undefined) return err(spent);
 
-  const declared = lookupFunction(scope, expr.name);
+  const declared = expr.local === true ? lookupLocalFunction(scope, expr.name) : lookupFunction(scope, expr.name);
   if (declared === undefined) return err(unknownFunction(FILES.evaluate, source, expr.name));
   if (expr.args.length !== declared.params.length) {
     return err(arityMismatch(FILES.evaluate, source, expr.name, declared.params.length, expr.args.length));

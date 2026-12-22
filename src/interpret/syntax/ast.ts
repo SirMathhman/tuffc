@@ -301,6 +301,8 @@ export interface CallExpr {
   readonly name: string;
   readonly typeArgs: readonly TypeExpr[];
   readonly args: readonly Expr[];
+  /** True for this.f(): the function must be one of the names a bare this holds, as this.name requires. */
+  readonly local?: boolean;
 }
 
 /** One field given by a struct literal. */
