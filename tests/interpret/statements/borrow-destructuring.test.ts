@@ -25,6 +25,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let arr = [1U8, 2U8]; let &[a, b, c] = arr; *a", InterpretTuffReason.TypeMismatch, "3 parts"],
   ["match ([1U8, 2U8]) { case &[a, b] => *a; }", InterpretTuffReason.MalformedExpression, "not a name"],
   ["let mut arr = [1U8, 2U8]; let &[a, b] = arr; arr[0] = 9U8; *a", InterpretTuffReason.ReferenceMisuse, "is written while"],
+  ["let arr = [1U8, 2U8]; let t = match (arr) { case [c, d] => c; case &[a, b] => *a; }; t", InterpretTuffReason.MalformedExpression, "can never run"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
   const result = interpretTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
