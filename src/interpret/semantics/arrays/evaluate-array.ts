@@ -6,7 +6,8 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { aKind, isArrayKind, isTyped, sameKind, ValueKind, type Value } from "../types/operate.ts";
+import { aKind, isArrayKind, joinKind, type Kind, ValueKind } from "../types/kinds.ts";
+import { isTyped, type Value } from "../types/operate.ts";
 import {
   isAggregateCell,
   isRefCell,
@@ -40,12 +41,14 @@ export function evaluateArray(
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
   let values: readonly Value[] = [];
+  let joined: Kind | undefined;
   for (const element of elements) {
     const value = evaluateExpr(source, element, scope);
     if (!value.ok) return value;
 
     const first = values[0];
-    if (first !== undefined && !sameKind(first.kind, value.value.kind)) {
+    const next = joined === undefined ? value.value.kind : joinKind(joined, value.value.kind);
+    if (first !== undefined && next === undefined) {
       return err(
         typeMismatch(
           source,
@@ -55,6 +58,7 @@ export function evaluateArray(
       );
     }
 
+    joined = next;
     values = [...values, value.value];
   }
 
@@ -69,7 +73,7 @@ export function evaluateArray(
     );
   }
 
-  return ok({ kind: { element: first.kind }, elements: values });
+  return ok({ kind: { element: joined ?? first.kind }, elements: values });
 }
 
 /**

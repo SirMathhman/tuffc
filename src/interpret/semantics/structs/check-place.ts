@@ -5,7 +5,7 @@ import { indexesOf } from "../../syntax/access.ts";
 import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/ast.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { variableKind, type InferKind, type NameKinds } from "../functions.ts";
-import { acceptsKind, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
+import { acceptsKind, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue } from "./check-struct.ts";
 import { findField } from "../arrays/field-cell.ts";

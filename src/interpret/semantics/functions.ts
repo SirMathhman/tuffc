@@ -7,10 +7,14 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { StatementKind, type CallExpr, type Expr, type FnStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
-import { compatibleKinds, typeMismatch } from "./arrays/kind-lengths.ts";
+import { compatibleKinds } from "./types/kinds.ts";
+import {
+  typeMismatch,
+} from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { childScope, lookupFunction, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
-import { aKind, type Kind, type Value } from "./types/operate.ts";
+import { aKind, type Kind } from "./types/kinds.ts";
+import { type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
 
 /** What the checker knows about a declared function before the program runs. */

@@ -1,0 +1,121 @@
+// The static rules for references: making one, reading through it, and writing through it.
+import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { lengthMismatch, referentOf, typeMismatch } from "./arrays/kind-lengths.ts";
+import { resolveName, type InferKind, type NameKinds } from "./functions.ts";
+import { checkIndexKinds } from "./structs/check-place.ts";
+import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, kindName, type Kind } from "./types/kinds.ts";
+import type { AssignDerefStatement, DerefExpr, RefExpr } from "../syntax/ast.ts";
+import { placeText } from "../syntax/access.ts";
+
+/** What a * chain reaches: its kind, and whether the last reference passed through is &mut. */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
+interface Reached {
+  readonly kind: Kind | undefined;
+  readonly writable: boolean;
+}
+
+/** Follows levels of * from a kind, or gives undefined when some level is not known to be a reference. */
+function reach(kind: Kind | undefined, levels: number): Reached | undefined {
+  let current = kind;
+  let writable = false;
+  for (let level = 0; level < levels; level++) {
+    if (current === undefined || !isRefKind(current)) return undefined;
+
+    writable = current.writable;
+    current = current.referent;
+  }
+
+  return { kind: current, writable };
+}
+
+/** The kind a * chain reaches, when it is a number or boolean. Anything else is left to the run, which reports it. */
+export function inferDeref(
+  source: string,
+  expr: DerefExpr,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
+  const operand = inferKind(source, expr.operand, kinds);
+  if (!operand.ok) return operand;
+
+  const kind = reach(operand.value, expr.levels)?.kind;
+  return ok(kind !== undefined && isScalarKind(kind) ? kind : undefined);
+}
+
+/** Checks *TARGET = value without running it: the last reference is &mut, and the value fits what it points to. */
+export function checkAssignDeref(
+  source: string,
+  stmt: AssignDerefStatement,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<undefined, InterpretTuffError> {
+  const target = inferKind(source, stmt.target, kinds);
+  if (!target.ok) return target;
+
+  const value = inferKind(source, stmt.value, kinds);
+  if (!value.ok) return value;
+
+  const reached = reach(target.value, stmt.levels);
+  if (reached === undefined) return ok(undefined);
+
+  const name = echoInput(placeText(stmt.target));
+  const through = `the value reached through ${echoInput("*".repeat(stmt.levels))}${name}`;
+  if (!reached.writable) {
+    return err(
+      interpretError(
+        InterpretTuffReason.ImmutableAssignment,
+        FILES.check,
+        echoInput(source),
+        `the * chain on "${name}" reaches a shared reference, which cannot be written through`,
+        `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
+      ),
+    );
+  }
+
+  // An array or struct cannot be written as a whole, and only a reference replaces a reference; the run reports both.
+  const place = reached.kind;
+  const given = value.value;
+  if (place === undefined || given === undefined) return ok(undefined);
+  if (!isScalarKind(place) && !(isRefKind(place) && isRefKind(given))) return ok(undefined);
+  if (!acceptsKind(place, given)) {
+    return err(
+      typeMismatch(
+        source,
+        `${through} holds ${aKind(place)}, but the new value is ${aKind(given)}`,
+        `assign a value of type ${kindName(place)}, or declare a new name with let.`,
+      ),
+    );
+  }
+
+  const lengths = lengthMismatch(source, through, place, given);
+  return lengths === undefined ? ok(undefined) : err(lengths);
+}
+
+/** The kind of &[mut] NAME[index]...: a reference to the name's kind, or to the element the indexes reach. */
+export function inferRef(
+  source: string,
+  expr: RefExpr,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
+  const found = resolveName(source, kinds, expr.name);
+  if (!found.ok) return found;
+
+  const indexes = checkIndexKinds(source, expr.indexes, kinds, inferKind);
+  if (!indexes.ok) return indexes;
+
+  let referent = found.value;
+  for (let step = 0; step < expr.indexes.length; step++) {
+    const indexed = referentOf(referent);
+    if (indexed !== undefined && !isArrayKind(indexed)) {
+      return err(
+        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(indexed)}`, "index an array, such as let a = [1, 2]; &a[0]."),
+      );
+    }
+
+    referent = indexed?.element;
+  }
+
+  return ok({ referent, writable: expr.writable });
+}

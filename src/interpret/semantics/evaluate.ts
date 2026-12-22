@@ -6,22 +6,8 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import {
-  aKind,
-  applyBinary,
-  applyNot,
-  booleanValue,
-  checked,
-  isRefValue,
-  isTyped,
-  kindName,
-  scalarOperands,
-  shortCircuits,
-  ValueKind,
-  type Value,
-  fitKind,
-  literalKind,
-} from "./types/operate.ts";
+import { aKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
+import { applyBinary, applyNot, booleanValue, checked, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
 import { annotate, matchesType } from "./types/type-test.ts";
 import {
   isRefCell,
@@ -212,6 +198,16 @@ function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, s
     `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
   );
   if (mismatch !== undefined) return err(mismatch);
+
+  const lengths = lengthMismatchInto(
+    FILES.evaluate,
+    source,
+    echoInput(stmt.name),
+    binding.cell,
+    value.value,
+    "assign a reference to an array with the same number of elements, or declare a new name with let.",
+  );
+  if (lengths !== undefined) return err(lengths);
 
   storeInto(binding.cell, value.value);
   return ok(scope);

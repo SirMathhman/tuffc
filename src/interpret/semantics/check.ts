@@ -25,9 +25,7 @@ import { checkStructLiteral, fieldKind } from "./structs/check-struct.ts";
 import {
   ExprKind,
   StatementKind,
-  type DerefExpr,
   type Expr,
-  type RefExpr,
   type IfExpr,
   type IfStatement,
   type IndexExpr,
@@ -35,20 +33,9 @@ import {
   type Statement,
 } from "../syntax/ast.ts";
 import { misuse } from "./scope.ts";
-import {
-  acceptsKind,
-  aKind,
-  fitKind,
-  isArrayKind,
-  isRefKind,
-  isScalarKind,
-  isSizedKind,
-  literalKind,
-  operandProblem,
-  sameKind,
-  ValueKind,
-  type Kind,
-} from "./types/operate.ts";
+import { checkAssignDeref, inferDeref, inferRef } from "./check-ref.ts";
+import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "./types/kinds.ts";
+import { fitKind, operandProblem } from "./types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the map is built fresh at each scope and never mutated after it is built
@@ -165,8 +152,10 @@ function checkStatement(
   }
 
   if (stmt.kind === StatementKind.AssignDeref) {
-    const target = inferKind(source, stmt.target, kinds);
-    if (!target.ok) return target;
+    const checked = checkAssignDeref(source, stmt, kinds, inferKind);
+    if (!checked.ok) return checked;
+
+    return ok(kinds);
   }
 
   const value = inferKind(source, stmt.value, kinds);
@@ -192,8 +181,8 @@ function inferKind(
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
   if (expr.kind === ExprKind.Identifier) return resolveName(source, kinds, expr.name);
-  if (expr.kind === ExprKind.Deref) return inferDeref(source, expr, kinds);
-  if (expr.kind === ExprKind.Ref) return inferRef(source, expr, kinds);
+  if (expr.kind === ExprKind.Deref) return inferDeref(source, expr, kinds, inferKind);
+  if (expr.kind === ExprKind.Ref) return inferRef(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Not) {
     const operand = inferKind(source, expr.operand, kinds);
     if (!operand.ok) return operand;
@@ -247,50 +236,6 @@ function inferKind(
   return checkIf(source, expr, kinds);
 }
 
-/** The kind a * chain reaches, when it is a number or boolean. Anything else is left to the run, which reports it. */
-function inferDeref(
-  source: string,
-  expr: DerefExpr,
-  kinds: Kinds,
-): Result<Kind | undefined, InterpretTuffError> {
-  const operand = inferKind(source, expr.operand, kinds);
-  if (!operand.ok) return operand;
-
-  let kind = operand.value;
-  for (let level = 0; level < expr.levels; level++) {
-    kind = kind !== undefined && isRefKind(kind) ? kind.referent : undefined;
-  }
-
-  return ok(kind !== undefined && isScalarKind(kind) ? kind : undefined);
-}
-
-/** The kind of &[mut] NAME[index]...: a reference to the name's kind, or to the element the indexes reach. */
-function inferRef(
-  source: string,
-  expr: RefExpr,
-  kinds: Kinds,
-): Result<Kind | undefined, InterpretTuffError> {
-  const found = resolveName(source, kinds, expr.name);
-  if (!found.ok) return found;
-
-  const indexes = checkIndexKinds(source, expr.indexes, kinds, inferKind);
-  if (!indexes.ok) return indexes;
-
-  let referent = found.value;
-  for (let step = 0; step < expr.indexes.length; step++) {
-    const indexed = referentOf(referent);
-    if (indexed !== undefined && !isArrayKind(indexed)) {
-      return err(
-        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(indexed)}`, "index an array, such as let a = [1, 2]; &a[0]."),
-      );
-    }
-
-    referent = indexed?.element;
-  }
-
-  return ok({ referent, writable: expr.writable });
-}
-
 /** The kind of an array literal, from its first element whose kind is known. Known kinds must agree. */
 function inferArray(
   source: string,
@@ -306,20 +251,25 @@ function inferArray(
   const element = known[0];
   if (element === undefined) return ok(undefined);
 
-  const other = known.find((kind) => !sameKind(element, kind));
-  if (other !== undefined) {
-    return err(
-      typeMismatch(
-        source,
-        `the elements of an array must all have the same type, but one element is ${aKind(other)} and another is ${aKind(element)}`,
-        "make every element the same type, such as [1, 2, 3].",
-      ),
-    );
+  let joined: Kind = element;
+  for (const kind of known) {
+    const next = joinKind(joined, kind);
+    if (next === undefined) {
+      return err(
+        typeMismatch(
+          source,
+          `the elements of an array must all have the same type, but one element is ${aKind(kind)} and another is ${aKind(joined)}`,
+          "make every element the same type, such as [1, 2, 3].",
+        ),
+      );
+    }
+
+    joined = next;
   }
 
   // The element kind keeps its lengths only when every element has the same lengths.
   const uniform = parts.every((part) => part.ok && part.value !== undefined && sameLengths(part.value, element));
-  return ok({ element: uniform ? element : withoutLengths(element), length: elements.length });
+  return ok({ element: uniform ? joined : withoutLengths(joined), length: elements.length });
 }
 
 /** The kind of target[index]: the element kind of an array, when the array's kind is known. */
@@ -420,7 +370,7 @@ function checkIf(
 
   const thenType = thenKind.value;
   const elseType = elseKind.value;
-  if (thenType !== undefined && elseType !== undefined && !sameKind(thenType, elseType)) {
+  if (thenType !== undefined && elseType !== undefined && joinKind(thenType, elseType) === undefined) {
     return err(
       typeMismatch(
         source,

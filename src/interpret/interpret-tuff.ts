@@ -7,8 +7,9 @@ import {
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import { check } from "./semantics/check.ts";
-import { checkMoves } from "./semantics/moves.ts";
-import { aKind, isRefValue, isStructKind, isTyped } from "./semantics/types/operate.ts";
+import { checkMoves } from "./semantics/borrow/moves.ts";
+import { aKind, isStructKind } from "./semantics/types/kinds.ts";
+import { isRefValue, isTyped } from "./semantics/types/operate.ts";
 import { evaluate } from "./semantics/evaluate.ts";
 import { parse } from "./syntax/parse.ts";
 import { rootScope } from "./semantics/scope.ts";

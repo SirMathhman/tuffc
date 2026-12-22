@@ -7,21 +7,8 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { ExprKind, TypeKind, type Expr, type TypeExpr } from "../../syntax/ast.ts";
-import {
-  fitKind,
-  isArrayKind,
-  isElements,
-  isRefKind,
-  isRefValue,
-  isStructKind,
-  isTyped,
-  literalKind,
-  inRange,
-  ValueKind,
-  type Kind,
-  type MutableCell,
-  type Value,
-} from "./operate.ts";
+import { isArrayKind, isRefKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
+import { fitKind, isElements, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
 
 /**
  * Whether a value has the type named after "is". A suffixed value has only its own sized

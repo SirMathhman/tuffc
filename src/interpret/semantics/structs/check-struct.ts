@@ -3,9 +3,12 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { FILES, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { Expr, FieldDecl, StructExpr } from "../../syntax/ast.ts";
-import { compatibleKinds, typeMismatch } from "../arrays/kind-lengths.ts";
+import { compatibleKinds } from "../types/kinds.ts";
+import {
+  typeMismatch,
+} from "../arrays/kind-lengths.ts";
 import type { InferKind, NameKinds } from "../functions.ts";
-import { aKind, type Kind } from "../types/operate.ts";
+import { aKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { findField } from "../arrays/field-cell.ts";
 

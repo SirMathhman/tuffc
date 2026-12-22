@@ -4,7 +4,7 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
+} from "../../../diagnostics/diagnostic.ts";
 
 /** A reference that borrows a binding, as seen at one point: its id, its name, and whether it is &mut. */
 export interface Borrower {

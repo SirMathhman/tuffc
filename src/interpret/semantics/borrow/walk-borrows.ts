@@ -5,10 +5,10 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { kindOf } from "./check.ts";
-import { signatureKey, signatureOf } from "./functions.ts";
+} from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { kindOf } from "../check.ts";
+import { signatureKey, signatureOf } from "../functions.ts";
 import {
   type Entry,
   type Flow,
@@ -22,7 +22,7 @@ import {
   withResult,
   storedIn,
 } from "./flow.ts";
-import { kindOfType } from "./types/type-test.ts";
+import { kindOfType } from "../types/type-test.ts";
 import {
   externalOwner,
   holdsMutRef,
@@ -32,7 +32,7 @@ import {
   unionLoans,
   NO_LOANS,
   type Loans,
-} from "./types/loans.ts";
+} from "./loans.ts";
 import {
   EventKind,
   borrowConflicts,
@@ -40,8 +40,8 @@ import {
   type AccessEvent,
   type Borrower,
 } from "./borrow-conflicts.ts";
-import { isRefKind, isStructKind, type Kind } from "./types/operate.ts";
-import type { CallExpr, Expr, FnStatement, RefExpr } from "../syntax/ast.ts";
+import { isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
+import type { CallExpr, Expr, FnStatement, RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
 export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;

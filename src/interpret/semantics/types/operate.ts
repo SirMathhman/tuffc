@@ -7,129 +7,21 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
-import type { StructType } from "../../syntax/ast.ts";
+import {
+  type ArrayKind,
+  type Kind,
+  type RefKind,
+  type StructKind,
+  ValueKind,
+  aKind,
+  isRefKind,
+  isScalarKind,
+  isSizedKind,
+  isStructKind,
+  RANGES,
+} from "./kinds.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
-
-/**
- * The type of a value. Booleans are stored as 1 for true and 0 for false. The sized
- * integer types have a fixed range, and only the same type can be combined with them.
- */
-export enum ValueKind {
-  Number = "number",
-  Boolean = "boolean",
-  U8 = "u8",
-  U16 = "u16",
-  U32 = "u32",
-  I8 = "i8",
-  I16 = "i16",
-  I32 = "i32",
-}
-
-/** The smallest and largest value of each sized integer type. */
-const RANGES: ReadonlyMap<ValueKind, readonly [bigint, bigint]> = new Map<ValueKind, readonly [bigint, bigint]>([
-  [ValueKind.U8, [0n, 255n]],
-  [ValueKind.U16, [0n, 65535n]],
-  [ValueKind.U32, [0n, 4294967295n]],
-  [ValueKind.I8, [-128n, 127n]],
-  [ValueKind.I16, [-32768n, 32767n]],
-  [ValueKind.I32, [-2147483648n, 2147483647n]],
-]);
-
-/** Whether a value is inside the range of a sized type. */
-export function inRange(kind: ValueKind, value: bigint): boolean {
-  const range = RANGES.get(kind);
-  return range === undefined || (value >= range[0] && value <= range[1]);
-}
-
-/** Whether a kind is a sized integer type, such as U8. */
-export function isSizedKind(kind: ValueKind): boolean {
-  return RANGES.has(kind);
-}
-
-/** The type of a number literal with this suffix, such as U8 for 100U8. Without a suffix it is a Number. */
-export function literalKind(suffix: string): ValueKind {
-  return [...RANGES.keys()].find((kind) => kind.toUpperCase() === suffix) ?? ValueKind.Number;
-}
-
-/**
- * The type of an array: every element has the element type, which may itself be an array type.
- * The length is the number of elements, when it is known before running. It is absent for an
- * element read and for an if whose branches have different lengths.
- */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
-export interface ArrayKind {
-  readonly element: Kind;
-  readonly length?: number;
-}
-
-/** The type of a struct value, as it was declared. */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
-export interface StructKind {
-  readonly struct: StructType;
-}
-
-/** The type of a reference. referent is absent when it is not known before running, and writable is true for &mut. */
-export interface RefKind {
-  readonly referent: Kind | undefined;
-  readonly writable: boolean;
-}
-
-/** The type of a value: a number or boolean, an array of one type, a struct, or a reference. */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
-export type Kind = ValueKind | ArrayKind | StructKind | RefKind;
-
-export function isRefKind(kind: Kind): kind is RefKind {
-  return !isScalarKind(kind) && "writable" in kind;
-}
-
-export function isArrayKind(kind: Kind): kind is ArrayKind {
-  return !isScalarKind(kind) && "element" in kind;
-}
-
-export function isStructKind(kind: Kind): kind is StructKind {
-  return !isScalarKind(kind) && "struct" in kind;
-}
-
-export function isScalarKind(kind: Kind): kind is ValueKind {
-  return typeof kind === "string";
-}
-
-/** Whether two types are the same. Lengths are not compared here; assignment checks them separately. */
-export function sameKind(a: Kind, b: Kind): boolean {
-  if (isArrayKind(a) && isArrayKind(b)) return sameKind(a.element, b.element);
-  if (isStructKind(a) && isStructKind(b)) return a.struct.id === b.struct.id;
-  if (isRefKind(a) && isRefKind(b)) {
-    return a.writable === b.writable && (a.referent === undefined || b.referent === undefined || sameKind(a.referent, b.referent));
-  }
-
-  return a === b;
-}
-
-/** Whether a place of the target type can take a value of this type. A &mut reference can be taken as a & reference. */
-export function acceptsKind(target: Kind, value: Kind): boolean {
-  if (isRefKind(target) && isRefKind(value) && !target.writable) return sameKind(target, { ...value, writable: false });
-
-  return sameKind(target, value);
-}
-
-/** The name of a type without its article, such as number or array of number. */
-export function kindName(kind: Kind): string {
-  if (isScalarKind(kind)) return kind;
-  if (isStructKind(kind)) return kind.struct.name;
-  if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
-
-  return `array of ${kindName(kind.element)}`;
-}
-
-/** The name of a type with its article, such as a number or an array of number. */
-export function aKind(kind: Kind): string {
-  if (isScalarKind(kind)) return `a ${kind}`;
-  if (isStructKind(kind)) return `a struct ${kind.struct.name}`;
-  if (isRefKind(kind)) return `a reference ${kindName(kind)}`;
-
-  return `an ${kindName(kind)}`;
-}
 
 /** A number or boolean and its value, as returned by evaluate. */
 export interface Typed {

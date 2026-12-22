@@ -3,7 +3,7 @@ import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, ec
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { FieldDecl } from "../../syntax/ast.ts";
 import { isAggregateCell, type MutableCell } from "../scope.ts";
-import { aKind, isStructKind, type Kind } from "../types/operate.ts";
+import { aKind, isStructKind, type Kind } from "../types/kinds.ts";
 
 /** A field of a struct: its declaration and its position among the fields. */
 export interface FoundField {

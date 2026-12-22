@@ -10,20 +10,8 @@ import { ExprKind, type Expr, type MatchArm, type MatchExpr } from "../syntax/as
 import { joinKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { Scope } from "./scope.ts";
-import {
-  aKind,
-  fitKind,
-  isRefKind,
-  isScalarKind,
-  isStructKind,
-  isTyped,
-  literalKind,
-  sameKind,
-  ValueKind,
-  type Kind,
-  type Typed,
-  type Value,
-} from "./types/operate.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, literalKind, joinKind, ValueKind, type Kind } from "./types/kinds.ts";
+import { fitKind, isTyped, type Typed, type Value } from "./types/operate.ts";
 
 /**
  * Checks one case pattern against the kind of the matched value, when both are known before
@@ -125,18 +113,23 @@ export function armsKind(source: string, kinds: readonly (Kind | undefined)[]): 
   const first = known[0];
   if (first === undefined) return ok(undefined);
 
-  const other = known.find((kind) => !sameKind(first, kind));
-  if (other !== undefined) {
-    return err(
-      typeMismatch(
-        source,
-        `the cases of match must all have the same type, but one case is ${aKind(other)} and another is ${aKind(first)}`,
-        `make every case the same type, such as 1 and 2, or true and false.`,
-      ),
-    );
+  let joined: Kind = first;
+  for (const kind of known) {
+    const next = joinKind(joined, kind);
+    if (next === undefined) {
+      return err(
+        typeMismatch(
+          source,
+          `the cases of match must all have the same type, but one case is ${aKind(kind)} and another is ${aKind(joined)}`,
+          `make every case the same type, such as 1 and 2, or true and false.`,
+        ),
+      );
+    }
+
+    joined = next;
   }
 
-  return ok(known.slice(1).reduce<Kind | undefined>((joined, kind) => joinKinds(joined, kind), first));
+  return ok(known.slice(1).reduce<Kind | undefined>((result, kind) => joinKinds(result, kind), first));
 }
 
 /** The boolean a pattern holds, or undefined when the pattern is not a boolean literal. */

@@ -1,0 +1,177 @@
+// The types of values, and the one relation that says which type fits where.
+import type { StructType } from "../../syntax/ast.ts";
+
+/**
+ * The type of a value. Booleans are stored as 1 for true and 0 for false. The sized
+ * integer types have a fixed range, and only the same type can be combined with them.
+ */
+export enum ValueKind {
+  Number = "number",
+  Boolean = "boolean",
+  U8 = "u8",
+  U16 = "u16",
+  U32 = "u32",
+  I8 = "i8",
+  I16 = "i16",
+  I32 = "i32",
+}
+
+/** The smallest and largest value of each sized integer type. */
+export const RANGES: ReadonlyMap<ValueKind, readonly [bigint, bigint]> = new Map<ValueKind, readonly [bigint, bigint]>([
+  [ValueKind.U8, [0n, 255n]],
+  [ValueKind.U16, [0n, 65535n]],
+  [ValueKind.U32, [0n, 4294967295n]],
+  [ValueKind.I8, [-128n, 127n]],
+  [ValueKind.I16, [-32768n, 32767n]],
+  [ValueKind.I32, [-2147483648n, 2147483647n]],
+]);
+
+/** Whether a value is inside the range of a sized type. */
+export function inRange(kind: ValueKind, value: bigint): boolean {
+  const range = RANGES.get(kind);
+  return range === undefined || (value >= range[0] && value <= range[1]);
+}
+
+/** Whether a kind is a sized integer type, such as U8. */
+export function isSizedKind(kind: ValueKind): boolean {
+  return RANGES.has(kind);
+}
+
+/** The type of a number literal with this suffix, such as U8 for 100U8. Without a suffix it is a Number. */
+export function literalKind(suffix: string): ValueKind {
+  return [...RANGES.keys()].find((kind) => kind.toUpperCase() === suffix) ?? ValueKind.Number;
+}
+
+/**
+ * The type of an array: every element has the element type, which may itself be an array type.
+ * The length is the number of elements, when it is known before running. It is absent for an
+ * element read and for an if whose branches have different lengths.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
+export interface ArrayKind {
+  readonly element: Kind;
+  readonly length?: number;
+}
+
+/** The type of a struct value, as it was declared. */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
+export interface StructKind {
+  readonly struct: StructType;
+}
+
+/** The type of a reference. referent is absent when it is not known before running, and writable is true for &mut. */
+export interface RefKind {
+  readonly referent: Kind | undefined;
+  readonly writable: boolean;
+}
+
+/** The type of a value: a number or boolean, an array of one type, a struct, or a reference. */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
+export type Kind = ValueKind | ArrayKind | StructKind | RefKind;
+
+export function isRefKind(kind: Kind): kind is RefKind {
+  return !isScalarKind(kind) && "writable" in kind;
+}
+
+export function isArrayKind(kind: Kind): kind is ArrayKind {
+  return !isScalarKind(kind) && "element" in kind;
+}
+
+export function isStructKind(kind: Kind): kind is StructKind {
+  return !isScalarKind(kind) && "struct" in kind;
+}
+
+export function isScalarKind(kind: Kind): kind is ValueKind {
+  return typeof kind === "string";
+}
+
+/** How strictly a value must fit a place. */
+interface FitRule {
+  /** A plain number fits a sized type. */
+  readonly widen: boolean;
+  /** Array lengths must agree wherever both are known. */
+  readonly lengths: boolean;
+  /** A &mut reference is not taken as a & reference. */
+  readonly invariant: boolean;
+}
+
+/**
+ * The one relation between types: whether a place of the target type can hold a value of the
+ * value type. Behind a &mut every inner type must match exactly.
+ */
+function fits(target: Kind, value: Kind, rule: FitRule): boolean {
+  if (isRefKind(target)) {
+    if (!isRefKind(value)) return false;
+    if (rule.invariant ? target.writable !== value.writable : target.writable && !value.writable) return false;
+    if (target.referent === undefined || value.referent === undefined) return true;
+
+    const inner = { widen: false, lengths: rule.lengths, invariant: rule.invariant || target.writable };
+    return fits(target.referent, value.referent, inner);
+  }
+  if (isArrayKind(target)) {
+    if (!isArrayKind(value)) return false;
+
+    const agree = target.length === undefined || value.length === undefined || target.length === value.length;
+    return (!rule.lengths || agree) && fits(target.element, value.element, rule);
+  }
+  if (isStructKind(target)) return isStructKind(value) && target.struct.id === value.struct.id;
+
+  return target === value || (rule.widen && value === ValueKind.Number && isScalarKind(target) && isSizedKind(target));
+}
+
+/** Whether two types are the same. Lengths are not compared here; assignment checks them separately. */
+export function sameKind(a: Kind, b: Kind): boolean {
+  return fits(a, b, { widen: false, lengths: false, invariant: true });
+}
+
+/** Whether a place of the target type can take a value of this type. A &mut reference can be taken as a & reference. */
+export function acceptsKind(target: Kind, value: Kind): boolean {
+  return fits(target, value, { widen: false, lengths: false, invariant: false });
+}
+
+/**
+ * Whether a value of the value type can be stored under the declared type: as acceptsKind, or a
+ * plain number for a sized type, with the same length wherever both lengths are known.
+ */
+export function compatibleKinds(declared: Kind, value: Kind): boolean {
+  return fits(declared, value, { widen: true, lengths: true, invariant: false });
+}
+
+/**
+ * The type of a value that may be either of two types, or undefined when they have none in
+ * common. A &mut reference joined with a & reference is a & reference.
+ */
+export function joinKind(a: Kind, b: Kind): Kind | undefined {
+  if (isRefKind(a) && isRefKind(b)) {
+    const writable = a.writable && b.writable;
+    if (a.referent === undefined || b.referent === undefined) return { referent: undefined, writable };
+    if (writable) return sameKind(a.referent, b.referent) ? a : undefined;
+
+    const referent = joinKind(a.referent, b.referent);
+    return referent === undefined ? undefined : { referent, writable };
+  }
+  if (isArrayKind(a) && isArrayKind(b)) {
+    const element = joinKind(a.element, b.element);
+    return element === undefined ? undefined : { element, length: a.length === b.length ? a.length : undefined };
+  }
+
+  return sameKind(a, b) ? a : undefined;
+}
+
+/** The name of a type without its article, such as number or array of number. */
+export function kindName(kind: Kind): string {
+  if (isScalarKind(kind)) return kind;
+  if (isStructKind(kind)) return kind.struct.name;
+  if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
+
+  return `array of ${kindName(kind.element)}`;
+}
+
+/** The name of a type with its article, such as a number or an array of number. */
+export function aKind(kind: Kind): string {
+  if (isScalarKind(kind)) return `a ${kind}`;
+  if (isStructKind(kind)) return `a struct ${kind.struct.name}`;
+  if (isRefKind(kind)) return `a reference ${kindName(kind)}`;
+
+  return `an ${kindName(kind)}`;
+}

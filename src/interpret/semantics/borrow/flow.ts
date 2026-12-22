@@ -1,10 +1,9 @@
 import type { FlowEvent } from "./borrow-conflicts.ts";
-import type { FnSignature, NameKind, NameKinds } from "./functions.ts";
-import { isRefKind, isScalarKind, type Kind } from "./types/operate.ts";
-import { NO_LOANS, unionLoans, type Loans } from "./types/loans.ts";
+import type { FnSignature, NameKind, NameKinds } from "../functions.ts";
+import { isRefKind, isScalarKind, type Kind } from "../types/kinds.ts";
+import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 
 /** A name in scope for the move check: the id of the binding it names, and the kind of its value. */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
 export interface Entry {
   readonly id: number;
   readonly kind: Kind | undefined;

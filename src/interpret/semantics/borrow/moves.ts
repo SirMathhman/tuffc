@@ -1,6 +1,6 @@
-import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { kindOf } from "./check.ts";
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { kindOf } from "../check.ts";
 import {
   type Flow,
   START,
@@ -18,8 +18,8 @@ import {
   leave,
   merge,
 } from "./flow.ts";
-import { kindOfType } from "./types/type-test.ts";
-import { loansOfKind, NO_LOANS } from "./types/loans.ts";
+import { kindOfType } from "../types/type-test.ts";
+import { loansOfKind, NO_LOANS } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import {
   accessAt,
@@ -33,8 +33,8 @@ import {
   walkIndexes,
   walkRef,
 } from "./walk-borrows.ts";
-import { isRefKind } from "./types/operate.ts";
-import { accessChain, indexesOf } from "../syntax/access.ts";
+import { isRefKind } from "../types/kinds.ts";
+import { accessChain, indexesOf } from "../../syntax/access.ts";
 import {
   ExprKind,
   StatementKind,
@@ -50,7 +50,7 @@ import {
   type MatchExpr,
   type Statement,
   type WhileStatement,
-} from "../syntax/ast.ts";
+} from "../../syntax/ast.ts";
 
 /** The moved path of a chain, such as "0.x", or undefined when an index is not a literal. */
 function literalPath(path: readonly Accessor[]): string | undefined {

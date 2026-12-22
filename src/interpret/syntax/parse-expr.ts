@@ -110,6 +110,15 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
       `input ends at index ${ctx.source.length}, where a value is required`,
     );
   }
+  if (token.kind === TokenKind.Ampersand || (token.kind === TokenKind.Operator && token.op === Operator.And)) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, token)}, where a value is required, and a reference cannot be the operand of an operator`,
+        `write & only where a whole value goes, such as let r = &x; and use references by name. && is one operator, so a reference to a reference is made with two lets.`,
+      ),
+    );
+  }
   if (token.kind === TokenKind.Operator && token.op === Operator.Times) {
     const levels = countStars(ctx, pos);
     const name = ctx.tokens[pos + levels];

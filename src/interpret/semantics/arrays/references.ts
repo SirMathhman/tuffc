@@ -7,10 +7,12 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
-import { isRefValue, isStructKind, kindName, type RefValue, type Value } from "../types/operate.ts";
+import { isStructKind, kindName } from "../types/kinds.ts";
+import { isRefValue, type RefValue, type Value } from "../types/operate.ts";
 import {
   isRefCell,
   isScalarCell,
+  lengthMismatchInto,
   lookup,
   misuse,
   mismatchInto,
@@ -210,6 +212,16 @@ export function runAssignDeref(
     `assign a value of type ${kindName(cell.kind)}, or declare a new name with let.`,
   );
   if (mismatch !== undefined) return err(mismatch);
+
+  const lengths = lengthMismatchInto(
+    FILES.evaluate,
+    source,
+    `the value reached through ${stars}${name}`,
+    cell,
+    value.value,
+    "assign a reference to an array with the same number of elements, or declare a new name with let.",
+  );
+  if (lengths !== undefined) return err(lengths);
 
   storeInto(cell, value.value);
   return ok(scope);

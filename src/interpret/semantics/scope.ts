@@ -6,19 +6,8 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import type { Expr, FnParam, TypeExpr } from "../syntax/ast.ts";
-import {
-  acceptsKind,
-  aKind,
-  isElements,
-  isRefValue,
-  isScalarKind,
-  isTyped,
-  type AggregateCell,
-  type MutableCell,
-  type RefCell,
-  type ScalarCell,
-  type Value,
-} from "./types/operate.ts";
+import { acceptsKind, aKind, isScalarKind } from "./types/kinds.ts";
+import { isElements, isRefValue, isTyped, type AggregateCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
 export type { MutableCell, ScalarCell, AggregateCell, RefCell };
 
@@ -197,6 +186,7 @@ export function mismatchInto(
  * difference found is returned as [length in the cell, length in the value].
  */
 function firstLengthMismatch(cell: MutableCell, value: Value): readonly [number, number] | undefined {
+  if (isRefCell(cell) && isRefValue(value)) return firstLengthMismatch(cell.target, valueOf(value.target));
   if (!isAggregateCell(cell) || !isElements(value)) return undefined;
   if (cell.elements.length !== value.elements.length) return [cell.elements.length, value.elements.length];
 
