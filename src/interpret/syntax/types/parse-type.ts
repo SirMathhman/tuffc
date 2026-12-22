@@ -7,7 +7,7 @@ import { describe, fail, malformed, parsed, type Context, type Step } from "../p
 const LENGTH_FIX = `write the length as a plain number after the element type, such as [I32; 2].`;
 
 /**
- * Parses a type after "is": a sized integer such as U8, or [T; N] for an array of N
+ * Parses a type after "is": a sized integer such as U8, Bool, or [T; N] for an array of N
  * elements of type T, where N is a plain number.
  */
 export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
@@ -15,12 +15,15 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
   if (token?.kind === TokenKind.Identifier && NUMBER_SUFFIXES.includes(token.text)) {
     return parsed({ kind: TypeKind.Sized, suffix: token.text }, pos + 1);
   }
+  if (token?.kind === TokenKind.Identifier && token.text === "Bool") {
+    return parsed({ kind: TypeKind.Bool }, pos + 1);
+  }
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(
       malformed(
         ctx.source,
         `${describe(ctx.source, token)}, where a type is required`,
-        `write a sized type such as U8, or an array type such as [U8; 2].`,
+        `write a sized type such as U8, Bool, or an array type such as [U8; 2].`,
       ),
     );
   }

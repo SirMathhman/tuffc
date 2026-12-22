@@ -11,10 +11,11 @@ import { fitKind, isTyped, literalKind, inRange, ValueKind, type Kind, type Valu
 
 /**
  * Whether a value has the type named after "is". A suffixed value has only its own sized
- * type. A plain number has a sized type whose range holds it. An array has an array type
- * of the same length whose elements each have the element type. Anything else has no match.
+ * type. A plain number has a sized type whose range holds it. A boolean has Bool. An array has
+ * an array type of the same length whose elements each have the element type. Anything else has no match.
  */
 export function matchesType(value: Value, type: TypeExpr): boolean {
+  if (type.kind === TypeKind.Bool) return isTyped(value) && value.kind === ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) {
     if (!isTyped(value)) return false;
 
@@ -33,13 +34,15 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
 
 /** The kind of a declared type. An array type keeps its length. */
 export function kindOfType(type: TypeExpr): Kind {
+  if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
 
   return { element: kindOfType(type.element), length: Number(type.length) };
 }
 
-/** The name of a declared type for a message, such as U8 or [I32; 2]. */
+/** The name of a declared type for a message, such as U8, Bool or [I32; 2]. */
 export function typeName(type: TypeExpr): string {
+  if (type.kind === TypeKind.Bool) return "Bool";
   if (type.kind === TypeKind.Sized) return type.suffix;
 
   return `[${typeName(type.element)}; ${type.length}]`;
@@ -50,7 +53,7 @@ function retag(value: Value, type: TypeExpr): Value {
   if (type.kind === TypeKind.Sized) {
     return isTyped(value) ? { kind: literalKind(type.suffix), value: value.value } : value;
   }
-  if (isTyped(value)) return value;
+  if (type.kind === TypeKind.Bool || isTyped(value)) return value;
 
   return {
     kind: { element: kindOfType(type.element) },
