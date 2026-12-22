@@ -164,10 +164,22 @@ test("reading a reference as a number is rejected", () => {
   expectInterpretError("let x = 1; let y = &x; y", "reference-misuse");
 });
 
-test("borrowing a reference is rejected", () => {
+test("a pointer to a pointer reads the number at the end of the chain", () => {
+  expect(interpretTuff("let x = 1; let y = &x; let z = &y; **z")).toEqual(
+    ok(1),
+  );
+});
+
+test("a pointer to a pointer writes through a mutable reference", () => {
+  expect(
+    interpretTuff("let mut x = 1; let mut y = &mut x; let z = &y; **z = 2; x"),
+  ).toEqual(ok(2));
+});
+
+test("a pointer to a pointer cannot write through a shared reference", () => {
   expectInterpretError(
-    "let x = 1; let y = &x; let z = &y; z",
-    "reference-misuse",
+    "let mut x = 1; let y = &x; let z = &y; **z = 2; x",
+    "immutable-assignment",
   );
 });
 

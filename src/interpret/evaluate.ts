@@ -23,18 +23,34 @@ export interface MutableCell {
   value: bigint;
 }
 
-/**
- * "value" holds its own number. "shared" and "mutable" are references: they
- * use the cell of the binding they were borrowed from, so they see its changes.
- */
-export type ReferenceKind = "value" | "shared" | "mutable";
-
-/** A named value. Only a mutable binding may be assigned after its let. */
+/** A named number. Only a mutable binding may be assigned after its let. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
-export interface Binding {
+export interface ValueBinding {
   readonly mutable: boolean;
   readonly cell: MutableCell;
-  readonly reference: ReferenceKind;
+  readonly reference: "value";
+}
+
+/**
+ * A reference to target, which may itself be a reference. cell is the cell of
+ * the number at the end of the chain, so reads and writes see later changes.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
+export interface ReferenceBinding {
+  readonly mutable: boolean;
+  readonly cell: MutableCell;
+  readonly reference: "shared" | "mutable";
+  readonly target: Binding;
+}
+
+// eslint-disable-next-line functional/type-declaration-immutability -- the bindings hold shared cells that assignment updates in place
+export type Binding = ValueBinding | ReferenceBinding;
+
+/** The reference that a * marks dereference, and the binding it points to. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the places hold shared cells that assignment updates in place
+interface Resolved {
+  readonly holder: ReferenceBinding;
+  readonly place: Binding;
 }
 
 /** Bindings visible at one nesting level, plus the scope they are nested in. */
@@ -136,7 +152,31 @@ function unknownName(source: string, name: string): InterpretTuffError {
   );
 }
 
-/** Runs let NAME = &[mut] TARGET. The new name shares the cell of TARGET. */
+/**
+ * Follows levels of * from a binding. Each level must pass through a
+ * reference. The result is the last reference and the binding it points to.
+ */
+function resolveDeref(
+  source: string,
+  name: string,
+  binding: Binding,
+  levels: number,
+): Result<Resolved, InterpretTuffError> {
+  if (binding.reference === "value") {
+    return err(
+      misuse(
+        source,
+        `the * chain on "${name}" reaches a value that is not a reference, so it cannot be dereferenced`,
+        `remove a * from the chain, or bind a reference with let ${name} = &x; first.`,
+      ),
+    );
+  }
+  if (levels === 1) return ok({ holder: binding, place: binding.target });
+
+  return resolveDeref(source, name, binding.target, levels - 1);
+}
+
+/** Runs let NAME = &[mut] TARGET. The new name refers to TARGET, which may be a reference. */
 function runLetRef(
   source: string,
   stmt: LetRefStatement,
@@ -145,15 +185,6 @@ function runLetRef(
   const target = lookup(scope, stmt.target);
   if (target === undefined) {
     return err(unknownName(source, stmt.target));
-  }
-  if (target.reference !== "value") {
-    return err(
-      misuse(
-        source,
-        `"${stmt.target}" is a reference, and a reference cannot be borrowed`,
-        `borrow the value it refers to, or read it with *${stmt.target}.`,
-      ),
-    );
   }
   if (stmt.writable && !target.mutable) {
     return err(
@@ -172,11 +203,15 @@ function runLetRef(
     mutable: stmt.mutable,
     cell: target.cell,
     reference: stmt.writable ? "mutable" : "shared",
+    target,
   });
   return ok({ parent: scope.parent, bindings });
 }
 
-/** Runs *NAME = expression. Only a mutable reference can be written through. */
+/**
+ * Runs *NAME = expression or **NAME = expression. The reference that the last *
+ * dereferences must be mutable, and the number it points to must be a value.
+ */
 function runAssignDeref(
   source: string,
   stmt: AssignDerefStatement,
@@ -186,23 +221,28 @@ function runAssignDeref(
   if (binding === undefined) {
     return err(unknownName(source, stmt.name));
   }
-  if (binding.reference === "value") {
-    return err(
-      misuse(
-        source,
-        `"${stmt.name}" is not a reference, so it cannot be written through`,
-        `bind it with let ${stmt.name} = &mut x; to write through it.`,
-      ),
-    );
-  }
-  if (binding.reference === "shared") {
+
+  const resolved = resolveDeref(source, stmt.name, binding, stmt.levels);
+  if (!resolved.ok) return resolved;
+
+  const { holder, place } = resolved.value;
+  if (holder.reference === "shared") {
     return err(
       interpretError(
         "immutable-assignment",
         FILES.evaluate,
         echoInput(source),
-        `"${stmt.name}" is a shared reference, which cannot be written through`,
-        `borrow with let ${stmt.name} = &mut x; to allow writes through ${stmt.name}.`,
+        `the * chain on "${stmt.name}" reaches a shared reference, which cannot be written through`,
+        `bind that reference with &mut, such as let mut y = &mut x;, to allow the write.`,
+      ),
+    );
+  }
+  if (place.reference !== "value") {
+    return err(
+      misuse(
+        source,
+        `the * chain on "${stmt.name}" ends at a reference, so a number cannot be written into it`,
+        `add one more * to reach the number, such as ${"*".repeat(stmt.levels + 1)}${stmt.name} = ...;`,
       ),
     );
   }
@@ -210,7 +250,7 @@ function runAssignDeref(
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
 
-  binding.cell.value = value.value;
+  place.cell.value = value.value;
   return ok(scope);
 }
 
@@ -354,17 +394,22 @@ export function evaluate(
     if (binding === undefined) {
       return err(unknownName(source, expr.name));
     }
-    if (binding.reference === "value") {
+
+    const resolved = resolveDeref(source, expr.name, binding, expr.levels);
+    if (!resolved.ok) return resolved;
+
+    const { place } = resolved.value;
+    if (place.reference !== "value") {
       return err(
         misuse(
           source,
-          `"${expr.name}" is not a reference, so it cannot be dereferenced`,
-          `bind it with let ${expr.name} = &x; first, or remove the *.`,
+          `the * chain on "${expr.name}" ends at a reference, not a number`,
+          `add one more * to reach the number, such as ${"*".repeat(expr.levels + 1)}${expr.name}.`,
         ),
       );
     }
 
-    return ok(binding.cell.value);
+    return ok(place.cell.value);
   }
   if (expr.kind === "block") {
     const inner = runStatements(source, expr.statements, {

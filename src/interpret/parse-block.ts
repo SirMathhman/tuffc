@@ -3,6 +3,7 @@ import type { InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import type { Token } from "./tokenize.ts";
 import {
   RESERVED,
+  countStars,
   describe,
   fail,
   malformed,
@@ -111,9 +112,10 @@ function parseRefInitializer(
   );
 }
 
-/** Parses "* NAME = expression ;". The "*" is at pos. */
+/** Parses "* NAME = expression ;" or "** NAME = expression ;". The first "*" is at pos. */
 function parseAssignDeref(ctx: Context, pos: number): Step<Statement> {
-  const nameTok = ctx.tokens[pos + 1];
+  const levels = countStars(ctx, pos);
+  const nameTok = ctx.tokens[pos + levels];
   if (nameTok?.kind !== "identifier" || RESERVED.has(nameTok.text)) {
     return fail(
       ctx,
@@ -121,14 +123,19 @@ function parseAssignDeref(ctx: Context, pos: number): Step<Statement> {
     );
   }
 
-  const value = parseExpression(ctx, pos + 3);
+  const value = parseExpression(ctx, pos + levels + 2);
   if (!value.ok) return value;
 
   const semi = expectSemicolon(ctx, value.value.next);
   if (!semi.ok) return semi;
 
   return parsed(
-    { kind: "assign-deref", name: nameTok.text, value: value.value.node },
+    {
+      kind: "assign-deref",
+      name: nameTok.text,
+      levels,
+      value: value.value.node,
+    },
     semi.value,
   );
 }
@@ -258,7 +265,7 @@ export function parseBody(
   if (
     token.kind === "operator" &&
     token.op === "*" &&
-    ctx.tokens[pos + 2]?.kind === "equals"
+    ctx.tokens[pos + countStars(ctx, pos) + 1]?.kind === "equals"
   ) {
     const stmt = parseAssignDeref(ctx, pos);
     if (!stmt.ok) return stmt;

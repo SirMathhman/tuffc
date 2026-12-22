@@ -44,10 +44,11 @@ export interface LetRefStatement {
   readonly writable: boolean;
 }
 
-/** *NAME = expression ; writes through the mutable reference NAME. */
+/** *NAME = expression ; writes through the reference NAME. levels counts the * marks. */
 export interface AssignDerefStatement {
   readonly kind: "assign-deref";
   readonly name: string;
+  readonly levels: number;
   readonly value: Expr;
 }
 
@@ -60,10 +61,11 @@ export type Statement =
   | LetRefStatement
   | AssignDerefStatement;
 
-/** *NAME reads the value that the reference NAME points to. */
+/** *NAME reads the value that the reference NAME points to. **NAME follows two references. levels counts the * marks. */
 export interface DerefExpr {
   readonly kind: "deref";
   readonly name: string;
+  readonly levels: number;
 }
 
 export interface LiteralExpr {
@@ -146,6 +148,18 @@ export function fail<T>(ctx: Context, cause: string): Step<T> {
   return err(malformed(ctx.source, cause));
 }
 
+/** Counts the consecutive * tokens that start at pos. */
+export function countStars(ctx: Context, pos: number): number {
+  let count = 0;
+  let token = ctx.tokens[pos + count];
+  while (token?.kind === "operator" && token.op === "*") {
+    count++;
+    token = ctx.tokens[pos + count];
+  }
+
+  return count;
+}
+
 /** Parses one operand: a number, a name, a parenthesized expression, or a braced block. */
 export function parseOperand(ctx: Context, pos: number): Step<Expr> {
   const token = ctx.tokens[pos];
@@ -156,7 +170,8 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
     );
   }
   if (token.kind === "operator" && token.op === "*") {
-    const name = ctx.tokens[pos + 1];
+    const levels = countStars(ctx, pos);
+    const name = ctx.tokens[pos + levels];
     if (name?.kind !== "identifier" || RESERVED.has(name.text)) {
       return fail(
         ctx,
@@ -164,7 +179,7 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
       );
     }
 
-    return parsed({ kind: "deref", name: name.text }, pos + 2);
+    return parsed({ kind: "deref", name: name.text, levels }, pos + levels + 1);
   }
   if (token.kind === "open-paren") return parseParenthesized(ctx, token, pos);
   if (token.kind === "open-brace") return ctx.parseBlock(ctx, pos);
