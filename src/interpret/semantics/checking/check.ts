@@ -8,6 +8,7 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
+import { checkEquality } from "./check-equality.ts";
 import { narrowBranch, narrowedAssignment } from "./narrow.ts";
 import { voidValue } from "../call-errors.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
@@ -45,7 +46,7 @@ import {
   type Statement,
 } from "../../syntax/ast.ts";
 import { aliasAsValue, misuse } from "../scope.ts";
-import { checkAssignDeref, inferDeref, inferRef } from "./check-ref.ts";
+import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "../types/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, operandProblem } from "../types/operate.ts";
 
@@ -207,6 +208,9 @@ function inferKind(
     const right = inferKind(source, expr.right, kinds);
     if (!right.ok) return right;
 
+    const compared = checkEquality(source, expr, left.value, kinds, inferKind);
+    if (compared !== undefined) return compared;
+
     // In arithmetic a plain number takes the sized type of the other operand, as the run gives it too.
     const adopted = arithmeticKind(expr.op, left.value, right.value);
     if (adopted !== undefined) return ok(adopted);
@@ -241,7 +245,7 @@ function inferKind(
 
   if (expr.kind === ExprKind.Struct) return checkStructLiteral(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Field) {
-    const target = inferKind(source, expr.target, kinds);
+    const target = expr.target.kind === ExprKind.Deref ? inferReached(source, expr.target, kinds, inferKind) : inferKind(source, expr.target, kinds);
 
     return target.ok ? fieldKind(source, referentOf(target.value), expr.name) : target;
   }

@@ -42,6 +42,18 @@ export function inferDeref(
   return ok(kind !== undefined && isScalarKind(kind) ? kind : undefined);
 }
 
+/** The kind of whatever a * chain reaches, a struct included, which only a field of it can be read from. */
+export function inferReached(
+  source: string,
+  expr: DerefExpr,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
+  const operand = inferKind(source, expr.operand, kinds);
+
+  return operand.ok ? ok(reach(operand.value, expr.levels)?.kind) : operand;
+}
+
 /** Checks *TARGET = value without running it: the last reference is &mut, and the value fits what it points to. */
 export function checkAssignDeref(
   source: string,

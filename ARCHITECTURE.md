@@ -117,6 +117,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `functions.ts`: static and run-time rules for declarations and calls.
 - `method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
 - `receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
+- `struct-equality.ts`: the plain call `eq(&a, &b)` or `neq(&a, &b)` that `a == b` or `a != b` stands for on structs, shared by checking and running. `checking/check-equality.ts` checks it.
 - `call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
 

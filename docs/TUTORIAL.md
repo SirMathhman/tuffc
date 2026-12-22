@@ -71,7 +71,7 @@ From loosest to tightest:
 | `*` `/` | two numbers of one type | that type |
 | `!` (prefix) | a boolean | boolean |
 
-Binary operators group from the left. `&&` and `||` stop as soon as the answer is known. Numbers never turn into booleans, or the reverse. Arrays, structs, and references take no operators.
+Binary operators group from the left. `&&` and `||` stop as soon as the answer is known. Numbers never turn into booleans, or the reverse. Arrays, structs, and references take no operators, except that `==` and `!=` compare structs that [say how](#comparing-structs).
 
 ## 3. Variables and blocks
 
@@ -326,7 +326,7 @@ x
 - `&mut x` requires `x` to be `mut`.
 - A `&mut T` can be used where a `&T` is wanted.
 - `&a[1]` points to one element.
-- A reference to an array or struct is used through `r[0]` or `r.x`, not `*r`.
+- A reference to an array or struct is used through `r[0]` or `r.x`. `(*r).x` reads the same field, but `*r` alone cannot read the whole value.
 - To point a reference somewhere else, declare it `let mut r`.
 - The types must match exactly: a plain number does not satisfy `&I32`.
 - A reference can go wherever a value can: in a variable, argument, result, field, element, branch, or case. It can never be the operand of an operator.
@@ -511,6 +511,25 @@ More about receivers:
 - A receiver function cannot share a name with a method of its struct.
 - You cannot write through a shared reference, even through a copy of it.
 - `&Point.this` and `&mut Point.this` can be passed to calls. To keep the receiver, write `let q = Point.this;`.
+
+### Comparing structs
+
+`a == b` on two structs calls `eq`, and `a != b` calls `neq`:
+
+<!-- expect: 1 -->
+```tuff
+struct Point { x : I32, y : I32 }
+fn eq(&Point.this, other : &Point) =>
+  Point.this.x == other.x && Point.this.y == other.y;
+let first = Point { x : 3, y : 4 };
+let second = Point { x : 3, y : 4 };
+first == second
+```
+
+- Each function has exactly this form, `(&Point.this, other : &Point)`, and gives a `Bool`. Without it, the operator is an error.
+- `eq` does not provide `!=`: declare `neq` for that.
+- Both sides must be variable names. Neither is moved.
+- A name has one function, so a later `eq` for another struct replaces an earlier one.
 
 ### Calls on any value
 

@@ -7,7 +7,7 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { aKind, isArrayKind, joinKind, type Kind, ValueKind } from "../types/kinds.ts";
-import { isTyped, type Value } from "../types/operate.ts";
+import { isRefValue, isTyped, type Value } from "../types/operate.ts";
 import {
   isAggregateCell,
   isRefCell,
@@ -119,6 +119,12 @@ function rootCell(
     if (binding === undefined) return err(unknownName(FILES.evaluate, source, root.name));
 
     return ok(binding.cell);
+  }
+  // (*r).x starts from the struct r points to, which is not read as a whole. Any other * is evaluated, and reports itself.
+  if (root.kind === ExprKind.Deref && root.levels === 1) {
+    const reference = evaluateExpr(source, root.operand, scope);
+    if (!reference.ok) return reference;
+    if (isRefValue(reference.value)) return ok(reference.value.target);
   }
 
   const value = evaluateExpr(source, root, scope);
