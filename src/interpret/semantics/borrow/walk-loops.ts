@@ -7,7 +7,8 @@ import { ExprKind, type Expr, type ForStatement, type Statement, type WhileState
 import { arrayOf, type Kind } from "../types/kinds.ts";
 import { EventKind, LOOP_BORROWER } from "./borrow-conflicts.ts";
 import { NO_LOANS, loansOfKind } from "./loans.ts";
-import { declare, leave, merge, settled, withEvent, withHolder, withResult, type Flow } from "./flow.ts";
+import { declare, leave, settled, withEvent, withHolder, withResult, type Flow } from "./flow.ts";
+import { joinPaths } from "./walk-yield.ts";
 import { walkRef, type Walk } from "./walk-borrows.ts";
 
 /** The walks of the move check that loops use. They are passed in, so this module does not import the move check. */
@@ -36,12 +37,12 @@ function untilSettled(enter: Flow, run: (entry: Flow) => Walked, mark: number): 
   const first = run(enter);
   if (!first.ok) return first;
 
-  let entry = merge(enter, enter, first.value);
+  let entry = joinPaths(enter, enter, first.value);
   while (true) {
     const again = run(entry);
     if (!again.ok) return again;
 
-    const next = merge(entry, entry, leave(entry, again.value));
+    const next = joinPaths(entry, entry, leave(entry, again.value));
     if (settled(entry, next, mark)) return ok(next);
 
     entry = next;

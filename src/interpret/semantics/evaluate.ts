@@ -19,13 +19,13 @@ import {
   storeInto,
   toCell,
   unknownName,
+  immutableName,
   aliasAsValue,
   valueOf,
   type Binding,
   type Scope,
   childScope,
   spendStep,
-  hasYielded,
   declareFunction,
   lookupFunction,
 } from "./scope.ts";
@@ -38,7 +38,8 @@ import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
-import { runYield } from "./yield-run.ts";
+import { carryOn, completionOf, type Completion } from "./completion.ts";
+import { runYield } from "./yield/run-yield.ts";
 import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
 import { movedReads } from "./drop/move-reads.ts";
 import { exportMembers } from "./export-members.ts";
@@ -52,6 +53,9 @@ import {
   ExprKind,
   StatementKind,
   type AssignStatement,
+  type BlockStatement,
+  type NamespaceStatement,
+  type YieldStatement,
   type ForStatement,
   type IfStatement,
   type WhileStatement,
@@ -94,7 +98,7 @@ function runWhile(
   source: string,
   stmt: WhileStatement,
   scope: Scope,
-): Result<Scope, InterpretTuffError> {
+): Result<Completion, InterpretTuffError> {
   let runs = 0;
   while (true) {
     const condition = evaluate(source, stmt.condition, scope);
@@ -103,7 +107,7 @@ function runWhile(
     const truth = conditionTruth(source, "while", condition.value);
     if (!truth.ok) return truth;
 
-    if (!truth.value) return ok(scope);
+    if (!truth.value) return ok(carryOn(scope));
     if (runs === MAX_LOOP_ITERATIONS) {
       return err(
         interpretError(
@@ -120,7 +124,7 @@ function runWhile(
     runs++;
     const ran = runBlock(source, stmt.body, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
     if (!ran.ok) return ran;
-    if (hasYielded(scope)) return ok(scope);
+    if (ran.value.yielded) return ok(completionOf(ran.value, scope));
   }
 }
 
@@ -128,7 +132,7 @@ function runWhile(
  * Runs a for loop: the body runs once for each element of the array, in a scope of its own, which binds the name to a
  * read-only copy of that element. The checker has already found the iterable to be an array.
  */
-function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Scope, InterpretTuffError> {
+function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Completion, InterpretTuffError> {
   const iterable = evaluate(source, stmt.iterable, scope);
   if (!iterable.ok) return iterable;
 
@@ -147,10 +151,10 @@ function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Scope,
     const binding: Binding = { mutable: false, cell: toCell(value, element) };
     const ran = runBlock(source, stmt.body, VOID_RESULT, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, BLOCK_RUNNER);
     if (!ran.ok) return ran;
-    if (hasYielded(scope)) return ok(scope);
+    if (ran.value.yielded) return ok(completionOf(ran.value, scope));
   }
 
-  return ok(scope);
+  return ok(carryOn(scope));
 }
 
 /** Runs the statement form of if. Only the branch the condition selects runs, in its own scope. */
@@ -158,7 +162,7 @@ function runIfStatement(
   source: string,
   stmt: IfStatement,
   scope: Scope,
-): Result<Scope, InterpretTuffError> {
+): Result<Completion, InterpretTuffError> {
   const condition = evaluate(source, stmt.condition, scope);
   if (!condition.ok) return condition;
 
@@ -169,7 +173,7 @@ function runIfStatement(
   const ran = runBlock(source, branch, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
   if (!ran.ok) return ran;
 
-  return ok(scope);
+  return ok(completionOf(ran.value, scope));
 }
 
 /** Runs one statement and returns the scope the statements after it see. */
@@ -199,21 +203,43 @@ function adoptLet(source: string, stmt: LetStatement, value: Value, scope: Scope
   return ok({ kind: sized, value: fit.value });
 }
 
-function runStatement(
+/** Runs one statement and gives how it completed: carried on in a scope, or yielded, which leaves the block that holds it. */
+function runStatement(source: string, stmt: Statement, scope: Scope): Result<Completion, InterpretTuffError> {
+  if (stmt.kind === StatementKind.Yield) return runYield(source, stmt, scope, evaluate);
+  if (stmt.kind === StatementKind.Block) {
+    const inner = runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
+    if (!inner.ok) return inner;
+
+    return ok(completionOf(inner.value, scope));
+  }
+  if (stmt.kind === StatementKind.If) return runIfStatement(source, stmt, scope);
+  if (stmt.kind === StatementKind.While) return runWhile(source, stmt, scope);
+  if (stmt.kind === StatementKind.For) return runFor(source, stmt, scope);
+  if (stmt.kind === StatementKind.Namespace) {
+    const inner = runStatements(source, stmt.statements, childScope(scope));
+    if (!inner.ok || inner.value.yielded) return inner;
+
+    return ok(carryOn(exportMembers(stmt, scope, inner.value.scope)));
+  }
+
+  const carried = runCarried(source, stmt, scope);
+  if (!carried.ok) return carried;
+
+  return ok(carryOn(carried.value));
+}
+
+/** The statements that always carry on in their scope: every statement but a yield and the ones that hold blocks. */
+type CarriedStatement = Exclude<Statement, BlockStatement | IfStatement | WhileStatement | ForStatement | NamespaceStatement | YieldStatement>;
+
+/** Runs a statement that always carries on in its scope. */
+function runCarried(
   source: string,
-  stmt: Statement,
+  stmt: CarriedStatement,
   scope: Scope,
 ): Result<Scope, InterpretTuffError> {
   if (stmt.kind === StatementKind.Expression) {
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
-
-    return ok(scope);
-  }
-  if (stmt.kind === StatementKind.Yield) return runYield(source, stmt, scope, evaluate);
-  if (stmt.kind === StatementKind.Block) {
-    const inner = runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
-    if (!inner.ok) return inner;
 
     return ok(scope);
   }
@@ -241,40 +267,14 @@ function runStatement(
   if (stmt.kind === StatementKind.Fn) return ok(declareFunction(stmt, scope));
   // An out fn is a method of the struct its fn returns, so it is not a function of the scope.
   if (stmt.kind === StatementKind.OutFn) return ok(scope);
-  if (stmt.kind === StatementKind.Namespace) {
-    const inner = runStatements(source, stmt.statements, childScope(scope));
-    if (!inner.ok) return inner;
-
-    return ok(exportMembers(stmt, scope, inner.value));
-  }
   if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope, evaluate);
   }
   if (stmt.kind === StatementKind.AssignElement) {
     return runAssignElement(source, stmt, scope, evaluate);
   }
-  if (stmt.kind === StatementKind.If) {
-    return runIfStatement(source, stmt, scope);
-  }
-  if (stmt.kind === StatementKind.While) {
-    return runWhile(source, stmt, scope);
-  }
-  if (stmt.kind === StatementKind.For) {
-    return runFor(source, stmt, scope);
-  }
 
   return runAssign(source, stmt, scope);
-}
-
-function immutableName(source: string, name: string): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.ImmutableAssignment,
-    FILES.evaluate,
-    echoInput(source),
-    `"${echoInput(name)}" was declared without mut`,
-    "a name declared without mut is assigned only once, at its let, and this is a later assignment.",
-    `declare it as let mut ${echoInput(name)} = ...; to allow assignment.`,
-  );
 }
 
 /** Runs NAME = expression ; where NAME holds a reference, which only another reference can replace. */
@@ -383,7 +383,7 @@ function runStatements(
   source: string,
   statements: readonly Statement[],
   scope: Scope,
-): Result<Scope, InterpretTuffError> {
+): Result<Completion, InterpretTuffError> {
   let current = scope;
   for (const stmt of statements) {
     const spent = spendStep(source, current);
@@ -391,12 +391,12 @@ function runStatements(
 
     const next = runStatement(source, stmt, current);
     if (!next.ok) return next;
+    if (next.value.yielded) return next;
 
-    current = next.value;
-    if (hasYielded(current)) break;
+    current = next.value.scope;
   }
 
-  return ok(current);
+  return ok(carryOn(current));
 }
 
 /**
@@ -442,8 +442,10 @@ export function evaluate(
   if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Ref) return evaluateRef(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Block) {
-    const exit = { value: undefined, source: undefined };
-    return sizedValue(source, expr, runBlock(source, expr.statements, expr.result, { ...childScope(scope), exit }, BLOCK_RUNNER));
+    const ran = runBlock(source, expr.statements, expr.result, childScope(scope), BLOCK_RUNNER);
+    if (!ran.ok) return ran;
+
+    return sizedValue(source, expr, ok(ran.value.value));
   }
 
   if (expr.kind === ExprKind.If) {

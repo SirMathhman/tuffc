@@ -46,6 +46,7 @@ import {
 } from "./walk-borrows.ts";
 import { isRefKind, type Kind } from "../types/kinds.ts";
 import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
+import { joinPaths, walkYield } from "./walk-yield.ts";
 import { accessChain, indexesOf } from "../../syntax/access.ts";
 import {
   ExprKind,
@@ -125,10 +126,10 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
     const inner = walkStatements(source, expr.statements, flow, expr.result);
     if (!inner.ok) return inner;
 
-    const result = walkExpr(source, expr.result, inner.value, moving);
+    const result = inner.value.unreachable === true ? ok(withResult(inner.value, NO_LOANS)) : walkExpr(source, expr.result, inner.value, moving);
     if (!result.ok) return result;
 
-    return close(source, flow, result.value);
+    return endBlock(source, flow, result.value);
   }
   if (expr.kind === ExprKind.If) return walkIf(source, expr, flow, moving);
   if (expr.kind === ExprKind.Match) return walkMatch(source, expr, flow, moving);
@@ -137,6 +138,18 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Lambda) return walkLambda(source, expr, flow);
 
   return walkElements(source, expr.elements, flow, walkExpr);
+}
+
+/**
+ * Ends a block. A yield that left it gives its value, so the loans of the yields are part of the block's value, which no name
+ * declared in the block may outlive. Its statements have ended, so its flow is reachable again after it.
+ */
+function endBlock(source: string, outer: Flow, inner: Flow): Result<Flow, InterpretTuffError> {
+  const value = withResult(inner, unionLoans([inner.result, inner.exits ?? NO_LOANS]));
+  const closed = close(source, outer, value);
+  if (!closed.ok) return closed;
+
+  return ok({ ...closed.value, exits: NO_LOANS, unreachable: false });
 }
 
 /** The flow where paths split, for a path after an earlier one: its new bindings take ids of their own. */
@@ -313,6 +326,9 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
     if (!next.ok) return next;
 
     current = next.value;
+    // A yield on every path leaves the block, so the statements after it are not on this path.
+    if (current.unreachable === true) return ok(current);
+
     const drop = stmt.kind === StatementKind.Let ? pendingDrop(current, stmt, statements, index, result) : undefined;
     if (drop !== undefined) pending.push(drop);
 
@@ -329,7 +345,7 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
 function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
   if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
   // A yielded value leaves its block, as the result of a block does.
-  if (stmt.kind === StatementKind.Yield) return walkExpr(source, stmt.value, flow, true);
+  if (stmt.kind === StatementKind.Yield) return walkYield(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.OutFn) return walkOutFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Namespace) {
@@ -445,7 +461,7 @@ function walkIfStatement(source: string, stmt: IfStatement, flow: Flow): Result<
   const elseClosed = close(source, condition.value, withResult(elsePart.value, NO_LOANS));
   if (!elseClosed.ok) return elseClosed;
 
-  return ok(merge(condition.value, thenClosed.value, elseClosed.value));
+  return ok(joinPaths(condition.value, thenClosed.value, elseClosed.value));
 }
 
 /** The program itself: its names live as long as its value, so the top level is not closed. */

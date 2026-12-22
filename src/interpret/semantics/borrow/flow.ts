@@ -68,6 +68,10 @@ export interface Flow {
   readonly result: Loans;
   /** The id of the first binding declared in the fn whose body is being walked; undefined at the top level. */
   readonly fnStart?: number;
+  /** The loans of the values that yields on the paths here leave their blocks with: the block's value may borrow them. */
+  readonly exits?: Loans;
+  /** Set when a yield has run on every path here, so the statements after it are not on this path. */
+  readonly unreachable?: boolean;
 }
 
 export const START: Flow = { scope: new Map(), holders: new Map(), moved: new Map(), next: 0, events: [], result: NO_LOANS };
@@ -292,5 +296,6 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
     next: Math.max(a.next, b.next),
     events: [...a.events, ...b.events.slice(base.events.length)],
     result: unionLoans([a.result, b.result]),
+    exits: unionLoans([a.exits ?? NO_LOANS, b.exits ?? NO_LOANS]),
   };
 }

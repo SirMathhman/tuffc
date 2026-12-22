@@ -78,6 +78,15 @@ Lint enforces the last three.
 - A holder the borrow checker makes for itself is never a name in scope, so no `this` or lookup can reach it.
 - Every element of a `for` loop spends a step of the budget, even when the body is empty.
 
+### Yield
+
+- `yield` leaves the nearest block written in braces, a fn body included. The program itself is not braced, so a `yield` outside all braces is rejected.
+- Every yield of a block and its final value have one kind, joined as the branches of an `if` are.
+- A yield is a second way out of its block, and every pass treats it as one. The borrow checker joins the moves, loans, and drops of each way out, and nothing after a yield flows from it.
+- A yielded value is checked like a final value: it cannot borrow from a scope it leaves.
+- A block drops every value it still owns when a yield leaves it, however the yielded value was computed from them. Only a move passes ownership on.
+- Running a statement returns how it completed, carried on or yielded with a value. No scope holds a flag to be polled.
+
 ### Adopted sized types
 
 - A plain-number binding that is ever assigned a sized value has that one type for its whole life. Assigning it two sized types is an error, wherever the assignments are.
@@ -216,6 +225,13 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `patterns.ts`: the names a let pattern binds, with their kinds and run-time parts.
 - `joined.ts`: the kind of a value that several branches give.
 
+### Semantics: yield
+
+`semantics/yield/` holds what `yield` adds, apart from the walk the borrow checker does itself. How a statement completed, carried on or yielded, is in `semantics/completion.ts`.
+
+- `check-yield.ts`: gathers the yields of each block and joins their kinds.
+- `run-yield.ts`: runs a `yield`, which completes the statement as a yield of its block.
+
 ### Semantics: calls
 
 - `functions.ts`: static and run-time rules for declarations: a fn body, its return type, and the names it sees.
@@ -236,7 +252,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `owner.ts`: which struct values have a drop, and running it.
 - `last-use.ts`: the statement after which a name's value is dropped, and the statements that keep a name alive.
-- `run-block.ts`: runs a block and its due drops.
+- `run-block.ts`: runs a block and its due drops, on every way out.
 - `move-reads.ts`: the reads the borrow checker found to move, which the run consults.
 - `check-drop.ts`: the rules a drop declaration keeps, checked with the fn.
 - `borrow/drop-points.ts` (borrow checker): replays each due drop's writes and accesses where it runs.
@@ -270,6 +286,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `moves.ts`: walks statements and expressions.
 - `walk-borrows.ts`: references, containers, and calls.
 - `walk-loops.ts`: `while` and `for`, over one shared fixed point.
+- `walk-yield.ts`: a `yield` on the move check's paths, and the join of paths that a yield may leave.
 - `flow.ts`: the state at one point, with pure copy and join helpers.
 - `summaries.ts`: what a function does to outer names and parameters, replayed at each call.
 - `loans.ts`: loan sets and which kinds can hold a reference.
@@ -361,7 +378,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Accept the full Tuff grammar: unary `-` and decimals.
 - Accept `USize` as an array index and length. Only a plain number indexes now.
 - Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
-- Let a loop stop early with `break` and `continue`.
+- Let a loop stop early with `break` and `continue`, as further ways a statement completes.
+- Let a block end without a final value when every path yields, `{ yield 1; }`.
 - Let a pattern take the parts of a reference, `let [a, b] = r;`, without moving the array. Until then, the fix text must name the index form.
 - Allow compound assignment to an element or field, `a[i] += 1;`.
 - Allow `&pt.x`, so a field can be borrowed like an element.

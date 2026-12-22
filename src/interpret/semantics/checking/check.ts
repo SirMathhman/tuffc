@@ -17,7 +17,7 @@ import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../adoption.ts";
 import { asQuery } from "../query.ts";
-import { blockKind, checkYield, inBlock } from "./yield.ts";
+import { blockKind, checkYield, inBlock } from "../yield/check-yield.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
@@ -441,6 +441,19 @@ export function kindOf(
   return kind.ok ? kind.value : undefined;
 }
 
+/**
+ * Checks the program's statements and its value. The program is not a braced block, so a yield in its statements leaves no
+ * block, and the checker rejects it, since a braced block is the only place a yield may leave.
+ */
+function checkProgram(source: string, expr: Expr, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
+  if (expr.kind !== ExprKind.Block) return inferKind(source, expr, kinds);
+
+  const statements = checkStatements(source, expr.statements, new Map(kinds));
+  if (!statements.ok) return statements;
+
+  return inferKind(source, expr.result, statements.value);
+}
+
 /** Checks a whole program before it runs: operand, condition, and assignment kinds in every branch. */
 export function check(
   source: string,
@@ -454,7 +467,7 @@ export function check(
   while (seen !== adoptionCount()) {
     seen = adoptionCount();
     const conflictsBefore = adoptionConflicts();
-    const result = inferKind(source, expr, new Map());
+    const result = checkProgram(source, expr, new Map());
     if (!result.ok && (seen === adoptionCount() || adoptionConflicts() !== conflictsBefore)) return result;
   }
 
