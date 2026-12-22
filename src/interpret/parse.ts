@@ -16,13 +16,13 @@ function malformed(source: string, cause: string): InterpretTuffError {
     FILE,
     echoInput(source),
     cause,
-    `write numbers separated by + - * /, with a number on each side of every operator, and balance any parentheses.`,
+    `write numbers separated by + - * /, with a number on each side of every operator, and balance any parentheses or braces.`,
   );
 }
 
 /**
  * Builds an expression tree from tokens. * and / bind tighter than + and -,
- * operators associate to the left, and parentheses group a sub-expression
+ * operators associate to the left, and parentheses or braces group a sub-expression
  * into one operand. Every token must be consumed.
  */
 export function parse(source: string, tokens: Token[]): Expr {
@@ -36,13 +36,18 @@ export function parse(source: string, tokens: Token[]): Expr {
         `input ends at index ${source.length}, where a number is required`,
       );
     }
-    if (token.kind === "open-paren") {
+    if (token.kind === "open-paren" || token.kind === "open-brace") {
+      const opener = source.charAt(token.index);
+      const closeKind =
+        token.kind === "open-paren" ? "close-paren" : "close-brace";
+      const closer = token.kind === "open-paren" ? ")" : "}";
+      const label = token.kind === "open-paren" ? "parentheses" : "braces";
       pos++;
       const first = tokens[pos];
-      if (first?.kind === "close-paren") {
+      if (first?.kind === closeKind) {
         throw malformed(
           source,
-          `empty parentheses starting at index ${token.index}, where a number is required inside "()"`,
+          `empty ${label} starting at index ${token.index}, where a number is required inside "${opener}${closer}"`,
         );
       }
       const inner = parseExpression();
@@ -50,13 +55,13 @@ export function parse(source: string, tokens: Token[]): Expr {
       if (close === undefined) {
         throw malformed(
           source,
-          `input ends at index ${source.length}, where ")" is required`,
+          `input ends at index ${source.length}, where "${closer}" is required`,
         );
       }
-      if (close.kind !== "close-paren") {
+      if (close.kind !== closeKind) {
         throw malformed(
           source,
-          `found ${JSON.stringify(source.charAt(close.index))} at index ${close.index}, where ")" is required`,
+          `found ${JSON.stringify(source.charAt(close.index))} at index ${close.index}, where "${closer}" is required`,
         );
       }
       pos++;

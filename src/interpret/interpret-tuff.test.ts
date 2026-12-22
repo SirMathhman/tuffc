@@ -155,3 +155,17 @@ test("interpretTuff accepts nesting at the exact input-cap boundary", () => {
 test("interpretTuff accepts a left-deep chain of 512 terms", () => {
   expect(interpretTuff("1+".repeat(511) + "1")).toBe(512);
 });
+
+test.each([
+  ["{ 2 + 3 } * 4", 20],
+  ["{ 1 + ( 2 * 3 ) }", 7],
+])("interpretTuff(%p) groups with braces", (input, expected) => {
+  expect(interpretTuff(input)).toBe(expected);
+});
+
+test.each(["{1)", "(1}", "{}", "}"])(
+  "interpretTuff rejects malformed braces in %p",
+  (input) => {
+    expectInterpretError(input, "malformed-expression");
+  },
+);
