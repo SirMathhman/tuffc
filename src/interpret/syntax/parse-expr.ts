@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
+import { NUMBER_SUFFIXES, Operator, TokenKind, type PathToken, type Token } from "./tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./forms/parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./forms/parse-struct-literal.ts";
@@ -96,6 +96,17 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   return parsed(blockNode(holds, node), next);
 }
 
+/**
+ * Parses an operand that starts with a path. PATH.f(...) on an out module of a namespace calls its out fn, as NAME.f(...) does on
+ * a module of the top level. Any other path is a receiver, a member, or a call.
+ */
+function parsePathOperand(ctx: Context, token: PathToken, pos: number): Step<Expr> {
+  const method = ctx.modules.has(token.text) ? parseMethodCall(ctx, token.text, pos, parseElements) : undefined;
+  if (method !== undefined) return method;
+
+  return typeReceiverOperand(ctx, pos) ?? parsePathValue(ctx, token, pos, { elements: parseElements, expression: parseExpression });
+}
+
 /** Parses one primary value: a number, a boolean, a name, a parenthesized expression, a braced block, an array, or ! before an operand. */
 function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> {
   const token = ctx.tokens[pos];
@@ -134,7 +145,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
   if (token.kind === TokenKind.OpenParen) return opensLambda(ctx, pos) ? parseLambda(ctx, pos, parseExpression) : parseParenthesized(ctx, token, pos);
   if (token.kind === TokenKind.OpenBracket) return typeReceiverOperand(ctx, pos) ?? parseArray(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
-  if (token.kind === TokenKind.Path) return typeReceiverOperand(ctx, pos) ?? parsePathValue(ctx, token, pos, { elements: parseElements, expression: parseExpression });
+  if (token.kind === TokenKind.Path) return parsePathOperand(ctx, token, pos);
   if (token.kind === TokenKind.Identifier) {
     if (token.text === "if") return parseIf(ctx, pos, { operand: parseOperand, valueOperand: parseValueOperand });
     if (token.text === "match") return parseMatch(ctx, pos, { operand: parseOperand, expression: parseExpression });

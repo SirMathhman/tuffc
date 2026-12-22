@@ -132,6 +132,8 @@ export function parsePathValue(ctx: Context, token: PathToken, pos: number, pars
     );
   }
 
+  // An out module of a namespace is a value, read through its members, as a module of the top level is.
+  if (ctx.modules.has(token.text) && ctx.tokens[pos + 1]?.kind === TokenKind.Dot) return parsed({ kind: ExprKind.Identifier, name: token.text, alias: false }, pos + 1);
   if (opensGenericLiteral(ctx, pos + 1)) return parseGenericLiteral(ctx, token.text, pos, parsers.expression);
   if (opensStructLiteral(ctx, pos + 1)) return parseStructLiteral(ctx, token.text, pos, parsers.expression);
 

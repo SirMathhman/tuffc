@@ -7,6 +7,7 @@ import { RESERVED, describe, malformed, parsed, type Context, type Step } from "
 import { parseFn, parseOutFn } from "./parse-fn.ts";
 import { opensStruct, parseStructDeclaration } from "./parse-struct.ts";
 import { parseAlias } from "./parse-alias.ts";
+import { opensModule, parseModuleDeclaration } from "./parse-module.ts";
 
 /** The fix for a namespace that is not written as declarations in braces. */
 const NAMESPACE_FIX = `write a namespace as namespace Foo { out fn get() => 100; }, holding only fn, struct, type, and namespace declarations, each optionally marked out.`;
@@ -27,6 +28,7 @@ interface Members {
   readonly inside: Context;
   readonly statements: readonly Statement[];
   readonly functions: readonly string[];
+  readonly modules: readonly string[];
   readonly types: ReadonlyMap<string, TypeExpr>;
   readonly aliasParams: ReadonlyMap<string, readonly string[]>;
   readonly paths: ReadonlySet<string>;
@@ -58,6 +60,7 @@ export function parseNamespace(ctx: Context, pos: number): Step<Namespace> {
     inside: { ...ctx, enclosing: undefined, voidBody: undefined },
     statements: [],
     functions: [],
+    modules: [],
     types: new Map(),
     aliasParams: new Map(),
     paths: new Set(),
@@ -72,9 +75,10 @@ export function parseNamespace(ctx: Context, pos: number): Step<Namespace> {
     types: new Map([...ctx.types, ...[...found.types].map(([member, type]): [string, TypeExpr] => [path(member), qualified(type, path(member))])]),
     aliasParams: new Map([...ctx.aliasParams, ...[...found.aliasParams].map(([member, params]): [string, readonly string[]] => [path(member), params])]),
     paths: new Set([...ctx.paths, ...[...found.paths].map(path)]),
+    modules: new Set([...ctx.modules, ...found.modules.map(path)]),
     namespaces: new Set([...ctx.namespaces, name.text]),
   };
-  const statement: NamespaceStatement = { kind: StatementKind.Namespace, name: name.text, statements: found.statements, functions: found.functions };
+  const statement: NamespaceStatement = { kind: StatementKind.Namespace, name: name.text, statements: found.statements, functions: found.functions, modules: found.modules };
 
   return parsed({ statement, outer }, members.value.next);
 }
@@ -107,6 +111,7 @@ function parseMember(members: Members, pos: number, out: boolean): Step<Members>
   if (opensStruct(ctx, pos)) return parseStructMember(members, pos, out);
   if (word === "type") return parseAliasMember(members, pos, out);
   if (opensNamespace(ctx, pos)) return parseNestedMember(members, pos, out);
+  if (opensModule(ctx, pos)) return parseModuleMember(members, pos, out);
 
   return problem(ctx, `${describe(ctx.source, token)}, where a declaration or "}" is required in a namespace`, "a namespace holds only declarations, and a statement that runs, such as a let or a call, is not one.");
 }
@@ -187,6 +192,22 @@ function parseAliasMember(members: Members, pos: number, out: boolean): Step<Mem
   );
 }
 
+/**
+ * Parses a module inside a namespace. Its statements stay in the namespace; an out module is also reached from outside by its
+ * path, as its value. Its name is a type of the namespace too, so its body and the declarations after it can name it.
+ */
+function parseModuleMember(members: Members, pos: number, out: boolean): Step<Members> {
+  const declared = parseModuleDeclaration(members.inside, pos);
+  if (!declared.ok) return declared;
+
+  const { name, struct, statements } = declared.value.node;
+  const inside: Context = { ...members.inside, types: new Map(members.inside.types).set(name, struct), modules: new Set(members.inside.modules).add(name) };
+  const next: Members = { ...members, inside, statements: [...members.statements, ...statements] };
+  if (!out) return parsed(next, declared.value.next);
+
+  return parsed({ ...next, modules: [...members.modules, name], paths: new Set([...members.paths, name]) }, declared.value.next);
+}
+
 /** Parses a namespace inside a namespace. Its out members are reached from outside only when it is marked out. */
 function parseNestedMember(members: Members, pos: number, out: boolean): Step<Members> {
   const declared = parseNamespace(members.inside, pos);
@@ -202,6 +223,7 @@ function parseNestedMember(members: Members, pos: number, out: boolean): Step<Me
     {
       ...next,
       functions: [...members.functions, ...statement.functions.map((name) => `${prefix}${name}`)],
+      modules: [...members.modules, ...statement.modules.map((name) => `${prefix}${name}`)],
       types: new Map([...members.types, ...own(outer.types)]),
       aliasParams: new Map([...members.aliasParams, ...own(outer.aliasParams)]),
       paths: new Set([...members.paths, ...[...outer.paths].filter((name) => name.startsWith(prefix))]),

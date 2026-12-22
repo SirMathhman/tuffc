@@ -31,15 +31,15 @@ import {
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./matching/match.ts";
 import { sizedValue } from "./matching/joined.ts";
-import type { LetStatement, NamespaceStatement } from "../syntax/ast.ts";
+import type { LetStatement } from "../syntax/ast.ts";
 import { adoptedKind } from "./adoption.ts";
-import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
 import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
 import { movedReads } from "./drop/move-reads.ts";
+import { exportFunctions } from "./export-members.ts";
 
 import { fnValueOf, lambdaValue } from "./fn-values/fn-value.ts";
 import { operatorExpansion } from "./struct-equality.ts";
@@ -484,13 +484,3 @@ export function evaluate(
   return applyBinary(source, expr.op, operands.value[0], operands.value[1]);
 }
 
-/** The scope after a namespace: outer, with each out function of the scope inside it. */
-export function exportFunctions(stmt: NamespaceStatement, outer: Scope, inner: Scope): Scope {
-  const functions = new Map(outer.functions);
-  for (const name of stmt.functions) {
-    const declared = inner.functions.get(name);
-    if (declared !== undefined) functions.set(memberPath(stmt.name, name), declared);
-  }
-
-  return { ...outer, functions };
-}

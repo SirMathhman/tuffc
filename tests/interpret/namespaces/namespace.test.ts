@@ -15,6 +15,10 @@ test.each<[string, number]>([
   ["let mut n = 1; namespace Foo { out fn bump() : Void => { n += 1; }; } Foo::bump(); n", 2],
   ["namespace Foo { out fn a() => 1; } let Foo = 2; Foo + Foo::a()", 3],
   ["namespace Foo { fn mk() => { out let x = 1U8; out fn g() => x; this }; out fn make() => mk(); } Foo::make().g()", 1],
+  ["namespace A { out namespace B { out module M { out let x = 2; out fn get() => x; } } } A::B::M.get()", 2],
+  ["namespace A { out namespace B { out module M { out let x = 2; } } } A::B::M.x", 2],
+  ["namespace A { out namespace B { out module M { out let mut n = 0; out fn bump() : Void => { n += 1; }; this } } } A::B::M.bump(); A::B::M.bump(); A::B::M.n", 2],
+  ["namespace A { out namespace B { module M { out let x = 2; out fn get() => x; } out fn g() => M.get(); } } A::B::g()", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });

@@ -6,6 +6,7 @@ import { memberPath } from "../../syntax/ast-kinds.ts";
 import { StatementKind, type BlockStatement, type NamespaceStatement, type Statement } from "../../syntax/ast.ts";
 import { bindName } from "../functions.ts";
 import { signatureKey, type NameKinds } from "../calls/signature.ts";
+import { mutableKey } from "../name-keys.ts";
 import type { Scope } from "../scope.ts";
 
 /** Checks statements in order, as checkStatements does in check.ts. Passed in so the two modules do not import each other. */
@@ -25,5 +26,11 @@ export function checkScoped(
   if (!inner.ok) return inner;
   if (stmt.kind === StatementKind.Block) return ok(kinds);
 
-  return ok(stmt.functions.reduce((outer, name) => bindName(outer, signatureKey(memberPath(stmt.name, name)), inner.value.get(signatureKey(name))), kinds));
+  const functions = stmt.functions.reduce((outer, name) => bindName(outer, signatureKey(memberPath(stmt.name, name)), inner.value.get(signatureKey(name))), kinds);
+  // An out module keeps its kind and its mut, so a method that changes it is checked as it is for the module of the top level.
+  const modules = stmt.modules.reduce((outer, name) => {
+    const bound = bindName(outer, memberPath(stmt.name, name), inner.value.get(name));
+    return inner.value.has(mutableKey(name)) ? new Map(bound).set(mutableKey(memberPath(stmt.name, name)), undefined) : bound;
+  }, functions);
+  return ok(modules);
 }

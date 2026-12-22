@@ -2,7 +2,7 @@ import { err } from "../../../../diagnostics/result.ts";
 import { echoInput } from "../../../../diagnostics/diagnostic.ts";
 import { TokenKind, type Token } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../ast.ts";
-import { RESERVED, blockNode, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
+import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { markOut } from "./parse-fn.ts";
 
 /** The fix for a module that is not written in full. */
@@ -28,6 +28,49 @@ export function opensModule(ctx: Context, pos: number): boolean {
   const word = ctx.tokens[pos];
 
   return word?.kind === TokenKind.Identifier && word.text === "module" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier;
+}
+
+/** A module that a namespace declares: its name inside the namespace, its struct, and the statements that build and hold it. */
+export interface ModuleDeclaration {
+  readonly name: string;
+  readonly struct: StructType;
+  readonly statements: readonly Statement[];
+}
+
+/**
+ * Parses "module NAME { declarations }" inside a namespace, reading the braces as a block. The statements are the builder fn
+ * and the let that holds the value, both under the plain name: the namespace exports the value when the module is marked out.
+ * The "module" is at pos.
+ */
+export function parseModuleDeclaration(ctx: Context, pos: number): Step<ModuleDeclaration> {
+  const name = ctx.tokens[pos + 1];
+  if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
+    return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "module"`, "a module is declared by a plain name, and the token after module is not one.");
+  }
+  if (ctx.types.has(name.text) || ctx.modules.has(name.text)) {
+    return problem(ctx, `the name "${echoInput(name.text)}" at index ${name.index} is already declared`, "a name names one module, struct, or type in scope, and this name already does.");
+  }
+
+  const open = ctx.tokens[pos + 2];
+  if (open?.kind !== TokenKind.OpenBrace) {
+    return problem(ctx, `${describe(ctx.source, open)}, where "{" is required after the name of a module`, "a module's declarations are in braces, and the token after the name is not an opening brace.");
+  }
+
+  const struct: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: [], args: [], fields: [] };
+  const modules = new Set(ctx.modules).add(name.text);
+  const block = parseExpression({ ...ctx, enclosing: struct, moduleBody: true, modules, voidBody: pos + 2 }, pos + 2);
+  if (!block.ok) return block;
+
+  const body = block.value.node;
+  const marked: Expr | undefined = body.kind !== ExprKind.Block ? undefined : body.result.kind === ExprKind.Void ? { kind: ExprKind.ThisScope, out: true } : markOut(body.result);
+  if (body.kind !== ExprKind.Block || marked === undefined) {
+    return problem(ctx, `the body of module "${echoInput(name.text)}" ends in a value that is not this`, "a module is the struct that its body builds, so its body ends in this or in nothing.");
+  }
+
+  const fn: Statement = { kind: StatementKind.Fn, name: moduleBuilder(name.text), typeParams: [], params: [], returnType: struct, body: blockNode(body.statements, marked), thisResult: true };
+  const value: Expr = { kind: ExprKind.Call, name: moduleBuilder(name.text), typeArgs: [], args: [] };
+  const singleton: Statement = { kind: StatementKind.Let, name: name.text, mutable: true, value };
+  return parsed({ name: name.text, struct, statements: [fn, singleton] }, block.value.next);
 }
 
 /**

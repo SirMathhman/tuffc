@@ -178,6 +178,8 @@ export interface NamespaceStatement {
   readonly name: string;
   readonly statements: readonly Statement[];
   readonly functions: readonly string[];
+  /** The modules that NAME::module reaches from outside, each holding its value under that path. */
+  readonly modules: readonly string[];
 }
 
 /** *operand reads the value that the reference operand points to. **operand follows two references. levels counts the * marks. */

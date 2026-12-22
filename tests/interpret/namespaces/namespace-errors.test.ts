@@ -7,6 +7,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["namespace Foo { fn a() : I32 => 1; } Foo::a()", InterpretTuffReason.MalformedExpression, "is not an out member of a namespace"],
   ["namespace A { namespace B { out fn g() => 1; } } A::B::g()", InterpretTuffReason.MalformedExpression, "is not an out member of a namespace"],
   ["{ namespace Foo { out fn get() => 1; } 0 } + Foo::get()", InterpretTuffReason.MalformedExpression, "is not an out member of a namespace"],
+  ["namespace A { namespace B { out module M { out let x = 2; } } } A::B::M.x", InterpretTuffReason.MalformedExpression, "is not an out member of a namespace"],
   ["namespace Foo { out fn get() => 1; } namespace Foo { out fn get() => 2; } Foo::get()", InterpretTuffReason.MalformedExpression, "is already declared"],
   ["let x = 1I32; let r = &x; namespace Foo { out fn w() : Void => { x = 2I32; }; } Foo::w(); *r", InterpretTuffReason.ReferenceMisuse, "x is written while r borrows it"],
   ["let x = 1I32; let r = &x; namespace A { out namespace B { out fn w() : Void => { x = 2I32; }; } } A::B::w(); *r", InterpretTuffReason.ReferenceMisuse, "x is written while r borrows it"],

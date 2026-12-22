@@ -430,8 +430,22 @@ namespace Foo {
 Foo::get()
 ```
 
-- A namespace holds only `fn`, `struct`, `type`, and `namespace` declarations. A `let` or any statement that runs is rejected.
-- `out fn`, `out struct`, `out type`, and `out namespace` are reachable by path, such as `Foo::Point { x : 1 }` or `let id : Foo::Id = 1U8;`. Everything else is private.
+- A namespace holds only `fn`, `struct`, `type`, `namespace`, and `module` declarations. A `let` or any statement that runs is rejected.
+- `out fn`, `out struct`, `out type`, `out namespace`, and `out module` are reachable by path, such as `Foo::Point { x : 1 }` or `let id : Foo::Id = 1U8;`. Everything else is private.
+- An `out module` in a namespace is a value reached by its path, such as `Foo::Bar::M.get()`, and its members work as they do at the top level:
+
+<!-- expect: 2 -->
+```tuff
+namespace Foo {
+  out namespace Bar {
+    out module M {
+      out let x = 2;
+      out fn get() => x;
+    }
+  }
+}
+Foo::Bar::M.get()
+```
 - As with other out functions, an `out fn` declares no return type unless it is `Void`, and marks each parameter `out`. It takes no receiver.
 - A namespace is not a value, so its path alone, such as `Foo::get`, is rejected.
 

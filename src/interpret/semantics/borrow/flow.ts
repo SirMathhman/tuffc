@@ -96,6 +96,10 @@ export function exportEntries(stmt: NamespaceStatement, outer: Flow, inner: Flow
     const entry = inner.scope.get(signatureKey(name));
     if (entry !== undefined) scope.set(signatureKey(memberPath(stmt.name, name)), entry);
   }
+  for (const name of stmt.modules) {
+    const entry = inner.scope.get(name);
+    if (entry !== undefined) scope.set(memberPath(stmt.name, name), entry);
+  }
 
   return { ...inner, scope };
 }
