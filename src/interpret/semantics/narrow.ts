@@ -1,6 +1,6 @@
 import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { ExprKind, type Expr } from "../syntax/ast.ts";
-import { variableKind, type NameKinds } from "./functions.ts";
+import { ExprKind, type CallExpr, type Expr } from "../syntax/ast.ts";
+import { isSignature, signatureKey, variableKind, type NameKinds } from "./functions.ts";
 import { kindOfType } from "./types/type-test.ts";
 import { isScalarKind, isUnionKind, type Kind } from "./types/kinds.ts";
 
@@ -27,6 +27,28 @@ export function narrowBranch(kinds: NameKinds, condition: Expr, isThen: boolean)
   const narrowed: Kind = isThen ? tested : rest.length === 1 && only !== undefined ? only : { members: rest };
 
   return new Map(kinds).set(name, narrowed).set(NARROWED_PREFIX + name, current);
+}
+
+/**
+ * The error for a call inside a branch that narrows a name the called function may assign, or
+ * undefined when the call writes no narrowed name. The call is rejected whether or not its
+ * result is used, since the function's body runs either way.
+ */
+export function narrowedCall(source: string, expr: CallExpr, kinds: NameKinds): InterpretTuffError | undefined {
+  const callee = kinds.get(signatureKey(expr.name));
+  if (!isSignature(callee)) return undefined;
+
+  const written = [...callee.assigns].find((name) => kinds.has(NARROWED_PREFIX + name));
+  if (written === undefined) return undefined;
+
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(written)}" is narrowed by an is test in this branch, and a call made here assigns it`,
+    "a call runs the body of the function, and that body assigns the narrowed name, which would change it to another member of its union.",
+    `move the call out of the branch, or copy "${echoInput(written)}" into a new binding before the if.`,
+  );
 }
 
 /** The error for an assignment to a name that an enclosing is test narrowed, or undefined when the name is not narrowed. */

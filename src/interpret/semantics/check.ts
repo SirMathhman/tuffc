@@ -8,7 +8,7 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
-import { narrowBranch, narrowedAssignment } from "./narrow.ts";
+import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
 import { armsKind, matchProblem } from "./match.ts";
 import { checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
@@ -238,7 +238,11 @@ function inferKind(
 
     return target.ok ? fieldKind(source, referentOf(target.value), expr.name) : target;
   }
-  if (expr.kind === ExprKind.Call) return checkCall(source, expr, kinds, inferKind);
+  if (expr.kind === ExprKind.Call) {
+    const clash = narrowedCall(source, expr, kinds);
+
+    return clash === undefined ? checkCall(source, expr, kinds, inferKind) : err(clash);
+  }
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
 
   return checkIf(source, expr, kinds);

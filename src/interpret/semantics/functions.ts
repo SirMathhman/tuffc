@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { StatementKind, type CallExpr, type Expr, type FnStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, type CallExpr, type Expr, type FnStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
 import { compatibleKinds } from "./types/kinds.ts";
 import {
   typeMismatch,
@@ -21,6 +21,8 @@ import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
 export interface FnSignature {
   readonly params: readonly TypeExpr[];
   readonly result: TypeExpr;
+  /** A superset of the names the body writes, directly or through the functions it calls. */
+  readonly assigns: ReadonlySet<string>;
 }
 
 /** What the checker holds for a name: the kind of a variable, or the signature of a function. */
@@ -37,11 +39,45 @@ export function signatureKey(name: string): string {
   return `fn ${name}`;
 }
 
-export function signatureOf(stmt: FnStatement): FnSignature {
-  return { params: stmt.params.map((param) => param.type), result: stmt.returnType };
+/**
+ * The signature of a declared function. Its assigns set adds the names that the functions it
+ * calls assign, which are declared before it, so the set covers calls made through other calls.
+ */
+export function signatureOf(stmt: FnStatement, kinds: NameKinds): FnSignature {
+  const written = new Set<string>();
+  const callees = new Set<string>();
+  collectWrites(stmt.body, written, callees);
+  for (const callee of callees) {
+    const entry = kinds.get(signatureKey(callee));
+    if (isSignature(entry)) {
+      for (const name of entry.assigns) written.add(name);
+    }
+  }
+
+  return { params: stmt.params.map((param) => param.type), result: stmt.returnType, assigns: written };
 }
 
-function isSignature(entry: NameKind): entry is FnSignature {
+/**
+ * Finds the names a tree writes and the functions it calls, at any depth. It visits every
+ * property, so no statement or expression kind can be left out.
+ */
+function collectWrites(node: unknown, written: Set<string>, callees: Set<string>): void {
+  if (Array.isArray(node)) {
+    for (const child of node) collectWrites(child, written, callees);
+
+    return;
+  }
+  if (typeof node !== "object" || node === null) return;
+
+  if ("kind" in node && "name" in node && typeof node.name === "string") {
+    if (node.kind === StatementKind.Assign || node.kind === StatementKind.AssignElement) written.add(node.name);
+    if (node.kind === ExprKind.Call) callees.add(node.name);
+  }
+
+  for (const child of Object.values(node)) collectWrites(child, written, callees);
+}
+
+export function isSignature(entry: NameKind): entry is FnSignature {
   return typeof entry === "object" && "params" in entry;
 }
 
@@ -173,7 +209,7 @@ export function checkFn(
   const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
   if (!fits.ok) return fits;
 
-  return ok(new Map(kinds).set(signatureKey(stmt.name), signatureOf(stmt)));
+  return ok(new Map(kinds).set(signatureKey(stmt.name), signatureOf(stmt, kinds)));
 }
 
 /**

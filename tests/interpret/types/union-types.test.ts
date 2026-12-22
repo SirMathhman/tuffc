@@ -19,6 +19,8 @@ test.each<[string, number]>([
   ["fn f(x: U8 | Bool) : U8 | Bool => x; f(true) is Bool", 1],
   [`${POINT}let p = P { v : 2U8 }; p.v is U8`, 1],
   ["type B = U8 | Bool; let b: B = true; b is Bool", 1],
+  ["type V = U8 | Bool; let x: V | U16 = 1U16; x is U16", 1],
+  ["let mut x: U8 | Bool = 1U8; fn f() : Bool => { true }; if (x is U8) { f(); x } else { 0U8 }", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
@@ -34,6 +36,10 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let a: [U8 | Bool; 2] = [1U8, 2U16]; a[0]", InterpretTuffReason.TypeMismatch, "but the annotation says"],
   ["let mut x: U8 | Bool = 1U8; if (x is U8) { x = 2U8; 1 } else 0", InterpretTuffReason.ImmutableAssignment, "is narrowed by an is test"],
   ["let x: U8 | Bool = 1U8; let r = &mut x; 1", InterpretTuffReason.ReferenceMisuse, "cannot be borrowed with &mut"],
+  ["let mut x: U8 | Bool = 1U8; fn f() : Bool => { x = true; true }; if (x is U8) { f(); x } else { 0U8 }", InterpretTuffReason.ImmutableAssignment, "a call made here assigns it"],
+  ["let mut x: U8 | Bool = 1U8; fn f() : Bool => { x = true; true }; if (x is U8) { let y = f(); 1 } else 0", InterpretTuffReason.ImmutableAssignment, "a call made here assigns it"],
+  ["let mut x: U8 | Bool = 1U8; fn f2() : Bool => { x = true; true }; fn g() : Bool => { f2() }; if (x is U8) { g(); 1 } else 0", InterpretTuffReason.ImmutableAssignment, "a call made here assigns it"],
+  ["struct P { v : U8 } let x: U8 | P = 1U8; x", InterpretTuffReason.MalformedExpression, "has a member that is a struct"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
   const result = interpretTuff(input);
 

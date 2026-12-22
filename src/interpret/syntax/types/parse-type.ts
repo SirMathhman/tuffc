@@ -14,13 +14,13 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
   const first = parseSingleType(ctx, pos);
   if (!first.ok || ctx.tokens[first.value.next]?.kind !== TokenKind.Pipe) return first;
 
-  const members: TypeExpr[] = [first.value.node];
+  const members: TypeExpr[] = [...membersOf(first.value.node)];
   let next = first.value.next;
   while (ctx.tokens[next]?.kind === TokenKind.Pipe) {
     const member = parseSingleType(ctx, next + 1);
     if (!member.ok) return member;
 
-    members.push(member.value.node);
+    members.push(...membersOf(member.value.node));
     next = member.value.next;
   }
 
@@ -30,7 +30,7 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
     return err(
       malformed(
         ctx.source,
-        `the union at index ${index} has a member that is ${other.kind === TypeKind.Ref ? "a reference" : other.kind === TypeKind.Array ? "an array" : "a struct"}, but a union member must be a sized type or Bool`,
+        `the union at index ${index} has a member that is ${KIND_WORDS.get(other.kind) ?? "another type"}, but a union member must be a sized type or Bool`,
         "a union holds a number or a boolean, and a reference, array, or struct cannot be told apart by its member type at run time.",
         `write the union from sized types and Bool only, such as U8 | Bool.`,
       ),
@@ -54,6 +54,18 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
   }
 
   return parsed({ kind: TypeKind.Union, members }, next);
+}
+
+/** The words that name a kind of type in a union member error, which a union may not hold. */
+const KIND_WORDS: ReadonlyMap<TypeKind, string> = new Map<TypeKind, string>([
+  [TypeKind.Ref, "a reference"],
+  [TypeKind.Array, "an array"],
+  [TypeKind.Struct, "a struct"],
+]);
+
+/** The members a parsed type adds to a union. A union inside a union contributes its own members, so a union alias can be a member. */
+function membersOf(type: TypeExpr): readonly TypeExpr[] {
+  return type.kind === TypeKind.Union ? type.members : [type];
 }
 
 /** Parses one type that is not a union: a sized type, Bool, a reference, an array, an alias, or a struct. */

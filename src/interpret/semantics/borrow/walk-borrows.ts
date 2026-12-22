@@ -292,7 +292,7 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const summary = summarize(flow, result, inside.externals, mark);
   const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
   const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next };
-  const entry: Entry = { id: outer.next, kind: undefined, signature: signatureOf(stmt), summary };
+  const entry: Entry = { id: outer.next, kind: undefined, signature: signatureOf(stmt, kindsOf(flow)), summary };
 
   return ok(declareEntry(outer, signatureKey(stmt.name), entry, captured));
 }
