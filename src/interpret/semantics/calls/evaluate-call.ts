@@ -9,7 +9,7 @@ import { arityMismatch, tooDeepCalls, unknownFunction } from "./call-errors.ts";
 import { plainCallOnValue } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type ReturnSlot, type Scope } from "../scope.ts";
-import { bodyValue } from "../drop/returns.ts";
+import { RETURNING, bodyValue } from "../drop/returns.ts";
 import { type Value } from "../types/operate.ts";
 import { movedReads } from "../drop/move-reads.ts";
 import { dropOwnerOf, invokeDrop } from "../drop/owner.ts";
@@ -41,7 +41,7 @@ export function evaluateCall(
   const values: Value[] = [];
   for (const argument of expr.args) {
     const value = evaluateExpr(source, argument, scope);
-    if (!value.ok) return value;
+    if (!value.ok) return leaveArguments(source, scope, values, value.error, evaluateExpr);
 
     values.push(value.value);
   }
@@ -127,6 +127,24 @@ export function runFn(
   return annotate(source, substitute(def.returnType, typeArgs), result);
 }
 
+/**
+ * Leaves a call whose argument failed. A return in an argument ends the fn that holds the call, which never runs, so the arguments
+ * already taken are dropped, last taken first, as the call would have dropped them. Other errors pass on as they are.
+ */
+function leaveArguments(source: string, scope: Scope, taken: readonly Value[], failure: InterpretTuffError, evaluateExpr: EvaluateExpr): Result<never, InterpretTuffError> {
+  if (failure !== RETURNING) return err(failure);
+
+  for (const value of [...taken].reverse()) {
+    const owner = dropOwnerOf(scope, value);
+    if (owner === undefined) continue;
+
+    const dropped = invokeDrop(source, { mutable: false, cell: toCell(value), owner }, evaluateExpr, runFn);
+    if (!dropped.ok) return dropped;
+  }
+
+  return err(failure);
+}
+
 /** Runs a call whose name holds a function value, such as func(3, 4) after let func = add;. */
 function callFnValue(source: string, expr: CallExpr, scope: Scope, evaluateExpr: EvaluateExpr): Result<Value, InterpretTuffError> {
   const binding = lookup(scope, expr.name);
@@ -139,7 +157,7 @@ function callFnValue(source: string, expr: CallExpr, scope: Scope, evaluateExpr:
   const args: Value[] = [];
   for (const argument of expr.args) {
     const value = evaluateExpr(source, argument, scope);
-    if (!value.ok) return value;
+    if (!value.ok) return leaveArguments(source, scope, args, value.error, evaluateExpr);
 
     args.push(value.value);
   }

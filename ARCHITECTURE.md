@@ -92,7 +92,7 @@ Lint enforces the last three.
 
 - `return` leaves the named fn body that holds it, an out fn included, from inside any blocks and operands, so the rest of the body does not run. It is refused at the top level, in a closure, and in a fn that ends in `this`.
 - The borrow checker keeps a returning path as an exit until the end of the fn body, where its moves, loans, and accesses join. A yield's exit ends at its braced block. Each statement that leaves has one exit, so checking does not grow with the number of branches or loop walks, and each exit holds the drops it runs.
-- The value is kept in a slot of the fn call, and the return gives a shared error value that unwinds through the evaluator. Each block on the way drops what it owns, last declared first, as a yield does. Only the call takes the value, so no other pass sees the signal.
+- The value is kept in a slot of the fn call, and the return gives a shared error value that unwinds through the evaluator. Each block on the way drops what it owns, last declared first, as a yield does, and a call whose argument returns drops the arguments it has already taken. Only the call takes the value, so no other pass sees the signal.
 - The checker gathers the returns of each body with the body's final value. A declared result checks each return against it, and an inferred one is the join of all of them, which must have one type.
 
 ### Adopted sized types
