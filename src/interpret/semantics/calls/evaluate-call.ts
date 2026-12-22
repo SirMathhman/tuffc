@@ -8,7 +8,8 @@ import { bindTypes, substitute, type Bindings } from "../../syntax/types/instant
 import { arityMismatch, tooDeepCalls, unknownFunction } from "./call-errors.ts";
 import { plainCallOnValue } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
-import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type Scope } from "../scope.ts";
+import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type ReturnSlot, type Scope } from "../scope.ts";
+import { bodyValue } from "../returns.ts";
 import { type Value } from "../types/operate.ts";
 import { movedReads } from "../drop/move-reads.ts";
 import { dropOwnerOf, invokeDrop } from "../drop/owner.ts";
@@ -105,10 +106,13 @@ export function runFn(
     if (owner !== undefined) owned.push(binding);
   }
 
+  const slot: ReturnSlot = { value: undefined };
   budget.depth += 1;
-  const body = evaluateExpr(source, def.body, { ...childScope(def.scope), bindings, typeArgs, fnScope: true });
+  const body = evaluateExpr(source, def.body, { ...childScope(def.scope), bindings, typeArgs, fnScope: true, returns: slot });
   budget.depth -= 1;
-  if (!body.ok) return body;
+  // A return leaves the body with its value in the slot, and the parameters that the body owns are still dropped.
+  const returned = bodyValue(body, slot);
+  if (!returned.ok) return returned;
 
   // A parameter that owns its struct value drops it when the body ends, last first, unless the body moved it out.
   for (const binding of owned.reverse()) {
@@ -117,9 +121,9 @@ export function runFn(
   }
 
   // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
-  if (def.returnType.kind === TypeKind.Inferred) return ok(body.value);
+  if (def.returnType.kind === TypeKind.Inferred) return ok(returned.value);
 
-  const result = def.thisResult === true ? labelResult(body.value, def.returnType) : body.value;
+  const result = def.thisResult === true ? labelResult(returned.value, def.returnType) : returned.value;
   return annotate(source, substitute(def.returnType, typeArgs), result);
 }
 

@@ -88,6 +88,12 @@ Lint enforces the last three.
 - A block drops every value it still owns when a yield leaves it, however the yielded value was computed from them. Only a move passes ownership on.
 - Running a statement returns how it completed, carried on or yielded with a value. No scope holds a flag to be polled.
 
+### Return
+
+- `return` leaves the named fn body that holds it, from inside any blocks and operands, so the rest of the body does not run. It is refused at the top level, in a closure, and in a fn that ends in `this`.
+- The value is kept in a slot of the fn call, and the return gives a shared error value that unwinds through the evaluator. Each block on the way drops what it owns, last declared first, as a yield does. Only the call takes the value, so no other pass sees the signal.
+- The checker gathers the returns of each body with the body's final value. A declared result checks each return against it, and an inferred one is the join of all of them, which must have one type.
+
 ### Adopted sized types
 
 - A plain-number binding that is ever assigned a sized value has that one type for its whole life. Assigning it two sized types is an error, wherever the assignments are.
@@ -185,7 +191,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Syntax: statements and types
 
-- `statements/`: blocks, assignments, `if`, `while`, and `for`.
+- `statements/`: blocks, assignments, `if`, `while`, `for`, `yield`, and `return`.
 - `statements/declarations/`: `fn`, `struct` and `copy struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/method-values.ts`: the parameters a struct-fn's out fns read, which become fields, and the function value each method has under its path. That value calls the method on its receiver.
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
@@ -198,6 +204,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Semantics: core
 
 - `evaluate.ts`: tree and scope to a value. Does no parsing.
+- `returns.ts`: the slot a fn call reads a return's value from, and the error value that unwinds to the call.
+- `check-return.ts`: the returns of each fn body, checked against its declared result or joined into an inferred one. It sits at the root because `functions.ts` uses it, and a folder import back would close a cycle.
 - `run-control.ts`: runs `if`, `while`, and `for`. The evaluator and the block runner are passed in, so the module does not import `evaluate.ts`.
 - `export-members.ts`: the members a namespace exports under their paths, shared by checking, running, and the borrow checker.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
@@ -229,10 +237,11 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Semantics: yield
 
-`semantics/yield/` holds what `yield` adds, apart from the walk the borrow checker does itself.
+`semantics/yield/` holds what `yield` and `return` add, apart from the walk the borrow checker does itself.
 
 - `check-yield.ts`: gathers the yields of each block and joins their kinds.
 - `run-yield.ts`: runs a `yield`, which completes the statement as a yield of its block.
+- `run-return.ts`: runs a `return`, which stores its value for the fn call and leaves the fn. It sits here with `run-yield.ts`, which it resembles.
 
 ### Semantics: calls
 
@@ -349,7 +358,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Pattern moves:** `let { x } = p;` leaves `p.y` unusable. A partial move would need per-field tracking.
 - **Borrowing patterns:** the subject cannot be written while a name is still used.
 - **Exclusivity is undecided:** `&mut x` can be written through while `&x` is still used later.
-- **Inferred results:** a fn with no declared result has no result kind, so a call of it keeps the loans of its arguments. `{ let p = P(3); P::g(&p) }` is a reference-misuse, though `P::g(&p) + 0I32` runs.
+- **Return signal:** a return unwinds as one shared error value. A pass that rewraps an error would turn the return into a diagnostic, so each pass must pass errors on unchanged.
+- **Inferred results:** the borrow checker gives a fn with no declared result no result kind, so a call of it keeps the loans of its arguments, though the checker now gives it a type. `{ let p = P(3); P::g(&p) }` is a reference-misuse, though `P::g(&p) + 0I32` runs.
 
 ### Static and runtime split
 
@@ -378,6 +388,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - Let a union member be an array or reference. The move and borrow checks must then treat union values.
 - Accept a mixed-member array literal as an argument or return value, not only under a let annotation.
+- Let a closure use `return`, and let a body that ends in `this` return early with a struct.
+- Let `return;` leave a `Void` fn without a value.
 - Allow `&mut` of a union name, checking writes while it is narrowed.
 - Accept the full Tuff grammar: unary `-`, decimals, and `/* */` comments.
 - Accept `USize` as an array index and length. Only a plain number indexes now.
@@ -460,6 +472,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Maintainability
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
+- Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
 - Resolve every decision the checker makes into one typed tree, so later passes need no side tables.

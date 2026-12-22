@@ -49,6 +49,7 @@ export enum StatementKind {
   OutFn = "out-fn",
   Namespace = "namespace",
   Yield = "yield",
+  Return = "return",
 }
 
 /** The kind of each expression. Each member's value is the kind's name. */

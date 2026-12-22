@@ -6,6 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { checkReturnsDeclared, inFnBody, joinReturns, type SizeRecorder } from "./check-return.ts";
 import { PATH_SEPARATOR } from "../syntax/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../syntax/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "./types/kinds.ts";
@@ -134,6 +135,7 @@ export function checkFn(
   stmt: FnStatement,
   kinds: NameKinds,
   inferKind: InferKind,
+  recordSized: SizeRecorder,
 ): Result<NameKinds, InterpretTuffError> {
   // In the first check of an enclosing body, a nested fn without a return type is not checked: it gets an unknown result,
   // as before its second check. Checking it there as well would double the work at each level of nesting.
@@ -168,7 +170,8 @@ export function checkFn(
   const first = stmt.thisResult === true ? inferKind(source, stmt.body, bindName(inside, FIRST_PASS_KEY, undefined)) : undefined;
   if (first !== undefined && !first.ok) return first;
 
-  const body = inferKind(source, stmt.body, first === undefined ? inside : bindName(inside, ENCLOSING_KEY, first.value));
+  const checked = inFnBody(stmt.thisResult !== true, () => inferKind(source, stmt.body, first === undefined ? inside : bindName(inside, ENCLOSING_KEY, first.value)));
+  const body = checked.value;
   if (!body.ok) return body;
 
   if (stmt.thisResult === true) {
@@ -178,22 +181,27 @@ export function checkFn(
 
   // A method without a return type has the type of its body, so only a declared return type is checked against the body.
   const declared = stmt.returnType.kind !== TypeKind.Inferred;
-  if (!declared && body.value !== undefined && isRefKind(body.value)) return err(referenceMethod(source, stmt.name));
+  // A return gives the result too: a declared result checks each return against it, and an inferred one joins them with the body.
+  const returnKinds = declared ? checkReturnsDeclared(source, checked.returns, kindOfType(stmt.returnType), recordSized) : joinReturns(source, stmt.body, body.value, checked.returns, recordSized);
+  if (!returnKinds.ok) return returnKinds;
+
+  const bodyKind = declared ? body.value : returnKinds.value;
+  if (!declared && bodyKind !== undefined && isRefKind(bodyKind)) return err(referenceMethod(source, stmt.name));
 
   const wanted = declared ? kindOfType(stmt.returnType) : undefined;
-  const dropError = dropProblem(source, stmt, declared ? wanted : body.value);
+  const dropError = dropProblem(source, stmt, declared ? wanted : bodyKind);
   if (dropError !== undefined) return err(dropError);
   // A fn whose body ends in this returns the struct built from that body, so the return type matches by construction.
-  if (declared && stmt.thisResult !== true && body.value !== undefined && wanted !== undefined && !compatibleKinds(wanted, body.value)) {
-    const lengths = argumentLengthMismatch(source, `the body of "${echoInput(stmt.name)}"`, wanted, body.value, "the return type");
+  if (declared && stmt.thisResult !== true && bodyKind !== undefined && wanted !== undefined && !compatibleKinds(wanted, bodyKind)) {
+    const lengths = argumentLengthMismatch(source, `the body of "${echoInput(stmt.name)}"`, wanted, bodyKind, "the return type");
     if (lengths !== undefined) return err(lengths);
 
     return err(
       typeMismatch(
         source,
-        `the body of "${echoInput(stmt.name)}" is ${aKind(body.value)}, but the return type is ${wanted === ValueKind.Void ? "Void" : aKind(wanted)}`,
+        `the body of "${echoInput(stmt.name)}" is ${aKind(bodyKind)}, but the return type is ${wanted === ValueKind.Void ? "Void" : aKind(wanted)}`,
         "a function's body must have the type its return type declares, and it has another.",
-        isParamKind(wanted) && body.value === ValueKind.Number
+        isParamKind(wanted) && bodyKind === ValueKind.Number
           ? `a plain number is not ${wanted.param}, so give the body a value of ${wanted.param}, such as let mut r = 0; r = <a ${wanted.param} value>; r`
           : `make the body ${aKind(wanted)}, or change the return type.`,
       ),
@@ -206,7 +214,7 @@ export function checkFn(
   }
 
   // A generic body may have the kind of a type parameter, which is not a kind a call can have, so its result stays unknown.
-  const inferred = declared || stmt.typeParams.length > 0 ? undefined : body.value;
+  const inferred = declared || stmt.typeParams.length > 0 ? undefined : bodyKind;
   const signature = signatureOf(stmt, kinds, inferred);
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
   const dropped = droppedStructOf(stmt.name, stmt.params);

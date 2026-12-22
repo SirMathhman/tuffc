@@ -12,6 +12,7 @@ import {
 import { blockNode, describe, malformed, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../parse-expr.ts";
 import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
 import { parseYield } from "./parse-yield.ts";
+import { parseReturn } from "./parse-return.ts";
 import { withTestBinding, withTestValue } from "../forms/parse-pattern.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
@@ -87,6 +88,12 @@ function parseBranch(
   }
   if (token?.kind === TokenKind.Identifier && token.text === "yield") {
     const stmt = parseYield(ctx, pos);
+    if (!stmt.ok) return stmt;
+
+    return ok({ kind: BranchKind.Assign, index: token.index, stmt: stmt.value.node, next: stmt.value.next });
+  }
+  if (token?.kind === TokenKind.Identifier && token.text === "return") {
+    const stmt = parseReturn(ctx, pos);
     if (!stmt.ok) return stmt;
 
     return ok({ kind: BranchKind.Assign, index: token.index, stmt: stmt.value.node, next: stmt.value.next });

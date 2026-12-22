@@ -256,7 +256,7 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
 function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
   if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
   // A yielded value leaves its block, as the result of a block does.
-  if (stmt.kind === StatementKind.Yield) return walkYield(source, stmt, flow, walkExpr);
+  if (stmt.kind === StatementKind.Yield || stmt.kind === StatementKind.Return) return walkYield(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.OutFn) return walkOutFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Namespace) {

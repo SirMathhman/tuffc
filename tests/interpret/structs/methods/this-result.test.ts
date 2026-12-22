@@ -4,6 +4,7 @@ import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
 test.each<[string, number]>([
+  ["fn W() => 100; 1", 1],
   ["fn Wrapper() => { out let x = 100; this } let wrapper : Wrapper = Wrapper(); wrapper.x", 100],
   ["fn W() => { out let a = [1, 2]; this } let w : W = W(); w.a[1]", 2],
   ["fn W(a: U8) => { out let x = a; this } let w : W = W(3U8); w.x", 3],
@@ -14,7 +15,6 @@ test.each<[string, number]>([
 });
 
 test.each<[string, InterpretTuffReason, string]>([
-  ["fn W() => 100; 1", InterpretTuffReason.MalformedExpression, "does not end in this"],
   ["fn W() => { out let x = 100; this } W()", InterpretTuffReason.TypeMismatch, "ends with a struct W"],
   ["fn W() => { out let x = 100; this } let w : W = W(); w.y", InterpretTuffReason.TypeMismatch, "no field of that name"],
   ["fn W() => { out let x = 1; let x = 2; this } let w : W = W(); w.x", InterpretTuffReason.TypeMismatch, "no field of that name"],

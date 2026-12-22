@@ -18,6 +18,7 @@ import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../adoption.ts";
 import { asQuery } from "../query.ts";
 import { blockKind, checkYield, inBlock } from "../yield/check-yield.ts";
+import { checkReturn } from "../check-return.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
@@ -89,11 +90,12 @@ function checkStatement(
   if (stmt.kind === StatementKind.LetPattern) return checkLetPattern(source, stmt, kinds, inferKind, FILES.check);
 
   if (stmt.kind === StatementKind.Yield) return checkYield(source, stmt, kinds, inferKind);
+  if (stmt.kind === StatementKind.Return) return checkReturn(source, stmt, kinds, inferKind);
 
   const written = writtenName(stmt);
   const found = written === undefined ? undefined : resolveName(source, kinds, written);
   if (found !== undefined && !found.ok) return found;
-  if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind);
+  if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind, recordSized);
   if (stmt.kind === StatementKind.OutFn) return checkOutFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.Block || stmt.kind === StatementKind.Namespace) return checkScoped(source, stmt, kinds, checkStatements);
   if (stmt.kind === StatementKind.For) return checkFor(source, stmt, kinds, inferKind, checkStatements);

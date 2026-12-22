@@ -168,7 +168,8 @@ export type Statement =
   | FnStatement
   | OutFnStatement
   | NamespaceStatement
-  | YieldStatement;
+  | YieldStatement
+  | ReturnStatement;
 
 /**
  * namespace NAME { declarations }. The statements are its fns and nested namespaces, and functions names the ones that
@@ -177,6 +178,12 @@ export type Statement =
 /** "yield EXPR;": leaves the braced block that holds it with the value of EXPR. */
 export interface YieldStatement {
   readonly kind: StatementKind.Yield;
+  readonly value: Expr;
+}
+
+/** "return EXPR;": leaves the fn that holds it with the value of EXPR, from inside any blocks and operands. */
+export interface ReturnStatement {
+  readonly kind: StatementKind.Return;
   readonly value: Expr;
 }
 

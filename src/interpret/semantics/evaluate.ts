@@ -40,6 +40,7 @@ import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
 import { carryOn, completionOf, type Completion } from "./drop/completion.ts";
 import { runYield } from "./yield/run-yield.ts";
+import { runReturn } from "./yield/run-return.ts";
 import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./run-control.ts";
 import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
 import { movedReads } from "./drop/move-reads.ts";
@@ -57,6 +58,7 @@ import {
   type BlockStatement,
   type NamespaceStatement,
   type YieldStatement,
+  type ReturnStatement,
   type ForStatement,
   type IfStatement,
   type WhileStatement,
@@ -101,6 +103,7 @@ function adoptLet(source: string, stmt: LetStatement, value: Value, scope: Scope
 /** Runs one statement and gives how it completed: carried on in a scope, or yielded, which leaves the block that holds it. */
 function runStatement(source: string, stmt: Statement, scope: Scope): Result<Completion, InterpretTuffError> {
   if (stmt.kind === StatementKind.Yield) return runYield(source, stmt, scope, evaluate);
+  if (stmt.kind === StatementKind.Return) return runReturn(source, stmt, scope, evaluate);
   if (stmt.kind === StatementKind.Block) {
     const inner = runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
     if (!inner.ok) return inner;
@@ -124,7 +127,7 @@ function runStatement(source: string, stmt: Statement, scope: Scope): Result<Com
 }
 
 /** The statements that always carry on in their scope: every statement but a yield and the ones that hold blocks. */
-type CarriedStatement = Exclude<Statement, BlockStatement | IfStatement | WhileStatement | ForStatement | NamespaceStatement | YieldStatement>;
+type CarriedStatement = Exclude<Statement, BlockStatement | IfStatement | WhileStatement | ForStatement | NamespaceStatement | YieldStatement | ReturnStatement>;
 
 /** Runs a statement that always carries on in its scope. */
 function runCarried(

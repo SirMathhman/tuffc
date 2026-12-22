@@ -2,6 +2,7 @@
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { LambdaExpr } from "../../syntax/ast.ts";
+import { inFnBody } from "../check-return.ts";
 import { BODY_KEY, bindName } from "../functions.ts";
 import { isKindEntry, isSignature, signatureKey, type InferKind, type NameKinds } from "../calls/signature.ts";
 import { kindOfType } from "../types/type-test.ts";
@@ -16,7 +17,9 @@ export function checkLambda(source: string, expr: LambdaExpr, kinds: NameKinds, 
   // As in a fn body, a name that is not declared is unknown, rather than a name with no kind.
   const inner = new Map(named);
   inner.set(BODY_KEY, undefined);
-  const body = inferKind(source, expr.body, inner);
+  // A return may not leave a closure, so its body is checked in a frame that refuses one.
+  const checked = inFnBody(false, () => inferKind(source, expr.body, inner));
+  const body = checked.value;
   if (!body.ok) return body;
 
   const declared = expr.result === undefined ? undefined : kindOfType(expr.result);

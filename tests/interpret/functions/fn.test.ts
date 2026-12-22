@@ -4,6 +4,7 @@ import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
 test.each<[string, number]>([
+  ["fn f(x: I32) => x; 1", 1],
   ["fn add(first : I32, second : I32) : I32 => first + second; add(3, 4)", 7],
   ["fn one() : I32 => 1; one()", 1],
   ["let base = 10I32; fn plus(x: I32) : I32 => x + base; plus(1)", 11],
@@ -34,7 +35,6 @@ test.each<[string, InterpretTuffReason]>([
   ["fn p() : [I32; 1] => [1]; let a = p(); let b = a; a[0]", InterpretTuffReason.UseAfterMove],
   ["fn f(x: I32, x: I32) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
   ["fn f(x) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
-  ["fn f(x: I32) => x; 1", InterpretTuffReason.MalformedExpression],
   ["fn f(x: I32) : I32 { x }; 1", InterpretTuffReason.MalformedExpression],
   ["fn f() : I32 => 1 f()", InterpretTuffReason.MalformedExpression],
   ["let fn = 1; fn", InterpretTuffReason.MalformedExpression],

@@ -164,6 +164,13 @@ export interface Scope {
   readonly budget: StepBudget;
   /** Set on the scope of a fn call, which holds its parameters. A bare this stops there. */
   readonly fnScope?: boolean;
+  /** Set on the scope of a fn call, where a return leaves its value. Nested scopes share it. */
+  readonly returns?: ReturnSlot;
+}
+
+/** Where a return leaves its value for the fn call that holds the return. */
+export interface ReturnSlot {
+  value: Value | undefined;
 }
 
 export function rootScope(): Scope {
@@ -178,7 +185,7 @@ export function rootScope(): Scope {
 
 /** A new scope nested in parent, with no names of its own. It draws on the same step budget and type arguments. */
 export function childScope(parent: Scope): Scope {
-  return { parent, bindings: new Map(), functions: new Map(), typeArgs: parent.typeArgs, budget: parent.budget };
+  return { parent, bindings: new Map(), functions: new Map(), typeArgs: parent.typeArgs, budget: parent.budget, returns: parent.returns };
 }
 
 /** The nearest function of this name in the nearest fn's scope, or in the root outside any fn. */

@@ -2,12 +2,12 @@
 // and the flow of the path at the yield is one of the ways out of the block, which the block's end joins.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
-import type { YieldStatement } from "../../syntax/ast.ts";
+import type { ReturnStatement, YieldStatement } from "../../syntax/ast.ts";
 import { merge, type Flow } from "./flow.ts";
 import type { Walk } from "./walk-borrows.ts";
 
 /** Walks a yield: its value is moved out of the block, and the path from here ends in an exit that holds its flow. */
-export function walkYield(source: string, stmt: YieldStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+export function walkYield(source: string, stmt: YieldStatement | ReturnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const value = walk(source, stmt.value, flow, true);
   if (!value.ok) return value;
 

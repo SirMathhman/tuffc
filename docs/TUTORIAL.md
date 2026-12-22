@@ -89,7 +89,7 @@ total
 
 You can state a type with `let x : U8 = 5;`. A plain number takes that type if it fits. Any other value must already have it.
 
-A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `for`, `in`, `yield`, `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, `ISize`.
+A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `for`, `in`, `yield`, `return`, `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, `ISize`.
 
 Braces open a new scope. A **block expression** ends in a value:
 
@@ -123,6 +123,18 @@ let x = {
   0
 };
 x
+```
+
+A **return** leaves the whole function with a value, from inside any blocks and operands around it, so the rest of the function does not run. Its value must have the function's return type. A return cannot leave a closure, and a function that ends in `this` cannot return:
+
+<!-- expect: 100 -->
+```tuff
+fn get() => ({
+  if (true) return 100;
+  0
+} + 50);
+
+get()
 ```
 
 A block expression cannot start a statement. A name must be declared before you use it, and lookup only searches the current scope and the ones around it. Assignment updates the nearest variable of that name.
@@ -183,6 +195,7 @@ Functions obey these rules:
 - Every name in the body must exist, even if you never call the function.
 - Function names and variable names are separate.
 - A call passes exactly the declared number of arguments, and each one is checked like an annotated `let`.
+- A function with no return type has the type of its body: `fn double(x : I32) => x + x;` returns an `I32`.
 
 A function that returns nothing is declared `Void`. Call it as a statement:
 
@@ -438,7 +451,7 @@ let p = Point();
 p.x + p.y
 ```
 
-Use `out let mut` for a field you want to change. A later plain `let` of the same name removes the field. `out let` outside a function, or twice for one name, is an error, and a function that does not end in `this` still needs a return type.
+Use `out let mut` for a field you want to change. A later plain `let` of the same name removes the field. `out let` outside a function, or twice for one name, is an error, and a function that does not end in `this` takes its return type from its body.
 
 `this.name` reads or writes a name from the current scope. Inside a function it sees only that function's own names, and `this.f()` follows the same rule. It never reads a field of a struct value.
 

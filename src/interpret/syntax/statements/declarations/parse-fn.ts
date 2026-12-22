@@ -172,9 +172,7 @@ function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos:
   const captured = block.kind === ExprKind.Block ? capturedLets(params, block.statements) : [];
   const bodyWithCaptures = block.kind === ExprKind.Block ? blockNode([...captured, ...block.statements], block.result) : block;
   const result = markOut(bodyWithCaptures);
-  if (result === undefined) {
-    return problem(ctx, `the body of "${name.text}" does not end in this, so it has no return type`, "a function without a return type returns the struct of its out names, and only a body that ends in this makes that struct.");
-  }
+  if (result === undefined) return parseValueFn(ctx, name.text, params, pos);
 
   // A block body ends the fn without a semicolon, as a block ends an if.
   let next = body.value.next;
@@ -186,6 +184,27 @@ function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos:
   }
 
   return parsed({ kind: StatementKind.Fn, name: name.text, typeParams: [], params, returnType: placeholder, body: result, thisResult: true }, next);
+}
+
+/**
+ * Parses "fn NAME ( ... ) => body ;" whose body does not end in this. The fn has no return type written, so its result has the
+ * type of its body, as a lambda's does. pos is the arrow.
+ */
+function parseValueFn(ctx: Context, name: string, params: readonly FnParam[], pos: number): Step<Statement> {
+  const body = parseExpression(ctx, pos + 1);
+  if (!body.ok) return body;
+
+  // A braced body ends the fn without a semicolon, as a block ends an if.
+  let next = body.value.next;
+  const braced = ctx.tokens[pos + 1]?.kind === TokenKind.OpenBrace && ctx.tokens[next - 1]?.kind === TokenKind.CloseBrace;
+  if (!braced || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
+    const semi = expectSemicolon(ctx, next);
+    if (!semi.ok) return semi;
+
+    next = semi.value;
+  }
+
+  return parsed({ kind: StatementKind.Fn, name, typeParams: [], params, returnType: { kind: TypeKind.Inferred }, body: body.value.node }, next);
 }
 
 /** The body with its result marked as the result of a fn, or undefined when the body does not end in this. */

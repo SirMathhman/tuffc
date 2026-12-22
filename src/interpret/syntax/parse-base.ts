@@ -126,6 +126,7 @@ export const RESERVED = new Set([
   "false",
   "if",
   "yield",
+  "return",
   "else",
   "while",
   "for",

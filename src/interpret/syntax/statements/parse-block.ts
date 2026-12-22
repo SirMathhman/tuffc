@@ -37,6 +37,7 @@ import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
 import { parseFor } from "./parse-for.ts";
 import { parseYield } from "./parse-yield.ts";
+import { parseReturn } from "./parse-return.ts";
 import { parseAnyPattern } from "../forms/parse-pattern.ts";
 
 /**
@@ -155,6 +156,7 @@ function parseLeadingKeyword(ctx: Context, opener: Token | undefined, statements
   const word = ctx.tokens[pos];
   const stmt = word?.kind === TokenKind.Identifier && word.text === "for" ? parseFor(ctx, pos, parseBody)
     : word?.kind === TokenKind.Identifier && word.text === "yield" ? parseYield(ctx, pos)
+    : word?.kind === TokenKind.Identifier && word.text === "return" ? parseReturn(ctx, pos)
     : parseWhile(ctx, pos, parseBody);
   if (!stmt.ok) return stmt;
 
@@ -268,7 +270,7 @@ export function parseBody(
   if (token.kind === TokenKind.Operator && token.op === Operator.Times) {
     return parseDerefStart(ctx, opener, statements, pos);
   }
-  if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield")) {
+  if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield" || token.text === "return")) {
     return parseLeadingKeyword(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.Identifier && token.text === "if") {
