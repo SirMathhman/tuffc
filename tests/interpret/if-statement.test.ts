@@ -69,3 +69,7 @@ test("an unbraced assignment in a branch without its ; suggests adding it", () =
     error: { fix: expect.stringMatching(/;/) },
   });
 });
+
+test("an empty statement-form if branch is valid", () => {
+  expect(interpretTuff("let mut x = 0; if (true) { } else { x = 1; } x")).toEqual(ok(0));
+});

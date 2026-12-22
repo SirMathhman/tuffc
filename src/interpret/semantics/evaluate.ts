@@ -16,6 +16,7 @@ import {
   type Typed,
 } from "./operate.ts";
 import {
+  MAX_PROGRAM_STEPS,
   ReferenceKind,
   lookup,
   misuse,
@@ -86,7 +87,7 @@ function runLetRef(
     reference: stmt.writable ? ReferenceKind.Mutable : ReferenceKind.Shared,
     target,
   });
-  return ok({ parent: scope.parent, bindings });
+  return ok({ parent: scope.parent, bindings, budget: scope.budget });
 }
 
 /**
@@ -180,7 +181,7 @@ function runWhile(
     }
 
     runs++;
-    const ran = runStatements(source, stmt.body, { parent: scope, bindings: new Map() });
+    const ran = runStatements(source, stmt.body, { parent: scope, bindings: new Map(), budget: scope.budget });
     if (!ran.ok) return ran;
   }
 }
@@ -205,7 +206,7 @@ function runIfStatement(
 
   const branch =
     condition.value.value === 1n ? stmt.thenBranch : (stmt.elseBranch ?? []);
-  const ran = runStatements(source, branch, { parent: scope, bindings: new Map() });
+  const ran = runStatements(source, branch, { parent: scope, bindings: new Map(), budget: scope.budget });
   if (!ran.ok) return ran;
 
   return ok(scope);
@@ -227,6 +228,7 @@ function runStatement(
     const inner = runStatements(source, stmt.statements, {
       parent: scope,
       bindings: new Map(),
+      budget: scope.budget,
     });
     if (!inner.ok) return inner;
 
@@ -242,7 +244,7 @@ function runStatement(
       cell: { kind: value.value.kind, value: value.value.value },
       reference: ReferenceKind.Value,
     });
-    return ok({ parent: scope.parent, bindings });
+    return ok({ parent: scope.parent, bindings, budget: scope.budget });
   }
   if (stmt.kind === StatementKind.LetRef) {
     return runLetRef(source, stmt, scope);
@@ -302,6 +304,22 @@ function runStatement(
 }
 
 /** Runs statements in order, threading the scope through each one. */
+/** Uses one statement run from the program's budget. Stops with a loop-limit diagnostic when none is left. */
+function spendStep(source: string, scope: Scope): InterpretTuffError | undefined {
+  if (scope.budget.remaining === 0) {
+    return interpretError(
+      InterpretTuffReason.LoopLimit,
+      FILES.evaluate,
+      echoInput(source),
+      `the program ran more than ${MAX_PROGRAM_STEPS} statements in total, so it was stopped`,
+      `reduce the nesting or the bounds of the loops so the program runs fewer statements.`,
+    );
+  }
+
+  scope.budget.remaining -= 1;
+  return undefined;
+}
+
 function runStatements(
   source: string,
   statements: readonly Statement[],
@@ -309,6 +327,9 @@ function runStatements(
 ): Result<Scope, InterpretTuffError> {
   let current = scope;
   for (const stmt of statements) {
+    const spent = spendStep(source, current);
+    if (spent !== undefined) return err(spent);
+
     const next = runStatement(source, stmt, current);
     if (!next.ok) return next;
 
@@ -382,6 +403,7 @@ export function evaluate(
     const inner = runStatements(source, expr.statements, {
       parent: scope,
       bindings: new Map(),
+      budget: scope.budget,
     });
     if (!inner.ok) return inner;
 

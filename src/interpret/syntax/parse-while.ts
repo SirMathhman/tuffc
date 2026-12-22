@@ -35,6 +35,15 @@ export function parseWhile(
     );
   }
 
+  if (ctx.tokens[condition.value.next + 1]?.kind === TokenKind.CloseBrace) {
+    const empty: WhileStatement = {
+      kind: StatementKind.While,
+      condition: condition.value.node,
+      body: [],
+    };
+    return parsed(empty, condition.value.next + 2);
+  }
+
   const body = parseBlockBody(ctx, opener, condition.value.next + 1, []);
   if (!body.ok) return body;
   if (body.value.node.result !== undefined) {

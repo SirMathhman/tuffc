@@ -41,3 +41,27 @@ test("while is reserved and cannot be used as a value", () => {
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });
+
+test("a program that runs too many statements in total stops with a loop-limit diagnostic", () => {
+  const started = performance.now();
+  expect(
+    interpretTuff(
+      "let mut i = 0; while (i < 10000) { let mut j = 0; while (j < 10000) { j += 1; } i += 1; } i",
+    ),
+  ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
+  expect(performance.now() - started).toBeLessThan(2000);
+});
+
+test("nested loops that exceed the program budget stop with a loop-limit diagnostic", () => {
+  expect(
+    interpretTuff("let mut i = 0; while (i < 3000) { let mut j = 0; while (j < 3000) { j += 1; } i += 1; } i"),
+  ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
+});
+
+test("a single loop of 9999 iterations is still accepted", () => {
+  expect(interpretTuff("let mut x = 0; while (x < 9999) { x += 1; } x")).toEqual(ok(9999));
+});
+
+test("an empty while body is a valid statement", () => {
+  expect(interpretTuff("let mut x = 0; while (false) { } x")).toEqual(ok(0));
+});

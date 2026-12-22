@@ -22,7 +22,7 @@
 
 ### Loops
 
-- **While-statement:** `while (condition) { statements }` with no value and no `;` after it. The condition is checked before each run of the body, and the body runs in its own scope. A loop that runs its body more than 10000 times stops with a loop-limit diagnostic. The limit applies to each loop's own runs.
+- **While-statement:** `while (condition) { statements }` with no value and no `;` after it. The condition is checked before each run of the body, and the body runs in its own scope. A loop that runs its body more than 10000 times stops with a loop-limit diagnostic. That limit applies to each loop's own runs. Every statement run also draws on one budget of 1000000 for the whole program, so nested loops stop at that total. An empty body `{}` is a valid loop body, and a statement-form if branch may be empty too.
 
 ### Results and diagnostics
 
@@ -90,7 +90,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 
 - `check.ts`: walks the tree before anything runs, in every branch including the ones that would not run. It checks each if's condition kind, that both branches of an if-expression have the same kind, that each assignment's value kind matches its target, and that each operator's operands have the kinds it takes. Assignments through `*` chains are not checked, because their kind is not known before running. Unknown names, reference misuse, and forbidden writes are not yet checked here.
 - `evaluate.ts`: expression tree and scope to a value. Runs statements. Does no parsing.
-- `scope.ts`: bindings, lookup, and `*` chain resolution. Does not import the evaluator.
+- `scope.ts`: bindings, lookup, `*` chain resolution, and the program's statement budget. Does not import the evaluator.
 - `operate.ts`: value types and the meaning of each operator on evaluated values. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
 
 ### Folders and tests
@@ -109,7 +109,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 
 ### Evaluation and tooling
 
-- **Nested loop budget:** the 10000-run limit applies to each loop separately, so a nested loop can run up to the product of the limits of its loops. The total work of a program is not budgeted.
+- **Nested loop budget:** the 10000-run limit applies to each loop separately, so nested loops can run up to the product of their limits, but the program's statement budget of 1000000 stops the total. Only statement runs are counted, so loop conditions and the operands of expressions are not budgeted; the source cap bounds those.
 - **Unchecked dereferences:** `check.ts` checks the operands of every operator in every branch, so `false && 1` and `if (false) { 1 + true } else 2` are rejected. A `*` operand has no kind until the program runs, so `if (false) { *r + true } else 2` is accepted. Only the untaken branch hides this, so the fix needs a pass that follows references.
 - **Single-operand branches:** a condition or branch containing an operator must be parenthesized or braced. `if 1 < 2 2 else 3` and `if (true) 2 * 3 else 4` are rejected. `if (true) 1 else 2 == 2` is `(if (true) 1 else 2) == 2`, so it gives 0. The condition is not an expression because `if a *b` would be read as multiplication, not dereference. The fix text must say to parenthesize.
 - **Chained comparisons:** `1 < 2 < 3` parses and then fails as a type mismatch. A reader may expect a range test, so the fix text must say how to write one.

@@ -69,6 +69,14 @@ function parseBranch(
   parseBlockBody: BlockParser,
 ): Result<Branch, InterpretTuffError> {
   const token = ctx.tokens[pos];
+  if (token?.kind === TokenKind.OpenBrace && ctx.tokens[pos + 1]?.kind === TokenKind.CloseBrace) {
+    return ok({
+      kind: BranchKind.Block,
+      index: token.index,
+      body: { statements: [], result: undefined },
+      next: pos + 2,
+    });
+  }
   if (token?.kind === TokenKind.OpenBrace) {
     const body = parseBlockBody(ctx, token, pos + 1, []);
     if (!body.ok) return body;

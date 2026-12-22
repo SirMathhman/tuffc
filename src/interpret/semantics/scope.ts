@@ -54,15 +54,29 @@ export interface Resolved {
   readonly place: Binding;
 }
 
+/** The most statements one program may run. Every scope of the program draws on the same budget. */
+export const MAX_PROGRAM_STEPS = 1_000_000;
+
+/** The statement runs left for one program. Running a statement uses one. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the budget is one counter that every scope of the program shares and that running a statement decrements
+export interface StepBudget {
+  remaining: number;
+}
+
 /** Bindings visible at one nesting level, plus the scope they are nested in. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the bindings map is copied on each let and never mutated in place
 export interface Scope {
   readonly parent: Scope | undefined;
   readonly bindings: ReadonlyMap<string, Binding>;
+  readonly budget: StepBudget;
 }
 
 export function rootScope(): Scope {
-  return { parent: undefined, bindings: new Map() };
+  return {
+    parent: undefined,
+    bindings: new Map(),
+    budget: { remaining: MAX_PROGRAM_STEPS },
+  };
 }
 
 export function lookup(scope: Scope, name: string): Binding | undefined {
