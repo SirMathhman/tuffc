@@ -18,7 +18,8 @@ export type Statement =
       readonly value: Expr;
     }
   | { readonly kind: "assign"; readonly name: string; readonly value: Expr }
-  | { readonly kind: "expression"; readonly value: Expr };
+  | { readonly kind: "expression"; readonly value: Expr }
+  | { readonly kind: "block"; readonly statements: readonly Statement[] };
 
 export type Expr =
   | { readonly kind: "literal"; readonly value: bigint }
@@ -121,7 +122,11 @@ function parseParenthesized(
   return parsed(inner.value.node, inner.value.next + 1);
 }
 
-/** Parses "{ statements final-expression }". The opening brace is at pos. */
+/**
+ * Parses "{ statements final-expression }" used as an operand. The opening
+ * brace is at pos. A block with no final expression is a block statement,
+ * which cannot be an operand.
+ */
 function parseBraced(ctx: Context, pos: number): Step<Expr> {
   const opener = ctx.tokens[pos];
   if (opener === undefined) {
@@ -130,15 +135,29 @@ function parseBraced(ctx: Context, pos: number): Step<Expr> {
       `input ends at index ${ctx.source.length}, where "{" is required`,
     );
   }
-  return parseItems(ctx, opener, pos + 1, []);
+  const body = parseBody(ctx, opener, pos + 1, []);
+  if (!body.ok) return body;
+  const { statements, result } = body.value.node;
+  if (result === undefined) {
+    return fail(
+      ctx,
+      `block at index ${opener.index} has no final expression, where a number or name is required`,
+    );
+  }
+  return parsed(blockNode(statements, result), body.value.next + 1);
 }
 
 /** Parses * and / operators, which bind tighter than + and -. */
 function parseTerm(ctx: Context, pos: number): Step<Expr> {
   const first = parseOperand(ctx, pos);
   if (!first.ok) return first;
-  let node = first.value.node;
-  let next = first.value.next;
+  return continueTerm(ctx, first.value);
+}
+
+/** Continues * and / after an operand that has already been parsed. */
+function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  let node = first.node;
+  let next = first.next;
   let token = ctx.tokens[next];
   while (token?.kind === "operator" && (token.op === "*" || token.op === "/")) {
     const right = parseOperand(ctx, next + 1);
@@ -157,10 +176,17 @@ function parseTerm(ctx: Context, pos: number): Step<Expr> {
 
 /** Parses + and - over terms. Operators associate to the left. */
 function parseExpression(ctx: Context, pos: number): Step<Expr> {
-  const first = parseTerm(ctx, pos);
+  const first = parseOperand(ctx, pos);
   if (!first.ok) return first;
-  let node = first.value.node;
-  let next = first.value.next;
+  return continueExpression(ctx, first.value);
+}
+
+/** Continues an expression after an operand that has already been parsed. */
+function continueExpression(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  const term = continueTerm(ctx, first);
+  if (!term.ok) return term;
+  let node = term.value.node;
+  let next = term.value.next;
   let token = ctx.tokens[next];
   while (token?.kind === "operator" && (token.op === "+" || token.op === "-")) {
     const right = parseTerm(ctx, next + 1);
@@ -247,34 +273,47 @@ function parseAssign(ctx: Context, pos: number): Step<Statement> {
   );
 }
 
+/** A sequence of statements and the final expression that ends it, if any. */
+type Body = {
+  readonly statements: readonly Statement[];
+  /** Absent when the sequence ends in a statement. */
+  readonly result: Expr | undefined;
+};
+
+/** Builds a block node, or the bare expression when there are no statements. */
+function blockNode(statements: readonly Statement[], result: Expr): Expr {
+  return statements.length === 0
+    ? result
+    : { kind: "block", statements, result };
+}
+
 /**
- * Parses statements and then the final expression of a block (opener set,
- * ends at "}") or of the top level (opener undefined, ends at end of input).
- * An expression followed by ";" is an expression statement.
+ * Parses statements and an optional final expression, up to the "}" of a
+ * block (opener set) or the end of input (opener undefined). The returned
+ * position is the terminator, not consumed. A block with no final expression
+ * is a block statement; a block with one is a block expression, which may be
+ * the final expression but never starts a statement.
  */
-function parseItems(
+function parseBody(
   ctx: Context,
   opener: Token | undefined,
   pos: number,
   statements: readonly Statement[],
-): Step<Expr> {
+): Step<Body> {
   const token = ctx.tokens[pos];
   const atEnd =
     opener === undefined ? token === undefined : token?.kind === "close-brace";
   if (atEnd) {
-    if (statements.length > 0) {
-      return fail(
-        ctx,
-        `${describe(ctx.source, token)} comes after a statement, where a final expression is required`,
-      );
+    if (statements.length === 0) {
+      if (opener !== undefined) {
+        return fail(
+          ctx,
+          `empty braces starting at index ${opener.index}, where an expression is required inside "{}"`,
+        );
+      }
+      return fail(ctx, `input has no expression, where a number is required`);
     }
-    if (opener !== undefined) {
-      return fail(
-        ctx,
-        `empty braces starting at index ${opener.index}, where an expression is required inside "{}"`,
-      );
-    }
-    return fail(ctx, `input has no expression, where a number is required`);
+    return parsed({ statements, result: undefined }, pos);
   }
   if (token === undefined) {
     return fail(
@@ -285,7 +324,7 @@ function parseItems(
   if (token.kind === "identifier" && token.text === "let") {
     const stmt = parseLet(ctx, pos);
     if (!stmt.ok) return stmt;
-    return parseItems(ctx, opener, stmt.value.next, [
+    return parseBody(ctx, opener, stmt.value.next, [
       ...statements,
       stmt.value.node,
     ]);
@@ -293,52 +332,93 @@ function parseItems(
   if (token.kind === "identifier" && ctx.tokens[pos + 1]?.kind === "equals") {
     const stmt = parseAssign(ctx, pos);
     if (!stmt.ok) return stmt;
-    return parseItems(ctx, opener, stmt.value.next, [
+    return parseBody(ctx, opener, stmt.value.next, [
       ...statements,
       stmt.value.node,
     ]);
   }
+  if (token.kind === "open-brace") {
+    const braced = parseBody(ctx, token, pos + 1, []);
+    if (!braced.ok) return braced;
+    const inner = braced.value.node;
+    const after = braced.value.next + 1;
+    if (inner.result === undefined) {
+      return parseBody(ctx, opener, after, [
+        ...statements,
+        { kind: "block", statements: inner.statements },
+      ]);
+    }
+    const expr = continueExpression(ctx, {
+      node: blockNode(inner.statements, inner.result),
+      next: after,
+    });
+    return finishBody(ctx, opener, statements, expr, true);
+  }
+  return finishBody(ctx, opener, statements, parseExpression(ctx, pos), false);
+}
 
-  const result = parseExpression(ctx, pos);
-  if (!result.ok) return result;
-  const next = ctx.tokens[result.value.next];
+/**
+ * Ends a sequence at an expression: a ";" makes it an expression statement,
+ * anything else makes it the final expression. A block expression cannot
+ * start a statement, so a ";" after one is malformed.
+ */
+function finishBody(
+  ctx: Context,
+  opener: Token | undefined,
+  statements: readonly Statement[],
+  expr: Step<Expr>,
+  startsWithBlock: boolean,
+): Step<Body> {
+  if (!expr.ok) return expr;
+  const next = ctx.tokens[expr.value.next];
   if (next?.kind === "semicolon") {
-    return parseItems(ctx, opener, result.value.next + 1, [
+    if (startsWithBlock) {
+      return fail(
+        ctx,
+        `found ";" at index ${next.index}, but a block expression cannot be a statement`,
+      );
+    }
+    return parseBody(ctx, opener, expr.value.next + 1, [
       ...statements,
-      { kind: "expression", value: result.value.node },
+      { kind: "expression", value: expr.value.node },
     ]);
   }
-  const node: Expr =
-    statements.length === 0
-      ? result.value.node
-      : { kind: "block", statements, result: result.value.node };
   if (opener !== undefined) {
     if (next?.kind !== "close-brace") {
       return fail(ctx, `${describe(ctx.source, next)}, where "}" is required`);
     }
-    return parsed(node, result.value.next + 1);
-  }
-  if (next !== undefined) {
+  } else if (next !== undefined) {
     return fail(
       ctx,
       `${describe(ctx.source, next)}, where an operator or end of input is required`,
     );
   }
-  return parsed(node, result.value.next);
+  return parsed({ statements, result: expr.value.node }, expr.value.next);
 }
 
 /**
  * Builds an expression tree from tokens. * and / bind tighter than + and -,
  * operators associate to the left, and parentheses group one expression.
- * The top level and braces hold statements (let, assignment, and expression
- * statements ending with ;) followed by a final expression. Every token must
+ * The top level and braces hold statements (let, assignment, expression
+ * statements ending with ;, and block statements) followed by an optional
+ * final expression. The top level must end in an expression. Every token must
  * be consumed.
  */
 export function parse(
   source: string,
   tokens: Token[],
 ): Result<Expr, InterpretTuffError> {
-  const result = parseItems({ source, tokens }, undefined, 0, []);
-  if (!result.ok) return result;
-  return ok(result.value.node);
+  const ctx: Context = { source, tokens };
+  const body = parseBody(ctx, undefined, 0, []);
+  if (!body.ok) return err(body.error);
+  const { statements, result } = body.value.node;
+  if (result === undefined) {
+    return err(
+      malformed(
+        source,
+        `input ends at index ${source.length} after a statement, where a final expression is required`,
+      ),
+    );
+  }
+  return ok(blockNode(statements, result));
 }

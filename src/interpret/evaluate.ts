@@ -98,6 +98,14 @@ function runStatement(
     if (!value.ok) return value;
     return ok(scope);
   }
+  if (stmt.kind === "block") {
+    const inner = runStatements(source, stmt.statements, {
+      parent: scope,
+      bindings: new Map(),
+    });
+    if (!inner.ok) return inner;
+    return ok(scope);
+  }
   if (stmt.kind === "let") {
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;

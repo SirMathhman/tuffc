@@ -81,6 +81,17 @@ test("an expression statement is evaluated and its value discarded", () => {
   expect(interpretTuff("1; 2")).toBe(2);
 });
 
-test("a block with an assignment statement can be used as an expression statement", () => {
-  expect(interpretTuff("let mut x = 1; { x = 2; 0 }; x")).toBe(2);
+test("a block expression cannot start a statement", () => {
+  expectInterpretError(
+    "let mut x = 1; { x = 2; 0 }; x",
+    "malformed-expression",
+  );
+});
+
+test("a block statement needs no semicolon and runs its assignments", () => {
+  expect(interpretTuff("let mut x = 1; { x = 2; } x")).toBe(2);
+});
+
+test("a block statement cannot be followed by a stray semicolon", () => {
+  expectInterpretError("{ let x = 1; }; 2", "malformed-expression");
 });
