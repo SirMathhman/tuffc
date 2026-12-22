@@ -9,6 +9,8 @@
 - **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let` and `mut` are reserved and cannot be names.
 - **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
 - **Binding:** a name, its value, and whether it is `mut`. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name.
+- **Block statement:** `{ statements }` with no final expression. It runs its statements in a child scope, takes no `;`, and can assign outer `mut` bindings.
+- **Block expression:** `{ statements; final-expression }`. It has a value and may be an operand, as in `{ 2 + 3 } * 4`. It cannot start a statement, so a `;` after one is malformed.
 
 Invariants:
 
@@ -17,6 +19,7 @@ Invariants:
 - Every diagnostic carries all four parts listed above.
 - Every token of the source is consumed by the grammar. Input with leftover tokens is rejected as a whole, never partly evaluated.
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
+- A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
 
 ## Structure
 
@@ -26,7 +29,9 @@ Target module layout:
 
 - `index.ts`: public entry. Re-exports only.
 - `src/interpret/tokenize.ts`: source text to tokens. Knows characters, not grammar.
-- `src/interpret/parse.ts`: tokens to statements and an expression tree. One grammar rule per function, precedence encoded in the rules. Parentheses take one expression. The top level and braces take statements, where an expression statement ends in `;`, followed by a final expression. A block with no statements is its bare expression. The parser stays in one file, because expressions and blocks are mutually recursive.
+- `src/interpret/parse.ts`: entry point. Wires the parser together and re-exports the statement and expression types.
+- `src/interpret/parse-expr.ts`: tokens to an expression tree. One grammar rule per function, precedence encoded in the rules. Parentheses take one expression. Owns the parser context, which receives the block parser as a parameter so the two files do not import each other.
+- `src/interpret/parse-block.ts`: statements and braces. Statements are `let`, assignment, expression statements ending in `;`, and block statements. Braces hold statements followed by an optional final expression: without one, the braces are a block statement; with one, a block expression.
 - `src/interpret/evaluate.ts`: expression tree and scope to a value. Runs let and assignment statements against scopes. Does no parsing.
 - `src/interpret/interpret-tuff.ts`: wires the three stages together.
 - `src/diagnostics/`: the diagnostic type and its formatting. Shared by all layers.
@@ -41,6 +46,7 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 - **Shared error reasons:** callers branch on the reason. Bad characters, malformed expressions, and leftover tokens need distinct reasons, or callers cannot tell them apart.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
 - **Two lint pipelines:** `bun lint` (configured in `bunfig.toml`) and the ESLint config run separately. Rules set in one do not reach the other, so a rule can look enabled and never fire.
+- **Leading-brace scan:** a brace at the start of a statement is a block statement or a block expression, depending on whether a final expression follows its `}`. The parser must scan to the closing brace to decide. Blocks with no statements are stored as bare expressions, so a `;` after a block is checked on tokens rather than on the tree. Any statement containing a block is rejected if it ends in `;`.
 - **Nesting depth:** the parser and evaluator recurse once per grouping level (parenthesis or brace). Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
 
 ## Future Work
@@ -58,7 +64,8 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 - Make `interpretTuff` return a `Result` instead of throwing, which changes the public contract. Make diagnostics a discriminated union rather than a class with string messages.
 - Keep each function and file within the project's size limits, enforced by a linter. Enforce a folder-size limit and a nesting-depth limit as well, since recursive descent makes nesting depth the main structural risk.
 - Run every lint rule through one pipeline, with the functional rules (no thrown statements, immutable types) set as errors. Immutable types are the basis for the Result type above.
-- Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit and cannot be split across files.
+- Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit, so the grammar is split across the three parser files.
+- Add a test for each grammar rule in the comment at the top of `parse.ts`, so each rule cites a test rather than being reverse-engineered from test cases.
 
 #### Performance
 

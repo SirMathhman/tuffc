@@ -95,3 +95,37 @@ test("a block statement needs no semicolon and runs its assignments", () => {
 test("a block statement cannot be followed by a stray semicolon", () => {
   expectInterpretError("{ let x = 1; }; 2", "malformed-expression");
 });
+
+/** Runs interpretTuff and returns the message of the InterpretTuffError it throws. */
+function messageOf(input: string): string {
+  try {
+    interpretTuff(input);
+  } catch (error) {
+    if (error instanceof InterpretTuffError) return error.message;
+    throw error;
+  }
+  throw new Error(`expected ${JSON.stringify(input)} to throw`);
+}
+
+test("a program ending in a statement says how to add a final expression", () => {
+  expect(messageOf("{ 1; }")).toContain("{ 1; 2 }");
+});
+
+test("a semicolon after a block expression says how to fix it", () => {
+  expect(messageOf("{ 1 }; 3")).toContain('remove the ";"');
+});
+
+test("a statement that contains a block expression cannot end with a semicolon", () => {
+  expectInterpretError("{ 1 } * 2; 3", "malformed-expression");
+  expectInterpretError("1 + { 2 }; 3", "malformed-expression");
+});
+
+test("a program with 100 let statements evaluates the last name", () => {
+  const name = (i: number): string =>
+    String.fromCharCode(97 + Math.floor(i / 26)) +
+    String.fromCharCode(97 + (i % 26));
+  const lets = Array.from({ length: 100 }, (_, i) => `let ${name(i)}=1;`);
+  const source = `${lets.join(" ")} ${name(99)}`;
+  expect(source.length).toBeLessThanOrEqual(1024);
+  expect(interpretTuff(source)).toBe(1);
+});

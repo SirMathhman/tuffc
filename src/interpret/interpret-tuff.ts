@@ -52,6 +52,7 @@ function run(tuffSourceCode: string): Result<number, InterpretTuffError> {
 /** Evaluates a Tuff expression of decimal integers joined by + - * / and grouping symbols. Throws InterpretTuffError on failure. */
 export function interpretTuff(tuffSourceCode: string): number {
   const result = run(tuffSourceCode);
+  // eslint-disable-next-line functional/no-throw-statements -- public API throws the diagnostic
   if (!result.ok) throw result.error;
   return result.value;
 }
