@@ -4,8 +4,8 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
+} from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
 
 /** The binary operators. Each member's value is the operator's text. */
 export enum Operator {

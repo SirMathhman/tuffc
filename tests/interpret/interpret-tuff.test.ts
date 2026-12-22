@@ -86,7 +86,7 @@ test.each(["", "-3"])(
 
 test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
   expect(expectInterpretError("#", InterpretTuffReason.UnknownCharacter).message).toMatch(
-    /src\/interpret\/tokenize\.ts.*Cause: found "#" at index 0.*Fix:/,
+    /src\/interpret\/syntax\/tokenize\.ts.*Cause: found "#" at index 0.*Fix:/,
   );
 });
 
@@ -136,7 +136,7 @@ test.each(["1 2", "2 3 * 4", "1 + 2 3"])(
   "interpretTuff rejects trailing tokens in %p instead of ignoring them",
   (input) => {
     const error = expectInterpretError(input, InterpretTuffReason.MalformedExpression);
-    expect(error.file).toBe("src/interpret/parse.ts");
+    expect(error.file).toBe("src/interpret/syntax/parse.ts");
   },
 );
 

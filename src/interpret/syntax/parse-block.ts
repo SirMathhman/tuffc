@@ -1,5 +1,5 @@
-import { err, ok, type Result } from "../diagnostics/result.ts";
-import type { InterpretTuffError } from "../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "./tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import {

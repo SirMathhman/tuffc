@@ -67,10 +67,10 @@ export interface StageFiles {
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
 export const FILES: StageFiles = {
   interpretTuff: "src/interpret/interpret-tuff.ts",
-  tokenize: "src/interpret/tokenize.ts",
-  parse: "src/interpret/parse.ts",
-  evaluate: "src/interpret/evaluate.ts",
-  operate: "src/interpret/operate.ts",
-  scope: "src/interpret/scope.ts",
-  check: "src/interpret/check.ts",
+  tokenize: "src/interpret/syntax/tokenize.ts",
+  parse: "src/interpret/syntax/parse.ts",
+  evaluate: "src/interpret/semantics/evaluate.ts",
+  operate: "src/interpret/semantics/operate.ts",
+  scope: "src/interpret/semantics/scope.ts",
+  check: "src/interpret/semantics/check.ts",
 };

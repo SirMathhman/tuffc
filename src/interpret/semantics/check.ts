@@ -4,16 +4,16 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
-import { Operator } from "./tokenize.ts";
+} from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { Operator } from "../syntax/tokenize.ts";
 import {
   ExprKind,
   StatementKind,
   type Expr,
   type IfExpr,
   type Statement,
-} from "./ast.ts";
+} from "../syntax/ast.ts";
 import { ValueKind } from "./operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */

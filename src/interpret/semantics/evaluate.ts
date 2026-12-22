@@ -4,8 +4,8 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
+} from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
 import {
   applyBinary,
   applyNot,
@@ -30,7 +30,7 @@ import {
   type Expr,
   type LetRefStatement,
   type Statement,
-} from "./ast.ts";
+} from "../syntax/ast.ts";
 
 function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, fix);

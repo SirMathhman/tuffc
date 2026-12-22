@@ -6,11 +6,11 @@ import {
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import { check } from "./check.ts";
-import { evaluate } from "./evaluate.ts";
-import { parse } from "./parse.ts";
-import { rootScope } from "./scope.ts";
-import { tokenize } from "./tokenize.ts";
+import { check } from "./semantics/check.ts";
+import { evaluate } from "./semantics/evaluate.ts";
+import { parse } from "./syntax/parse.ts";
+import { rootScope } from "./semantics/scope.ts";
+import { tokenize } from "./syntax/tokenize.ts";
 
 /**
  * Longest source text accepted, in characters. Longer input is rejected before it is scanned.

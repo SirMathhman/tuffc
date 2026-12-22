@@ -4,8 +4,8 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
+} from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, type Expr } from "./ast.ts";
 

@@ -4,8 +4,8 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
+} from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { ValueKind } from "./operate.ts";
 
 /** How a binding is used. "value" holds its own number; "shared" and "mutable" are references. */

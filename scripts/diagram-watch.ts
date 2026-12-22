@@ -1,0 +1,27 @@
+// Regenerates diagrams/madge.svg whenever a file under src/ or index.ts changes.
+import { spawnSync } from "node:child_process";
+import { watch } from "node:fs";
+
+const DEBOUNCE_MS = 300;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function regenerate(): void {
+  const result = spawnSync("bun", ["run", "diagram"], { stdio: "inherit", shell: true });
+  console.log(
+    result.status === 0
+      ? "diagram updated"
+      : `diagram failed with exit code ${result.status}`,
+  );
+}
+
+function schedule(): void {
+  if (timer !== undefined) clearTimeout(timer);
+
+  timer = setTimeout(regenerate, DEBOUNCE_MS);
+}
+
+regenerate();
+watch("src", { recursive: true }, schedule);
+watch("index.ts", schedule);
+
+console.log("watching src/ and index.ts; press Ctrl+C to stop");
