@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
-import { interpretTuff, MAX_SOURCE_LENGTH } from "./interpret-tuff.ts";
-import type {
-  InterpretTuffError,
-  InterpretTuffReason,
-} from "../diagnostics/interpret-tuff-error.ts";
-import { ok } from "../diagnostics/result.ts";
+import {
+  interpretTuff,
+  MAX_SOURCE_LENGTH,
+} from "../../src/interpret/interpret-tuff.ts";
+import {
+  FILES,
+  type InterpretTuffError,
+  type InterpretTuffReason,
+} from "../../src/diagnostics/diagnostic.ts";
+import { ok, type Result } from "../../src/diagnostics/result.ts";
 
 /** Runs interpretTuff once and asserts it fails with an InterpretTuffError of the given reason. */
 function expectInterpretError(
@@ -164,3 +168,30 @@ test.each(["{1)", "(1}", "{}", "}"])(
     expectInterpretError(input, "malformed-expression");
   },
 );
+
+test("the error for empty input names the fix as a sample expression", () => {
+  expect(expectInterpretError("", "malformed-expression").fix).toContain(
+    "1 + 2",
+  );
+});
+
+test("the error for an unknown character keeps its cause and its message", () => {
+  const error = expectInterpretError("#", "unknown-character");
+  expect(error.cause).toContain('found "#" at index 0');
+  expect(error.message).toContain(error.cause);
+  expect(error.message).toContain(error.fix);
+});
+
+test("interpretTuff returns the Result type that the public entry exports", () => {
+  const result: Result<number, InterpretTuffError> = interpretTuff("1");
+  expect(result).toEqual(ok(1));
+});
+
+test.each<[string, string, InterpretTuffReason]>([
+  ["#", FILES.tokenize, "unknown-character"],
+  ["1 +", FILES.parse, "malformed-expression"],
+  ["x", FILES.evaluate, "unknown-identifier"],
+  ["1".repeat(MAX_SOURCE_LENGTH + 1), FILES.interpretTuff, "too-long"],
+])("the error for %p names its stage file %p", (input, file, reason) => {
+  expect(expectInterpretError(input, reason).file).toBe(file);
+});

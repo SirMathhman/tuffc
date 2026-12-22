@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import type { InterpretTuffError } from "../diagnostics/interpret-tuff-error.ts";
+import type { InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import type { Token } from "./tokenize.ts";
 import {
   RESERVED,
@@ -86,6 +86,7 @@ function parseAssign(ctx: Context, pos: number): Step<Statement> {
 }
 
 /** A sequence of statements and the final expression that ends it, if any. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the body lists are built once by the parser and never mutated
 export interface Body {
   readonly statements: readonly Statement[];
   /** Absent when the sequence ends in a statement. */

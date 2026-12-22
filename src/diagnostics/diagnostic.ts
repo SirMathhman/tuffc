@@ -26,10 +26,12 @@ export interface InterpretTuffError {
   readonly reason: InterpretTuffReason;
   readonly file: string;
   readonly input: string;
+  readonly cause: string;
+  readonly fix: string;
   readonly message: string;
 }
 
-/** Builds an InterpretTuffError from its four parts. */
+/** Builds an InterpretTuffError from its four parts. The message joins them. */
 export function interpretError(
   reason: InterpretTuffReason,
   file: string,
@@ -41,6 +43,16 @@ export function interpretError(
     reason,
     file,
     input,
+    cause,
+    fix,
     message: `interpretTuff failed in ${file} on input ${JSON.stringify(input)}. Cause: ${cause}. Fix: ${fix}`,
   };
 }
+
+/** The source file of each stage. Every diagnostic names the stage that produced it. */
+export const FILES = {
+  interpretTuff: "src/interpret/interpret-tuff.ts",
+  tokenize: "src/interpret/tokenize.ts",
+  parse: "src/interpret/parse.ts",
+  evaluate: "src/interpret/evaluate.ts",
+} as const;

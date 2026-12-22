@@ -1,14 +1,13 @@
 import {
+  FILES,
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/interpret-tuff-error.ts";
+} from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import { evaluate, rootScope } from "./evaluate.ts";
 import { parse } from "./parse.ts";
 import { tokenize } from "./tokenize.ts";
-
-const SOURCE_FILE = "src/interpret/interpret-tuff.ts";
 
 /**
  * Longest source text accepted, in characters. Longer input is rejected before it is scanned.
@@ -25,7 +24,7 @@ export function interpretTuff(
     return err(
       interpretError(
         "too-long",
-        SOURCE_FILE,
+        FILES.interpretTuff,
         echoInput(tuffSourceCode),
         `input is ${tuffSourceCode.length} characters, limit is ${MAX_SOURCE_LENGTH}`,
         `use at most ${MAX_SOURCE_LENGTH} characters.`,
@@ -36,7 +35,7 @@ export function interpretTuff(
     return err(
       interpretError(
         "malformed-expression",
-        SOURCE_FILE,
+        FILES.interpretTuff,
         echoInput(tuffSourceCode),
         "input is empty",
         `write numbers separated by + - * /, such as "1 + 2".`,

@@ -1,13 +1,12 @@
 import {
+  FILES,
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/interpret-tuff-error.ts";
+} from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import type { Operator } from "./tokenize.ts";
 import type { Expr, Statement } from "./parse.ts";
-
-const FILE = "src/interpret/evaluate.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -20,12 +19,14 @@ export interface MutableCell {
 }
 
 /** A named value. Only a mutable binding may be assigned after its let. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 export interface Binding {
   readonly mutable: boolean;
   readonly cell: MutableCell;
 }
 
 /** Bindings visible at one nesting level, plus the scope they are nested in. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the bindings map is copied on each let and never mutated in place
 export interface Scope {
   readonly parent: Scope | undefined;
   readonly bindings: ReadonlyMap<string, Binding>;
@@ -53,7 +54,7 @@ function checked(
     return err(
       interpretError(
         "too-large",
-        FILE,
+        FILES.evaluate,
         echoInput(source),
         `result ${value} is outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`,
         `keep every intermediate result within ±${Number.MAX_SAFE_INTEGER}.`,
@@ -81,7 +82,7 @@ function apply(
         return err(
           interpretError(
             "division-by-zero",
-            FILE,
+            FILES.evaluate,
             echoInput(source),
             "the divisor after / is 0",
             "use a non-zero divisor.",
@@ -127,7 +128,7 @@ function runStatement(
     return err(
       interpretError(
         "unknown-identifier",
-        FILE,
+        FILES.evaluate,
         echoInput(source),
         `no binding named "${stmt.name}" is in scope`,
         `declare "${stmt.name}" with let before assigning to it.`,
@@ -138,7 +139,7 @@ function runStatement(
     return err(
       interpretError(
         "immutable-assignment",
-        FILE,
+        FILES.evaluate,
         echoInput(source),
         `"${stmt.name}" was declared without mut`,
         `declare it as let mut ${stmt.name} = ...; to allow assignment.`,
@@ -184,7 +185,7 @@ export function evaluate(
       return err(
         interpretError(
           "unknown-identifier",
-          FILE,
+          FILES.evaluate,
           echoInput(source),
           `no binding named "${expr.name}" is in scope`,
           `declare "${expr.name}" with let before using it, such as let ${expr.name} = 1;`,

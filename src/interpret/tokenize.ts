@@ -1,11 +1,10 @@
 import {
+  FILES,
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/interpret-tuff-error.ts";
+} from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-
-const FILE = "src/interpret/tokenize.ts";
 
 export type Operator = "+" | "-" | "*" | "/";
 
@@ -106,7 +105,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       return err(
         interpretError(
           "unknown-character",
-          FILE,
+          FILES.tokenize,
           echoInput(source),
           `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "=", ";", parenthesis, brace, or space`,
           `use only digits 0-9, letters, the operators + - * /, "=", ";", parentheses, braces, and spaces.`,

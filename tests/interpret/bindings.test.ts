@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "./interpret-tuff.ts";
+import { interpretTuff } from "../../src/interpret/interpret-tuff.ts";
 import type {
   InterpretTuffError,
   InterpretTuffReason,
-} from "../diagnostics/interpret-tuff-error.ts";
-import { ok } from "../diagnostics/result.ts";
+} from "../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../src/diagnostics/result.ts";
 
 /** Runs interpretTuff once and asserts it fails with an InterpretTuffError of the given reason. */
 function expectInterpretError(

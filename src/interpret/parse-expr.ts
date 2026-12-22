@@ -1,13 +1,13 @@
 import {
+  FILES,
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../diagnostics/interpret-tuff-error.ts";
+} from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import type { Operator, Token } from "./tokenize.ts";
 
 /** The file that reports parser errors. */
-export const PARSE_FILE = "src/interpret/parse.ts";
 
 /** Words that cannot be used as names. */
 export const RESERVED = new Set(["let", "mut"]);
@@ -35,6 +35,7 @@ export interface BlockStatement {
   readonly statements: readonly Statement[];
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- the statement lists are built once by the parser and never mutated
 export type Statement =
   LetStatement | AssignStatement | ExpressionStatement | BlockStatement;
 
@@ -55,12 +56,14 @@ export interface BinaryExpr {
   readonly right: Expr;
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- the statements of a block are built once by the parser and never mutated
 export interface BlockExpr {
   readonly kind: "block";
   readonly statements: readonly Statement[];
   readonly result: Expr;
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
 export type Expr = LiteralExpr | IdentifierExpr | BinaryExpr | BlockExpr;
 
 /**
@@ -68,6 +71,7 @@ export type Expr = LiteralExpr | IdentifierExpr | BinaryExpr | BlockExpr;
  * a braced block at a position. It is passed in because expressions and blocks
  * are mutually recursive, so the two parsers live in different files.
  */
+// eslint-disable-next-line functional/type-declaration-immutability -- the parser context holds a function, which the rule cannot classify
 export interface Context {
   readonly source: string;
   readonly tokens: readonly Token[];
@@ -92,7 +96,7 @@ export function malformed(
 ): InterpretTuffError {
   return interpretError(
     "malformed-expression",
-    PARSE_FILE,
+    FILES.parse,
     echoInput(source),
     cause,
     fix,

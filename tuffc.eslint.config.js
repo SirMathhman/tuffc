@@ -15,8 +15,8 @@ export default tseslint.config(
       functional,
     },
     rules: {
-      "functional/type-declaration-immutability": "warn",
-      "functional/no-throw-statements": "warn",
+      "functional/type-declaration-immutability": "error",
+      "functional/no-throw-statements": "error",
       "functional/no-classes": "error",
       "no-restricted-syntax": [
         "error",
@@ -32,20 +32,6 @@ export default tseslint.config(
     files: ["**/*.test.ts"],
     rules: {
       "functional/no-throw-statements": "off",
-    },
-  },
-  {
-    // The AST and scope types hold arrays and Maps, which the rule classifies as
-    // ReadonlyDeep and ReadonlyShallow rather than Immutable. They are readonly in
-    // every field the code writes, so the rule is off for these files only.
-    files: [
-      "src/interpret/parse.ts",
-      "src/interpret/parse-expr.ts",
-      "src/interpret/parse-block.ts",
-      "src/interpret/evaluate.ts",
-    ],
-    rules: {
-      "functional/type-declaration-immutability": "off",
     },
   },
 );

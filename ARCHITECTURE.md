@@ -11,6 +11,7 @@
 - **Binding:** a name, its value, and whether it is `mut`. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name.
 - **Block statement:** `{ statements }` with no final expression. It runs its statements in a child scope, takes no `;`, and can assign outer `mut` bindings.
 - **Block expression:** `{ statements; final-expression }`. It has a value and may be an operand, as in `{ 2 + 3 } * 4`. It cannot start a statement, so a `;` after one is malformed.
+- **Result:** a discriminated union of `{ ok: true, value }` and `{ ok: false, error }`. Every stage and the public entry return one; nothing is thrown.
 
 Invariants:
 
@@ -20,6 +21,7 @@ Invariants:
 - Every token of the source is consumed by the grammar. Input with leftover tokens is rejected as a whole, never partly evaluated.
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
+- No classes and no thrown exceptions in `src/`. Failures are values, and the lint configuration enforces both rules as errors.
 
 ## Structure
 
@@ -41,7 +43,7 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 ## Potential Problems
 
-- **Hardcoded location:** each stage names its own file in a constant (for example, `src/interpret/tokenize.ts`). Moving a stage requires updating its constant by hand.
+- **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
 - **Shared error reasons:** callers branch on the reason. Bad characters, malformed expressions, and leftover tokens need distinct reasons, or callers cannot tell them apart.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
 - **Two lint pipelines:** `bun lint` (configured in `bunfig.toml`) and the ESLint config run separately. Rules set in one do not reach the other, so a rule can look enabled and never fire.

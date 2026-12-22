@@ -1,3 +1,6 @@
 export { interpretTuff } from "./src/interpret/interpret-tuff.ts";
-export type { InterpretTuffError } from "./src/diagnostics/interpret-tuff-error.ts";
-export type { InterpretTuffReason } from "./src/diagnostics/interpret-tuff-error.ts";
+export type {
+  InterpretTuffError,
+  InterpretTuffReason,
+} from "./src/diagnostics/diagnostic.ts";
+export type { Result } from "./src/diagnostics/result.ts";
