@@ -8,15 +8,16 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr } from "../syntax/ast.ts";
 import { compatibleKinds, isRefKind, isStructKind } from "./types/kinds.ts";
-import { labelResult, setResult } from "./types/this-result.ts";
+import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
 import {
   typeMismatch,
 } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
-import { arityMismatch, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { plainCall, plainCallOnValue, receiverRef, takesReceiver } from "./receiver-call.ts";
+import { evaluateMethodCall } from "./method-call.ts";
 import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -199,7 +200,16 @@ export function checkCall(
 ): Result<Kind | undefined, InterpretTuffError> {
   if (expr.receiver !== undefined) {
     const plain = plainCallOnHeld(expr, kinds);
-    if (plain !== undefined) return checkCall(source, plain, kinds, inferKind);
+    if (plain !== undefined) {
+      // The receiver is the first argument of the plain call, so the count the user wrote leaves it out.
+      const signature = kinds.get(signatureKey(expr.name));
+      if (isSignature(signature) && signature.params.length !== plain.args.length) {
+        return err(arityMismatch(FILES.check, source, expr.name, signature.params.length - 1, expr.args.length));
+      }
+
+      return checkCall(source, plain, kinds, inferKind);
+    }
+
 
     const method = receiverMethod(source, expr.receiver, expr.name, kinds);
     if (!method.ok) return method;
@@ -313,6 +323,12 @@ export function checkFn(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<NameKinds, InterpretTuffError> {
+  const receiver = stmt.params[0];
+  if (receiver?.type.kind === TypeKind.Ref && receiver.type.referent.kind === TypeKind.Struct && receiver.name.endsWith(".this")) {
+    const struct = resolveStruct(receiver.type.referent);
+    if (struct.methods?.some((method) => method.name === stmt.name) === true) return err(methodShadowed(source, stmt.name, struct.name));
+  }
+
   let inside = bindName(kinds, SCOPE_MARK, undefined);
   for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
 
@@ -438,56 +454,4 @@ function evaluateReceiverCall(
   if (plain !== undefined) return evaluateCall(source, plain, scope, evaluateExpr);
 
   return evaluateMethodCall(source, expr, receiver, scope, evaluateExpr);
-}
-
-/**
- * Runs a method call NAME.f(...). The body of f sees the fields of the struct that NAME holds and its own params, and
- * nothing else, so it is run with those as its bindings. The struct itself is not changed.
- */
-function evaluateMethodCall(
-  source: string,
-  expr: CallExpr,
-  receiver: string,
-  scope: Scope,
-  evaluateExpr: EvaluateExpr,
-): Result<Value, InterpretTuffError> {
-  const spent = spendStep(source, scope);
-  if (spent !== undefined) return err(spent);
-
-  const binding = lookup(scope, receiver);
-  if (binding === undefined) return err(unknownName(FILES.evaluate, source, receiver));
-
-  const held = valueOf(binding.cell);
-  if (!("elements" in held) || !isStructKind(held.kind)) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
-
-  const method = held.kind.struct.methods?.find((candidate) => candidate.name === expr.name);
-  if (method === undefined) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
-  if (expr.args.length !== method.params.length) {
-    return err(arityMismatch(FILES.evaluate, source, expr.name, method.params.length, expr.args.length));
-  }
-
-  const bindings = new Map<string, Binding>();
-  for (const [index, field] of held.kind.struct.fields.entries()) {
-    const element = held.elements[index];
-    if (element !== undefined) bindings.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
-  }
-  for (const [index, param] of method.params.entries()) {
-    const argument = expr.args[index];
-    if (argument === undefined) continue;
-
-    const value = evaluateExpr(source, argument, scope);
-    if (!value.ok) return value;
-
-    const given = annotate(source, param.type, value.value);
-    if (!given.ok) return given;
-
-    bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });
-  }
-
-  // The body has no parent scope, so it reads only the receiver's fields and its params, never the caller's names.
-  const methodScope: Scope = { parent: undefined, bindings, functions: new Map(), typeArgs: scope.typeArgs, budget: scope.budget, fnScope: true };
-  const body = evaluateExpr(source, method.body, methodScope);
-  if (!body.ok) return body;
-
-  return annotate(source, method.returnType, body.value);
 }

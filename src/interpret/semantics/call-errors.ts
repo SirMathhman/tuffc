@@ -59,3 +59,27 @@ export function referenceMethod(source: string, name: string): InterpretTuffErro
     "give the body the value that the reference points to, instead of a reference to it.",
   );
 }
+
+/** A receiver fn whose name is also a method of the struct it receives: the method would be unreachable through the receiver. */
+export function methodShadowed(source: string, name: string, struct: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `the fn "${echoInput(name)}" has a receiver of ${echoInput(struct)}, which already has a method named "${echoInput(name)}"`,
+    "a call NAME.f(...) reads the method of the struct first, so a receiver fn of the same name could never be called through a receiver.",
+    `rename the fn, or rename the out fn "${echoInput(name)}" of ${echoInput(struct)}.`,
+  );
+}
+
+/** A write through a receiver: the receiver is a shared reference, so the method cannot change the struct it reads. */
+export function receiverWrite(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(name)}" is the receiver of a method, which holds a shared reference, so its fields cannot be assigned`,
+    "a method reads its receiver, and a shared reference cannot change the value it points to.",
+    "assign the field in the caller, on a mut name, such as p.x = 5; instead of inside the method.",
+  );
+}

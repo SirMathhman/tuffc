@@ -1,0 +1,62 @@
+import { FILES, echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { TypeKind, type CallExpr } from "../syntax/ast.ts";
+import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
+import { unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "./scope.ts";
+import { arityMismatch, unknownFunction } from "./call-errors.ts";
+import { isStructKind } from "./types/kinds.ts";
+import { type Value } from "./types/operate.ts";
+import { annotate, kindOfType } from "./types/type-test.ts";
+
+/** Runs NAME.f(...) as a method of the struct that NAME holds, which is one of the out fns of the fn that returns it. */
+/**
+ * Runs a method call NAME.f(...). The body of f sees the fields of the struct that NAME holds and its own params, and
+ * nothing else, so it is run with those as its bindings. The struct itself is not changed.
+ */
+export function evaluateMethodCall(
+  source: string,
+  expr: CallExpr,
+  receiver: string,
+  scope: Scope,
+  evaluateExpr: EvaluateExpr,
+): Result<Value, InterpretTuffError> {
+  const spent = spendStep(source, scope);
+  if (spent !== undefined) return err(spent);
+
+  const binding = lookup(scope, receiver);
+  if (binding === undefined) return err(unknownName(FILES.evaluate, source, receiver));
+
+  const held = valueOf(binding.cell);
+  if (!("elements" in held) || !isStructKind(held.kind)) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
+
+  const method = held.kind.struct.methods?.find((candidate) => candidate.name === expr.name);
+  if (method === undefined) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
+  if (expr.args.length !== method.params.length) {
+    return err(arityMismatch(FILES.evaluate, source, expr.name, method.params.length, expr.args.length));
+  }
+
+  const bindings = new Map<string, Binding>();
+  for (const [index, field] of held.kind.struct.fields.entries()) {
+    const element = held.elements[index];
+    if (element !== undefined) bindings.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
+  }
+  for (const [index, param] of method.params.entries()) {
+    const argument = expr.args[index];
+    if (argument === undefined) continue;
+
+    const value = evaluateExpr(source, argument, scope);
+    if (!value.ok) return value;
+
+    const given = annotate(source, param.type, value.value);
+    if (!given.ok) return given;
+
+    bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });
+  }
+
+  // The body has no parent scope, so it reads only the receiver's fields and its params, never the caller's names.
+  const methodScope: Scope = { parent: undefined, bindings, functions: new Map(), typeArgs: scope.typeArgs, budget: scope.budget, fnScope: true };
+  const body = evaluateExpr(source, method.body, methodScope);
+  if (!body.ok) return body;
+
+  return annotate(source, method.returnType, body.value);
+}
