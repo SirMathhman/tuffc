@@ -1,0 +1,486 @@
+# A tour of Tuff
+
+Tuff is a small, statically checked language. This tour takes you from a first expression to references and borrowing. Read it in order: each chapter builds on the ones before.
+
+1. [First programs](#1-first-programs)
+2. [Numbers and booleans](#2-numbers-and-booleans)
+3. [Variables and blocks](#3-variables-and-blocks)
+4. [Control flow](#4-control-flow)
+5. [Functions](#5-functions)
+6. [Arrays](#6-arrays)
+7. [Structs](#7-structs)
+8. [Patterns and match](#8-patterns-and-match)
+9. [Unions, aliases, and is](#9-unions-aliases-and-is)
+10. [References](#10-references)
+11. [Moves and borrows](#11-moves-and-borrows)
+12. [Objects from functions](#12-objects-from-functions)
+13. [Methods](#13-methods)
+14. [When something goes wrong](#14-when-something-goes-wrong)
+
+## 1. First programs
+
+A Tuff program is a list of statements followed by one final expression. The value of that expression is the result.
+
+<!-- expect: 7 -->
+```tuff
+let x = 3;
+x + 4
+```
+
+This program gives `7`. The result must be a number or a boolean; a program cannot end in an array, a struct, or a reference. A boolean result is reported as 1 for `true` and 0 for `false`.
+
+A program can be at most 1024 characters long.
+
+## 2. Numbers and booleans
+
+A **plain number** is written `5`. A **sized integer** has a fixed range and is written with a suffix: `U8`, `U16`, `U32`, `I8`, `I16`, or `I32`.
+
+A plain number takes on a sized type when it meets one in arithmetic:
+
+<!-- expect: 3 -->
+```tuff
+1 + 2U8
+```
+
+The result is a `U8`. The same happens wherever a type is already known: in an assignment, an annotated `let`, an argument, a return value, or the other branch of an `if` or `match`. The value has to fit:
+
+<!-- expect: error overflow -->
+```tuff
+if (true) { 300 } else { 1U8 }
+```
+
+A literal outside its range, or a calculation that leaves it, is an overflow error.
+
+Comparisons do not convert. `let x = 1U8; x == 1` is a type mismatch, so write `x == 1U8`.
+
+One rule decides what fits where, for variables, arguments, results, fields, elements, assignments, and the branches of `if` and `match`.
+
+Division drops the remainder. Plain numbers are exact only within the safe integer range. There are no decimals and no unary minus yet.
+
+### Operators
+
+From loosest to tightest:
+
+| Operators | Takes | Gives |
+| --- | --- | --- |
+| `\|\|` | booleans | boolean |
+| `&&` | booleans | boolean |
+| `==` `!=` `is` | two values of one type | boolean |
+| `<` `>` `<=` `>=` | two numbers of one type | boolean |
+| `+` `-` | two numbers of one type | that type |
+| `*` `/` | two numbers of one type | that type |
+| `!` (prefix) | a boolean | boolean |
+
+Binary operators group from the left. `&&` and `||` stop as soon as the answer is known. Numbers never turn into booleans, or the reverse. Arrays, structs, and references take no operators.
+
+## 3. Variables and blocks
+
+`let` creates a variable. Only a `mut` variable can be assigned, and assignment keeps its type. `+=`, `-=`, `*=`, and `/=` work too.
+
+<!-- expect: 6 -->
+```tuff
+let mut total = 1;
+total = 2;
+total *= 3;
+total
+```
+
+You can state a type with `let x : U8 = 5;`. A plain number takes that type if it fits. Any other value must already have it.
+
+A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`.
+
+Braces open a new scope. A **block expression** ends in a value:
+
+<!-- expect: 11 -->
+```tuff
+let x = 1;
+let y = {
+  let z = 10;
+  x + z
+};
+y
+```
+
+A **block statement** has no final expression and no `;` after it. It can change outer `mut` variables:
+
+<!-- expect: 2 -->
+```tuff
+let mut x = 1;
+{
+  x = 2;
+}
+x
+```
+
+A block expression cannot start a statement. A name must be declared before you use it, and lookup only searches the current scope and the ones around it. Assignment updates the nearest variable of that name.
+
+## 4. Control flow
+
+`if` can be an expression:
+
+<!-- expect: 3 -->
+```tuff
+if (true) 2 else 3 + 1
+```
+
+Each branch is a single operand, so this reads as `(if (true) 2 else 3) + 1` and gives `3`. Use braces for anything bigger. Only the chosen branch runs, and both must have compatible types.
+
+`if` can also be a statement. Its branches are braced blocks or single assignments, and `else` is optional. `while` is always a statement:
+
+<!-- expect: 10 -->
+```tuff
+let mut i = 0;
+let mut sum = 0;
+while (i < 5) {
+  sum += i;
+  i += 1;
+}
+sum
+```
+
+Conditions must be booleans. A loop may run 10000 times, and a whole program may run 1000000 statements and calls. There is no `break` or `continue` yet.
+
+## 5. Functions
+
+A function has typed parameters, a return type, and one expression as its body:
+
+<!-- expect: 5 -->
+```tuff
+fn add(a : U8, b : U8) : U8 => a + b;
+add(2, 3)
+```
+
+Functions obey these rules:
+
+- A function can be called only after its declaration.
+- Its body sees its parameters and the names declared before it, but not itself. There is no recursion.
+- A later declaration with the same name replaces an earlier one.
+- Every name in the body must exist, even if you never call the function.
+- Function names and variable names are separate.
+- A call passes exactly the declared number of arguments, and each one is checked like an annotated `let`.
+
+A function that returns nothing is declared `Void`. Call it as a statement:
+
+<!-- expect: 2 -->
+```tuff
+let mut count = 0;
+fn bump() : Void => {
+  count += 1;
+};
+bump();
+bump();
+count
+```
+
+You cannot use the result of a `Void` call anywhere, and a `Void` body cannot end in a value or in another `Void` call. That includes a `let` of a block whose result is `Void`. A `Void` body may be empty, and may change outer `mut` variables.
+
+### Generic functions
+
+Type parameters go after the name, and you give them at each call:
+
+<!-- expect: 4 -->
+```tuff
+fn same<T>(x : T) : T => x;
+same<U8>(4)
+```
+
+Inside the body, `T` is unknown: you can store it and return it, but not do arithmetic with it. `x is U8` reads the actual value at run time, but does not change what `x` is allowed to do. A function declared inside a generic body cannot use the outer `T` in its own signature.
+
+## 6. Arrays
+
+An array has at least one element, all of one type. Index from 0:
+
+<!-- expect: 9 -->
+```tuff
+let mut a = [1, 2, 3];
+a[0] = 7;
+a[0] + a[1]
+```
+
+The type is written `[U8; 3]`: element type, then length. The length is part of the type, so a `[U8; 2]` can never hold three elements. Elements can be arrays too. Writing needs a `mut` variable, and an index outside the array is an error when the program runs. Each array has its own storage.
+
+## 7. Structs
+
+A struct groups named fields. Only fields declared `mut` can be written:
+
+<!-- expect: 12 -->
+```tuff
+struct Point { mut x : I32, y : I32 }
+let mut p = Point { y : 2I32, x : 1I32 };
+p.x = 10I32;
+p.x + p.y
+```
+
+Give every field exactly once, in any order. A struct may have no fields, `struct Empty {}`, but cannot contain itself. A struct name cannot be declared again where it is already visible. Struct names are separate from variable names. You can write through a longer path, such as `a.b[0].c = 1;`, if every field on the way is `mut`. `+=` and friends do not work on fields or elements yet.
+
+### Generic structs
+
+<!-- expect: 5 -->
+```tuff
+struct Box<T> { v : T }
+let b = Box<U8> { v : 5U8 };
+b.v
+```
+
+`Box<U8>` and `Box<I32>` are different types.
+
+## 8. Patterns and match
+
+A pattern takes a value apart in a `let`:
+
+<!-- expect: 4 -->
+```tuff
+let [first, _, mut third] = [1, 2, 3];
+third += first;
+third
+```
+
+For structs, list any of the fields, and rename with `field: name`:
+
+<!-- expect: 1 -->
+```tuff
+struct Point { x : I32, y : I32 }
+let { x: a } = Point { x : 1I32, y : 2I32 };
+a
+```
+
+An array pattern needs one part per element. Patterns are one level deep. You can put `mut` before the whole pattern or before single names. An empty struct pattern, `{}`, is allowed. In `match` cases and `is` tests, a pattern can also name its struct, as in `case Box<U8> { v } => v;`.
+
+### match
+
+`match` picks the first case that fits:
+
+<!-- expect: 20 -->
+```tuff
+let n = 2;
+match (n) {
+  case 1 => 10;
+  case 2 => 20;
+  case _ => 0;
+}
+```
+
+The cases must cover every value, `_` comes last, and all results need compatible types.
+
+Arrays and structs use **shape cases**:
+
+<!-- expect: 3 -->
+```tuff
+match ([1, 2]) {
+  case [a, b] => a + b;
+}
+```
+
+A shape case covers every value of that shape, so you don't need `_`. A shape that cannot fit, such as `[a, b]` for three elements, is an error, and so is a case that can never run. The names exist only in their own case. An array or struct needs at least one shape case, and matching it moves it.
+
+## 9. Unions, aliases, and is
+
+A union, `A | B`, holds a value of one member. Members can be sized types, `Bool`, and structs. Use `is` to find out which you have:
+
+<!-- expect: 2 -->
+```tuff
+let v : U8 | Bool = true;
+if (v is Bool) 2 else 3
+```
+
+In the then-branch, `v` is a `Bool`. In the else-branch, it has the remaining types. A union inside a union is flattened into its members. You cannot assign `v` while it is narrowed like this, use an operator on it before narrowing, or borrow it with `&mut`. A value must fit exactly one member, so a plain number that fits two is an error. To `match` a union of structs, give one named case per member, or `_`. A narrowed name cannot be changed by a function called in that branch either.
+
+`x is T` never fails: it is simply false when the type differs. A plain number matches any sized type whose range holds it.
+
+`is` can also test a shape and name the parts:
+
+<!-- expect: 3 -->
+```tuff
+let pair = [1, 2];
+if (pair is [a, b]) { a + b } else 0
+```
+
+The left side must be a plain variable name. A shape that does not match is just `false`, but testing a number or a reference for a shape is an error. The new names are copies, so writing one does not change the original.
+
+`is` binds like `==`, so `1 == 1 is U8` means `(1 == 1) is U8`. Add parentheses when you mean something else.
+
+### Type aliases
+
+<!-- expect: 7 -->
+```tuff
+type Byte = U8;
+type Pair<T> = [T; 2];
+let p : Pair<Byte> = [3, 4];
+p[0] + p[1]
+```
+
+An alias is just another spelling of the same type. It follows the same scope rules as a struct, and may name any type, including another alias. Every parameter of a generic alias must appear in its type. An alias cannot be used to build a struct literal: use the struct's own name.
+
+## 10. References
+
+`&x` points to `x`, and `&mut x` also lets you change it. `*r` reads or writes through a reference:
+
+<!-- expect: 5 -->
+```tuff
+let mut x = 1;
+let r = &mut x;
+*r = 5;
+x
+```
+
+- `&mut x` requires `x` to be `mut`.
+- A `&mut T` can be used where a `&T` is wanted.
+- `&a[1]` points to one element.
+- A reference to an array or struct is used through `r[0]` or `r.x`, not `*r`.
+- To point a reference somewhere else, declare it `let mut r`.
+- The types must match exactly: a plain number does not satisfy `&I32`.
+- A reference can go wherever a value can: in a variable, argument, result, field, element, branch, or case. It can never be the operand of an operator.
+- Writing through several references, `**r = 1;`, needs the last one to be `&mut`. You may replace a number, boolean, or reference this way.
+- Behind a `&mut`, mutability and types must match exactly.
+- `*x += 1;` works like `x += 1;`.
+
+A pattern can borrow instead of taking: `let &[a, b] = arr;` gives references to the parts, read with `*a`. The thing borrowed from must be a plain variable. `v is &[a, b]` borrows in the same way. `match` can do the same with `case &[a, b] => *a + *b;`, but then every shape case in that `match` must borrow.
+
+Write `a && (&x == y)` with care: `&&x` is read as the `&&` operator.
+
+## 11. Moves and borrows
+
+Arrays and structs **move**. After `let b = a;`, `a` is gone:
+
+<!-- expect: error use-after-move -->
+```tuff
+let a = [1, 2];
+let b = a;
+a[0]
+```
+
+Passing an array or struct to a function moves it too. Numbers and booleans are copied. Moving one element makes the whole array unusable until you assign that element again.
+
+A reference **borrows** its owner until the last time the reference is used. During that time you cannot move or change the owner, and you cannot read it while a `&mut` borrow is still in use:
+
+<!-- expect: error reference-misuse -->
+```tuff
+let mut x = 1;
+let r = &x;
+x = 2;
+*r
+```
+
+A reference also cannot outlive what it points to:
+
+<!-- expect: error reference-misuse -->
+```tuff
+let r = {
+  let x = 1;
+  &x
+};
+*r
+```
+
+Tuff checks all of this before the program runs, and it is cautious. A move in one branch or loop counts as a possible move. Taking one field with a pattern moves the whole value. A function that takes a `&mut` may be assumed to store any reference it can see in it. A function that returns references is assumed to borrow from all its reference arguments and everything it uses from outside. What a function does to outer variables happens again at every call. So some programs that would be safe are rejected.
+
+## 12. Objects from functions
+
+`this` is a struct holding the names in scope. A function that ends in `this` needs no return type: its name becomes the struct's type. Only names marked `out` become fields:
+
+<!-- expect: 5 -->
+```tuff
+fn Point() => {
+  out let x = 2;
+  let hidden = 100;
+  out let y = 3;
+  this
+}
+let p = Point();
+p.x + p.y
+```
+
+Use `out let mut` for a field you want to change. A later plain `let` of the same name removes the field. `out let` outside a function, or twice for one name, is an error, and a function that does not end in `this` still needs a return type.
+
+`this.name` reads or writes a name from the current scope. Inside a function it sees only that function's own names, and `this.f()` follows the same rule. It never reads a field of a struct value.
+
+On its own, `this` also works outside functions. It holds the names visible at that point, not those of closed blocks. Its fields are sorted by name, plain numbers become `I32` fields, numbers are copied, and arrays and structs move with it.
+
+## 13. Methods
+
+### Out functions
+
+An `out fn` inside such a function is a method. It sees the `out` fields and its own parameters, which are also marked `out`:
+
+<!-- expect: 7 -->
+```tuff
+fn Counter() => {
+  out let start = 4;
+  out fn plus(out n : I32) => start + n;
+  this
+}
+Counter().plus(3)
+```
+
+A method that changes a field says so in its return type. `Void` gives back nothing. `&mut Counter.this` gives back the object, so calls can be chained:
+
+<!-- expect: 2 -->
+```tuff
+fn Counter() => {
+  out let mut amount = 0;
+  out fn increment(&mut Counter.this) : &mut Counter.this => {
+    amount += 1;
+    Counter.this
+  }
+  this
+}
+Counter().increment().increment().amount
+```
+
+Such a method needs a `mut` variable to be called on, and each field it changes must be `out let mut`. A reference it returns cannot outlive the object, so `let r = Counter().increment();` is rejected. One rough edge: `Counter().increment().amount`, with a single call, is currently rejected too. Store the counter in a `let mut` first.
+
+Some rules for out functions:
+
+- Apart from those two, a method cannot declare a return type, and cannot return a reference.
+- A field and a method cannot share a name.
+- Every parameter is marked `out`, and no ordinary function may use `out` parameters.
+- A method may take `&Counter.this` or another receiver first. It refers to the nearest enclosing function without a return type.
+- `out fn` cannot appear in a function with a declared return type, and neither `out let` nor `out fn` can appear inside an out function.
+- A method can use `out let` fields declared after it.
+- Calling a method that changes the object counts as writing the variable, so an older reference to it can no longer be used.
+
+### Receiver functions
+
+You can also add a method to any struct from outside. The first parameter, the **receiver**, is written `Name.this`:
+
+<!-- expect: 3 -->
+```tuff
+struct Point { mut x : I32 }
+fn bump(&mut Point.this) : Void => {
+  Point.this.x = Point.this.x + 1I32;
+};
+let mut p = Point { x : 2I32 };
+p.bump();
+p.x
+```
+
+| Receiver | Meaning |
+| --- | --- |
+| `&Point.this` | borrows the value; cannot write it |
+| `&mut Point.this` | borrows it and may write its fields; the variable must be `mut` |
+| `Point.this` | moves the value into the method |
+
+More about receivers:
+
+- `Point.this.x` reads a field. You cannot assign the receiver itself, but you can copy it into a `mut` variable.
+- A receiver function may declare a return type. Without one, its body cannot be a reference.
+- The body sees the names visible where the function is declared.
+- You cannot call one through a variable that holds a reference, such as `r.bump()` with `let r = &p;`.
+- A receiver function cannot share a name with a method of its struct.
+- You cannot write through a shared reference, even through a copy of it.
+- `&Point.this` and `&mut Point.this` can be passed to calls. To keep the receiver, write `let q = Point.this;`.
+
+### Calls on any value
+
+You can call a method on a result, as in `Counter().increment().increment().amount`. Tuff keeps the value in a hidden temporary until that whole chain is finished.
+
+If a struct has no method called `f`, then `p.f()` calls the ordinary function `f(&p)`, provided its first parameter is a reference to that struct. `p` is still yours afterwards.
+
+## 14. When something goes wrong
+
+Tuff stops at the first problem and tells you four things: what is wrong, where, why, and how to fix it. Common surprises:
+
+- `x == 1` fails when `x` is sized. Write `x == 1U8`.
+- `1 < 2 < 3` is a type mismatch. Write `1 < 2 && 2 < 3`.
+- `if (true) 2 * 3 else 4` is rejected, because each branch is a single operand. Write `if (true) { 2 * 3 } else 4`.
+- A mistake in a branch that never runs, such as an unknown name, may go unreported.

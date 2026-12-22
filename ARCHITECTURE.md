@@ -1,96 +1,18 @@
 # Architecture: tuffc
 
-Tuffc is an interpreter for the Tuff language. This document has five parts:
+Tuffc is an interpreter for the Tuff language. The language itself is described in [the tutorial](docs/TUTORIAL.md); this document describes the interpreter. It has five parts:
 
-- [Definitions](#definitions): the terms of the language.
-- [Invariants](#invariants): the rules that must always hold.
+- [Definitions](#definitions): the terms of the interpreter.
+- [Invariants](#invariants): the rules the code must always hold.
 - [Structure](#structure): the modules and the direction of their dependencies.
 - [Potential Problems](#potential-problems): known risks and limits.
 - [Future Work](#future-work): what is still to be done.
 
 ## Definitions
 
-### Names and values
-
-- **Identifier:** letters and underscores, which may contain digits after the first character.
-- **Reserved words:** `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`. None of them can be a name.
-- **Value:** a number, boolean, array, struct, or reference.
-- **Number:** either a plain number or a sized integer (`U8`, `U16`, `U32`, `I8`, `I16`, `I32`) with its own fixed range.
-- **Boolean:** keeps its kind inside the evaluator. The public result maps `true` to 1 and `false` to 0.
-
-### Types
-
-A type is one of: a sized type, `Bool`, `[T; N]`, a struct (with arguments if generic, such as `Box<U8>`), `&T`, `&mut T`, or a union `A | B | ...` of sized types, `Bool`, and structs.
-
-A type works in every type position: a `let` annotation, a parameter, a return type, a struct field, an array element, and after `is`.
-
-A type alias, `type NAME = T;`, makes NAME and T the same type.
-
-- A generic alias, `type NAME<T, ...> = T;`, takes one argument per parameter at each use, and every parameter must appear in its type.
-- An alias follows the scope rules of a struct and may name any type, including another alias.
-
-### Arrays
-
-- `[e1, e2, ...]` has at least one element, all of one type. An element may itself be an array.
-- An array keeps its length: no name, position, or reference can take an array of another length.
-- `a[i]` reads element `i`, counting from 0.
-- Each array has its own storage for its elements.
-
-### Structs
-
-- `struct NAME { field : T, ... }` declares a type, and `NAME { field : value, ... }` builds one.
-- Each field is given exactly once, in any order. Only a field declared `mut` can be written.
-- A struct moves like an array. It may have no fields, and cannot contain itself.
-- A struct name cannot be redeclared where it is visible. Struct names are separate from variable names.
-
-A generic struct, `struct NAME<T, ...> { ... }`, takes one type argument per parameter at each use, such as `Box<U8> { v : 1U8 }`. The arguments replace the parameters before any check runs, so no check sees a parameter. Two uses are the same type when their struct and arguments match.
-
-### Bindings and references
-
-- **Scope:** the bindings and functions visible at one nesting level. A braced block opens a new scope.
-- **Binding:** a name, its own value cell, and whether it is `mut`. Only a `mut` binding can be assigned. Assignment updates the nearest binding of that name and keeps its type.
-- **Reference:** a value that points to a cell, made by `&x` or `&mut x`. `&a[i]` points to one element. It may go wherever a whole value goes, but is never the operand of an operator.
-- **Writable:** `&mut x` needs a `mut` name, or a place reached through a `&mut` reference. A `&mut T` is accepted where `&T` is expected, and is then read-only through that name.
-- **Loan:** what a value borrows: a set of owning bindings, each shared or `&mut`. A value holding a reference borrows its owners until its last use.
-
-### Patterns
-
-A **pattern** is a let that takes the parts of a value: `let [a, _, mut c] = array;` or `let { x, y: z } = value;`.
-
-- It is one level deep, and each part is a name or `_`.
-- An array pattern has one part per element. A struct pattern names any subset of the fields, each once, and `field: name` renames one.
-- A prefix `mut`, or a `mut` on one name, makes names mutable.
-- The whole value moves into the pattern.
-- A borrowing pattern, `let &[a, b] = arr;`, moves nothing. Each name is an immutable reference to its part, read with `*a`, and the subject must be a plain name.
-- A pattern may name its struct, `Some<I32> { field }`. The value must be that struct with the same arguments, or a union member it matches. A struct pattern may be empty, `{}`.
-
-A **pattern test**, `v is [a, b]` or `v is { x, y }`, asks whether a plain name has that shape.
-
-- In the then-branch of an `if` on the test, the names are bound to the parts.
-- A shape that does not match is false. A value with no array or struct shape at all, such as a number or a reference, is a static error.
-
-### Blocks and control flow
-
-- **Block statement:** `{ statements }` with no final expression. It runs in a child scope, takes no `;`, and can assign outer `mut` bindings.
-- **Block expression:** `{ statements; final-expression }`. It may be an operand. It cannot start a statement, so a `;` after one is malformed.
-- **If-expression:** `if (condition) a else b`, an operand. The condition and branches are single operands, so `if (true) 2 else 3 + 1` is `(if (true) 2 else 3) + 1`. Only the chosen branch runs.
-- **If-statement:** `if (condition) branch [else branch]` with no value. Each branch is a braced block with no final expression, or a single assignment with its own `;`.
-- **While-statement:** `while (condition) { statements }`, with no value and no `;`. The body has its own scope and may be empty.
-- **Budget:** one loop may run its body 10000 times, and a program may run 1000000 statements and calls in all.
-
-### Functions
-
-- **Declaration:** `fn NAME(param: T, ...) : R => expression;` is a statement, allowed wherever a `let` is. The parameters may be empty, the return type is required, and the body is one expression.
-- **Generic function:** `fn NAME<T, ...>(...) : R => expression;`. The parameter types, return type, and body may use the type parameters.
-- **Void function:** `fn NAME(...) : Void => { statements };` returns no value.
-- **Call:** `NAME(argument, ...)` is an operand. A generic function takes explicit type arguments, `NAME<U8>(...)`.
-- Functions and bindings are separate namespaces.
-
-### Results and diagnostics
-
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
 - **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point.
-- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown.
+- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
 
@@ -108,177 +30,14 @@ A **pattern test**, `v is [a, b]` or `v is { x, y }`, asks whether a plain name 
 
 Lint enforces the last three.
 
-### Names and calls
+### Checking
 
-- A name is declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
-- A function is callable only after its declaration, in that scope or a nested one.
-- A body sees its parameters and the names declared before the function, never the function itself, so there is no recursion.
-- A later declaration of a name replaces an earlier one.
-- Every name in a body must be declared, even if the function is never called.
-- A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let`.
-- An array or struct argument moves into its parameter.
-
-### Generic functions
-
-- The body is checked once, with each type parameter opaque: equal only to itself. It may move, store, and return a `T`, but not use it as a number.
-- Each call substitutes its type arguments into the parameter and result types, and the run binds them for the body. No check sees an unresolved parameter from a call.
-- `x is U8` on an opaque `T` reads the run-time value and gives a boolean. It never narrows `T`.
-
-### this and out let
-
-- A bare `this` is a struct value of the names in scope: inside a fn, its parameters and the body names visible there; outside any fn, the root names. Names of closed blocks are not in it.
-- Its fields are sorted by name. A plain number is an I32 field, a scalar is copied, and an aggregate moves when `this` is moved.
-- `this.name` reads, assigns, and indexes a name from that same set, so an outer name is unknown to it inside a fn. `this.f()` calls a fn by the same rule.
-- `this` is never a binding, and `this.name` never reads a field of a struct value.
-- A fn whose body ends in a bare `this` needs no return type. Its name is the struct type, and its fields are the `out` names of the body. Any other fn needs a declared return type.
-- `out let x = ...` exports `x` as a field, and a plain `let x` does not. `out let mut` makes the field mutable.
-- A later plain `let` of the same name removes the field.
-- An `out let` outside any fn, or a second `out let` of one name in a fn, is malformed.
-
-### Out fns
-
-`out fn NAME(out p : T, ...) => body;` in a fn body is a method of the struct that fn returns, called as `NAME.f(...)`.
-
-- Its body sees only the fn's out lets (the receiver's fields) and its own `out` params (the call's arguments). A call moves nothing and reads no other name.
-- A plain param in an out fn, or an `out` param in any other fn, is malformed.
-- A field and a method of one fn cannot share a name.
-- It may take a receiver first, in any receiver form. The receiver is the struct the fn returns, and names the nearest enclosing fn without a return type.
-- An out fn in a fn with a declared return type is malformed, since no struct has it. An out let or out fn inside an out fn body is malformed, since the body exports nothing.
-
-Bodies are checked after the struct is known, so fields include out lets declared after the out fn. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
-
-### Out fn return types
-
-An out fn's result type is the type of its body, which must be known and not a reference. It may instead declare one of two return types:
-
-- `Void`: it gives no value and may change the out lets.
-- `&mut NAME.this`: it may change the out lets and returns a reference to its receiver, which must be a `&mut` receiver.
-
-For both, the name it is called through must be `mut`, and each out let it assigns must be declared `out let mut`. Both are checked before running. A call writes that name, so using a live reference to it is a misuse.
-
-### Receiver fns
-
-`fn f(RECEIVER, ...) => body;` declares a method of the struct NAME. The receiver is the first parameter, in one of three forms, and `NAME.this.field` reads a field of it:
-
-- `&NAME.this`: a shared reference. The method cannot write it.
-- `&mut NAME.this`: a mutable reference. The method may assign its fields, and the caller's name must be `mut`.
-- `NAME.this`: the struct value, which the call moves into the method.
-
-Further rules:
-
-- The method cannot write the receiver name itself, but may copy it into a `mut` let.
-- A receiver fn may declare a return type. Without one, its body's type must not be a reference.
-- The receiver at a call must be a struct value: `r.f()` with `let r = &p` cannot call a receiver fn (it can call an out fn).
-- A receiver fn cannot share a name with a method of its struct.
-- A write through a name that holds a shared reference to a struct is refused, even through a let copy.
-- `&NAME.this` and `&mut NAME.this` are written only as call arguments. `let q = NAME.this` binds the receiver under another name.
-- The body sees the names visible where the fn is declared, plus the receiver and params.
-
-### Method calls
-
-- `NAME.f(...)` calls the out fn `f` of NAME's struct if it has one. Otherwise it calls the plain fn `f`, whose first parameter is a reference to that struct, with `&NAME` as the first argument. NAME is still usable afterwards.
-- `EXPR.f(...)` on a value that is not a name, such as `Counter().increment()`, holds the value in a `mut` temporary. The temporary lives until the end of the suffix chain, so `Counter().increment().increment().amount` is one block.
-- A method that returns a reference to its receiver gives a result that carries a mutable loan on the receiver.
-- A reference to a temporary cannot leave its chain, so `let r = Counter().increment();` is a reference misuse.
-
-### Void
-
-- `Void` is only written as a return type.
-- A call to a Void fn is a statement, such as `g();`. Using its value is refused: in a let, an argument, an operand, the final value of a block, or the program. A let of a block whose result is Void is refused too.
-- A Void body may be braced and end in a statement, or be empty. It may assign outer `mut` names.
-- A Void body cannot give a value, such as `{ 5I32 }`, or end in a Void call, such as `{ g() }`.
-
-### Assignment
-
-- `NAME[index]... = expression;` writes one element, and `NAME.field = expression;` one field, possibly through a longer path.
-- The name must be `let mut` or a `&mut` reference, every field on the path must be `mut`, and the value must have the part's type.
-- `NAME op= expression;` (op one of `+ - * /`) stores `NAME op expression`, with the rules of `=`. The same holds for `*NAME op= expression;`.
-- An index outside the array is an `index-out-of-range` diagnostic when the program runs.
-
-### Programs, conditions, and match
-
-- A program ends in an expression that is a number or boolean. An array, struct, or reference result is rejected as a type mismatch.
-- Conditions are booleans. The two branches of an if-expression have compatible types.
-- `match (value) { case PATTERN => value; ... }` on a number or boolean takes literal or `_` patterns of the value's type, fitting a sized value.
-- `_` comes last. The cases cover every value, their results have compatible types, and only the first match runs.
-
-### Shape cases
-
-A match on an array or struct takes shape cases, such as `case [a, b] => a + b;` or `case { x, y } => x;`.
-
-- A shape case covers every value of its shape, so `_` is not needed. Its names are visible only in its own value.
-- A shape that cannot fit a known subject, such as `[a, b]` on a length-3 array, is a static error.
-- An aggregate subject needs at least one shape case.
-- The subject moves whole, unless every shape case is borrowed: `case &[a, b] => *a + *b;` borrows the parts of a named subject.
-- Borrowed and consuming shape cases cannot share a match, since each covers every value of its shape.
-- A case that an earlier one already covers is an error.
-
-### References
-
-- `*` passes through one reference. A `*` chain read ends at a number or boolean.
-- An array or struct behind a reference is used by element or field, `r[0]` or `r.x`, never whole with `*`.
-- A write through a `*` chain needs the last reference passed to be `&mut`. Earlier shared ones do not block it.
-- Such a write may replace a number, a boolean, or a reference.
-- Repointing a reference name, `r = &y;`, needs `let mut r`.
-- `&T` points to exactly `T`: a plain number does not satisfy `&I32`, because a later write would change the cell's type.
-- Behind a `&mut`, mutability and type must match exactly.
-
-One compatibility rule decides every place that accepts a type: lets, arguments, results, fields, elements, assignments, and joining if and match results.
-
-### Moves and borrows
-
-These are conservative checks made before the program runs.
-
-- Arrays and structs move. A moved element blocks use of its whole array until reassigned. A move in one branch or in a loop counts as a possible move.
-- While a value that borrows an owner is used later, the owner cannot be moved or written. It cannot be read while a `&mut` borrow is used later.
-- A reference cannot outlive its owner, whether it leaves through a block result, an outer variable, a container, a function result, or a `&mut` argument.
-- A reference is an error once its owner has moved.
-- A call that returns references borrows from every reference argument and everything the function captures.
-- A `&mut` reachable through any argument may receive any reference the call can see.
-- What holds for one run of a loop body holds for any number of runs.
-- A function's effects on captured names happen again at each call. Its stores also count at the declaration.
-- A pattern test reads its operand and moves nothing. Its names are copies of the parts, or immutable references with `v is &[a, b]`.
-
-### Operators
-
-Precedence, loosest first: `||`, `&&`, equality (`==` `!=` `is`), ordering (`<` `>` `<=` `>=`), `+` `-`, `*` `/`, prefix `!`. Binary operators associate to the left.
-
-- `+ - * /` take two numbers of one type and give that type. Ordering takes the same and gives a boolean.
-- `==` and `!=` take two values of one type and give a boolean.
-- `&&`, `||`, and `!` take booleans only, and `&&` and `||` short-circuit. Numbers and booleans never convert.
-- Arrays, structs, and references take no operator.
-- A result outside a sized type's range is an `overflow` diagnostic at run time.
-
-### Literals and numbers
-
-- A literal may take a size suffix, `100U8`. One outside its range is an `overflow` diagnostic.
-- A plain number takes the sized type of the other operand in `+ - * /`, so `1 + 2U8` is U8.
-- It takes the type of the name, element, or field it is assigned to, so `let mut x = 0U8; x = 1;` stores 1.
-- It takes a sized `T` where `T` is declared: a let annotation, an argument, or a return value.
-- It takes the sized type of the other result in an if or match, so `if (true) { 300 } else { 1U8 }` overflows.
-- In each case the value must fit. Comparisons and `==` still refuse the mix.
-
-Otherwise, a value given to `let x: T` must already have type `T`.
-
-### The is test and aliases
-
-- `x is T` gives 1 when `x` has type `T`, else 0, without error.
-- A plain number matches a sized type whose range holds it. A boolean matches only `Bool`.
-- An array matches `[T; N]` by length and elements.
-- A reference matches `&T` when its target is exactly `T`, and a `&mut` reference also matches `&T`.
-- `Number` is not a type.
-- The parser resolves an alias, so no check sees its name, and an alias name is not a value.
-- A struct literal needs the struct's own name, not an alias.
-
-### Unions
-
-- A union holds a value of one member. A member that is a union is flattened into its members.
-- A value fits a union when exactly one member holds it, so a plain number that fits two is an error.
-- A union may have struct members, `Some<T> | None<T>`. A match on it needs a named case per member, or `_`.
-- In the then-branch of `if (x is T)`, `x` has type `T`. In the else-branch it has the members left over.
-- A narrowed name cannot be assigned in that branch, directly or by a call whose body assigns it.
-- A union name cannot be borrowed with `&mut`.
-- An operator on a union value is an error until it is narrowed.
+- The language rules in [the tutorial](docs/TUTORIAL.md) are checked before the program runs wherever the kinds are known.
+- One compatibility relation decides every place that accepts a type.
+- The parser resolves type aliases, so no check sees an alias name.
+- Generic struct arguments replace parameters before any check runs. A generic function body is checked once, with each type parameter opaque.
+- The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
+- Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
 
 ## Structure
 
@@ -368,7 +127,7 @@ Loans form a graph, so a change to what a holder borrows reaches everyone who bo
 
 ### Folders and tests
 
-Syntax modules live in `src/interpret/syntax/` and semantic modules in `src/interpret/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration and the public entry, and diagrams live in `diagrams/`.
+Syntax modules live in `src/interpret/syntax/` and semantic modules in `src/interpret/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration, this document, and the public entry. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
 
 Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by language feature, lint-rule tests in `tests/config/`, and script tests in `tests/scripts/`. Production modules never sit beside tests or import from `tests/`.
 
@@ -376,20 +135,11 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 
 ### Statements and blocks
 
+- **Operator surprises:** the [tutorial](docs/TUTORIAL.md#14-when-something-goes-wrong) lists common mistakes. The diagnostic for each must say the way out.
 - **Unchosen branch names:** an unknown name in an unrun branch, `zz` in `if (true) 1U8 else zz`, is reported only when that branch runs.
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Nesting depth:** the parser and evaluator recurse per level, bounded only by `MAX_SOURCE_LENGTH`. Raising it needs a depth limit first, or a `RangeError` escapes as a non-diagnostic.
-
-### Operator surprises
-
-Each fix text must tell the user the way out.
-
-- **Suffix on every operand:** `let x = 1U8; x == 1` is a type mismatch. Suffix the literal.
-- **`is` binding:** `1 == 1 is U8` is `(1 == 1) is U8`. Parenthesize.
-- **Single-operand branches:** `if (true) 2 * 3 else 4` is rejected, and `if (true) 1 else 2 == 2` gives 0.
-- **Chained comparisons:** `1 < 2 < 3` is a type mismatch. Write a range test.
-- **Ampersand lexing:** `&&x` is one `&&` token, and `a && &x` puts a reference in an operand.
 
 ### Borrow checker limits
 
