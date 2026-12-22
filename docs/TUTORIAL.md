@@ -29,11 +29,11 @@ x + 4
 
 This program gives `7`. The result must be a number or a boolean; a program cannot end in an array, a struct, or a reference. A boolean result is reported as 1 for `true` and 0 for `false`.
 
-A program can be at most 1024 characters long.
+A program can be at most 1024 characters long. Its result must lie within ±9007199254740991, the safe integer range, since it is returned as a number; a larger result is an error, even when the program is valid.
 
 ## 2. Numbers and booleans
 
-A **plain number** is written `5`. A **sized integer** has a fixed range and is written with a suffix: `U8`, `U16`, `U32`, `I8`, `I16`, `I32`, `USize`, or `ISize`. `USize` and `ISize` are 64 bits wide, so `USize` holds 0 to 18446744073709551615 and `ISize` holds -9223372036854775808 to 9223372036854775807.
+A **plain number** is written `5`. A **sized integer** has a fixed range and is written with a suffix: `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, or `ISize`. `U64`, `USize`, `I64`, and `ISize` are 64 bits wide: the unsigned ones hold 0 to 18446744073709551615, and the signed ones hold -9223372036854775808 to 9223372036854775807. `USize` and `ISize` are the same width as `U64` and `I64`.
 
 A plain number takes on a sized type when it meets one in arithmetic:
 
@@ -87,7 +87,7 @@ total
 
 You can state a type with `let x : U8 = 5;`. A plain number takes that type if it fits. Any other value must already have it.
 
-A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`, `USize`, `ISize`.
+A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, `ISize`.
 
 Braces open a new scope. A **block expression** ends in a value:
 

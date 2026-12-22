@@ -25,3 +25,21 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) fails", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+test.each<[string, number]>([
+  ["let x = 5U64; x", 5],
+  ["0 - 3I64", -3],
+  ["let x : I64 = 9007199254740991; x", 9007199254740991],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason]>([
+  ["0U64 - 1U64", InterpretTuffReason.Overflow],
+  ["18446744073709551616U64", InterpretTuffReason.Overflow],
+  ["let x : I64 = 9223372036854775808; x", InterpretTuffReason.Overflow],
+  ["18446744073709551615U64", InterpretTuffReason.TooLarge],
+  ["let x : I64 = 9007199254740992; x", InterpretTuffReason.TooLarge],
+])("interpretTuff(%p) fails", (input, reason) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});

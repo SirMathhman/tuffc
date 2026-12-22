@@ -136,6 +136,8 @@ export const RESERVED = new Set([
   "I8",
   "I16",
   "I32",
+  "U64",
+  "I64",
   "USize",
   "ISize",
 ]);

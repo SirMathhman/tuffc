@@ -22,6 +22,8 @@ export enum ValueKind {
   USize = "usize",
   /** The pointer-sized signed integer. It is 64 bits wide. */
   ISize = "isize",
+  U64 = "u64",
+  I64 = "i64",
 }
 
 /** The smallest and largest value of each sized integer type. */
@@ -34,6 +36,8 @@ export const RANGES: ReadonlyMap<ValueKind, readonly [bigint, bigint]> = new Map
   [ValueKind.I32, [-2147483648n, 2147483647n]],
   [ValueKind.USize, [0n, 18446744073709551615n]],
   [ValueKind.ISize, [-9223372036854775808n, 9223372036854775807n]],
+  [ValueKind.U64, [0n, 18446744073709551615n]],
+  [ValueKind.I64, [-9223372036854775808n, 9223372036854775807n]],
 ]);
 
 /** The suffix that names a sized integer type, such as U8 or USize. Most are the kind's name in capitals. */

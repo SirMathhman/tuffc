@@ -22,6 +22,9 @@ import { tokenize } from "./syntax/tokenize.ts";
  */
 export const MAX_SOURCE_LENGTH = 1024;
 
+/** The largest magnitude a result may have to be returned exactly as a number. */
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
 /** Evaluates a Tuff program of numbers, booleans, operators, grouping symbols, and bindings. Returns the value or the error. */
 export function interpretTuff(
   tuffSourceCode: string,
@@ -90,6 +93,19 @@ export function interpretTuff(
         isStructKind(result.kind)
           ? "end the program with a field of the struct, such as p.x, so it returns a single value."
           : "end the program with an element of the array, such as a[0], so it returns a single value.",
+      ),
+    );
+  }
+
+  if (result.value > MAX_SAFE || result.value < -MAX_SAFE) {
+    return err(
+      interpretError(
+        InterpretTuffReason.TooLarge,
+        FILES.interpretTuff,
+        echoInput(tuffSourceCode),
+        `the result ${result.value} is outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`,
+        "interpretTuff returns a number, which holds only the safe integer range exactly, and this result is outside it.",
+        `make the result a value within ±${Number.MAX_SAFE_INTEGER}, such as by reading a smaller value from the program.`,
       ),
     );
   }
