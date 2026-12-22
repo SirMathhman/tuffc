@@ -124,7 +124,7 @@ export function isSignature(entry: NameKind): entry is FnSignature {
 }
 
 /** Set in the names of a function body. It starts with a space, so no name or signature key equals it. */
-const BODY_KEY = " body";
+export const BODY_KEY = " body";
 
 /**
  * The kind of a name. In a function body every name must be declared, since the body may
@@ -472,7 +472,9 @@ function evaluateMethodCall(
     bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });
   }
 
-  const body = evaluateExpr(source, method.body, { ...childScope(scope), bindings, fnScope: true });
+  // The body has no parent scope, so it reads only the receiver's fields and its params, never the caller's names.
+  const methodScope: Scope = { parent: undefined, bindings, functions: new Map(), typeArgs: scope.typeArgs, budget: scope.budget, fnScope: true };
+  const body = evaluateExpr(source, method.body, methodScope);
   if (!body.ok) return body;
 
   return annotate(source, method.returnType, body.value);

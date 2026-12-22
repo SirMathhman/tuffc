@@ -27,3 +27,23 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
+
+test("a method body cannot read a name of the fn that calls it", () => {
+  const result = interpretTuff("let z = 5U8; fn Pt() => { out let x = 1U8; out fn f() => z + x; this }; let p = Pt(); p.f()");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UnknownIdentifier } });
+});
+
+test("a method body cannot read a caller's block-local name at run time", () => {
+  const result = interpretTuff("let z = 5U8; fn Pt() => { out let x = 1U8; out fn f() => z; this }; let p = Pt(); { let z = 9U8; p.f() }");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UnknownIdentifier } });
+});
+
+test("a method body reads only the out names, even when the caller has a same-named block local", () => {
+  expect(interpretTuff("let z = 5U8; fn Pt() => { out let x = 1U8; out fn f() => x; this }; let p = Pt(); { let z = 9U8; p.f() }")).toEqual(ok(1));
+});
+
+test("a field and a method cannot share a name", () => {
+  const result = interpretTuff("fn Pt() => { out let x = 1U8; out fn x() => 2U8; this }; let p = Pt(); p.x()");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  if (!result.ok) expect(result.error.cause).toContain("both a field and a method");
+});

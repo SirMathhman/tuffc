@@ -126,6 +126,18 @@ export function outProblem(source: string, name: string, kinds: NameKinds, metho
       `move the ${label} into the body of a fn that ends in this, such as ${example}.`,
     );
   }
+
+  const other = method ? outKey(name) : outFnKey(name);
+  if (entries.slice(start + 1).some(([existing]) => existing === other)) {
+    return interpretError(
+      InterpretTuffReason.MalformedExpression,
+      FILES.check,
+      echoInput(source),
+      `the name "${echoInput(name)}" is both a field and a method of one fn`,
+      "a field and a method of one struct are read as NAME and NAME(...), so one name cannot be both.",
+      `rename the out let or the out fn "${echoInput(name)}", so each has its own name.`,
+    );
+  }
   if (entries.slice(start + 1).some(([existing]) => existing === key)) {
     return interpretError(
       InterpretTuffReason.MalformedExpression,
