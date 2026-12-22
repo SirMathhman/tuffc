@@ -32,6 +32,7 @@ import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
+import { runLetPattern } from "./patterns.ts";
 import {
   ExprKind,
   StatementKind,
@@ -155,6 +156,7 @@ function runStatement(
     });
     return ok({ ...scope, bindings });
   }
+  if (stmt.kind === StatementKind.LetPattern) return runLetPattern(source, stmt, scope, evaluate);
   if (stmt.kind === StatementKind.Fn) return ok(declareFunction(stmt, scope));
   if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope, evaluate);

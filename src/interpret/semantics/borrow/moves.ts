@@ -1,4 +1,6 @@
-import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import type { LetPatternStatement } from "../../syntax/ast.ts";
+import { boundNames } from "../patterns.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../check.ts";
 import {
@@ -234,6 +236,7 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
     const kind = stmt.annotation === undefined ? kindOf(source, stmt.value, kindsOf(flow)) : kindOfType(stmt.annotation);
     return ok(declare(value.value, stmt.name, kind, loansOfKind(kind, value.value.result)));
   }
+  if (stmt.kind === StatementKind.LetPattern) return walkLetPattern(source, stmt, flow);
   if (stmt.kind === StatementKind.Assign) return walkAssign(source, stmt, flow);
   if (stmt.kind === StatementKind.AssignElement) return walkAssignElement(source, stmt, flow);
   if (stmt.kind === StatementKind.AssignDeref) return walkAssignDeref(source, stmt, flow);
@@ -378,4 +381,15 @@ export function checkMoves(source: string, expr: Expr): Result<undefined, Interp
   if (conflict !== undefined) return err(conflict);
 
   return ok(undefined);
+}
+
+/** A let of a pattern moves its value whole, then binds each name the pattern takes from it. */
+function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  const value = walkExpr(source, stmt.value, flow, true);
+  if (!value.ok) return value;
+
+  const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)));
+  if (!bound.ok) return bound;
+
+  return ok(bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), value.value));
 }

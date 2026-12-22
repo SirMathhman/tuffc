@@ -3,6 +3,7 @@ import type { Operator } from "./tokenize.ts";
 /** The kind of each statement. Each member's value is the kind's name. */
 export enum StatementKind {
   Let = "let",
+  LetPattern = "let-pattern",
   Assign = "assign",
   Expression = "expression",
   Block = "block",
@@ -40,6 +41,32 @@ export interface LetStatement {
   readonly value: Expr;
   /** The type after ":", when the let names one. */
   readonly annotation?: TypeExpr;
+}
+
+/** The kind of a pattern: [a, b] takes the parts of an array, and { x, y } takes the fields of a struct. */
+export enum PatternKind {
+  Array = "array",
+  Struct = "struct",
+}
+
+/** One part of a pattern: the name it binds, or undefined for _, and for a struct pattern the field it takes. */
+export interface PatternPart {
+  readonly name: string | undefined;
+  readonly mutable: boolean;
+  readonly field?: string;
+}
+
+/** A pattern in a let. It takes the parts of an array or the fields of a struct, one level deep. */
+export interface Pattern {
+  readonly kind: PatternKind;
+  readonly parts: readonly PatternPart[];
+}
+
+/** let PATTERN = value; with a pattern, which binds each name of the pattern to a part of the value. */
+export interface LetPatternStatement {
+  readonly kind: StatementKind.LetPattern;
+  readonly pattern: Pattern;
+  readonly value: Expr;
 }
 
 export interface AssignStatement {
@@ -125,6 +152,7 @@ export interface FnStatement {
 
 export type Statement =
   | LetStatement
+  | LetPatternStatement
   | AssignStatement
   | ExpressionStatement
   | BlockStatement

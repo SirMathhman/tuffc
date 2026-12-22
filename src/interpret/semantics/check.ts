@@ -10,6 +10,7 @@ import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
 import { armsKind, matchProblem } from "./match.ts";
+import { checkLetPattern } from "./patterns.ts";
 import { checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
   annotationMismatch,
@@ -76,6 +77,7 @@ function checkStatement(
   kinds: Kinds,
 ): Result<Kinds, InterpretTuffError> {
   if (stmt.kind === StatementKind.Let) return checkLet(source, stmt, kinds);
+  if (stmt.kind === StatementKind.LetPattern) return checkLetPattern(source, stmt, kinds, inferKind, FILES.check);
 
   const written = writtenName(stmt);
   const found = written === undefined ? undefined : resolveName(source, kinds, written);

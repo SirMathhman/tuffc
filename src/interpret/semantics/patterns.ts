@@ -1,0 +1,141 @@
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { PatternKind, type LetPatternStatement, type Pattern, type PatternPart } from "../syntax/ast.ts";
+import type { Scope, Binding } from "./scope.ts";
+import { toCell } from "./scope.ts";
+import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
+import type { InferKind, NameKinds } from "./functions.ts";
+import { aKind, isArrayKind, isStructKind, type Kind } from "./types/kinds.ts";
+import { kindOfType } from "./types/type-test.ts";
+import type { Value } from "./types/operate.ts";
+
+/** A name that a pattern binds, with its kind when the value's kind is known before running. */
+export interface Bound {
+  readonly name: string;
+  readonly mutable: boolean;
+  readonly kind: Kind | undefined;
+}
+
+/** A name that a pattern binds at run time, with the part of the value it takes. */
+export interface BoundValue {
+  readonly name: string;
+  readonly mutable: boolean;
+  readonly value: Value;
+}
+
+/** A diagnostic for a pattern that does not fit its value. The file is where the check or the run finds it. */
+function mismatch(file: string, source: string, cause: string, why: string, fix: string): InterpretTuffError {
+  return interpretError(InterpretTuffReason.TypeMismatch, file, echoInput(source), cause, why, fix);
+}
+
+/** The diagnostic for a pattern whose kind of brackets or braces does not match the value. */
+function shapeMismatch(file: string, source: string, pattern: Pattern, value: string): InterpretTuffError {
+  if (pattern.kind === PatternKind.Array) {
+    return mismatch(file, source, `a pattern in brackets takes the parts of an array, but the value is ${value}`, "the brackets name the parts of an array, and this value is not one.", "write a struct pattern in braces, such as { x, y }, or use an array value.");
+  }
+
+  return mismatch(file, source, `a pattern in braces takes the fields of a struct, but the value is ${value}`, "the braces name the fields of a struct, and this value is not one.", "write an array pattern in brackets, such as [a, b], or use a struct value.");
+}
+
+/** The diagnostic for an array pattern whose part count is not the array's length. */
+function lengthMismatch(file: string, source: string, parts: number, length: number): InterpretTuffError {
+  return mismatch(file, source, `the pattern has ${parts} ${parts === 1 ? "part" : "parts"}, but the array has ${length} ${length === 1 ? "element" : "elements"}`, "an array pattern takes exactly one part for each element, so the counts must match.", `write ${length} parts, such as [${Array.from({ length }, (_, i) => `a${i}`).join(", ")}], or change the array.`);
+}
+
+/** The diagnostic for a struct field that the pattern names and the struct does not declare. */
+function missingField(file: string, source: string, struct: string, field: string, declared: readonly string[]): InterpretTuffError {
+  return mismatch(file, source, `the struct "${struct}" has no field "${field}"`, "a pattern in braces can name only the fields that the struct declares.", `name one of the fields ${declared.join(", ")}, or remove this field.`);
+}
+
+/**
+ * The names a pattern binds from a value of the given kind, each with its kind. A kind not known before
+ * running gives each name no kind, and the run checks the value instead.
+ */
+export function boundNames(file: string, source: string, pattern: Pattern, value: Kind | undefined): Result<readonly Bound[], InterpretTuffError> {
+  if (value === undefined) {
+    return ok(pattern.parts.flatMap((part) => (part.name === undefined ? [] : [{ name: part.name, mutable: part.mutable, kind: undefined }])));
+  }
+
+  if (pattern.kind === PatternKind.Array) {
+    if (!isArrayKind(value)) return err(shapeMismatch(file, source, pattern, aKind(value)));
+    if (value.length !== undefined && value.length !== pattern.parts.length) return err(lengthMismatch(file, source, pattern.parts.length, value.length));
+
+    return ok(pattern.parts.flatMap((part) => (part.name === undefined ? [] : [{ name: part.name, mutable: part.mutable, kind: value.element }])));
+  }
+
+  if (!isStructKind(value)) return err(shapeMismatch(file, source, pattern, aKind(value)));
+
+  const bound: Bound[] = [];
+  for (const part of pattern.parts) {
+    const field = value.struct.fields.find((declared) => declared.name === part.field);
+    if (field === undefined) {
+      return err(missingField(file, source, value.struct.name, part.field ?? "", value.struct.fields.map((declared) => declared.name)));
+    }
+    if (part.name !== undefined) bound.push({ name: part.name, mutable: part.mutable, kind: kindOfType(field.type) });
+  }
+
+  return ok(bound);
+}
+
+/** The names a run of a pattern binds from a value: each part of the value, under its name. */
+export function boundValues(source: string, pattern: Pattern, value: Value): Result<readonly BoundValue[], InterpretTuffError> {
+  if (!("elements" in value)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not an array or struct"));
+
+  if (pattern.kind === PatternKind.Array) {
+    if (!isArrayKind(value.kind)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not an array"));
+    if (value.elements.length !== pattern.parts.length) return err(lengthMismatch(FILES.evaluate, source, pattern.parts.length, value.elements.length));
+
+    return ok(pattern.parts.flatMap((part, index) => bindPart(part, value.elements[index])));
+  }
+
+  if (!isStructKind(value.kind)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not a struct"));
+
+  const bound: BoundValue[] = [];
+  for (const part of pattern.parts) {
+    const index = value.kind.struct.fields.findIndex((field) => field.name === part.field);
+    const element = value.elements[index];
+    if (element === undefined) {
+      return err(missingField(FILES.evaluate, source, value.kind.struct.name, part.field ?? "", value.kind.struct.fields.map((field) => field.name)));
+    }
+
+    bound.push(...bindPart(part, element));
+  }
+
+  return ok(bound);
+}
+
+/** The name a part binds to its value, or nothing when the part is skipped with _. */
+function bindPart(part: PatternPart, value: Value | undefined): readonly BoundValue[] {
+  return part.name === undefined || value === undefined ? [] : [{ name: part.name, mutable: part.mutable, value }];
+}
+
+/** Checks a let of a pattern: the value is inferred, then each name it binds gets its kind. */
+export function checkLetPattern(source: string, stmt: LetPatternStatement, kinds: NameKinds, inferKind: InferKind, file: string): Result<NameKinds, InterpretTuffError> {
+  const value = inferKind(source, stmt.value, kinds);
+  if (!value.ok) return value;
+
+  const bound = boundNames(file, source, stmt.pattern, value.value);
+  if (!bound.ok) return bound;
+
+  const next = new Map(kinds);
+  for (const name of bound.value) next.set(name.name, name.kind);
+
+  return ok(next);
+}
+
+/** Runs a let of a pattern: the value is evaluated once, and each name it binds takes its part. */
+export function runLetPattern(source: string, stmt: LetPatternStatement, scope: Scope, evaluate: EvaluateExpr): Result<Scope, InterpretTuffError> {
+  const value = evaluate(source, stmt.value, scope);
+  if (!value.ok) return value;
+
+  const bound = boundValues(source, stmt.pattern, value.value);
+  if (!bound.ok) return bound;
+
+  const bindings = new Map(scope.bindings);
+  for (const name of bound.value) {
+    const binding: Binding = { mutable: name.mutable, cell: toCell(name.value) };
+    bindings.set(name.name, binding);
+  }
+
+  return ok({ ...scope, bindings });
+}
