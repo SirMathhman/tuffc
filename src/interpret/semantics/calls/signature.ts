@@ -1,8 +1,8 @@
 import { type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { type Result } from "../../../diagnostics/result.ts";
-import { ExprKind, StatementKind, type Expr, type FnStatement, type MethodDecl, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/ast.ts";
+import { type Expr, type FnStatement, type MethodDecl, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/ast.ts";
 import { plainKey } from "../name-keys.ts";
-import { operatorExpansion } from "../struct-equality.ts";
+import { collectWrites } from "../writes.ts";
 import { type Kind } from "../types/kinds.ts";
 
 /** What the checker knows about a declared function before the program runs. */
@@ -62,33 +62,6 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds, inferred?: Kind
   }
 
   return { typeParams: stmt.typeParams, typeBounds: stmt.typeBounds, params: stmt.params.map((param) => param.type), receiver: stmt.params[0]?.name.endsWith(".this") === true, result: stmt.returnType, assigns: written, inferred };
-}
-
-/**
- * Finds the names a tree writes and the functions it calls, at any depth. It visits every
- * property, so no statement or expression kind can be left out.
- */
-// A struct type can reach itself through its methods, so each object is visited once, which keeps the walk finite.
-export function collectWrites(node: unknown, written: Set<string>, callees: Set<string>, seen: Set<object> = new Set()): void {
-  if (typeof node !== "object" || node === null || seen.has(node)) return;
-
-  seen.add(node);
-  // An operator the checker read as another expression writes what that expression writes.
-  const expansion = operatorExpansion(node);
-  if (expansion !== undefined) collectWrites(expansion, written, callees, seen);
-
-  if (Array.isArray(node)) {
-    for (const child of node) collectWrites(child, written, callees, seen);
-
-    return;
-  }
-
-  if ("kind" in node && "name" in node && typeof node.name === "string") {
-    if (node.kind === StatementKind.Assign || node.kind === StatementKind.AssignElement) written.add(node.name);
-    if (node.kind === ExprKind.Call) callees.add(node.name);
-  }
-
-  for (const child of Object.values(node)) collectWrites(child, written, callees, seen);
 }
 
 export function isSignature(entry: NameKind): entry is FnSignature {

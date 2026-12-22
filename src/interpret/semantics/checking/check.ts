@@ -23,9 +23,10 @@ import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
 import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../matching/patterns.ts";
 import { bindName, checkFn, resolveName, writtenName } from "../functions.ts";
-import { variableKind } from "../calls/signature.ts";
+import { isSignature, signatureKey, variableKind } from "../calls/signature.ts";
 import { checkCall, fnValueKind } from "../calls/check-call.ts";
-import { checkLambda } from "./check-lambda.ts";
+import { genericFnValue } from "../calls/call-errors.ts";
+import { checkLambda } from "../fn-values/check-lambda.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import {
   annotationMismatch,
@@ -174,6 +175,9 @@ function checkStatement(
 function inferName(source: string, expr: IdentifierExpr, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
   const declared = fnValueKind(kinds, expr.name);
   if (declared !== undefined) return ok(declared);
+
+  const signature = kinds.get(signatureKey(expr.name));
+  if (isSignature(signature) && (signature.typeParams.length > 0 || signature.receiver)) return err(genericFnValue(source, expr.name));
 
   const found = resolveName(source, kinds, expr.name);
   return !found.ok && expr.alias ? err(aliasAsValue(FILES.check, source, expr.name)) : found;

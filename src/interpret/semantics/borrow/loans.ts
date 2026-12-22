@@ -1,5 +1,6 @@
 // Which owners a value borrows, and which kinds of value can borrow at all.
-import { isArrayKind, isParamKind, isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { isArrayKind, isFnKind, isParamKind, isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { FnMode } from "../../syntax/ast-kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 
 /** The owners a value borrows: each owner's binding id, and whether it is borrowed with &mut. */
@@ -28,6 +29,8 @@ function partKinds(kind: Kind): readonly Kind[] {
 export function holdsRef(kind: Kind | undefined): boolean {
   if (kind === undefined || isParamKind(kind)) return true;
   if (isScalarKind(kind)) return false;
+  // A function value may keep loans on the names it sees from outside, as a closure does.
+  if (isFnKind(kind)) return true;
 
   return isRefKind(kind) || partKinds(kind).some(holdsRef);
 }
@@ -37,6 +40,7 @@ export function holdsMutRef(kind: Kind | undefined): boolean {
   if (kind === undefined || isParamKind(kind)) return true;
   if (isScalarKind(kind)) return false;
   if (isRefKind(kind)) return kind.writable || holdsMutRef(kind.referent);
+  if (isFnKind(kind)) return kind.mode !== FnMode.Fn;
 
   return partKinds(kind).some(holdsMutRef);
 }

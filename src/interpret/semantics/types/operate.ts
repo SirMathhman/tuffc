@@ -31,96 +31,9 @@ import {
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
-/** A number or boolean and its value, as returned by evaluate. */
-export interface Typed {
-  readonly kind: ValueKind;
-  readonly value: bigint;
-}
+export * from "./values.ts";
+import { type ArrayValue, type FnValue, type MutableCell, type RefValue, type StructValue, type Typed, type Value, isElements, isFnValue, isRefValue, isTyped } from "./values.ts";
 
-/** An array and its elements, in order. Each element is a Value of the element type. */
-export interface ArrayValue {
-  readonly kind: ArrayKind;
-  readonly elements: readonly Value[];
-}
-
-/** A struct and its fields, in the order they are declared. */
-export interface StructValue {
-  readonly kind: StructKind;
-  readonly elements: readonly Value[];
-}
-
-/** The storage of one number or boolean. */
-export interface ScalarCell {
-  kind: ValueKind;
-  value: bigint;
-  /** The union a name was declared with, such as U8 | Bool. Absent when the name has one type; kind then is the value's type. */
-  readonly union?: UnionKind;
-}
-
-/**
- * The storage of an array or struct: one cell per element or field, so each one can be
- * assigned on its own.
- */
-export interface AggregateCell {
-  readonly kind: ArrayKind | StructKind;
-  elements: MutableCell[];
-}
-
-/** The storage of a reference: the cell it points to, which assignment can change. */
-export interface RefCell {
-  readonly kind: RefKind;
-  target: MutableCell;
-}
-
-/**
- * The one mutable value in the evaluator. Assignment must update a binding
- * in place, and the binding is shared by every scope and reference that can see it.
- */
-export type MutableCell = ScalarCell | AggregateCell | RefCell | FnCell;
-
-/** The call that runs a function value with its arguments, which are already evaluated. */
-export type FnCall = (source: string, args: readonly Value[]) => Result<Value, InterpretTuffError>;
-
-/** The storage of a function value: its type, and the call that runs it. A cell holds one function value, which assignment replaces. */
-export interface FnCell {
-  kind: FnKind;
-  call: FnCall;
-}
-
-/** A function value: a declared fn, or a closure that sees the names of the scope it was written in. */
-export interface FnValue {
-  readonly kind: FnKind;
-  readonly call: FnCall;
-}
-
-/** A reference and the cell it points to. */
-export interface RefValue {
-  readonly kind: RefKind;
-  readonly target: MutableCell;
-}
-
-/** Any value that evaluate returns. */
-export type Value = Typed | ArrayValue | StructValue | RefValue | FnValue;
-
-/** Whether a value is a function value. */
-export function isFnValue(value: Value): value is FnValue {
-  return "call" in value;
-}
-
-/** Whether a value is an array or a struct, which holds its parts. */
-export function isElements(value: Value): value is ArrayValue | StructValue {
-  return "elements" in value;
-}
-
-export function isRefValue(value: Value): value is RefValue {
-  return "target" in value;
-}
-
-export function isTyped(value: Value): value is Typed {
-  return isScalarKind(value.kind);
-}
-
-/** Keeps a number inside the safe integer range. */
 export function checked(
   value: bigint,
   source: string,

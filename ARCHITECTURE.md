@@ -13,7 +13,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
 - **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point.
 - **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
-- **Copy type:** a number, a boolean, a reference, or a struct declared `copy`. Reading one leaves its name usable. Any other array or struct moves.
+- **Copy type:** a number, a boolean, a reference, or a struct declared `copy`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
@@ -86,6 +86,14 @@ Lint enforces the last three.
 - A length parameter is a `USize` parameter, written only where a fn's array type has a length. Any other use of it is rejected at the declaration, and two length parameters are different lengths.
 - The run resolves each parameter through the type arguments of the call.
 
+### Function values
+
+- A declared fn and a closure are values of one kind: parameter types, result, and mode. One code path runs both, with the type arguments of the scope that defined them.
+- The mode comes from what the body does, including through the fns it calls. A declared fn that writes an outer name is `&mut`.
+- A function value borrows the outer names it uses for as long as it lives, so the borrow checker sees the loans at every holder, whatever path the call takes.
+- A closure body is checked where it is written, by the same rules as a fn body.
+- Call depth is bounded, so recursion through a value ends in a diagnostic, never a host stack overflow.
+
 ### Operators that stand for calls
 
 `==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
@@ -139,6 +147,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `parse-call.ts`: calls, with optional type arguments, method calls on a value that is not a name, and values reached by a path.
 - `parse-pattern.ts`: let patterns, the `is` test, and their name checks.
 - `parse-ref.ts`: `&[mut] NAME[index]...`.
+- `parse-if.ts`: the if expression, given the operand parsers of `parse-expr.ts` so the two do not import each other.
 
 ### Syntax: statements and types
 
@@ -152,6 +161,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `evaluate.ts`: tree and scope to a value, and the functions a namespace exports. Does no parsing.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
+- `writes.ts`: the names a tree writes or refers to, and the mode of a fn that writes them. Shared by checking, running, and the borrow checker. Imports nothing from the checker.
 - `this-scope.ts`: a bare `this` and `this.name`, checked and run.
 
 ### Semantics: checking and matching
@@ -186,14 +196,22 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `calls/receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
 - `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
 - `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
-- `calls/fn-mode.ts`: the mode of a closure (Fn, or FnMut when it writes a name outside it). `checking/check-lambda.ts` and `evaluate-call.ts` build function values from it.
 - `struct-equality.ts`: the record of which `==` and `!=` the checker read as another expression, read by every pass after the checker.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
+
+### Semantics: function values
+
+`semantics/fn-values/` is shared by checking and running.
+
+- `fn-mode.ts`: the mode of a declared fn or closure.
+- `check-lambda.ts`: checks a closure.
+- `fn-value.ts`: builds a function value from a declaration or a closure, and runs it.
 
 ### Semantics: types and parts
 
 - `types/kinds.ts`: kinds of values, the compatibility relation, and the join of two kinds.
-- `types/operate.ts`: value and cell models, and operator meaning.
+- `types/values.ts`: the values that evaluate produces and the cells that hold them.
+- `types/operate.ts`: operator meaning on values.
 - `types/type-test.ts`: type matching, annotation, and `is`.
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
 - `arrays/evaluate-array.ts`, `assign-element.ts`, `references.ts`: array access, element writes, and `&` and `*` at run time.
@@ -299,6 +317,10 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Allow compound assignment to an element or field, `a[i] += 1;`.
 - Allow `&pt.x`, so a field can be borrowed like an element.
 - Make a closure that moves a captured array or struct a FnOnce value, and stop a closure from outliving the names it borrows, since it can be returned now.
+- Read a field of the struct that a fn without a return type returns, as in `mk().x`. Today the field read fails, for a call and for a let alike.
+- Reject `&mut x` while a shared reference to `x` is still used later. Today the borrow check accepts it.
+- Call any expression that gives a function, such as `pick()()`, `(f)(1)`, and `a[0](x)`.
+- Use a generic or receiver fn as a value, with its type arguments or receiver given.
 - Report the line and column of the failing character in every diagnostic.
 
 #### Copy types
@@ -357,6 +379,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Maintainability
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
+- Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
 - Resolve every decision the checker makes into one typed tree, so later passes need no side tables.
 - Fail to type-check when a semantic pass does not handle a statement kind.

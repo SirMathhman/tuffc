@@ -47,7 +47,9 @@ import {
 import { isOwn, replay, summarize } from "./summaries.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
 import { FnMode } from "../../syntax/ast-kinds.ts";
-import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
+import { captures } from "../fn-values/fn-mode.ts";
+import { writesThrough } from "../writes.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
 export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
@@ -149,6 +151,51 @@ export function walkRef(source: string, expr: RefExpr, flow: Flow, walk: Walk): 
   return ok(withResult(seen, through ? held : unionLoans([new Map([[entry.id, expr.writable]]), held])));
 }
 
+/**
+ * Walks a closure where it is written. Each name it sees from outside is accessed now, as a reference to it would be, and
+ * the closure keeps a loan on each one until its last use. A name that was moved is an error here.
+ */
+export function walkLambda(source: string, expr: LambdaExpr, flow: Flow): Result<Flow, InterpretTuffError> {
+  const writes = writesThrough(expr.body, (callee) => flow.scope.get(signatureKey(callee))?.signature?.assigns);
+  let current = flow;
+  const loans: Loans[] = [];
+  for (const [name, writable] of captures(expr.params.map((param) => param.name), expr.body, writes)) {
+    const entry = current.scope.get(name);
+    if (entry === undefined) continue;
+
+    const problem = accessProblem(source, name, entry, current);
+    if (problem !== undefined) return err(problem);
+
+    current = withEvent(current, { kind: EventKind.Use, id: entry.id });
+    current = withEvent(current, accessAt(current, name, entry.id, writable, false, false));
+    loans.push(new Map([[entry.id, writable]]));
+  }
+
+  return ok(withResult(current, unionLoans(loans)));
+}
+
+/**
+ * Walks a declared fn used as a value. The value keeps the loans that the fn body makes on the names outside it, as a
+ * closure does, so each of those names is accessed now.
+ */
+export function walkFnName(source: string, name: string, flow: Flow): Result<Flow, InterpretTuffError> {
+  const declared = flow.scope.get(signatureKey(name));
+  if (declared?.summary === undefined) return ok(withResult(flow, NO_LOANS));
+
+  let current = flow;
+  const loans: Loans[] = [];
+  for (const access of declared.summary.accesses) {
+    if (access.moving) continue;
+    if (!usable(current, access.owner)) return err(useAfterMove(source, access.name, "", false, "value"));
+
+    current = withEvent(current, { kind: EventKind.Use, id: access.owner });
+    current = withEvent(current, accessAt(current, access.name, access.owner, access.write, false, false));
+    loans.push(new Map([[access.owner, access.write]]));
+  }
+
+  return ok(withResult(current, unionLoans(loans)));
+}
+
 /** The expressions walked in order, and what the value of each one borrows. */
 interface Parts {
   readonly flow: Flow;
@@ -213,13 +260,13 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   let current = parts.value.flow;
   const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
   if (declared?.signature === undefined && expr.receiver === undefined) {
-    // Calling a FnOnce function value uses it up, as reading it does.
+    // Calling a function value reads it, which keeps its loans alive, and a FnOnce one is moved by the call.
     const value = current.scope.get(expr.name);
-    if (isFnKind(value?.kind) && value.kind.mode === FnMode.FnOnce) {
-      const moved = walk(source, { kind: ExprKind.Identifier, name: expr.name, alias: false }, current, true);
-      if (!moved.ok) return moved;
+    if (isFnKind(value?.kind)) {
+      const used = walk(source, { kind: ExprKind.Identifier, name: expr.name, alias: false }, current, value.kind.mode === FnMode.FnOnce);
+      if (!used.ok) return used;
 
-      current = moved.value;
+      current = used.value;
     }
   }
   if (declared?.signature === undefined || declared.summary === undefined) {

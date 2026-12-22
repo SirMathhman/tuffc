@@ -28,6 +28,7 @@ import { parseType } from "./types/parse-type.ts";
 import { parseRef } from "./forms/parse-ref.ts";
 import { opensLambda, parseLambda } from "./forms/parse-lambda.ts";
 import { opensPattern, parseIsPattern, withTestValue } from "./forms/parse-pattern.ts";
+import { parseIf } from "./forms/parse-if.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 
@@ -135,7 +136,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Path) return typeReceiverOperand(ctx, pos) ?? parsePathValue(ctx, token, pos, { elements: parseElements, expression: parseExpression });
   if (token.kind === TokenKind.Identifier) {
-    if (token.text === "if") return parseIf(ctx, pos);
+    if (token.text === "if") return parseIf(ctx, pos, { operand: parseOperand, valueOperand: parseValueOperand });
     if (token.text === "match") return parseMatch(ctx, pos, { operand: parseOperand, expression: parseExpression });
     if (token.text === "true" || token.text === "false") {
       return parsed(
@@ -272,50 +273,6 @@ function parseParenthesized(
 }
 
 /** Parses "if operand operand else operand". The "if" is at pos. */
-function parseIf(ctx: Context, pos: number): Step<Expr> {
-  const condition = parseOperand(ctx, pos + 1, false);
-  if (!condition.ok) return condition;
-
-  const thenBranch = parseValueOperand(ctx, condition.value.next);
-  if (!thenBranch.ok) {
-    if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return thenBranch;
-
-    return err(
-      malformed(
-        ctx.source,
-        thenBranch.error.cause,
-        "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
-        `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
-      ),
-    );
-  }
-
-  const elseToken = ctx.tokens[thenBranch.value.next];
-  if (elseToken?.kind !== TokenKind.Identifier || elseToken.text !== "else") {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, elseToken)}, where "else" is required after the then branch of "if"`,
-        "an if without else has no value when its condition is false, so the parser requires else.",
-        `add "else" and a value after the then branch, such as if (true) 2 else 3`,
-      ),
-    );
-  }
-
-  const elseBranch = parseValueOperand(ctx, thenBranch.value.next + 1);
-  if (!elseBranch.ok) return elseBranch;
-
-  return parsed(
-    {
-      kind: ExprKind.If,
-      condition: condition.value.node,
-      thenBranch: withTestValue(condition.value.node, thenBranch.value.node),
-      elseBranch: elseBranch.value.node,
-    },
-    elseBranch.value.next,
-  );
-}
-
 /* The operators of each precedence level, from the tightest to the loosest. */
 const TERM_OPERATORS = [Operator.Times, Operator.Divide];
 const SUM_OPERATORS = [Operator.Plus, Operator.Minus];

@@ -18,6 +18,7 @@ export function containsParam(type: TypeExpr): boolean {
   if (type.kind === TypeKind.Array) return containsParam(type.element);
   if (type.kind === TypeKind.Union) return type.members.some(containsParam);
   if (type.kind === TypeKind.Struct) return type.params.length > 0 || type.args.some(containsParam);
+  if (type.kind === TypeKind.Fn) return type.params.some(containsParam) || containsParam(type.result);
 
   return false;
 }

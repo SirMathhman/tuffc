@@ -197,3 +197,39 @@ export function noMethod(source: string, receiver: string, name: string, held: K
     `call the method on the struct that a fn with out fns returns, or call a plain fn as ${echoInput(name)}(...).`,
   );
 }
+
+/** A call of a name that holds a value which is not a function, such as f() after let f = 5;. */
+export function notAFunction(source: string, name: string, held: Kind): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `${echoInput(name)} holds ${aKind(held)}, which is not a function, so it cannot be called`,
+    "a call runs a function, and only a fn or a function value can be called.",
+    `call a fn by its name, or give ${echoInput(name)} a function value, such as let ${echoInput(name)} = add;.`,
+  );
+}
+
+/** A generic fn or a fn with a receiver used as a value, which needs its type arguments or its receiver at each call. */
+export function genericFnValue(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `${echoInput(name)} takes type arguments or a receiver, so it cannot be used as a value`,
+    "a function value is one fn, and a generic fn or a fn with a receiver needs more at each call than a function value holds.",
+    `wrap it in a closure that calls it, such as (x : I32) => ${echoInput(name)}(x).`,
+  );
+}
+
+/** A run that nests calls through function values more deeply than the interpreter allows. */
+export function tooDeepCalls(source: string, limit: number): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.LoopLimit,
+    FILES.evaluate,
+    echoInput(source),
+    `the calls nest more than ${limit} deep, so the program was stopped`,
+    "a function value can call itself, so a program can recurse without end.",
+    "make the recursion stop after fewer calls, so each call returns before the nesting grows past the limit.",
+  );
+}

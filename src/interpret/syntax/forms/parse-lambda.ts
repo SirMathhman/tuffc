@@ -40,6 +40,9 @@ function parseParams(ctx: Context, pos: number, before: readonly FnParam[]): Ste
   if (name?.kind !== TokenKind.Identifier || ctx.tokens[pos + 1]?.kind !== TokenKind.Colon) {
     return fail(ctx, `${describe(ctx.source, name)}, where a parameter name is required in a closure`, "each parameter of a closure is written NAME : TYPE, and this one is not.");
   }
+  if (before.some((param) => param.name === name.text)) {
+    return fail(ctx, `the parameter "${name.text}" at index ${name.index} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
+  }
 
   const type = parseType(ctx, pos + 2);
   if (!type.ok) return type;

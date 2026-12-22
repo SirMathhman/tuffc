@@ -29,3 +29,38 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+test("interpretTuff reports unbounded recursion through a function value (reviewer-provided)", () => {
+  expect(interpretTuff("let mut g = () => 0; g = () => g(); g()")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
+});
+
+test.each<[string, InterpretTuffReason]>([
+  ["let mut x = 0; let r = &x; let f = () => { x = 5; x }; f(); *r", InterpretTuffReason.ReferenceMisuse],
+  ["let mut x = 0; fn g() : I32 => { x = 5; x }; let r = &x; let h = g; h(); *r", InterpretTuffReason.ReferenceMisuse],
+  ["let a = [1, 2]; let b = a; let f = () => a[0]; 1", InterpretTuffReason.UseAfterMove],
+])("interpretTuff(%p) is rejected (reviewer-provided)", (input, reason) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test.each<string>([
+  "let mut x = 0; fn g() : I32 => { x = 5; x }; let h : &() => I32 = g; h()",
+  "let mut x = 0; fn g() : I32 => { x = 5; x }; let h : &() => I32 = () => g(); h()",
+])("interpretTuff(%p) is a type mismatch, since the value writes a name outside it (reviewer-provided)", (input) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+});
+
+test("interpretTuff runs a closure in a generic fn with the type argument of the call (reviewer-provided)", () => {
+  expect(interpretTuff("fn g<T : Int>(x : T) : T => { let f = (y : T) => y; f(x) }; g<U8>(2)")).toEqual(ok(2));
+});
+
+test("interpretTuff rejects a closure body with an unknown name (reviewer-provided)", () => {
+  expect(interpretTuff("let f = () => zz; 1")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UnknownIdentifier } });
+});
+
+test("interpretTuff rejects a closure with a repeated parameter (reviewer-provided)", () => {
+  expect(interpretTuff("let f = (x : I32, x : I32) => x; 1")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});
+
+test("interpretTuff says what a called name holds when it is not a function (reviewer-provided)", () => {
+  expect(interpretTuff("let f = 5; f()")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, cause: expect.stringContaining("a number") } });
+});

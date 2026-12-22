@@ -2,17 +2,17 @@ import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
 import { compatibleKinds, isFnKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
-import { FnMode } from "../../syntax/ast-kinds.ts";
 import { mutableKey } from "../name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { mutatingWithoutMut, arityMismatch, noMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, firstParam, receiverProblem } from "./type-bounds.ts";
 import { unknownName } from "../scope.ts";
 import { aKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
-import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isSignature } from "./signature.ts";
+import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature.ts";
 
 /** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
 function localFunction(kinds: NameKinds, name: string): NameKind {
@@ -58,6 +58,7 @@ export function checkCall(
   if (!isSignature(signature)) {
     const held = expr.local === true ? undefined : variableKind(kinds, expr.name);
     if (isFnKind(held)) return checkFnValueCall(source, expr, held, kinds, inferKind);
+    if (held !== undefined) return err(notAFunction(source, expr.name, held));
 
     return err(unknownFunction(FILES.check, source, expr.name));
   }
@@ -166,7 +167,8 @@ export function fnValueKind(kinds: NameKinds, name: string): FnKind | undefined 
   if (!isSignature(signature) || signature.typeParams.length > 0 || signature.receiver) return undefined;
 
   const result = signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(signature.result);
-  return { params: signature.params.map((param) => kindOfType(param)), result, mode: FnMode.Fn };
+  const mode = modeOfWrites(signature.assigns, [], (name) => kinds.has(name) && isKindEntry(kinds.get(name)));
+  return { params: signature.params.map((param) => kindOfType(param)), result, mode };
 }
 
 /** Checks a call of a function value held by a name, against the parameter kinds of its type. The result is the type's result. */

@@ -35,6 +35,8 @@ import {
   useAfterMove,
   walkCall,
   walkElements,
+  walkFnName,
+  walkLambda,
   walkFn,
   walkOutFn,
   walkIndexes,
@@ -126,7 +128,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Match) return walkMatch(source, expr, flow, moving);
   if (expr.kind === ExprKind.Call) return walkCall(source, expr, flow, walkExpr);
   // A closure reads the names it sees by reference, and its body is checked where it is written, so it moves nothing here.
-  if (expr.kind === ExprKind.Lambda) return ok(flow);
+  if (expr.kind === ExprKind.Lambda) return walkLambda(source, expr, flow);
 
   return walkElements(source, expr.elements, flow, walkExpr);
 }
@@ -212,7 +214,7 @@ function walkBorrowed(source: string, subject: Expr, flow: Flow): Result<Flow, I
 /** Walks a name: it records a use of what the name borrows and an access to the name, and a move when a whole array is moved out. */
 function walkName(source: string, name: string, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   const entry = flow.scope.get(name);
-  if (entry === undefined) return ok(withResult(flow, NO_LOANS));
+  if (entry === undefined) return walkFnName(source, name, flow);
 
   const problem = accessProblem(source, name, entry, flow);
   if (problem !== undefined) return err(problem);

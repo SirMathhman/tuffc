@@ -308,7 +308,6 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   return parsed({ kind: TypeKind.Array, element: element.value.node, length: value, lengthParam }, element.value.next + 3);
 }
 
-/** Parses "[mut] T" after the "&" of a reference type. */
 /** Parses the parameter types of a function type from pos, after its "(", then => and the result type. */
 function parseFnType(ctx: Context, pos: number, mode: FnMode): Step<TypeExpr> {
   const params = parseFnParams(ctx, pos, []);
@@ -341,6 +340,7 @@ function parseFnParams(ctx: Context, pos: number, before: readonly TypeExpr[]): 
   return fail(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter type`, "the parameter types of a function type are separated by commas and end at a closing parenthesis.");
 }
 
+/** Parses "[mut] T" after the "&" of a reference type. */
 function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
   const word = ctx.tokens[pos];
   const writable = word?.kind === TokenKind.Identifier && word.text === "mut";

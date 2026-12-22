@@ -128,6 +128,8 @@ export const MAX_PROGRAM_STEPS = 1_000_000;
 /** The statement runs left for one program. Running a statement uses one. */
 export interface StepBudget {
   remaining: number;
+  /** The calls running now, which a run stops at a fixed depth. */
+  depth: number;
 }
 
 /** A declared fn: what a call needs to run its body. scope is the scope the fn was declared in. */
@@ -161,7 +163,7 @@ export function rootScope(): Scope {
     bindings: new Map(),
     functions: new Map(),
     typeArgs: new Map(),
-    budget: { remaining: MAX_PROGRAM_STEPS },
+    budget: { remaining: MAX_PROGRAM_STEPS, depth: 0 },
   };
 }
 
