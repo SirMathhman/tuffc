@@ -208,7 +208,7 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   let current = parts.value.flow;
   const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
   if (declared?.signature === undefined || declared.summary === undefined) {
-    return ok(withResult(current, unionLoans(parts.value.loans)));
+    return ok(withResult(current, unionLoans([...parts.value.loans, methodResultLoans(expr, current)])));
   }
 
   const { summary } = declared;
@@ -301,6 +301,21 @@ function receiverMoves(expr: CallExpr, flow: Flow): boolean {
 
   const method = held.struct.methods?.find((candidate) => candidate.name === expr.name);
   return method?.receiver?.type.kind === TypeKind.Struct;
+}
+
+/**
+ * The loans of a method's result, when the method returns a reference: a mutable loan of the struct NAME, or the loans of NAME
+ * when NAME holds a reference to the struct. Any other result borrows nothing here.
+ */
+function methodResultLoans(expr: CallExpr, flow: Flow): Loans {
+  const name = expr.receiver;
+  const entry = name === undefined ? undefined : flow.scope.get(name);
+  const held = name === undefined ? undefined : variableKind(kindsOf(flow), name);
+  const struct = held !== undefined && isRefKind(held) ? held.referent : held;
+  const method = struct !== undefined && isStructKind(struct) ? struct.struct.methods?.find((candidate) => candidate.name === expr.name) : undefined;
+  if (entry === undefined || held === undefined || method?.returnType.kind !== TypeKind.Ref) return NO_LOANS;
+
+  return isRefKind(held) ? loansOf(flow, entry.id) : new Map([[entry.id, true]]);
 }
 
 /**

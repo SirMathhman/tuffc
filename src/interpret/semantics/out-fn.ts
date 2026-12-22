@@ -3,9 +3,10 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement, type TypeExpr } from "../syntax/ast.ts";
-import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
+import { aKind, compatibleKinds, ValueKind, type Kind } from "./types/kinds.ts";
 import { typeMismatch } from "./arrays/kind-lengths.ts";
-import { BODY_KEY, MUTATING_KEY, mutableKey, mutOutKey, outFieldKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
+import { mutableKey, outFieldKey, MUTATING_KEY } from "./name-keys.ts";
+import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
 import { outFields, outProblem, typeOfKind } from "./this-scope.ts";
 import { kindOfType } from "./types/type-test.ts";
 import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "./call-errors.ts";
@@ -40,11 +41,18 @@ export function checkOutFn(
   if (!body.ok) return body;
 
   // A Void out fn changes the out lets of its struct and gives no value, so its body must give none either.
-  if (stmt.mutates === true && body.value !== undefined && body.value !== ValueKind.Void) {
+  if (stmt.returnType?.kind === TypeKind.Void && body.value !== undefined && body.value !== ValueKind.Void) {
     return err(typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body.value)}, but its return type is Void`, "a Void out fn's body gives no value, and this body gives one.", "end the body with a statement, or remove the Void return type."));
   }
 
-  const result: TypeExpr | undefined = stmt.mutates === true ? { kind: TypeKind.Void } : typeOfKind(body.value);
+  // A declared reference to the receiver's struct has the kind that the receiver has, so the body is compared with that.
+  const declared = stmt.returnType;
+  const declaredKind = declared?.kind === TypeKind.Ref ? receiverKind({ name: stmt.name, type: declared }, kinds) : undefined;
+  if (declaredKind !== undefined && body.value !== undefined && !compatibleKinds(declaredKind, body.value)) {
+    return err(typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body.value)}, but its return type is ${aKind(declaredKind)}`, "a method returns the type it declares, and the body has another.", "end the body with a reference to the receiver, such as Counter.this, or change the return type."));
+  }
+
+  const result: TypeExpr | undefined = declared ?? typeOfKind(body.value);
   if (result === undefined) {
     return err(
       interpretError(
@@ -58,7 +66,7 @@ export function checkOutFn(
     );
   }
 
-  if (result.kind === TypeKind.Ref) {
+  if (result.kind === TypeKind.Ref && declared?.kind !== TypeKind.Ref) {
     return err(
       interpretError(
         InterpretTuffReason.TypeMismatch,

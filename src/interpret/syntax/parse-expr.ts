@@ -7,10 +7,10 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
-import { ExprKind, type Expr, type Statement } from "./ast.ts";
+import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
-import { receiverOperand, parseMethodCall, parseNamedCall } from "./parse-call.ts";
+import { callOnValue, receiverOperand, parseMethodCall, parseNamedCall } from "./parse-call.ts";
 import {
   describe,
   fail,
@@ -30,20 +30,9 @@ export { describe, fail, malformed, parsed, type Context, type Parsed, type Step
 
 /** Words that cannot be used as names. */
 export { RESERVED } from "./parse-base.ts";
+import { countStars } from "./parse-base.ts";
 
-/** Counts the consecutive * tokens that start at pos. */
-export function countStars(ctx: Context, pos: number): number {
-  let count = 0;
-  let token = ctx.tokens[pos + count];
-  while (token?.kind === TokenKind.Operator && token.op === Operator.Times) {
-    count++;
-    token = ctx.tokens[pos + count];
-  }
-
-  return count;
-}
-
-/**
+/**
  * Parses one operand: a primary value followed by any number of [index] and .field
  * suffixes. A ! before an operand applies to the whole operand, suffixes included.
  */
@@ -65,8 +54,19 @@ export function parseOperand(ctx: Context, pos: number, suffixes = true): Step<E
 function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   let node = first.node;
   let next = first.next;
+  const holds: Statement[] = [];
   while (ctx.tokens[next]?.kind === TokenKind.OpenBracket || ctx.tokens[next]?.kind === TokenKind.Dot) {
     if (ctx.tokens[next]?.kind === TokenKind.Dot) {
+      const called = callOnValue(ctx, node, next, parseElements);
+      if (called !== undefined) {
+        if (!called.ok) return called;
+
+        holds.push(called.value.node.hold);
+        node = called.value.node.call;
+        next = called.value.next;
+        continue;
+      }
+
       const name = ctx.tokens[next + 1];
       if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
         return fail(ctx, `${describe(ctx.source, name)}, where a field name is required after "."`, "a \".\" selects a field, so the parser needs a name for the field to read.");
@@ -89,7 +89,7 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
     next = index.value.next + 1;
   }
 
-  return parsed(node, next);
+  return parsed(blockNode(holds, node), next);
 }
 
 /** Parses one primary value: a number, a boolean, a name, a parenthesized expression, a braced block, an array, or ! before an operand. */
@@ -497,4 +497,3 @@ export function blockNode(
     ? result
     : { kind: ExprKind.Block, statements, result };
 }
-

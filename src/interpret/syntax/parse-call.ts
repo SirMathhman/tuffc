@@ -1,6 +1,6 @@
 import { RESERVED, fail, parsed, describe, type Context, type Step } from "./parse-base.ts";
 import { Operator, TokenKind, type Token } from "./tokenize.ts";
-import { ExprKind, type Expr, type TypeExpr } from "./ast.ts";
+import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr } from "./ast.ts";
 import { parseTypeArguments } from "./types/parse-type.ts";
 
 /** Parses a list of expressions after "(", through the ")". Passed in so the two modules do not import each other. */
@@ -89,4 +89,33 @@ function parseArgs(
   }
 
   return parsed({ kind: ExprKind.Call, name, typeArgs, args: args.value.node }, args.value.next + 1);
+}
+
+/** A call on a value that is not a name, split into the mut temporary that holds the value and the call on it. */
+export interface CalledOnValue {
+  readonly hold: Statement;
+  readonly call: Expr;
+}
+
+/**
+ * Parses ".f(...)" after an operand that is not a name: a call on the value of the operand. The value is held by a mut
+ * temporary, so the call runs on it. The caller keeps the temporary's let in the block that wraps the whole suffix chain,
+ * so a reference returned by the call stays valid until the chain ends. pos is the dot.
+ */
+export function callOnValue(
+  ctx: Context,
+  target: Expr,
+  pos: number,
+  elements: ElementsParser,
+): Step<CalledOnValue> | undefined {
+  const method = ctx.tokens[pos + 1];
+  if (method?.kind !== TokenKind.Identifier || RESERVED.has(method.text) || ctx.tokens[pos + 2]?.kind !== TokenKind.OpenParen) return undefined;
+
+  const call = parseNamedCall(ctx, method.text, pos + 1, elements);
+  if (call === undefined || !call.ok) return call;
+  if (call.value.node.kind !== ExprKind.Call) return undefined;
+
+  const temp = ` receiver ${pos}`;
+  const hold: Statement = { kind: StatementKind.Let, name: temp, mutable: true, value: target };
+  return parsed({ hold, call: { ...call.value.node, receiver: temp } }, call.value.next);
 }

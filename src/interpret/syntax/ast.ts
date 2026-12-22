@@ -183,8 +183,10 @@ export interface OutFnStatement {
   readonly receiver?: FnParam;
   readonly params: readonly FnParam[];
   readonly body: Expr;
-  /** Declared with the return type Void: the body changes the out lets of its struct, through the caller's mut name. */
+  /** Declared with a return type, Void or &mut NAME.this: the body changes the out lets of its struct, through the caller's mut name. */
   readonly mutates?: boolean;
+  /** The declared return type: Void, or a reference to the receiver's struct. Absent when the type is the body's. */
+  readonly returnType?: TypeExpr;
 }
 
 export type Statement =

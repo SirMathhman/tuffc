@@ -197,19 +197,24 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
  * the token after the colon, which must be Void.
  */
 function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], pos: number): Step<Statement> {
-  const voidName = ctx.tokens[pos];
-  if (voidName?.kind !== TokenKind.Identifier || voidName.text !== "Void") {
+  const returned = outReturn(ctx, pos);
+  if (returned === undefined) {
     return problem(ctx, `${describe(ctx.source, ctx.tokens[pos - 1])}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
   }
 
-  const arrow = ctx.tokens[pos + 1];
+  const receiver = isReceiver(params) ? params[0] : undefined;
+  if (returned.type.kind === TypeKind.Ref && !(receiver?.type.kind === TypeKind.Ref && receiver.type.writable)) {
+    return problem(ctx, `the out fn "${name}" returns &mut ${ctx.enclosing?.name ?? ""}.this, so its receiver must be &mut ${ctx.enclosing?.name ?? ""}.this`, "a reference to the struct can be returned only from a receiver that is itself a mutable reference to it.");
+  }
+
+  const arrow = ctx.tokens[returned.next];
   if (arrow?.kind !== TokenKind.FatArrow) {
     return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
   }
 
-  const opener = ctx.tokens[pos + 2];
-  const inside: Context = opener?.kind === TokenKind.OpenBrace ? { ...ctx, voidBody: pos + 2 } : ctx;
-  const body = parseExpression(inside, pos + 2);
+  const opener = ctx.tokens[returned.next + 1];
+  const inside: Context = opener?.kind === TokenKind.OpenBrace ? { ...ctx, voidBody: returned.next + 1 } : ctx;
+  const body = parseExpression(inside, returned.next + 1);
   if (!body.ok) return body;
 
   // A braced body ends the fn without a semicolon, as a block ends an if.
@@ -221,9 +226,35 @@ function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], 
     next = semi.value;
   }
 
-  const receiver = isReceiver(params) ? params[0] : undefined;
   const rest = receiver === undefined ? params : params.slice(1);
-  return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: body.value.node, mutates: true }, next);
+  return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: body.value.node, mutates: true, returnType: returned.type }, next);
+}
+
+/** The return type of an out fn and the token after it. */
+interface OutReturn {
+  readonly type: TypeExpr;
+  readonly next: number;
+}
+
+/**
+ * The return type of an out fn written after its colon, at pos: Void, or &mut NAME.this where NAME is the enclosing fn, which
+ * returns a reference to its own struct. next is the token after the type. Undefined for any other type.
+ */
+function outReturn(ctx: Context, pos: number): OutReturn | undefined {
+  const word = ctx.tokens[pos];
+  if (word?.kind === TokenKind.Identifier && word.text === "Void") return { type: { kind: TypeKind.Void }, next: pos + 1 };
+
+  const enclosing = ctx.enclosing;
+  const mut = ctx.tokens[pos + 1];
+  const struct = ctx.tokens[pos + 2];
+  const dot = ctx.tokens[pos + 3];
+  const self = ctx.tokens[pos + 4];
+  const reference = ctx.tokens[pos]?.kind === TokenKind.Ampersand && mut?.kind === TokenKind.Identifier && mut.text === "mut";
+  const ofEnclosing = enclosing !== undefined && struct?.kind === TokenKind.Identifier && struct.text === enclosing.name;
+  const isSelf = dot?.kind === TokenKind.Dot && self?.kind === TokenKind.Identifier && self.text === "this";
+  if (!reference || !ofEnclosing || !isSelf || enclosing === undefined) return undefined;
+
+  return { type: { kind: TypeKind.Ref, referent: enclosing, writable: true }, next: pos + 5 };
 }
 
 /** Parses the parameters after "(", through the ")". There may be none. Each one of an out fn is written with out. */

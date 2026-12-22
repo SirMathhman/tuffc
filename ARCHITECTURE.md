@@ -68,6 +68,7 @@
 
 - `fn f(RECEIVER, ...) => body;` declares a method of the struct NAME, and the receiver must be the first parameter. RECEIVER is one of three forms, all named `NAME.this`, and `NAME.this.field` reads a field of it: `&NAME.this` is a shared reference, which the method cannot write; `&mut NAME.this` is a mutable reference, so the method may assign its fields, and the caller's name must be mut, which is checked when the call runs; `NAME.this` is the struct value itself, which the call moves into the method. The method cannot write the receiver name, but may copy it into a mut let. A receiver fn may declare a return type, which its body is checked against. Without one, its type is the type of its body, which must not be a reference. A receiver must be a struct value, so a reference name such as `r` with `let r = &p` cannot call a method. A receiver fn cannot share a name with a method of its struct, and only a &mut receiver can have its fields assigned. A write through a name that holds a shared reference to a struct is refused when checked, even through a let copy. The reference forms `&NAME.this` and `&mut NAME.this` are written only as call arguments; `let q = NAME.this` binds the receiver under another name. Its body sees the names visible where the fn is declared, plus the receiver and its params.
 - `NAME.f(...)` calls the out fn f of the struct that NAME holds when it has one. Otherwise it calls the plain fn f, whose first parameter is a reference to that struct, with `&NAME` as the first argument. The name is still shared after the call.
+- `EXPR.f(...)` on a value that is not a name, such as `Counter().increment()`, first holds the value in a mut temporary. The temporary lives until the end of the suffix chain that follows, so `Counter().increment().increment().amount` is one block. A method whose return type is a reference, such as an out fn with `: &mut NAME.this`, returns a reference to its receiver, and its result carries a mutable loan on the receiver. A reference to a temporary may not leave its chain, so `let r = Counter().increment();` is refused as a reference misuse.
 
 ### Invariants: assignment and programs
 
@@ -172,6 +173,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `evaluate.ts`: tree and scope to a value. Does no parsing.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
 - `functions.ts`: static and runtime rules for declarations and calls.
+- `name-keys.ts`: the keys that mark names in the checker's name map, such as `mutableKey` and `outFieldKey`. It imports nothing.
 - `this-scope.ts`: the struct value of a bare `this` and the names of `this.name`, checked and run.
 - `out-fn.ts`: checks an out fn, whose body sees only the out lets and params of its fn. A method call is run by `functions.ts`.
 - `method-call.ts`: runs NAME.f(...) as a method of the struct that NAME holds, with a body that sees only the struct's fields and its params.
@@ -280,8 +282,8 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Decide whether a shape case should read its subject without moving it, as a pattern test does, and make the document and the check agree.
 - Accept a nested block with statements whose last expression is bare `this` as the last value of a fn body, such as `fn Pt() => { out let x = 1U8; { let y = 2U8; this } }`. Today only a braced `{ this }` is accepted.
 - Accept a Void body that ends in a Void call, `fn k() : Void => { g() };`, since it gives no value. Today it is refused.
-- Let an out fn return a reference. Loans are not tracked through a method call yet, so a reference result is refused.
-- Let a receiver method return a reference, which is refused for the same reason as an out fn's.
+- Let a field read on a temporary's method result, such as `Counter().increment().amount`, pass the borrow check. The walker does not know the kind of that field, so it keeps the loans, and the block is refused.
+- Name the temporary in a reference-misuse message. It shows as ` receiver N`, which the user did not write.
 
 ### Nonfunctional Requirements
 

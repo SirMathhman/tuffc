@@ -9,6 +9,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr } from "../syntax/ast.ts";
 import { compatibleKinds, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
+import { mutableKey, outFieldKey } from "./name-keys.ts";
 import {
   typeMismatch,
 } from "./arrays/kind-lengths.ts";
@@ -83,19 +84,6 @@ export function outFnKey(name: string): string {
 export function mutOutKey(name: string): string {
   return `out mut ${name}`;
 }
-
-/** The key that marks a name declared mut. It has a space, so no name equals it. */
-export function mutableKey(name: string): string {
-  return `mutable ${name}`;
-}
-
-/** The key that marks a name as an out let of the struct a method body reads, which the body may assign only when it is mut. */
-export function outFieldKey(name: string): string {
-  return `out field ${name}`;
-}
-
-/** The key that marks the body of an out fn declared Void, which may change the out lets of its struct. */
-export const MUTATING_KEY = "mutating method";
 
 /** A function signature is stored under this key, which no variable name can equal. */
 export function signatureKey(name: string): string {
@@ -242,11 +230,13 @@ export function checkCall(
       return checkCall(source, plain, kinds, inferKind);
     }
 
-
     const method = receiverMethod(source, expr.receiver, expr.name, kinds);
     if (!method.ok) return method;
     if (method.value === undefined) return ok(undefined);
-    if (method.value.method?.mutates === true && !kinds.has(mutableKey(expr.receiver))) return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name));
+
+    const held = variableKind(kinds, expr.receiver);
+    const writable = held !== undefined && isRefKind(held) ? held.writable : kinds.has(mutableKey(expr.receiver));
+    if (method.value.method?.mutates === true && !writable) return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name));
 
     return checkSignedCall(source, expr, method.value, kinds, inferKind);
   }
@@ -278,7 +268,10 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
 
   const held = variableKind(kinds, receiver);
   if (held === undefined) return ok(undefined);
-  if (!isStructKind(held)) {
+
+  // A name that holds a reference to a struct has the methods of the struct.
+  const struct = isRefKind(held) ? held.referent : held;
+  if (struct === undefined || !isStructKind(struct)) {
     return err(
       typeMismatch(
         source,
@@ -289,7 +282,7 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
     );
   }
 
-  const method = held.struct.methods?.find((candidate) => candidate.name === name);
+  const method = struct.struct.methods?.find((candidate) => candidate.name === name);
   if (method === undefined) return err(unknownFunction(FILES.check, source, `${receiver}.${name}`));
 
   return ok({ typeParams: [], params: method.params.map((param) => param.type), result: method.returnType, assigns: new Set<string>(), method });

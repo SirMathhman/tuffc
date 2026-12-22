@@ -6,7 +6,7 @@ import { isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type 
 import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-errors.ts";
 import { receiverArg } from "./receiver-call.ts";
 import { isStructKind } from "./types/kinds.ts";
-import { type Value } from "./types/operate.ts";
+import { isRefValue, type Value } from "./types/operate.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
 
 /** Runs NAME.f(...) as a method of the struct that NAME holds, which is one of the out fns of the fn that returns it. */
@@ -27,19 +27,26 @@ export function evaluateMethodCall(
   const binding = lookup(scope, receiver);
   if (binding === undefined) return err(unknownName(FILES.evaluate, source, receiver));
 
-  const held = valueOf(binding.cell);
+  // A name that holds a reference to a struct calls the struct's methods through the reference.
+  const named = valueOf(binding.cell);
+  const through = isRefValue(named) ? named : undefined;
+  const structCell = through === undefined ? binding.cell : through.target;
+  const held = valueOf(structCell);
   if (!("elements" in held) || !isStructKind(held.kind)) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
 
   const method = held.kind.struct.methods?.find((candidate) => candidate.name === expr.name);
   if (method === undefined) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
-  if (method.mutates === true && !binding.mutable) return err(mutatingWithoutMut(FILES.evaluate, source, receiver, expr.name));
+
+  const writable = through === undefined ? binding.mutable : through.kind.writable;
+
+  if (method.mutates === true && !writable) return err(mutatingWithoutMut(FILES.evaluate, source, receiver, expr.name));
   if (expr.args.length !== method.params.length) {
     return err(arityMismatch(FILES.evaluate, source, expr.name, method.params.length, expr.args.length));
   }
 
   const bindings = new Map<string, Binding>();
   // A Void method changes the caller's fields, so each field is bound to the caller's cell, mut only where declared mut.
-  const cells = method.mutates === true && isAggregateCell(binding.cell) ? binding.cell.elements : undefined;
+  const cells = method.mutates === true && isAggregateCell(structCell) ? structCell.elements : undefined;
   for (const [index, field] of held.kind.struct.fields.entries()) {
     const cell = cells?.[index];
     const element = held.elements[index];
@@ -48,7 +55,10 @@ export function evaluateMethodCall(
   }
   // The receiver is bound as the call passes it: a reference to the caller's name, or the struct value itself.
   if (method.receiver !== undefined) {
-    const value = evaluateExpr(source, receiverArg(receiver, method.receiver.type), scope);
+    // Through a reference the receiver is that reference, or the struct it holds when the method takes the struct itself.
+    const value: Result<Value, InterpretTuffError> = through === undefined
+      ? evaluateExpr(source, receiverArg(receiver, method.receiver.type), scope)
+      : ok(method.receiver.type.kind === TypeKind.Ref ? named : held);
     if (!value.ok) return value;
 
     const given = annotate(source, method.receiver.type, value.value);

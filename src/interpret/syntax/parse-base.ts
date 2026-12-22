@@ -114,3 +114,15 @@ export const RESERVED = new Set([
   "I16",
   "I32",
 ]);
+
+/** Counts the consecutive * tokens that start at pos. */
+export function countStars(ctx: Context, pos: number): number {
+  let count = 0;
+  let token = ctx.tokens[pos + count];
+  while (token?.kind === TokenKind.Operator && token.op === Operator.Times) {
+    count++;
+    token = ctx.tokens[pos + count];
+  }
+
+  return count;
+}
