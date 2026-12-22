@@ -2,7 +2,7 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
 import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
 import { describe, fail, malformed, parsed, type Context, type Step } from "../parse-base.ts";
-import { instantiate } from "./instantiate.ts";
+import { bindTypes, instantiate, substitute } from "./instantiate.ts";
 
 /** The fix for a malformed array type: the length goes after the element type. */
 const LENGTH_FIX = `write the length as a plain number after the element type, such as [I32; 2].`;
@@ -69,6 +69,42 @@ const KIND_WORDS: ReadonlyMap<TypeKind, string> = new Map<TypeKind, string>([
  * Parses the type arguments "<A, B, ...>" of a generic struct, with "<" at pos, and gives the
  * instance of the struct for them. A generic struct's name must be followed by its arguments.
  */
+/**
+ * Parses the type arguments of a generic alias, from pos after its name, and gives the type the alias
+ * stands for with each parameter replaced by its argument.
+ */
+function parseAliasUse(ctx: Context, name: string, alias: TypeExpr, params: readonly string[], pos: number): Step<TypeExpr> {
+  const open = ctx.tokens[pos];
+  if (open?.kind !== TokenKind.Operator || open.op !== Operator.Less) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, open)}, where the type arguments of "${name}" are required`,
+        `"${name}" is a generic type alias, and its name must be followed by one type argument for each parameter.`,
+        `write its arguments in angle brackets, such as ${name}<U8>.`,
+      ),
+    );
+  }
+
+  const args = parseArguments(ctx, pos + 1, []);
+  if (!args.ok) return args;
+
+  const wanted = params.length;
+  const given = args.value.node.length;
+  if (given !== wanted) {
+    return err(
+      malformed(
+        ctx.source,
+        `"${name}" takes ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, but ${given} ${given === 1 ? "is" : "are"} given`,
+        `a generic type alias needs exactly one type argument for each parameter it declares, and this use gives ${given === 1 ? "one" : given}.`,
+        `give ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, such as ${name}<${params.map(() => "U8").join(", ")}>.`,
+      ),
+    );
+  }
+
+  return parsed(substitute(alias, bindTypes(params, args.value.node)), args.value.next);
+}
+
 export function parseInstance(ctx: Context, generic: StructType, pos: number): Step<StructType> {
   const open = ctx.tokens[pos];
   if (open?.kind !== TokenKind.Operator || open.op !== Operator.Less) {
@@ -153,8 +189,11 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
     return parsed({ kind: TypeKind.Bool }, pos + 1);
   }
 
-  const named = token?.kind === TokenKind.Identifier ? ctx.types.get(token.text) : undefined;
+  const word = token?.kind === TokenKind.Identifier ? token.text : undefined;
+  const named = word !== undefined ? ctx.types.get(word) : undefined;
+  const aliasParams = word !== undefined ? ctx.aliasParams.get(word) : undefined;
   if (named?.kind === TypeKind.Struct && named.params.length > 0) return parseInstance(ctx, named, pos + 1);
+  if (word !== undefined && named !== undefined && aliasParams !== undefined) return parseAliasUse(ctx, word, named, aliasParams, pos + 1);
   if (named !== undefined) return parsed(named, pos + 1);
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(

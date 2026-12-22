@@ -23,6 +23,8 @@ export interface Context {
    * alias, mapped to the type it names. A struct maps to itself, and an alias to the type it stands for.
    */
   readonly types: ReadonlyMap<string, TypeExpr>;
+  /** The type parameters of each generic alias in scope, by its name. An alias not listed here takes none. */
+  readonly aliasParams: ReadonlyMap<string, readonly string[]>;
 }
 
 /** A parsed node and the position of the first token after it. */

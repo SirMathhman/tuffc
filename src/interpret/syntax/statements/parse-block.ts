@@ -268,9 +268,11 @@ function parseAfterAlias(
   const declared = parseAlias(ctx, pos);
   if (!declared.ok) return declared;
 
-  const types = new Map(ctx.types).set(declared.value.node.name, declared.value.node.type);
+  const { name, params, type } = declared.value.node;
+  const types = new Map(ctx.types).set(name, type);
+  const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
 
-  return parseBody({ ...ctx, types }, opener, declared.value.next, statements);
+  return parseBody({ ...ctx, types, aliasParams }, opener, declared.value.next, statements);
 }
 
 /**

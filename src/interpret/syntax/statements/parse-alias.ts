@@ -1,21 +1,28 @@
 import { err } from "../../../diagnostics/result.ts";
-import { TokenKind } from "../tokenize.ts";
-import type { TypeExpr } from "../ast.ts";
+import { Operator, TokenKind } from "../tokenize.ts";
+import { TypeKind, type TypeExpr } from "../ast.ts";
 import { parseType } from "../types/parse-type.ts";
+import { paramNames } from "../types/same-type.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../parse-expr.ts";
+import { parseTypeParams } from "./parse-type-params.ts";
 
 /** The fix for a type alias that is not written in full. */
 const ALIAS_FIX = `write a type alias as type Byte = U8;`;
 
-/** The name and the type of one alias declaration. */
+/** The parameters of an alias that takes none. */
+const NO_PARAMS: readonly string[] = [];
+
+/** The name, the type parameters, and the type of one alias declaration. */
 export interface AliasDecl {
   readonly name: string;
+  readonly params: readonly string[];
   readonly type: TypeExpr;
 }
 
 /**
- * Parses "type NAME = TYPE ;". The "type" is at pos. The type is parsed before NAME is declared,
- * so an alias cannot name itself. An alias is transparent: NAME stands for exactly TYPE.
+ * Parses "type NAME [<T, ...>] = TYPE ;". The "type" is at pos. The type is parsed before NAME is declared,
+ * so an alias cannot name itself. An alias is transparent: NAME stands for exactly TYPE, with each
+ * parameter replaced by its argument at each use. Each parameter must be used by TYPE.
  */
 export function parseAlias(ctx: Context, pos: number): Step<AliasDecl> {
   const name = ctx.tokens[pos + 1];
@@ -32,17 +39,38 @@ export function parseAlias(ctx: Context, pos: number): Step<AliasDecl> {
       ),
     );
   }
-  if (ctx.tokens[pos + 2]?.kind !== TokenKind.Equals) {
-    return err(malformed(ctx.source, `${describe(ctx.source, ctx.tokens[pos + 2])}, where "=" is required after the name of a type alias`, "an alias is the name, then =, then the type it stands for.", ALIAS_FIX));
+
+  const angle = ctx.tokens[pos + 2];
+  const params = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeParams(ctx, pos + 3, []) : parsed(NO_PARAMS, pos + 2);
+  if (!params.ok) return params;
+
+  const equals = ctx.tokens[params.value.next];
+  if (equals?.kind !== TokenKind.Equals) {
+    return err(malformed(ctx.source, `${describe(ctx.source, equals)}, where "=" is required after the name of a type alias`, "an alias is the name, then =, then the type it stands for.", ALIAS_FIX));
   }
 
-  const type = parseType(ctx, pos + 3);
+  const inside = new Map(ctx.types);
+  for (const param of params.value.node) inside.set(param, { kind: TypeKind.Param, name: param });
+
+  const type = parseType({ ...ctx, types: inside }, params.value.next + 1);
   if (!type.ok) return type;
+
+  const unused = params.value.node.find((param) => !paramNames(type.value.node).includes(param));
+  if (unused !== undefined) {
+    return err(
+      malformed(
+        ctx.source,
+        `the type parameter "${unused}" of the alias "${name.text}" is not used by the type it stands for`,
+        "a type parameter must appear in the type, so that each argument changes the type the alias names.",
+        `use "${unused}" in the type after =, or remove it from the parameters of "${name.text}".`,
+      ),
+    );
+  }
 
   const semi = ctx.tokens[type.value.next];
   if (semi?.kind !== TokenKind.Semicolon) {
     return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after a type alias`, "an alias ends with a semicolon, and the token after its type is not one.", ALIAS_FIX));
   }
 
-  return parsed({ name: name.text, type: type.value.node }, type.value.next + 1);
+  return parsed({ name: name.text, params: params.value.node, type: type.value.node }, type.value.next + 1);
 }
