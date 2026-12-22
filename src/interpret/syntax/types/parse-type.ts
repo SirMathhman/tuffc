@@ -1,7 +1,8 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
-import { TypeKind, type TypeExpr } from "../ast.ts";
+import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
 import { describe, fail, malformed, parsed, type Context, type Step } from "../parse-base.ts";
+import { instantiate } from "./instantiate.ts";
 
 /** The fix for a malformed array type: the length goes after the element type. */
 const LENGTH_FIX = `write the length as a plain number after the element type, such as [I32; 2].`;
@@ -61,7 +62,59 @@ const KIND_WORDS: ReadonlyMap<TypeKind, string> = new Map<TypeKind, string>([
   [TypeKind.Ref, "a reference"],
   [TypeKind.Array, "an array"],
   [TypeKind.Struct, "a struct"],
+  [TypeKind.Param, "a type parameter"],
 ]);
+
+/**
+ * Parses the type arguments "<A, B, ...>" of a generic struct, with "<" at pos, and gives the
+ * instance of the struct for them. A generic struct's name must be followed by its arguments.
+ */
+export function parseInstance(ctx: Context, generic: StructType, pos: number): Step<StructType> {
+  const open = ctx.tokens[pos];
+  if (open?.kind !== TokenKind.Operator || open.op !== Operator.Less) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, open)}, where the type arguments of "${generic.name}" are required`,
+        `"${generic.name}" is a generic struct, and a generic struct's name must be followed by one type argument for each parameter.`,
+        `write its arguments in angle brackets, such as ${generic.name}<U8>.`,
+      ),
+    );
+  }
+
+  const args = parseArguments(ctx, pos + 1, []);
+  if (!args.ok) return args;
+
+  if (args.value.node.length !== generic.params.length) {
+    return err(
+      malformed(
+        ctx.source,
+        `"${generic.name}" takes ${generic.params.length} type arguments, but ${args.value.node.length} are given`,
+        "a generic struct needs exactly one type argument for each parameter it declares.",
+        `give ${generic.params.length} type arguments, such as ${generic.name}<${generic.params.map(() => "U8").join(", ")}>.`,
+      ),
+    );
+  }
+
+  return parsed(instantiate(generic, args.value.node), args.value.next);
+}
+
+/** Parses the type arguments from pos through the ">", after the ones already parsed in before. */
+function parseArguments(ctx: Context, pos: number, before: readonly TypeExpr[]): Step<readonly TypeExpr[]> {
+  const arg = parseType(ctx, pos);
+  if (!arg.ok) return arg;
+
+  const args = [...before, arg.value.node];
+  const next = ctx.tokens[arg.value.next];
+  if (next?.kind === TokenKind.Comma) return parseArguments(ctx, arg.value.next + 1, args);
+  if (next?.kind === TokenKind.Operator && next.op === Operator.Greater) return parsed(args, arg.value.next + 1);
+
+  return fail(
+    ctx,
+    `${describe(ctx.source, next)}, where "," or ">" is required after a type argument`,
+    "the argument list has no comma or closing angle bracket after this argument.",
+  );
+}
 
 /** The members a parsed type adds to a union. A union inside a union contributes its own members, so a union alias can be a member. */
 function membersOf(type: TypeExpr): readonly TypeExpr[] {
@@ -86,6 +139,7 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   }
 
   const named = token?.kind === TokenKind.Identifier ? ctx.types.get(token.text) : undefined;
+  if (named?.kind === TypeKind.Struct && named.params.length > 0) return parseInstance(ctx, named, pos + 1);
   if (named !== undefined) return parsed(named, pos + 1);
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(

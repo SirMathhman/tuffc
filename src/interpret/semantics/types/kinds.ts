@@ -1,5 +1,7 @@
 // The types of values, and the one relation that says which type fits where.
 import type { StructType } from "../../syntax/ast.ts";
+import { sameStruct } from "../../syntax/types/same-type.ts";
+import { typeName } from "../../syntax/types/type-name.ts";
 
 /**
  * The type of a value. Booleans are stored as 1 for true and 0 for false. The sized
@@ -123,7 +125,7 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
     const agree = target.length === undefined || value.length === undefined || target.length === value.length;
     return (!rule.lengths || agree) && fits(target.element, value.element, rule);
   }
-  if (isStructKind(target)) return isStructKind(value) && target.struct.id === value.struct.id;
+  if (isStructKind(target)) return isStructKind(value) && sameStruct(target.struct, value.struct);
   if (isUnionKind(target)) {
     // A union value fits when each of its members fits some member of the target.
     if (isUnionKind(value)) return value.members.every((member) => fits(target, member, rule));
@@ -187,7 +189,7 @@ export function joinKind(a: Kind, b: Kind): Kind | undefined {
 /** The name of a type without its article, such as number or array of number. */
 export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;
-  if (isStructKind(kind)) return kind.struct.name;
+  if (isStructKind(kind)) return typeName(kind.struct);
   if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
   if (isUnionKind(kind)) return kind.members.join(" | ");
 
@@ -197,7 +199,7 @@ export function kindName(kind: Kind): string {
 /** The name of a type with its article, such as a number or an array of number. */
 export function aKind(kind: Kind): string {
   if (isScalarKind(kind)) return `a ${kind}`;
-  if (isStructKind(kind)) return `a struct ${kind.struct.name}`;
+  if (isStructKind(kind)) return `a struct ${typeName(kind.struct)}`;
   if (isRefKind(kind)) return `a reference ${kindName(kind)}`;
   if (isUnionKind(kind)) return `a union of ${kindName(kind)}`;
 

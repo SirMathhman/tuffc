@@ -7,6 +7,8 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "../../syntax/ast.ts";
+import { sameStruct } from "../../syntax/types/same-type.ts";
+import { typeName } from "../../syntax/types/type-name.ts";
 import { isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
 import { fitKind, isElements, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
 
@@ -29,11 +31,14 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
 
     return value.kind === ValueKind.Number && inRange(kind, value.value);
   }
-  if (type.kind === TypeKind.Struct) return isElements(value) && isStructKind(value.kind) && value.kind.struct.id === type.id;
+  if (type.kind === TypeKind.Struct) return isElements(value) && isStructKind(value.kind) && sameStruct(value.kind.struct, type);
   if (type.kind === TypeKind.Ref) {
     return isRefValue(value) && (!type.writable || value.kind.writable) && holdsType(value.target, type.referent, type.writable);
   }
   if (!isElements(value) || !isArrayKind(value.kind)) return false;
+
+  // A type parameter is replaced by its argument before any check runs, so it matches no value.
+  if (type.kind !== TypeKind.Array) return false;
 
   return (
     BigInt(value.elements.length) === type.length &&
@@ -51,13 +56,15 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
   if (type.kind === TypeKind.Union) return false;
   if (type.kind === TypeKind.Bool) return cell.kind === ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) return cell.kind === literalKind(type.suffix);
-  if (type.kind === TypeKind.Struct) return "elements" in cell && isStructKind(cell.kind) && cell.kind.struct.id === type.id;
+  if (type.kind === TypeKind.Struct) return "elements" in cell && isStructKind(cell.kind) && sameStruct(cell.kind.struct, type);
   if (type.kind === TypeKind.Ref) {
     if (!("target" in cell)) return false;
 
     const fits = invariant ? cell.kind.writable === type.writable : !type.writable || cell.kind.writable;
     return fits && holdsType(cell.target, type.referent, invariant || type.writable);
   }
+
+  if (type.kind !== TypeKind.Array) return false;
 
   return (
     "elements" in cell &&
@@ -75,18 +82,11 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Struct) return { struct: type };
   if (type.kind === TypeKind.Ref) return { referent: kindOfType(type.referent), writable: type.writable };
 
+  // A type parameter is replaced before any kind is read. An empty union fits no value, so a use
+  // that reached this line would be rejected rather than run.
+  if (type.kind !== TypeKind.Array) return { members: [] };
+
   return { element: kindOfType(type.element), length: Number(type.length) };
-}
-
-/** The name of a declared type for a message, such as U8, Bool or [I32; 2]. */
-export function typeName(type: TypeExpr): string {
-  if (type.kind === TypeKind.Union) return type.members.map(typeName).join(" | ");
-  if (type.kind === TypeKind.Bool) return "Bool";
-  if (type.kind === TypeKind.Sized) return type.suffix;
-  if (type.kind === TypeKind.Struct) return type.name;
-  if (type.kind === TypeKind.Ref) return `${type.writable ? "&mut " : "&"}${typeName(type.referent)}`;
-
-  return `[${typeName(type.element)}; ${type.length}]`;
 }
 
 /** The value with each number given the declared sized type. The caller has checked that it matches. */
@@ -107,7 +107,7 @@ function retag(value: Value, type: TypeExpr): Value {
       : value;
   }
   // A struct's fields took their declared types when it was built.
-  if (type.kind === TypeKind.Bool || type.kind === TypeKind.Struct || !isElements(value)) return value;
+  if (type.kind !== TypeKind.Array || !isElements(value)) return value;
 
   return {
     kind: { element: kindOfType(type.element) },

@@ -1,5 +1,5 @@
 import { err } from "../../../diagnostics/result.ts";
-import { TokenKind } from "../tokenize.ts";
+import { Operator, TokenKind } from "../tokenize.ts";
 import { TypeKind, type FieldDecl, type StructType } from "../ast.ts";
 import { parseType } from "../types/parse-type.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../parse-expr.ts";
@@ -11,7 +11,10 @@ function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
   return err(malformed(ctx.source, cause, why, STRUCT_FIX));
 }
 
-/** Parses "struct NAME { [mut] FIELD : TYPE, ... }". The "struct" is at pos. No ";" follows it. */
+/**
+ * Parses "struct NAME { [mut] FIELD : TYPE, ... }", or "struct NAME<T, ...> { ... }" for a generic
+ * struct, whose fields may use each parameter as a type. The "struct" is at pos. No ";" follows it.
+ */
 export function parseStruct(ctx: Context, pos: number): Step<StructType> {
   const name = ctx.tokens[pos + 1];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
@@ -25,14 +28,48 @@ export function parseStruct(ctx: Context, pos: number): Step<StructType> {
       : `the name "${name.text}" at index ${name.index} is already declared as a type alias`;
     return problem(ctx, cause, "a name names one struct or alias in scope, and this name already does.");
   }
-  if (ctx.tokens[pos + 2]?.kind !== TokenKind.OpenBrace) {
-    return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 2])}, where "{" is required after the name of a struct`, "a struct's fields are in braces, and the token after the name is not an opening brace.");
+
+  const generic = ctx.tokens[pos + 2];
+  const params = generic?.kind === TokenKind.Operator && generic.op === Operator.Less ? parseParams(ctx, pos + 3, []) : parsed([], pos + 2);
+  if (!params.ok) return params;
+
+  const open = ctx.tokens[params.value.next];
+  if (open?.kind !== TokenKind.OpenBrace) {
+    return problem(ctx, `${describe(ctx.source, open)}, where "{" is required after the name of a struct`, "a struct's fields are in braces, and the token after the name is not an opening brace.");
   }
 
-  const fields = parseFields(ctx, pos + 3, []);
+  // Inside the fields, each parameter names a type parameter, which every use replaces with its argument.
+  const types = new Map(ctx.types);
+  for (const param of params.value.node) types.set(param, { kind: TypeKind.Param, name: param });
+
+  const fields = parseFields({ ...ctx, types }, params.value.next + 1, []);
   if (!fields.ok) return fields;
 
-  return parsed({ kind: TypeKind.Struct, name: name.text, id: name.index, fields: fields.value.node }, fields.value.next);
+  return parsed(
+    { kind: TypeKind.Struct, name: name.text, id: name.index, params: params.value.node, args: [], fields: fields.value.node },
+    fields.value.next,
+  );
+}
+
+/** Parses the type parameter names "T, U, ...>" from pos, after the names already in before. */
+function parseParams(ctx: Context, pos: number, before: readonly string[]): Step<readonly string[]> {
+  const name = ctx.tokens[pos];
+  if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
+    return problem(ctx, `${describe(ctx.source, name)}, where a type parameter name is required`, "a type parameter is named by a plain name, and the token here is not one.");
+  }
+  if (before.includes(name.text)) {
+    return problem(ctx, `the type parameter "${name.text}" at index ${name.index} is declared twice`, "a struct's type parameters have distinct names, and this one already has a parameter.");
+  }
+  if (ctx.types.has(name.text)) {
+    return problem(ctx, `the name "${name.text}" at index ${name.index} is already declared as a type`, "a type parameter stands for its argument inside the struct, so it cannot have the name of a type in scope.");
+  }
+
+  const names = [...before, name.text];
+  const next = ctx.tokens[pos + 1];
+  if (next?.kind === TokenKind.Comma) return parseParams(ctx, pos + 2, names);
+  if (next?.kind === TokenKind.Operator && next.op === Operator.Greater) return parsed(names, pos + 2);
+
+  return problem(ctx, `${describe(ctx.source, next)}, where "," or ">" is required after a type parameter`, "the type parameters are listed in angle brackets, separated by commas.");
 }
 
 /** Parses one "[mut] NAME : TYPE" at pos, then the rest, through the "}". before holds the fields already parsed. */

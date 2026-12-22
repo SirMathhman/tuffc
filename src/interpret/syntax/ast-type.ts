@@ -6,6 +6,7 @@ export enum TypeKind {
   Struct = "struct",
   Ref = "ref",
   Union = "union",
+  Param = "param",
 }
 
 export interface SizedType {
@@ -47,12 +48,28 @@ export interface FieldDecl {
   readonly mutable: boolean;
 }
 
-/** A struct declared with "struct". id is where its name is declared, so two declarations never share one. */
+/**
+ * A type parameter, such as T in struct Box<T>. It appears only in the fields of a generic struct's
+ * declaration: every use of the struct replaces it with the type argument, so no check or run sees it.
+ */
+export interface ParamType {
+  readonly kind: TypeKind.Param;
+  readonly name: string;
+}
+
+/**
+ * A struct declared with "struct". id is where its name is declared, so two declarations never share one.
+ * A generic struct lists its params. A use such as Box<U8> is an instance: args holds its type
+ * arguments, and template is the generic struct it was made from.
+ */
 export interface StructType {
   readonly kind: TypeKind.Struct;
   readonly name: string;
   readonly id: number;
+  readonly params: readonly string[];
+  readonly args: readonly TypeExpr[];
+  readonly template?: StructType;
   readonly fields: readonly FieldDecl[];
 }
 
-export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType | UnionType;
+export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType | UnionType | ParamType;

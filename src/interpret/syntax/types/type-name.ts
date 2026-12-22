@@ -1,0 +1,16 @@
+import { TypeKind, type TypeExpr } from "../ast.ts";
+
+/**
+ * The name of a declared type for a message, such as U8, Bool, [I32; 2], or Box<U8> for a struct
+ * instance. A type parameter has its own name, since it is never given a type to show.
+ */
+export function typeName(type: TypeExpr): string {
+  if (type.kind === TypeKind.Union) return type.members.map(typeName).join(" | ");
+  if (type.kind === TypeKind.Bool) return "Bool";
+  if (type.kind === TypeKind.Sized) return type.suffix;
+  if (type.kind === TypeKind.Struct) return type.args.length === 0 ? type.name : `${type.name}<${type.args.map(typeName).join(", ")}>`;
+  if (type.kind === TypeKind.Ref) return `${type.writable ? "&mut " : "&"}${typeName(type.referent)}`;
+  if (type.kind !== TypeKind.Array) return type.name;
+
+  return `[${typeName(type.element)}; ${type.length}]`;
+}

@@ -1,7 +1,8 @@
 import { err } from "../../diagnostics/result.ts";
-import { TokenKind } from "./tokenize.ts";
+import { Operator, TokenKind } from "./tokenize.ts";
 import { ExprKind, TypeKind, type Expr, type FieldValue, type StructType } from "./ast.ts";
 import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
+import { parseInstance } from "./types/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
 type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;
@@ -16,6 +17,15 @@ export function opensStructLiteral(ctx: Context, pos: number): boolean {
   if (ctx.tokens[pos + 1]?.kind === TokenKind.CloseBrace) return ctx.types.has(name.text);
 
   return ctx.tokens[pos + 1]?.kind === TokenKind.Identifier && ctx.tokens[pos + 2]?.kind === TokenKind.Colon;
+}
+
+/** Whether the "<" at pos follows the name of a generic struct, which starts a literal with type arguments. */
+export function opensGenericLiteral(ctx: Context, pos: number): boolean {
+  const name = ctx.tokens[pos - 1];
+  const generic = name?.kind === TokenKind.Identifier ? ctx.types.get(name.text) : undefined;
+  const open = ctx.tokens[pos];
+
+  return generic?.kind === TypeKind.Struct && generic.params.length > 0 && open?.kind === TokenKind.Operator && open.op === Operator.Less;
 }
 
 function problem<T>(ctx: Context, cause: string, why: string, fix: string): Step<T> {
@@ -49,9 +59,52 @@ export function parseStructLiteral(ctx: Context, name: string, pos: number, expr
     );
   }
 
-  const type = declared;
+  if (declared.params.length > 0) {
+    return problem(
+      ctx,
+      `the struct "${name}" takes type arguments, but the literal gives none`,
+      "a generic struct's fields depend on its type arguments, so a literal must name them.",
+      `write the arguments in angle brackets, such as ${name}<${declared.params.map(() => "U8").join(", ")}> { ... }`,
+    );
+  }
 
-  const fields = parseFieldValues(ctx, type, pos + 2, [], expression);
+  return buildLiteral(ctx, name, declared, pos + 2, expression);
+}
+
+/**
+ * Parses "NAME<A, ...> { field : expression, ... }", the literal of a generic struct, which gives
+ * the type arguments first. The name is at pos, and "<" follows it.
+ */
+export function parseGenericLiteral(ctx: Context, name: string, pos: number, expression: ExpressionParser): Step<Expr> {
+  const generic = ctx.types.get(name);
+  if (generic?.kind !== TypeKind.Struct || generic.params.length === 0) {
+    return problem(
+      ctx,
+      `"${name}" is not a generic struct, so it takes no type arguments`,
+      "only a struct declared with type parameters takes an argument list after its name.",
+      `write the struct's name alone, such as ${name} { ... }`,
+    );
+  }
+
+  const instance = parseInstance(ctx, generic, pos + 1);
+  if (!instance.ok) return instance;
+
+  const open = ctx.tokens[instance.value.next];
+  if (open?.kind !== TokenKind.OpenBrace) {
+    return problem(
+      ctx,
+      `${describe(ctx.source, open)}, where "{" is required after the type arguments of a struct literal`,
+      "a literal of a generic struct gives its type arguments, then its fields in braces.",
+      `write the literal as ${name}<U8> { ... }`,
+    );
+  }
+
+  return buildLiteral(ctx, name, instance.value.node, instance.value.next + 1, expression);
+}
+
+/** Parses the fields of a literal from fieldsAt through the "}", and checks that each field has one value. */
+function buildLiteral(ctx: Context, name: string, type: StructType, fieldsAt: number, expression: ExpressionParser): Step<Expr> {
+  const fields = parseFieldValues(ctx, type, fieldsAt, [], expression);
   if (!fields.ok) return fields;
 
   const missing = type.fields.find((field) => !fields.value.node.some((given) => given.name === field.name));

@@ -9,7 +9,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, TypeKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./parse-match.ts";
-import { opensStructLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
+import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
 import {
   describe,
   fail,
@@ -157,6 +157,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
       );
     }
 
+    if (opensGenericLiteral(ctx, pos + 1)) return parseGenericLiteral(ctx, token.text, pos, parseExpression);
     if (opensStructLiteral(ctx, pos + 1)) return parseStructLiteral(ctx, token.text, pos, parseExpression);
     if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return parseCall(ctx, token.text, pos);
 
