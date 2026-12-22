@@ -1,4 +1,3 @@
-/* eslint-disable functional/type-declaration-immutability -- the parsed tree is built once and never mutated; the rule's verdict on these recursive types changes with the order files are linted in */
 import type { Operator } from "./tokenize.ts";
 
 /** The kind of each statement. Each member's value is the kind's name. */
@@ -152,7 +151,7 @@ export interface RefExpr {
 }
 
 import type { StructType, TypeExpr } from "./ast-type.ts";
-export { TypeKind, type SizedType, type ArrayType, type StructType, type RefType, type FieldDecl, type TypeExpr } from "./ast-type.ts";
+export { TypeKind, type SizedType, type ArrayType, type StructType, type RefType, type UnionType, type FieldDecl, type TypeExpr } from "./ast-type.ts";
 
 /** operand is type: true when the operand has the type. Its type is boolean. */
 export interface IsExpr {

@@ -14,7 +14,6 @@ import type { Expr, TypeExpr } from "./ast.ts";
  * a braced block at a position. It is passed in because expressions and blocks
  * are mutually recursive, so the two parsers live in different files.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- the parser context holds a function, which the rule cannot classify
 export interface Context {
   readonly source: string;
   readonly tokens: readonly Token[];

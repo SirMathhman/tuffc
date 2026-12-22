@@ -8,7 +8,7 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { aKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
 import { applyBinary, applyNot, booleanValue, checked, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
-import { annotate, matchesType } from "./types/type-test.ts";
+import { annotate, kindOfType, matchesType } from "./types/type-test.ts";
 import {
   isRefCell,
   lengthMismatchInto,
@@ -25,7 +25,7 @@ import {
   childScope,
   spendStep,
 } from "./scope.ts";
-import { evaluateArray, evaluateAccess } from "./arrays/evaluate-array.ts";
+import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./match.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
@@ -39,6 +39,7 @@ import {
   type WhileStatement,
   type Expr,
   type Statement,
+  TypeKind,
 } from "../syntax/ast.ts";
 
 function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
@@ -136,7 +137,9 @@ function runStatement(
     return ok(scope);
   }
   if (stmt.kind === StatementKind.Let) {
-    const value = evaluate(source, stmt.value, scope);
+    const value = stmt.annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array
+      ? evaluateAnnotatedArray(source, stmt.value.elements, stmt.annotation, scope, evaluate)
+      : evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
     const given = stmt.annotation === undefined ? ok(value.value) : annotate(source, stmt.annotation, value.value);
@@ -145,7 +148,7 @@ function runStatement(
     const bindings = new Map(scope.bindings);
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
-      cell: toCell(given.value),
+      cell: toCell(given.value, stmt.annotation === undefined ? undefined : kindOfType(stmt.annotation)),
     });
     return ok({ ...scope, bindings });
   }

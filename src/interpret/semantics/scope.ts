@@ -6,7 +6,8 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import type { Expr, FnParam, TypeExpr } from "../syntax/ast.ts";
-import { acceptsKind, aKind, isScalarKind } from "./types/kinds.ts";
+import { acceptsKind, aKind, isArrayKind, isScalarKind, isStructKind, isUnionKind, type Kind } from "./types/kinds.ts";
+import { kindOfType } from "./types/type-test.ts";
 import { isElements, isRefValue, isTyped, type AggregateCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
 export type { MutableCell, ScalarCell, AggregateCell, RefCell };
@@ -24,11 +25,31 @@ export function isRefCell(cell: MutableCell): cell is RefCell {
 }
 
 /** A new cell that holds a copy of value. */
-export function toCell(value: Value): MutableCell {
-  if (isTyped(value)) return { kind: value.kind, value: value.value };
+export function toCell(value: Value, declared?: Kind): MutableCell {
+  if (isTyped(value)) {
+    return declared !== undefined && isUnionKind(declared)
+      ? { kind: value.kind, value: value.value, union: declared }
+      : { kind: value.kind, value: value.value };
+  }
   if (isRefValue(value)) return { kind: value.kind, target: value.target };
 
-  return { kind: value.kind, elements: value.elements.map(toCell) };
+  return { kind: value.kind, elements: value.elements.map((element, index) => toCell(element, elementKind(value.kind, index))) };
+}
+
+/** The declared kind of an element or field of an array or struct, which a union can give. */
+function elementKind(kind: Kind, index: number): Kind | undefined {
+  if (isArrayKind(kind)) return kind.element;
+  if (isStructKind(kind)) {
+    const field = kind.struct.fields[index];
+    return field === undefined ? undefined : kindOfType(field.type);
+  }
+
+  return undefined;
+}
+
+/** The kind a cell was declared with: its union when it has one, otherwise its own kind. */
+export function declaredKind(cell: MutableCell): Kind {
+  return isScalarCell(cell) && cell.union !== undefined ? cell.union : cell.kind;
 }
 
 /** A copy of the value that a cell holds, so later changes to the cell do not change it. */
@@ -46,6 +67,7 @@ export function valueOf(cell: MutableCell): Value {
 export function storeInto(cell: MutableCell, value: Value): void {
   if (isScalarCell(cell) && isTyped(value)) {
     cell.value = value.value;
+    cell.kind = value.kind;
     return;
   }
   if (isRefCell(cell) && isRefValue(value)) {
@@ -53,12 +75,11 @@ export function storeInto(cell: MutableCell, value: Value): void {
     return;
   }
   if (isAggregateCell(cell) && isElements(value)) {
-    cell.elements.splice(0, cell.elements.length, ...value.elements.map(toCell));
+    cell.elements.splice(0, cell.elements.length, ...value.elements.map((element, index) => toCell(element, elementKind(cell.kind, index))));
   }
 }
 
 /** A name and its storage. Only a mutable binding may be assigned after its let. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 export interface Binding {
   readonly mutable: boolean;
   readonly cell: MutableCell;
@@ -68,13 +89,11 @@ export interface Binding {
 export const MAX_PROGRAM_STEPS = 1_000_000;
 
 /** The statement runs left for one program. Running a statement uses one. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the budget is one counter that every scope of the program shares and that running a statement decrements
 export interface StepBudget {
   remaining: number;
 }
 
 /** A declared fn: what a call needs to run its body. scope is the scope the fn was declared in. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the scope holds shared cells that assignment updates in place
 export interface FunctionDef {
   readonly params: readonly FnParam[];
   readonly returnType: TypeExpr;
@@ -83,7 +102,6 @@ export interface FunctionDef {
 }
 
 /** Bindings and functions visible at one nesting level, plus the scope they are nested in. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the bindings map is copied on each let and never mutated in place
 export interface Scope {
   readonly parent: Scope | undefined;
   readonly bindings: ReadonlyMap<string, Binding>;
@@ -184,13 +202,13 @@ export function mismatchInto(
   why: string,
   fix: string,
 ): InterpretTuffError | undefined {
-  if (acceptsKind(cell.kind, value.kind)) return undefined;
+  if (acceptsKind(declaredKind(cell), value.kind)) return undefined;
 
   return interpretError(
     InterpretTuffReason.TypeMismatch,
     file,
     echoInput(source),
-    `${target} holds ${aKind(cell.kind)}, but the new value is ${aKind(value.kind)}`,
+    `${target} holds ${aKind(declaredKind(cell))}, but the new value is ${aKind(value.kind)}`,
     why,
     fix,
   );

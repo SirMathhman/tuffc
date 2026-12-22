@@ -7,10 +7,57 @@ import { describe, fail, malformed, parsed, type Context, type Step } from "../p
 const LENGTH_FIX = `write the length as a plain number after the element type, such as [I32; 2].`;
 
 /**
- * Parses a type after "is": a sized integer such as U8, Bool, or [T; N] for an array of N
- * elements of type T, where N is a plain number. &T and &mut T are references to a T.
+ * Parses a type after "is" or ":": one type, or several separated by "|", which make a union.
+ * A union holds sized types and Bool only, so its members are checked here.
  */
 export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
+  const first = parseSingleType(ctx, pos);
+  if (!first.ok || ctx.tokens[first.value.next]?.kind !== TokenKind.Pipe) return first;
+
+  const members: TypeExpr[] = [first.value.node];
+  let next = first.value.next;
+  while (ctx.tokens[next]?.kind === TokenKind.Pipe) {
+    const member = parseSingleType(ctx, next + 1);
+    if (!member.ok) return member;
+
+    members.push(member.value.node);
+    next = member.value.next;
+  }
+
+  const index = ctx.tokens[pos]?.index ?? ctx.source.length;
+  const other = members.find((member) => member.kind !== TypeKind.Sized && member.kind !== TypeKind.Bool);
+  if (other !== undefined) {
+    return err(
+      malformed(
+        ctx.source,
+        `the union at index ${index} has a member that is ${other.kind === TypeKind.Ref ? "a reference" : other.kind === TypeKind.Array ? "an array" : "a struct"}, but a union member must be a sized type or Bool`,
+        "a union holds a number or a boolean, and a reference, array, or struct cannot be told apart by its member type at run time.",
+        `write the union from sized types and Bool only, such as U8 | Bool.`,
+      ),
+    );
+  }
+
+  const repeated = members.findIndex((member, i) =>
+    members.slice(0, i).some((earlier) =>
+      earlier.kind === TypeKind.Bool ? member.kind === TypeKind.Bool : member.kind === TypeKind.Sized && earlier.kind === TypeKind.Sized && earlier.suffix === member.suffix,
+    ),
+  );
+  if (repeated !== -1) {
+    return err(
+      malformed(
+        ctx.source,
+        `the union at index ${index} lists the same member twice`,
+        "a union holds each of its members once, so a repeated member says nothing new.",
+        `remove the repeated member, such as U8 | Bool instead of U8 | U8 | Bool.`,
+      ),
+    );
+  }
+
+  return parsed({ kind: TypeKind.Union, members }, next);
+}
+
+/** Parses one type that is not a union: a sized type, Bool, a reference, an array, an alias, or a struct. */
+function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   const token = ctx.tokens[pos];
   if (token?.kind === TokenKind.Ampersand) return parseRefType(ctx, pos + 1);
   // "&&" is one token, so &&T is read here as a reference to a reference.
@@ -91,7 +138,7 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
 function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
   const word = ctx.tokens[pos];
   const writable = word?.kind === TokenKind.Identifier && word.text === "mut";
-  const referent = parseType(ctx, writable ? pos + 1 : pos);
+  const referent = parseSingleType(ctx, writable ? pos + 1 : pos);
   if (!referent.ok) return referent;
 
   return parsed({ kind: TypeKind.Ref, referent: referent.value.node, writable }, referent.value.next);

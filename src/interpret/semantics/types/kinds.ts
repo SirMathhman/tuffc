@@ -47,14 +47,12 @@ export function literalKind(suffix: string): ValueKind {
  * The length is the number of elements, when it is known before running. It is absent for an
  * element read and for an if whose branches have different lengths.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
 export interface ArrayKind {
   readonly element: Kind;
   readonly length?: number;
 }
 
 /** The type of a struct value, as it was declared. */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
 export interface StructKind {
   readonly struct: StructType;
 }
@@ -65,9 +63,20 @@ export interface RefKind {
   readonly writable: boolean;
 }
 
-/** The type of a value: a number or boolean, an array of one type, a struct, or a reference. */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
-export type Kind = ValueKind | ArrayKind | StructKind | RefKind;
+/**
+ * The type of a value that is one of several number or boolean types, such as U8 | Bool. Its
+ * members are never a union, a reference, an array, or a struct.
+ */
+export interface UnionKind {
+  readonly members: readonly ValueKind[];
+}
+
+/** The type of a value: a number or boolean, an array of one type, a struct, a reference, or a union of numbers and booleans. */
+export type Kind = ValueKind | ArrayKind | StructKind | RefKind | UnionKind;
+
+export function isUnionKind(kind: Kind): kind is UnionKind {
+  return !isScalarKind(kind) && "members" in kind;
+}
 
 export function isRefKind(kind: Kind): kind is RefKind {
   return !isScalarKind(kind) && "writable" in kind;
@@ -115,12 +124,22 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
     return (!rule.lengths || agree) && fits(target.element, value.element, rule);
   }
   if (isStructKind(target)) return isStructKind(value) && target.struct.id === value.struct.id;
+  if (isUnionKind(target)) {
+    // A union value fits when each of its members fits some member of the target.
+    if (isUnionKind(value)) return value.members.every((member) => fits(target, member, rule));
+
+    return target.members.some((member) => fits(member, value, rule));
+  }
 
   return target === value || (rule.widen && value === ValueKind.Number && isScalarKind(target) && isSizedKind(target));
 }
 
 /** Whether two types are the same. Lengths are not compared here; assignment checks them separately. */
 export function sameKind(a: Kind, b: Kind): boolean {
+  if (isUnionKind(a) || isUnionKind(b)) {
+    return isUnionKind(a) && isUnionKind(b) && a.members.length === b.members.length && a.members.every((member) => b.members.includes(member));
+  }
+
   return fits(a, b, { widen: false, lengths: false, invariant: true });
 }
 
@@ -142,6 +161,13 @@ export function compatibleKinds(declared: Kind, value: Kind): boolean {
  * common. A &mut reference joined with a & reference is a & reference.
  */
 export function joinKind(a: Kind, b: Kind): Kind | undefined {
+  if (isUnionKind(a) || isUnionKind(b)) {
+    if (sameKind(a, b)) return a;
+
+    // A member joined with a union that holds it is the union.
+    const [union, other] = isUnionKind(a) ? [a, b] : [b, a];
+    return isUnionKind(union) && isScalarKind(other) && union.members.includes(other) ? union : undefined;
+  }
   if (isRefKind(a) && isRefKind(b)) {
     const writable = a.writable && b.writable;
     if (a.referent === undefined || b.referent === undefined) return { referent: undefined, writable };
@@ -163,6 +189,7 @@ export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;
   if (isStructKind(kind)) return kind.struct.name;
   if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
+  if (isUnionKind(kind)) return kind.members.join(" | ");
 
   return `array of ${kindName(kind.element)}`;
 }
@@ -172,6 +199,7 @@ export function aKind(kind: Kind): string {
   if (isScalarKind(kind)) return `a ${kind}`;
   if (isStructKind(kind)) return `a struct ${kind.struct.name}`;
   if (isRefKind(kind)) return `a reference ${kindName(kind)}`;
+  if (isUnionKind(kind)) return `a union of ${kindName(kind)}`;
 
   return `an ${kindName(kind)}`;
 }

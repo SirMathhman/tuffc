@@ -26,7 +26,6 @@ import type { AssignDerefStatement, DerefExpr, Expr, RefExpr } from "../../synta
 import { placeText } from "../../syntax/access.ts";
 
 /** A cell and whether it may be written through the way it was reached. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 interface Place {
   readonly cell: MutableCell;
   readonly writable: boolean;

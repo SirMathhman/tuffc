@@ -18,18 +18,15 @@ import { type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
 
 /** What the checker knows about a declared function before the program runs. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the types come from the parsed tree, which is never mutated
 export interface FnSignature {
   readonly params: readonly TypeExpr[];
   readonly result: TypeExpr;
 }
 
 /** What the checker holds for a name: the kind of a variable, or the signature of a function. */
-// eslint-disable-next-line functional/type-declaration-immutability -- a signature holds parsed types, which are never mutated
 export type NameKind = Kind | undefined | FnSignature;
 
 /** The names the checker sees at one point. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the map is built fresh at each step and never mutated after it is built
 export type NameKinds = ReadonlyMap<string, NameKind>;
 
 /** Infers the kind of an expression, as inferKind does in check.ts. Passed in so the two modules do not import each other. */
@@ -223,7 +220,7 @@ export function evaluateCall(
     const given = annotate(source, param.type, value.value);
     if (!given.ok) return given;
 
-    bindings.set(param.name, { mutable: false, cell: toCell(given.value) });
+    bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });
   }
 
   const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings });

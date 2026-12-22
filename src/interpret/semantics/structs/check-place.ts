@@ -36,7 +36,6 @@ export function checkIndexKinds(
 }
 
 /** The part that a path reaches. kind is absent when it is not known before running, and field is set when the last step is a field. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the declaration comes from the parsed tree, which is never mutated
 interface Place {
   readonly kind: Kind | undefined;
   readonly field?: FieldDecl;

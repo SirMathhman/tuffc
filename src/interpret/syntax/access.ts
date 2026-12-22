@@ -2,7 +2,6 @@
 import { ExprKind, type Accessor, type Expr } from "./ast.ts";
 
 /** A chain such as a[0].x: the expression it starts from, and the steps from the outside in. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the path is built once from the parsed tree and never mutated
 export interface AccessChain {
   readonly root: Expr;
   readonly path: readonly Accessor[];

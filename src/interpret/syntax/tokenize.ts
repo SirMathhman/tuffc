@@ -42,6 +42,7 @@ export enum TokenKind {
   Dot = "dot",
   Ampersand = "ampersand",
   Not = "not",
+  Pipe = "pipe",
   CompoundAssign = "compound-assign",
 }
 
@@ -78,7 +79,8 @@ export interface PunctuationToken {
     | TokenKind.Comma
     | TokenKind.Dot
     | TokenKind.Ampersand
-    | TokenKind.Not;
+    | TokenKind.Not
+    | TokenKind.Pipe;
   readonly index: number;
 }
 
@@ -189,6 +191,9 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (op !== undefined) {
       tokens.push({ kind: TokenKind.Operator, op, index: i });
       i += op.length;
+    } else if (c === "|") {
+      tokens.push({ kind: TokenKind.Pipe, index: i });
+      i++;
     } else if (c === "!") {
       tokens.push({ kind: TokenKind.Not, index: i });
       i++;

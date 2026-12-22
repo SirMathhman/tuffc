@@ -3,7 +3,6 @@ import { isArrayKind, isRefKind, isScalarKind, isStructKind, type Kind } from ".
 import { kindOfType } from "../types/type-test.ts";
 
 /** The owners a value borrows: each owner's binding id, and whether it is borrowed with &mut. */
-// eslint-disable-next-line functional/type-declaration-immutability -- loans are built as new maps and never mutated once returned
 export type Loans = ReadonlyMap<number, boolean>;
 
 export const NO_LOANS: Loans = new Map<number, boolean>();

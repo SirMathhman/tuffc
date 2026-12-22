@@ -6,7 +6,7 @@
 
 - **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `is`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
 - **Value:** a typed number, boolean, array, struct, or reference. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values keep their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
-- **Type:** a sized type, `Bool`, `[T; N]`, a struct name, `&T`, or `&mut T`. A type works in every type position: a `let` annotation, a parameter, a return type, a struct field, an array element, and after `is`. `type NAME = T;` declares an alias: NAME stands for exactly T, and the two are the same type. An alias follows the scope rules of a struct and may name any type, including another alias.
+- **Type:** a sized type, `Bool`, `[T; N]`, a struct name, `&T`, `&mut T`, or a union `A | B | ...` of sized types and `Bool`. A type works in every type position: a `let` annotation, a parameter, a return type, a struct field, an array element, and after `is`. `type NAME = T;` declares an alias: NAME stands for exactly T, and the two are the same type. An alias follows the scope rules of a struct and may name any type, including another alias.
 - **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Each array keeps its length: no name, position, or reference can take an array of another length. `a[i]` reads element `i` from 0, and each array has its own storage for its elements.
 - **Struct:** `struct NAME { field : T, ... }` declares a named type, and `NAME { field : value, ... }` builds one. Each field is given exactly once, in any order. A field is written only when it is declared `mut`, and a struct moves like an array. A struct name cannot be redeclared where it is visible, and a struct cannot contain itself. Struct names are separate from variable names.
 
@@ -102,6 +102,7 @@ These are conservative checks made before the program runs.
 - `let x: T = value;` gives x the type T. A plain number takes a sized T when its value fits; any other value must already have type T.
 - `x is T` gives 1 when x has the type T and 0 otherwise, without error. A plain number matches a sized type whose range holds it, and a boolean matches only `Bool`. An array matches `[T; N]` by length and elements. A reference matches `&T` when its target is exactly `T`; a `&mut` reference also matches `&T`. `Number` is not a type.
 - A type alias is resolved while parsing, so the tree and every check see the aliased type itself, never the alias name. An alias name is not a value.
+- A union holds a value of one member. A value fits a union when exactly one member holds it, so a plain number that fits two members is an error. In the then-branch of `if (x is T)` the name x has type T, and in the else-branch the members left over. A narrowed name cannot be assigned inside that branch, and a union name cannot be borrowed with `&mut`. An operator on a union value is an error until it is narrowed.
 
 ## Structure
 
@@ -151,6 +152,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `types/kinds.ts`: the kinds of values, the one compatibility relation, and the join of two kinds.
 - `types/operate.ts`: value and cell models, and operator meaning.
 - `types/type-test.ts`: type matching, annotation, and `is`.
+- `narrow.ts`: the kinds inside each branch of an `is` test, and the assignment rule for narrowed names.
 
 ### Semantics: parts of values
 
@@ -223,6 +225,9 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 
 #### Language
 
+- Let a union member be an array, struct, or reference, which needs the move and borrow checks to treat a union value.
+- Accept an array literal with mixed member types as a call argument or a return value, not only under a let annotation.
+- Allow `&mut` of a union name, with a check of writes made while the name is narrowed.
 - Accept the full Tuff grammar: unary `-` and decimals.
 - Let a loop stop early with break and continue.
 - Let an unsuffixed number take the sized type its context needs.
@@ -242,7 +247,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Make `InterpretTuffError` a discriminated union on `reason`.
 - Enforce folder-size and nesting-depth limits by lint.
 - Run every lint check through the one `lint` script.
-- Keep immutability rules on for every file, suppressing single declarations with a reason.
+- Restore a lint check that declarations are readonly, with verdicts that do not depend on the order files are linted in.
 - Keep each parser and evaluator function to one grammar rule, with cursor and scope passed explicitly.
 - Cite a test for each grammar rule in `parse.ts`.
 - Fail the lint run when `diagrams/modules.svg` is stale.

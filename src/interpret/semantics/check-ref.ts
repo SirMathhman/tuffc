@@ -4,12 +4,11 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { lengthMismatch, referentOf, typeMismatch } from "./arrays/kind-lengths.ts";
 import { resolveName, type InferKind, type NameKinds } from "./functions.ts";
 import { checkIndexKinds } from "./structs/check-place.ts";
-import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, kindName, type Kind } from "./types/kinds.ts";
+import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "./types/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../syntax/ast.ts";
 import { placeText } from "../syntax/access.ts";
 
 /** What a * chain reaches: its kind, and whether the last reference passed through is &mut. */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
 interface Reached {
   readonly kind: Kind | undefined;
   readonly writable: boolean;
@@ -106,6 +105,20 @@ export function inferRef(
 
   const indexes = checkIndexKinds(source, expr.indexes, kinds, inferKind);
   if (!indexes.ok) return indexes;
+
+  // A write through &mut could change the member of a union name, which an is test narrowed, so a union name is borrowed only with &.
+  if (expr.writable && expr.indexes.length === 0 && found.value !== undefined && isUnionKind(found.value)) {
+    return err(
+      interpretError(
+        InterpretTuffReason.ReferenceMisuse,
+        FILES.check,
+        echoInput(source),
+        `"${echoInput(expr.name)}" has the union ${kindName(found.value)}, which cannot be borrowed with &mut`,
+        "a write through a &mut reference could change the member of the union, after an is test had fixed it.",
+        `borrow it with & instead, such as &${echoInput(expr.name)}, or give ${echoInput(expr.name)} one type when it needs &mut.`,
+      ),
+    );
+  }
 
   let referent = found.value;
   for (let step = 0; step < expr.indexes.length; step++) {

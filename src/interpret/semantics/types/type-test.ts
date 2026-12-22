@@ -6,8 +6,8 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
-import { ExprKind, TypeKind, type Expr, type TypeExpr } from "../../syntax/ast.ts";
-import { isArrayKind, isRefKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
+import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "../../syntax/ast.ts";
+import { isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
 import { fitKind, isElements, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
 
 /**
@@ -18,6 +18,8 @@ import { fitKind, isElements, isRefValue, isTyped, type MutableCell, type Value 
  * has the & type. Anything else has no match.
  */
 export function matchesType(value: Value, type: TypeExpr): boolean {
+  // A union matches when exactly one member does: a plain number that fits two members has no one type.
+  if (type.kind === TypeKind.Union) return membersHolding(value, type).length === 1;
   if (type.kind === TypeKind.Bool) return isTyped(value) && value.kind === ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) {
     if (!isTyped(value)) return false;
@@ -45,6 +47,8 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
  * mutability of inner references must match too.
  */
 function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boolean {
+  // A reference's target is never a union: the parser reads a reference to one member only.
+  if (type.kind === TypeKind.Union) return false;
   if (type.kind === TypeKind.Bool) return cell.kind === ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) return cell.kind === literalKind(type.suffix);
   if (type.kind === TypeKind.Struct) return "elements" in cell && isStructKind(cell.kind) && cell.kind.struct.id === type.id;
@@ -65,6 +69,7 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
 
 /** The kind of a declared type. An array type keeps its length. */
 export function kindOfType(type: TypeExpr): Kind {
+  if (type.kind === TypeKind.Union) return { members: type.members.map(kindOfType).filter(isScalarKind) };
   if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
   if (type.kind === TypeKind.Struct) return { struct: type };
@@ -75,6 +80,7 @@ export function kindOfType(type: TypeExpr): Kind {
 
 /** The name of a declared type for a message, such as U8, Bool or [I32; 2]. */
 export function typeName(type: TypeExpr): string {
+  if (type.kind === TypeKind.Union) return type.members.map(typeName).join(" | ");
   if (type.kind === TypeKind.Bool) return "Bool";
   if (type.kind === TypeKind.Sized) return type.suffix;
   if (type.kind === TypeKind.Struct) return type.name;
@@ -85,6 +91,12 @@ export function typeName(type: TypeExpr): string {
 
 /** The value with each number given the declared sized type. The caller has checked that it matches. */
 function retag(value: Value, type: TypeExpr): Value {
+  // A plain number takes the one member of the union that holds it.
+  if (type.kind === TypeKind.Union) {
+    const holding = membersHolding(value, type);
+    const [only] = holding;
+    return holding.length === 1 && only !== undefined ? retag(value, only) : value;
+  }
   if (type.kind === TypeKind.Sized) {
     return isTyped(value) ? { kind: literalKind(type.suffix), value: value.value } : value;
   }
@@ -109,6 +121,8 @@ function retag(value: Value, type: TypeExpr): Value {
  */
 export function annotate(source: string, type: TypeExpr, value: Value): Result<Value, InterpretTuffError> {
   if (matchesType(value, type)) return ok(retag(value, type));
+
+  if (type.kind === TypeKind.Union) return err(unionMismatch(source, value, type));
 
   // An array of the right length reports its first element that does not fit.
   if (isElements(value) && isArrayKind(value.kind) && type.kind === TypeKind.Array && BigInt(value.elements.length) === type.length) {
@@ -148,6 +162,13 @@ export function annotate(source: string, type: TypeExpr, value: Value): Result<V
  */
 export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Result<undefined, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal) {
+    // A plain number in a union must fit exactly one member, as checked when it is stored.
+    if (expr.suffix === "" && type.kind === TypeKind.Union) {
+      const plain: Value = { kind: ValueKind.Number, value: expr.value };
+      if (!matchesType(plain, type)) return err(unionMismatch(source, plain, type));
+
+      return ok(undefined);
+    }
     if (expr.suffix !== "" || type.kind !== TypeKind.Sized) return ok(undefined);
 
     const fit = fitKind(literalKind(type.suffix), expr.value, source);
@@ -180,4 +201,33 @@ export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Re
   }
 
   return ok(undefined);
+}
+
+/** The members of a union that the value has. A union matches only when exactly one of them does. */
+function membersHolding(value: Value, type: UnionType): readonly TypeExpr[] {
+  return type.members.filter((member) => matchesType(value, member));
+}
+
+/** The error for a value that a union cannot take: it has no member, or a plain number fits more than one. */
+function unionMismatch(source: string, value: Value, type: UnionType): InterpretTuffError {
+  const holding = membersHolding(value, type);
+  if (isTyped(value) && value.kind === ValueKind.Number && holding.length > 1) {
+    return interpretError(
+      InterpretTuffReason.TypeMismatch,
+      FILES.evaluate,
+      echoInput(source),
+      `the plain number ${value.value} fits ${holding.length} members of ${typeName(type)}, so it has no single type`,
+      "a plain number takes a member of a union only when exactly one member holds it.",
+      `write the number with the suffix of its member, such as ${value.value}${typeName(holding[0] ?? type)}.`,
+    );
+  }
+
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.evaluate,
+    echoInput(source),
+    `the value does not have any member of the union ${typeName(type)}`,
+    "a union holds only values of its members, and the value is none of them.",
+    `give the value one of the members of ${typeName(type)}, or change the annotation.`,
+  );
 }

@@ -45,7 +45,6 @@ export function levelGraph(graph: Graph, prefix: string): Graph {
   return new Map([...children].map(([name, imports]) => [name, [...imports].sort()]));
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- every member is readonly, but the rule rates a graph beside an array below Immutable
 export interface Split {
   readonly forward: Graph;
   readonly back: Readonly<readonly BackEdge[]>;

@@ -8,7 +8,6 @@ import { RESERVED, describe, malformed, parsed, type Context, type Step } from "
 const ALIAS_FIX = `write a type alias as type Byte = U8;`;
 
 /** The name and the type of one alias declaration. */
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface AliasDecl {
   readonly name: string;
   readonly type: TypeExpr;

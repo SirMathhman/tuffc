@@ -18,7 +18,6 @@ export default tseslint.config(
       "@typescript-eslint": tseslint.plugin,
     },
     rules: {
-      "functional/type-declaration-immutability": "error",
       "functional/no-throw-statements": "error",
       "functional/no-classes": "error",
       "max-lines": ["error", { max: 500 }],

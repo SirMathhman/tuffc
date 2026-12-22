@@ -8,6 +8,7 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
+import { narrowBranch, narrowedAssignment } from "./narrow.ts";
 import { armsKind, matchProblem } from "./match.ts";
 import { checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
@@ -25,20 +26,23 @@ import { checkStructLiteral, fieldKind } from "./structs/check-struct.ts";
 import {
   ExprKind,
   StatementKind,
+  TypeKind,
+  type ArrayType,
   type Expr,
+  type TypeExpr,
   type IfExpr,
   type IfStatement,
   type IndexExpr,
+  type LetStatement,
   type MatchExpr,
   type Statement,
 } from "../syntax/ast.ts";
 import { aliasAsValue, misuse } from "./scope.ts";
 import { checkAssignDeref, inferDeref, inferRef } from "./check-ref.ts";
-import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "./types/kinds.ts";
+import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "./types/kinds.ts";
 import { fitKind, operandProblem } from "./types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the map is built fresh at each scope and never mutated after it is built
 type Kinds = NameKinds;
 
 const ARITHMETIC: ReadonlySet<Operator> = new Set([
@@ -71,21 +75,7 @@ function checkStatement(
   stmt: Statement,
   kinds: Kinds,
 ): Result<Kinds, InterpretTuffError> {
-  if (stmt.kind === StatementKind.Let) {
-    const kind = inferKind(source, stmt.value, kinds);
-    if (!kind.ok) return kind;
-
-    if (stmt.annotation === undefined) return ok(new Map(kinds).set(stmt.name, kind.value));
-
-    const declared = kindOfType(stmt.annotation);
-    const problem = annotationMismatch(source, declared, kind.value);
-    if (problem !== undefined) return err(problem);
-
-    const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
-    if (!fits.ok) return fits;
-
-    return ok(new Map(kinds).set(stmt.name, declared));
-  }
+  if (stmt.kind === StatementKind.Let) return checkLet(source, stmt, kinds);
 
   const written = writtenName(stmt);
   const found = written === undefined ? undefined : resolveName(source, kinds, written);
@@ -121,6 +111,9 @@ function checkStatement(
   }
 
   if (stmt.kind === StatementKind.Assign) {
+    const narrowed = narrowedAssignment(source, stmt.name, kinds);
+    if (narrowed !== undefined) return err(narrowed);
+
     const value = inferKind(source, stmt.value, kinds);
     if (!value.ok) return value;
 
@@ -191,6 +184,16 @@ function inferKind(
   if (expr.kind === ExprKind.Not) {
     const operand = inferKind(source, expr.operand, kinds);
     if (!operand.ok) return operand;
+    if (operand.value !== undefined && isUnionKind(operand.value)) {
+      return err(
+        typeMismatch(
+          source,
+          `! is used with ${aKind(operand.value)}, where a boolean is required`,
+          "a union value may hold any one of its members, so ! cannot know which type to use.",
+          "test the value with is inside an if first, such as if (x is Bool) !x else false.",
+        ),
+      );
+    }
 
     return ok(ValueKind.Boolean);
   }
@@ -242,6 +245,49 @@ function inferKind(
 }
 
 /** The kind of an array literal, from its first element whose kind is known. Known kinds must agree. */
+/** Checks a let: its value must have the annotated type, and the name takes that type. */
+function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kinds, InterpretTuffError> {
+  const kind = letValueKind(source, stmt.value, stmt.annotation, kinds);
+  if (!kind.ok) return kind;
+
+  if (stmt.annotation === undefined) return ok(new Map(kinds).set(stmt.name, kind.value));
+
+  const declared = kindOfType(stmt.annotation);
+  const problem = annotationMismatch(source, declared, kind.value);
+  if (problem !== undefined) return err(problem);
+
+  const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
+  if (!fits.ok) return fits;
+
+  return ok(new Map(kinds).set(stmt.name, declared));
+}
+
+/** The kind of a let's value. An array literal under an array annotation is checked element by element. */
+function letValueKind(source: string, value: Expr, annotation: TypeExpr | undefined, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
+  if (annotation?.kind === TypeKind.Array && value.kind === ExprKind.Array) return checkAnnotatedArray(source, value.elements, annotation, kinds);
+
+  return inferKind(source, value, kinds);
+}
+
+/**
+ * Checks an array literal under an array annotation, element by element, as evaluateAnnotatedArray
+ * runs it. The result is the kind of the literal, with the annotated element type and its length.
+ */
+function checkAnnotatedArray(source: string, elements: readonly Expr[], type: ArrayType, kinds: Kinds): Result<Kind, InterpretTuffError> {
+  const element = kindOfType(type.element);
+  for (const part of elements) {
+    const kind = part.kind === ExprKind.Array && type.element.kind === TypeKind.Array
+      ? checkAnnotatedArray(source, part.elements, type.element, kinds)
+      : inferKind(source, part, kinds);
+    if (!kind.ok) return kind;
+
+    const problem = kind.value === undefined ? undefined : annotationMismatch(source, element, kind.value);
+    if (problem !== undefined) return err(problem);
+  }
+
+  return ok({ element, length: elements.length });
+}
+
 function inferArray(
   source: string,
   elements: readonly Expr[],
@@ -348,11 +394,11 @@ function checkStatementIf(
   const condition = checkCondition(source, stmt.condition, kinds, "if");
   if (!condition.ok) return condition;
 
-  const thenPart = checkStatements(source, stmt.thenBranch, new Map(kinds));
+  const thenPart = checkStatements(source, stmt.thenBranch, narrowBranch(kinds, stmt.condition, true));
   if (!thenPart.ok) return thenPart;
 
   if (stmt.elseBranch !== undefined) {
-    const elsePart = checkStatements(source, stmt.elseBranch, new Map(kinds));
+    const elsePart = checkStatements(source, stmt.elseBranch, narrowBranch(kinds, stmt.condition, false));
     if (!elsePart.ok) return elsePart;
   }
 
@@ -371,10 +417,10 @@ function checkIf(
   const condition = checkCondition(source, expr.condition, kinds, "if");
   if (!condition.ok) return condition;
 
-  const thenKind = inferKind(source, expr.thenBranch, kinds);
+  const thenKind = inferKind(source, expr.thenBranch, narrowBranch(kinds, expr.condition, true));
   if (!thenKind.ok) return thenKind;
 
-  const elseKind = inferKind(source, expr.elseBranch, kinds);
+  const elseKind = inferKind(source, expr.elseBranch, narrowBranch(kinds, expr.condition, false));
   if (!elseKind.ok) return elseKind;
 
   const thenType = thenKind.value;

@@ -18,7 +18,8 @@ import {
   type MutableCell,
   type Scope,
 } from "../scope.ts";
-import { ExprKind, type Accessor, type Expr, type FieldExpr, type IndexExpr } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type Accessor, type ArrayType, type Expr, type FieldExpr, type IndexExpr } from "../../syntax/ast.ts";
+import { kindOfType } from "../types/type-test.ts";
 import { accessChain } from "../../syntax/access.ts";
 import { fieldCell } from "./field-cell.ts";
 
@@ -31,6 +32,31 @@ export type EvaluateExpr = (
 
 function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, why, fix);
+}
+
+/**
+ * Evaluates an array literal under an array annotation, such as let a: [U8 | Bool; 2] = [1U8, true];.
+ * Each element is taken on its own, so the elements may differ in type as the annotation allows.
+ * The caller annotates the result, which checks the elements against the type.
+ */
+export function evaluateAnnotatedArray(
+  source: string,
+  elements: readonly Expr[],
+  type: ArrayType,
+  scope: Scope,
+  evaluateExpr: EvaluateExpr,
+): Result<Value, InterpretTuffError> {
+  const values: Value[] = [];
+  for (const element of elements) {
+    const value = element.kind === ExprKind.Array && type.element.kind === TypeKind.Array
+      ? evaluateAnnotatedArray(source, element.elements, type.element, scope, evaluateExpr)
+      : evaluateExpr(source, element, scope);
+    if (!value.ok) return value;
+
+    values.push(value.value);
+  }
+
+  return ok({ kind: { element: kindOfType(type.element), length: Number(type.length) }, elements: values });
 }
 
 /** Evaluates an array literal. Every element must have the type of the first element. */

@@ -12,7 +12,6 @@ export interface OuterAccess {
 }
 
 /** What a function's body does to the bindings outside it, which each call does again. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the summary is built once at the declaration and never mutated
 export interface Summary {
   readonly accesses: readonly OuterAccess[];
   /** The outer bindings whose values the body uses. */
@@ -34,7 +33,6 @@ export interface Entry {
 }
 
 /** A binding, or a temporary value, that may hold references: its name for messages, and what it borrows. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the loans are copied when they change, never mutated in place
 export interface Holder {
   readonly name: string;
   readonly loans: Loans;
@@ -44,7 +42,6 @@ export interface Holder {
  * The paths each binding has moved out of. "" is the whole array; "0" and "0.1"
  * are the elements that were moved out by index.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- the moved sets are copied when they change, never mutated in place
 export type Moved = ReadonlyMap<number, ReadonlySet<string>>;
 
 /**
@@ -52,7 +49,6 @@ export type Moved = ReadonlyMap<number, ReadonlySet<string>>;
  * which paths have moved, the next binding id, the events so far, and what the value of
  * the expression just walked borrows. Ids keep shadowed names apart.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- the flow is copied at each step, never mutated in place
 export interface Flow {
   readonly scope: ReadonlyMap<string, Entry>;
   readonly holders: ReadonlyMap<number, Holder>;

@@ -5,6 +5,7 @@ export enum TypeKind {
   Array = "array",
   Struct = "struct",
   Ref = "ref",
+  Union = "union",
 }
 
 export interface SizedType {
@@ -30,6 +31,15 @@ export interface RefType {
   readonly writable: boolean;
 }
 
+/**
+ * A union written A | B | ...: a value of one of the members. Each member is a sized type or Bool,
+ * so a union holds numbers and booleans and never a reference, array, or struct.
+ */
+export interface UnionType {
+  readonly kind: TypeKind.Union;
+  readonly members: readonly TypeExpr[];
+}
+
 /** One field of a struct. Only a mut field can be assigned. */
 export interface FieldDecl {
   readonly name: string;
@@ -38,7 +48,6 @@ export interface FieldDecl {
 }
 
 /** A struct declared with "struct". id is where its name is declared, so two declarations never share one. */
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface StructType {
   readonly kind: TypeKind.Struct;
   readonly name: string;
@@ -46,5 +55,4 @@ export interface StructType {
   readonly fields: readonly FieldDecl[];
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
-export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType;
+export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType | UnionType;

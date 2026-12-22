@@ -12,8 +12,10 @@ import {
   type Kind,
   type RefKind,
   type StructKind,
+  type UnionKind,
   ValueKind,
   aKind,
+  isUnionKind,
   isRefKind,
   isScalarKind,
   isSizedKind,
@@ -30,38 +32,35 @@ export interface Typed {
 }
 
 /** An array and its elements, in order. Each element is a Value of the element type. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the elements are built by evaluate and never mutated
 export interface ArrayValue {
   readonly kind: ArrayKind;
   readonly elements: readonly Value[];
 }
 
 /** A struct and its fields, in the order they are declared. */
-// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
 export interface StructValue {
   readonly kind: StructKind;
   readonly elements: readonly Value[];
 }
 
 /** The storage of one number or boolean. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 export interface ScalarCell {
   kind: ValueKind;
   value: bigint;
+  /** The union a name was declared with, such as U8 | Bool. Absent when the name has one type; kind then is the value's type. */
+  readonly union?: UnionKind;
 }
 
 /**
  * The storage of an array or struct: one cell per element or field, so each one can be
  * assigned on its own.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- the element cells are updated in place by assignment
 export interface AggregateCell {
   readonly kind: ArrayKind | StructKind;
   elements: MutableCell[];
 }
 
 /** The storage of a reference: the cell it points to, which assignment can change. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 export interface RefCell {
   readonly kind: RefKind;
   target: MutableCell;
@@ -74,14 +73,12 @@ export interface RefCell {
 export type MutableCell = ScalarCell | AggregateCell | RefCell;
 
 /** A reference and the cell it points to. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the target is the shared storage that assignment updates in place
 export interface RefValue {
   readonly kind: RefKind;
   readonly target: MutableCell;
 }
 
 /** Any value that evaluate returns. */
-// eslint-disable-next-line functional/type-declaration-immutability -- an array value holds a readonly element list that evaluate builds once and never mutates
 export type Value = Typed | ArrayValue | StructValue | RefValue;
 
 /** Whether a value is an array or a struct, which holds its parts. */
@@ -207,6 +204,15 @@ export function operandProblem(
   left: Kind,
   right: Kind,
 ): OperandProblem | undefined {
+  if (isUnionKind(left) || isUnionKind(right)) {
+    const union = isUnionKind(left) ? left : right;
+    return {
+      reason: InterpretTuffReason.TypeMismatch,
+      cause: `${op} is used with ${aKind(union)}, where a number or boolean is required`,
+      why: "a union value may hold any one of its members, so an operator cannot know which type to use.",
+      fix: `test the value with is inside an if first, such as if (x is U8) (x ${op} x) else 0, so the operator has one type.`,
+    };
+  }
   if (!isScalarKind(left)) return arrayProblem(op, left);
   if (!isScalarKind(right)) return arrayProblem(op, right);
   if (op === Operator.Equal || op === Operator.NotEqual) {

@@ -28,7 +28,6 @@ export interface UseEvent {
  * An access to an owner, in program order: a read, a write, or a move. It lists
  * the references that borrow the owner at that point.
  */
-// eslint-disable-next-line functional/type-declaration-immutability -- the borrower list is built once at the access and never mutated
 export interface AccessEvent {
   readonly kind: EventKind.Access;
   readonly name: string;
@@ -38,7 +37,6 @@ export interface AccessEvent {
   readonly borrowers: readonly Borrower[];
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the union is only ever read, never mutated
 export type FlowEvent = UseEvent | AccessEvent;
 
 /** A name from the source, cut short for a message. A description such as "a temporary value" has a space and stays whole. */

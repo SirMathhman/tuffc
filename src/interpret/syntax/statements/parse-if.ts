@@ -31,7 +31,6 @@ enum BranchKind {
 }
 
 /** A braced branch. The body holds its statements and, if it has one, its final expression. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the branch holds parsed trees that are built once and never mutated
 interface BlockBranch {
   readonly kind: BranchKind.Block;
   readonly index: number;
@@ -40,7 +39,6 @@ interface BlockBranch {
 }
 
 /** A bare branch that is one assignment. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the branch is built once by the parser and never mutated
 interface AssignBranch {
   readonly kind: BranchKind.Assign;
   readonly index: number;
@@ -49,7 +47,6 @@ interface AssignBranch {
 }
 
 /** A bare branch that is one operand. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the branch is built once by the parser and never mutated
 interface ValueBranch {
   readonly kind: BranchKind.Value;
   readonly index: number;
@@ -58,7 +55,6 @@ interface ValueBranch {
 }
 
 /** One parsed branch of an if. Each token is parsed once, whichever form the if takes. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the branch holds parsed trees that are built once and never mutated
 type Branch = BlockBranch | AssignBranch | ValueBranch;
 
 /** Parses one branch of an if that starts at pos. */
@@ -136,7 +132,6 @@ function parseBranch(
 }
 
 /** The parts of an if, each parsed once. next is the position after its last branch. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the branch holds parsed trees that are built once and never mutated
 interface IfParts {
   readonly condition: Expr;
   readonly thenBranch: Branch;

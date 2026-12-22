@@ -144,7 +144,6 @@ export function walkRef(source: string, expr: RefExpr, flow: Flow, walk: Walk): 
 }
 
 /** The expressions walked in order, and what the value of each one borrows. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the flow is copied at each step, never mutated in place
 interface Parts {
   readonly flow: Flow;
   readonly loans: readonly Loans[];
@@ -218,7 +217,6 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
 }
 
 /** The flow inside a function, and the holder that each parameter's references point to, if it has any. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the flow is copied at each step, never mutated in place
 interface Inside {
   readonly flow: Flow;
   readonly externals: readonly (number | undefined)[];

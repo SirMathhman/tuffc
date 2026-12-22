@@ -49,7 +49,6 @@ interface Box {
 }
 
 /** A row of boxes and the horizontal lines below it: each bundle of edges has its own. */
-// eslint-disable-next-line functional/type-declaration-immutability -- every member is readonly, but the rule rates arrays of interfaces ReadonlyDeep
 interface Row {
   readonly slots: Readonly<readonly Slot[]>;
   readonly links: Readonly<readonly Link[]>;

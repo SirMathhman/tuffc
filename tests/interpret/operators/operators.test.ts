@@ -59,9 +59,9 @@ test.each(["true &&", "!", "1 < ", "|| true"])(
   },
 );
 
-test("a single | is an unknown character", () => {
+test("a single | in an expression is malformed, since | only joins the members of a union type", () => {
   expect(interpretTuff("true | false")).toMatchObject({
     ok: false,
-    error: { reason: InterpretTuffReason.UnknownCharacter },
+    error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });

@@ -31,7 +31,6 @@ export function findField(file: string, source: string, kind: Kind, name: string
 }
 
 /** The cell of a field, with its declaration. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 export interface FieldCell {
   readonly field: FieldDecl;
   readonly cell: MutableCell;
