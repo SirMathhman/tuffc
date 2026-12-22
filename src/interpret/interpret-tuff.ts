@@ -6,6 +6,7 @@ import {
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
+import { check } from "./check.ts";
 import { evaluate } from "./evaluate.ts";
 import { parse } from "./parse.ts";
 import { rootScope } from "./scope.ts";
@@ -50,6 +51,9 @@ export function interpretTuff(
 
   const tree = parse(tuffSourceCode, tokens.value);
   if (!tree.ok) return tree;
+
+  const checked = check(tuffSourceCode, tree.value);
+  if (!checked.ok) return checked;
 
   const value = evaluate(tuffSourceCode, tree.value, rootScope());
   if (!value.ok) return value;

@@ -45,3 +45,36 @@ test("if is reserved and cannot be a name", () => {
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });
+
+test.each([
+  "if (true) 2 else false",
+  "if (false) 2 else true",
+  "if (true) 2 else { let b = true; b }",
+  "if (true) 1 else if (true) 2 else false",
+])("branches of different types are a type mismatch in %p", (input) => {
+  expect(interpretTuff(input)).toMatchObject({
+    ok: false,
+    error: {
+      reason: InterpretTuffReason.TypeMismatch,
+      cause: expect.stringContaining("same type"),
+    },
+  });
+});
+
+test("a block branch with the same type as the other branch is accepted", () => {
+  expect(interpretTuff("if (true) 2 else { let b = 3; b }")).toEqual(ok(2));
+});
+
+test("a missing else suggests adding else", () => {
+  expect(interpretTuff("if (true) 2")).toMatchObject({
+    ok: false,
+    error: { fix: expect.stringMatching(/else/) },
+  });
+});
+
+test("an unparenthesized condition suggests parentheses", () => {
+  expect(interpretTuff("if 1 < 2 2 else 3")).toMatchObject({
+    ok: false,
+    error: { fix: expect.stringMatching(/parenthes/) },
+  });
+});

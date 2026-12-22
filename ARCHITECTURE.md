@@ -15,6 +15,10 @@
 - **Block statement:** `{ statements }` with no final expression. It runs its statements in a child scope, takes no `;`, and can assign outer `mut` bindings.
 - **Block expression:** `{ statements; final-expression }`. It has a value and may be an operand, as in `{ 2 + 3 } * 4`. It cannot start a statement, so a `;` after one is malformed.
 
+### Conditionals
+
+- **If-expression:** `if (condition) thenBranch else elseBranch`. It is an operand, so it may appear anywhere an operand can. The condition and each branch are single operands, so `if (true) 2 else 3 + 1` is `(if (true) 2 else 3) + 1`. Only the branch the condition selects runs.
+
 ### Results and diagnostics
 
 - **Source text:** the string a Tuff program is written as. Untrusted: it may come from a user file, a network client, or a model.
@@ -40,6 +44,7 @@
 - Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
 - A write through a `*` chain is allowed only when the last reference the chain passes through is `&mut`. Shared references earlier in the chain do not block it: `let mut x = 1; let mut y = &mut x; let z = &y; **z = 2;` is valid.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
+- An if-expression's condition is a boolean, and its two branches have the same type. Because only the selected branch runs, the branch types are checked on the tree by `check.ts`, never by running both branches.
 
 ### Invariants: operators
 
@@ -69,7 +74,7 @@ Dependencies run one way: diagnostics, then the syntax modules, then the semanti
 
 ### Semantic modules
 
-- `check.ts` (not yet written): walks the tree before anything runs and reports unknown names, reference misuse, forbidden writes, and type mismatches, including those on paths that would not execute.
+- `check.ts`: walks the tree before anything runs. So far it checks if-expressions only: the condition's kind, and that both branches have the same kind, including the branch that would not run. Unknown names, reference misuse, and forbidden writes are not yet checked here.
 - `evaluate.ts`: expression tree and scope to a value. Runs statements. Does no parsing.
 - `scope.ts`: bindings, lookup, and `*` chain resolution. Does not import the evaluator.
 - `operate.ts`: value types and the meaning of each operator on evaluated values. Adding an operator changes the token table, one precedence rule, and this module.
@@ -90,6 +95,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 ### Evaluation and tooling
 
 - **Unchecked skipped operands:** `&&` and `||` short-circuit, so `false && 1` is accepted: the type error on the right is never reached. `check.ts` is needed to report it.
+- **Single-operand branches:** a condition or branch containing an operator must be parenthesized or braced. `if 1 < 2 2 else 3` and `if (true) 2 * 3 else 4` are rejected. `if (true) 1 else 2 == 2` is `(if (true) 1 else 2) == 2`, so it gives 0. The condition is not an expression because `if a *b` would be read as multiplication, not dereference. The fix text must say to parenthesize.
 - **Chained comparisons:** `1 < 2 < 3` parses and then fails as a type mismatch. A reader may expect a range test, so the fix text must say how to write one.
 - **Write rule through chains:** only the last reference of a `*` chain needs `&mut`, so a shared reference earlier in the chain does not block a write. A reader may expect the opposite, so the diagnostic must name the shared reference that blocks the write.
 - **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
@@ -101,7 +107,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 
 - Accept the full Tuff grammar: signed operands (unary `-`) and decimals, in the same expression grammar as the existing operators, grouping, and bindings.
 - Type-check the whole program before running it, so an ill-typed program is rejected even where the faulty code would not execute.
-- Add control flow (conditionals and loops) driven by boolean conditions, which needs an evaluation budget so a program always terminates.
+- Add loops driven by boolean conditions, which needs an evaluation budget so a program always terminates.
 - Report the line and column of the failing character in every diagnostic.
 
 ### Nonfunctional Requirements

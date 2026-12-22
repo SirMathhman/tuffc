@@ -163,13 +163,26 @@ function parseIf(ctx: Context, pos: number): Step<Expr> {
   if (!condition.ok) return condition;
 
   const thenBranch = parseOperand(ctx, condition.value.next);
-  if (!thenBranch.ok) return thenBranch;
+  if (!thenBranch.ok) {
+    if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return thenBranch;
+
+    return err(
+      malformed(
+        ctx.source,
+        thenBranch.error.cause,
+        `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
+      ),
+    );
+  }
 
   const elseToken = ctx.tokens[thenBranch.value.next];
   if (elseToken?.kind !== TokenKind.Identifier || elseToken.text !== "else") {
-    return fail(
-      ctx,
-      `${describe(ctx.source, elseToken)}, where "else" is required after the then branch of "if"`,
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, elseToken)}, where "else" is required after the then branch of "if"`,
+        `add "else" and a value after the then branch, such as if (true) 2 else 3`,
+      ),
     );
   }
 
