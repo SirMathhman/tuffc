@@ -1,9 +1,9 @@
-import { err } from "../../../diagnostics/result.ts";
-import { Operator, TokenKind } from "../tokenize.ts";
-import { TypeKind, type FieldDecl, type StructType } from "../ast.ts";
-import { parseType } from "../types/parse-type.ts";
+import { err } from "../../../../diagnostics/result.ts";
+import { Operator, TokenKind } from "../../tokenize.ts";
+import { TypeKind, type FieldDecl, type StructType } from "../../ast.ts";
+import { parseType } from "../../types/parse-type.ts";
 import { parseTypeParams } from "./parse-type-params.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../parse-expr.ts";
+import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 
 /** The fix for a struct declaration that is not written in full. */
 const STRUCT_FIX = `write a struct as struct Name { x : I32, mut y : Bool }`;

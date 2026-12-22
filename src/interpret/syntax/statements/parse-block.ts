@@ -25,11 +25,9 @@ import {
   parseAssignDeref,
   parseAssignElement,
 } from "./parse-assign.ts";
-import { parseFn, parseOutFn } from "./parse-fn.ts";
-import { parseAlias } from "./parse-alias.ts";
-import { parseStruct } from "./parse-struct.ts";
-import { opensNamespace, parseNamespace } from "./parse-namespace.ts";
-import { opensModule, parseModule } from "./parse-module.ts";
+import { opensNamespace } from "./declarations/parse-namespace.ts";
+import { parseAfterAlias, parseAfterFn, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
+import { opensModule, parseModule } from "./declarations/parse-module.ts";
 import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
@@ -209,14 +207,14 @@ export function parseBody(
       "the block is opened but not closed before the input ends.",
     );
   }
-  if (opensNamespace(ctx, pos)) return parseAfterNamespace(ctx, opener, pos, statements);
+  if (opensNamespace(ctx, pos)) return parseAfterNamespace(ctx, opener, pos, statements, parseBody);
   if (opensModule(ctx, pos)) return parseModule(ctx, opener, pos, statements, parseBody);
-  if (token.kind === TokenKind.Identifier && token.text === "struct") return parseAfterStruct(ctx, opener, pos, statements);
+  if (token.kind === TokenKind.Identifier && token.text === "struct") return parseAfterStruct(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "type") {
-    return parseAfterAlias(ctx, opener, pos, statements);
+    return parseAfterAlias(ctx, opener, pos, statements, parseBody);
   }
-  if (token.kind === TokenKind.Identifier && token.text === "fn") return parseAfterFn(ctx, opener, pos, statements);
-  if (token.kind === TokenKind.Identifier && token.text === "out" && isFnWord(ctx.tokens[pos + 1])) return parseAfterOutFn(ctx, opener, pos, statements);
+  if (token.kind === TokenKind.Identifier && token.text === "fn") return parseAfterFn(ctx, opener, pos, statements, parseBody);
+  if (token.kind === TokenKind.Identifier && token.text === "out" && isFnWord(ctx.tokens[pos + 1])) return parseAfterOutFn(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) {
     return parseOutLet(ctx, opener, pos, statements);
   }
@@ -278,63 +276,6 @@ export function parseBody(
   return finishBody(ctx, opener, statements, pos, parseExpression(ctx, pos));
 }
 
-/** Parses a namespace and then the rest of the sequence, which can reach its out members by path. */
-function parseAfterNamespace(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]): Step<Body> {
-  const declared = parseNamespace(ctx, pos);
-  if (!declared.ok) return declared;
-
-  const { statement, outer } = declared.value.node;
-  return parseBody(outer, opener, declared.value.next, [...statements, statement]);
-}
-
-/**
- * Parses a struct declaration and then the rest of the sequence, which can use it. A struct
- * is only a name for a type, so it leaves no statement behind.
- */
-function parseAfterStruct(
-  ctx: Context,
-  opener: Token | undefined,
-  pos: number,
-  statements: readonly Statement[],
-): Step<Body> {
-  const declared = parseStruct(ctx, pos);
-  if (!declared.ok) return declared;
-
-  const types = new Map(ctx.types).set(declared.value.node.name, declared.value.node);
-
-  return parseBody({ ...ctx, types }, opener, declared.value.next, statements);
-}
-
-/**
- * Parses a fn and then the rest of the sequence. A fn without a return type names the struct it returns, so the
- * rest of the sequence can use the name as a type.
- */
-function parseAfterFn(
-  ctx: Context,
-  opener: Token | undefined,
-  pos: number,
-  statements: readonly Statement[],
-): Step<Body> {
-  const declared = parseFn(ctx, pos);
-  if (!declared.ok) return declared;
-
-  const stmt = declared.value.node;
-  if (stmt.kind !== StatementKind.Fn || stmt.thisResult !== true || stmt.returnType.kind === TypeKind.Inferred) {
-    return parseBody(ctx, opener, declared.value.next, [...statements, stmt]);
-  }
-
-  const types = new Map(ctx.types).set(stmt.name, stmt.returnType);
-  return parseBody({ ...ctx, types }, opener, declared.value.next, [...statements, stmt]);
-}
-
-/** Parses "out fn ..." and then the rest of the sequence. pos is the out word. */
-function parseAfterOutFn(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]): Step<Body> {
-  const declared = parseOutFn(ctx, pos + 1);
-  if (!declared.ok) return declared;
-
-  return parseBody(ctx, opener, declared.value.next, [...statements, declared.value.node]);
-}
-
 /** Whether a token is the word fn. */
 function isFnWord(token: Token | undefined): boolean {
   return token?.kind === TokenKind.Identifier && token.text === "fn";
@@ -356,26 +297,6 @@ function parseOutLet(ctx: Context, opener: Token | undefined, pos: number, state
   }
 
   return parseBody(ctx, opener, stmt.value.next, [...statements, { ...node, out: true }]);
-}
-
-/**
- * Parses a type alias and then the rest of the sequence, which can use it. An alias leaves no
- * statement behind, like a struct declaration.
- */
-function parseAfterAlias(
-  ctx: Context,
-  opener: Token | undefined,
-  pos: number,
-  statements: readonly Statement[],
-): Step<Body> {
-  const declared = parseAlias(ctx, pos);
-  if (!declared.ok) return declared;
-
-  const { name, params, type } = declared.value.node;
-  const types = new Map(ctx.types).set(name, type);
-  const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
-
-  return parseBody({ ...ctx, types, aliasParams }, opener, declared.value.next, statements);
 }
 
 /**

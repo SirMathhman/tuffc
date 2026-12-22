@@ -1,7 +1,7 @@
-import { err } from "../../../diagnostics/result.ts";
-import { TokenKind, type Token } from "../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../ast.ts";
-import { RESERVED, blockNode, describe, malformed, parsed, type Context, type Step } from "../parse-expr.ts";
+import { err } from "../../../../diagnostics/result.ts";
+import { TokenKind, type Token } from "../../tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../ast.ts";
+import { RESERVED, blockNode, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { markOut } from "./parse-fn.ts";
 
 /** The fix for a module that is not written in full. */

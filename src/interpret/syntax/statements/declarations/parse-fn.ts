@@ -1,10 +1,10 @@
-import { err } from "../../../diagnostics/result.ts";
-import { Operator, TokenKind } from "../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType, type TypeExpr } from "../ast.ts";
-import type { Token } from "../tokenize.ts";
-import { parseType } from "../types/parse-type.ts";
-import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../parse-expr.ts";
-import { expectSemicolon } from "./parse-assign.ts";
+import { err } from "../../../../diagnostics/result.ts";
+import { Operator, TokenKind } from "../../tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType, type TypeExpr } from "../../ast.ts";
+import type { Token } from "../../tokenize.ts";
+import { parseType } from "../../types/parse-type.ts";
+import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
+import { expectSemicolon } from "../parse-assign.ts";
 import { parseTypeParams } from "./parse-type-params.ts";
 
 /** The fix for a function declaration that is not written in full. */

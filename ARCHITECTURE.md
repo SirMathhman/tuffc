@@ -16,6 +16,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
 - **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace. It is one token, so no declaration can take one.
+- **Module:** a singleton. `module M { ... this }` builds one struct value, held under the name `M`.
 
 ## Invariants
 
@@ -37,6 +38,7 @@ Lint enforces the last three.
 - One compatibility relation decides every place that accepts a type.
 - The parser resolves type aliases, so no check sees an alias name.
 - A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope and exports its out fns under their paths. One helper builds a path for all of them.
+- A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding, so no semantic pass knows about modules.
 - Generic struct arguments replace parameters before any check runs. A generic function body is checked once, with each type parameter opaque.
 - The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
 - Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
@@ -81,8 +83,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Syntax: statements and types
 
-- `statements/`: blocks, assignments, `if`, `while`, `fn`, `struct`, `type`, and `namespace`. A this-fn with a braced body takes an optional `;`, and every other fn needs one.
-- `statements/parse-type-params.ts`: the `<T, ...>` list after a `fn` or `struct` name.
+- `statements/`: blocks, assignments, `if`, and `while`.
+- `statements/declarations/`: `fn`, `struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn or out fn with a braced body takes an optional `;`, and every other fn needs one.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
@@ -165,6 +167,12 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Outer names:** a member reads and writes the bindings around its namespace. Whether a namespace should close over them is undecided.
 - **Repeated members:** a second `fn` of one name silently replaces the first, while a second struct or namespace is rejected.
 
+### Modules
+
+- **Lowering leaks:** a module lowers to a fn and a let, so any rule for either applies to it unless the parser forbids it.
+- **Isolated methods:** like every out fn, a module's method sees only fields and params. It cannot call a sibling, a fn, or another module.
+- **Whole-value borrows:** a method takes `&mut` of the whole module, so a reference to one field blocks every method call.
+
 ### Borrow checker limits
 
 Cells are garbage collected, so a hole in the checker would give a silently wrong answer, not a crash.
@@ -216,6 +224,12 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let an exported fn return a struct with out fns. Today a private fn must build it.
 - Reach a member from a later member of the same namespace by its full path.
 - Decide how a namespace spans several source files, once a program can have more than one.
+
+#### Modules
+
+- Give an out fn that ends in `Name.this` its `&mut Name.this` return type implicitly.
+- Let a method call a sibling method, another module, and a namespace member.
+- Name a module's struct in a type outside its body, or decide that it has no type name.
 
 #### Checking
 

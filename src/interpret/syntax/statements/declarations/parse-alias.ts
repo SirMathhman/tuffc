@@ -1,9 +1,9 @@
-import { err } from "../../../diagnostics/result.ts";
-import { Operator, TokenKind } from "../tokenize.ts";
-import { TypeKind, type TypeExpr } from "../ast.ts";
-import { parseType } from "../types/parse-type.ts";
-import { paramNames } from "../types/same-type.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../parse-expr.ts";
+import { err } from "../../../../diagnostics/result.ts";
+import { Operator, TokenKind } from "../../tokenize.ts";
+import { TypeKind, type TypeExpr } from "../../ast.ts";
+import { parseType } from "../../types/parse-type.ts";
+import { paramNames } from "../../types/same-type.ts";
+import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { parseTypeParams } from "./parse-type-params.ts";
 
 /** The fix for a type alias that is not written in full. */
