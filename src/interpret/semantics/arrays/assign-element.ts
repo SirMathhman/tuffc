@@ -8,7 +8,7 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { isStructKind, kindName, type Kind, type Value } from "../types/operate.ts";
 import { annotate } from "../types/type-test.ts";
-import { fieldCell } from "../structs/field-cell.ts";
+import { fieldCell } from "./field-cell.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
 import {
   lookup,

@@ -7,7 +7,7 @@ import { compatibleKinds, typeMismatch } from "../arrays/kind-lengths.ts";
 import type { InferKind, NameKinds } from "../functions.ts";
 import { aKind, type Kind } from "../types/operate.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
-import { findField } from "./field-cell.ts";
+import { findField } from "../arrays/field-cell.ts";
 
 /** Checks that a value can be stored in a field, when its kind is known. A plain number takes a sized field's type. */
 export function checkFieldValue(

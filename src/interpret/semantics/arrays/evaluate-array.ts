@@ -18,7 +18,7 @@ import {
 } from "../scope.ts";
 import { ExprKind, type Accessor, type Expr, type FieldExpr, type IndexExpr } from "../../syntax/ast.ts";
 import { accessChain } from "../../syntax/access.ts";
-import { fieldCell } from "../structs/field-cell.ts";
+import { fieldCell } from "./field-cell.ts";
 
 /** Evaluates one expression in a scope. Passed in because evaluate calls this module, and this module needs evaluate for its parts. */
 export type EvaluateExpr = (

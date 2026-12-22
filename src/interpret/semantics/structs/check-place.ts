@@ -8,7 +8,7 @@ import { variableKind, type InferKind, type NameKinds } from "../functions.ts";
 import { aKind, isArrayKind, kindName, sameKind, ValueKind, type Kind } from "../types/operate.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue } from "./check-struct.ts";
-import { findField } from "./field-cell.ts";
+import { findField } from "../arrays/field-cell.ts";
 
 /** Checks that each index whose kind is known is a number. */
 export function checkIndexKinds(

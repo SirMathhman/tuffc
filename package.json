@@ -7,7 +7,7 @@
     "typecheck": "bun check",
     "lint": "bun run lint:eslint && bun run lint:circular",
     "lint:eslint": "eslint -c tuffc.eslint.config.js --max-warnings 0 .",
-    "lint:circular": "madge index.ts ./src ./scripts --circular --extensions ts",
+    "lint:circular": "bun scripts/diagram.ts --check",
     "diagram": "bun scripts/diagram.ts",
     "diagram:watch": "bun scripts/diagram-watch.ts"
   },
@@ -16,7 +16,6 @@
     "@types/bun": "latest",
     "eslint": "^10.17.0",
     "eslint-plugin-functional": "^10.0.1",
-    "madge": "^8.0.0",
     "typescript": "^5",
     "typescript-eslint": "^8.77.0"
   },

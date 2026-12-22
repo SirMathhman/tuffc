@@ -154,8 +154,8 @@ export interface DerefExpr {
   readonly levels: number;
 }
 
-import type { StructType, TypeExpr } from "./types/ast-type.ts";
-export { TypeKind, type SizedType, type ArrayType, type StructType, type FieldDecl, type TypeExpr } from "./types/ast-type.ts";
+import type { StructType, TypeExpr } from "./ast-type.ts";
+export { TypeKind, type SizedType, type ArrayType, type StructType, type FieldDecl, type TypeExpr } from "./ast-type.ts";
 
 /** operand is type: true when the operand has the type. Its type is boolean. */
 export interface IsExpr {

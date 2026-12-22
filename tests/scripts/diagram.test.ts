@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cyclesOf, findCycles } from "../../scripts/diagram-cycles.ts";
 import { problem, readGraph, readTypeImports, type Graph } from "../../scripts/diagram-graph.ts";
 import { layout, rowsOf } from "../../scripts/diagram-layout.ts";
 import { drawNested, levelGraph, splitCycles } from "../../scripts/diagram-nest.ts";
@@ -250,4 +251,39 @@ test("drawNested reports a type import of a module that is not in the graph", ()
   const drawn = drawNested(new Map([["index.ts", []]]), new Map([["index.ts", ["src/zz.ts"]]]));
 
   expect(drawn).toStartWith('diagram: unresolved type import in index.ts: "src/zz.ts"');
+});
+
+test("cyclesOf lists each cycle once", () => {
+  const graph: Graph = new Map([
+    ["a", ["b"]],
+    ["b", ["a", "c"]],
+    ["c", ["a"]],
+  ]);
+
+  expect(cyclesOf(graph)).toEqual([
+    ["a", "b", "a"],
+    ["a", "b", "c", "a"],
+  ]);
+});
+
+test("findCycles reports a cycle between folders whose files have none", () => {
+  const graph: Graph = new Map([
+    ["src/a/x.ts", ["src/b/y.ts"]],
+    ["src/a/z.ts", []],
+    ["src/b/w.ts", ["src/a/z.ts"]],
+    ["src/b/y.ts", []],
+  ]);
+
+  expect(findCycles(graph)).toEqual([
+    "diagram: import cycle in src/: a/ -> b/ -> a/, because a/x.ts imports b/y.ts, and b/w.ts imports a/z.ts. Move code so that the imports between these run one way.",
+  ]);
+});
+
+test("findCycles lists a cycle of files once", () => {
+  const graph: Graph = new Map([
+    ["src/a.ts", ["src/b.ts"]],
+    ["src/b.ts", ["src/a.ts"]],
+  ]);
+
+  expect(findCycles(graph)).toHaveLength(1);
 });

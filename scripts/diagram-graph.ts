@@ -63,9 +63,10 @@ export async function readTypeImports(graph: Graph, root = "."): Promise<Graph> 
   return new Map(await Promise.all(entries));
 }
 
-/** The graph of the project in the root directory. Module paths are relative to it. */
-export async function readGraph(root = "."): Promise<Graph> {
-  const found = await Array.fromAsync(new Bun.Glob("src/**/*.ts").scan({ cwd: root }));
+/** The graph of index.ts and the folders of the project in the root directory. Module paths are relative to it. */
+export async function readGraph(root = ".", folders: Readonly<readonly string[]> = ["src"]): Promise<Graph> {
+  const scans = folders.map((folder) => Array.fromAsync(new Bun.Glob(`${folder}/**/*.ts`).scan({ cwd: root })));
+  const found = (await Promise.all(scans)).flat();
   const files = ["index.ts", ...found.map((file) => file.replaceAll("\\", "/"))].sort();
 
   const entries = files.map(async (file): Promise<readonly [string, readonly string[]]> => [file, await importsOf(root, file)]);
@@ -74,7 +75,7 @@ export async function readGraph(root = "."): Promise<Graph> {
 }
 
 function unresolved(kind: string, file: string, imported: string): string {
-  return `diagram: unresolved ${kind} in ${file}: "${imported}" is not index.ts or a .ts file under src/. Import an existing file, with its .ts extension.`;
+  return `diagram: unresolved ${kind} in ${file}: "${imported}" is not one of the .ts files read. Import an existing file, with its .ts extension.`;
 }
 
 /** Why the type imports do not belong to the graph, or undefined when they do. */
@@ -87,14 +88,20 @@ export function typeProblem(graph: Graph, types: Graph): string | undefined {
   return undefined;
 }
 
-/** Why the graph cannot be drawn, or undefined when it can. */
-export function problem(graph: Graph, rows: ReadonlyMap<string, number>): string | undefined {
+/** The first import of a module that is not in the graph, as a message. */
+export function unresolvedProblem(graph: Graph): string | undefined {
   for (const [file, imports] of graph) {
     const missing = imports.find((imported) => !graph.has(imported));
-    if (missing !== undefined) {
-      return unresolved("import", file, missing);
-    }
+    if (missing !== undefined) return unresolved("import", file, missing);
   }
+
+  return undefined;
+}
+
+/** Why the graph cannot be drawn, or undefined when it can. */
+export function problem(graph: Graph, rows: ReadonlyMap<string, number>): string | undefined {
+  const missing = unresolvedProblem(graph);
+  if (missing !== undefined) return missing;
 
   const stuck = [...graph.keys()].filter((file) => !rows.has(file));
   if (stuck.length > 0) {

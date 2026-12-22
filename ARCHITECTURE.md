@@ -94,7 +94,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `index.ts`: public entry. Re-exports only.
 - `src/interpret/interpret-tuff.ts`: wires the stages together: tokenize, parse, evaluate. `check.ts` and then `moves.ts` run before evaluate.
 - `src/diagnostics/`: the diagnostic type, its formatting, and input truncation. Shared by all layers.
-- `scripts/`: developer tooling outside `src/`. It reads the import graph of `index.ts` and `src/`, and draws `diagrams/modules.svg`. It imports nothing from `src/`, and nothing in `src/` imports it.
+- `scripts/`: developer tooling outside `src/`. It reads the import graph of `index.ts` and `src/`, and draws `diagrams/modules.svg`. With `--check` it also reads `scripts/`, and fails on any import cycle, between files or between the files and folders that sit in one folder. It imports nothing from `src/`, and nothing in `src/` imports it.
 
 ### Syntax modules
 
@@ -111,7 +111,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `statements/parse-struct.ts`: the `struct` declaration statement.
 - `parse-block.ts`: statements and braces.
 - `parse-match.ts`: `match (value) { case ... }`. Takes the operand and expression parsers as parameters, so it does not import `parse-expr.ts`.
-- `parse-type.ts`: the type after `is`, a sized type, `Bool`, or `[T; N]`. `parse-base.ts` holds the parser context and error helpers that `parse-expr.ts` and `parse-type.ts` share. `ast-type.ts` holds the type shapes.
+- `parse-type.ts`: the type after `is`, a sized type, `Bool`, or `[T; N]`. `parse-base.ts` holds the parser context and error helpers that `parse-expr.ts` and `parse-type.ts` share. `ast-type.ts`, beside `ast.ts`, holds the type shapes.
 - Array literals and `[index]` suffixes are parsed in `parse-expr.ts`, where the suffix applies to any operand.
 
 ### Semantic modules
@@ -127,7 +127,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `flow.ts`: what the move check knows at one point, and the pure helpers that copy and join it.
 - `borrow-conflicts.ts`: the last-use check, run after the walk. It compares each owner access with the later uses of the references that borrow it.
 - `type-test.ts`: whether a value matches a type after `is`.
-- `structs/`: struct checks and evaluation. `check-struct.ts` checks a literal and its fields, `check-place.ts` checks a write to a path, `evaluate-struct.ts` builds a value, and `field-cell.ts` finds the cell a path names. Each receives the evaluator or checker as a parameter, like the array modules.
+- `structs/`: struct checks and evaluation. `check-struct.ts` checks a literal and its fields, `check-place.ts` checks a write to a path, and `evaluate-struct.ts` builds a value. `arrays/field-cell.ts` finds the field a path names; it sits with the array modules, which walk paths, so `arrays/` never imports `structs/`. Each receives the evaluator or checker as a parameter, like the array modules.
 - `match.ts`: the static rules for match cases and the runtime choice of the case that runs. Takes the expression evaluator as a parameter, so it does not import `evaluate.ts`.
 - `kind-lengths.ts`: the kind helpers for array lengths and the length mismatch error, shared by `check.ts`.
 - `operate.ts`: value and type models, and the meaning of each operator on evaluated values. A type is a scalar kind or an array of a type. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
@@ -185,7 +185,7 @@ Tests live in `tests/`. The interpreter tests in `tests/interpret/` are grouped 
 
 - Make `InterpretTuffError` a discriminated union on `reason`, so each reason carries only the fields it needs.
 - Keep each function and file within the project's size limits, enforced by a linter. Enforce a folder-size limit and a nesting-depth limit as well, since recursive descent makes nesting depth the main structural risk.
-- Run every lint check through the one `lint` script: ESLint with the functional rules (no thrown statements, immutable types) set as errors, and the madge circular-dependency check. Immutable types are the basis for the Result type.
+- Run every lint check through the one `lint` script: ESLint with the functional rules (no thrown statements, immutable types) set as errors, and the circular-dependency check, `bun scripts/diagram.ts --check`. Immutable types are the basis for the Result type.
 - Keep the immutability rule on for every file. Where a recursive type needs an exception, suppress that one declaration with a reason, not the rule for a whole file.
 - Ban string literal types, including template literal types, in every TypeScript file, with each banned form tested in `tests/config/`.
 - Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit, so the grammar is split across the parser files.
