@@ -1,5 +1,5 @@
 import { echoInput } from "../../../../diagnostics/diagnostic.ts";
-import { moduleName } from "../../parse-base.ts";
+import { blockNode, moduleName } from "../../parse-base.ts";
 import { err, ok } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../ast.ts";
@@ -9,6 +9,7 @@ import { receiverNameOf } from "../../forms/receiver-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { expectSemicolon } from "../parse-assign.ts";
 import { parseBoundedTypeParams } from "./parse-type-params.ts";
+import { capturedLets } from "./method-values.ts";
 
 /** The fix for a function declaration that is not written in full. */
 const FN_FIX = `write a function as fn name(x: I32) : I32 => x;`;
@@ -157,7 +158,11 @@ function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos:
   const body = parseExpression({ ...ctx, enclosing: placeholder, moduleBody: false }, pos + 1);
   if (!body.ok) return body;
 
-  const result = markOut(body.value.node);
+  // The parameters that the out fns of the body read become out lets, so the out fns see them as fields of the struct.
+  const block = body.value.node;
+  const captured = block.kind === ExprKind.Block ? capturedLets(params, block.statements) : [];
+  const bodyWithCaptures = block.kind === ExprKind.Block ? blockNode([...captured, ...block.statements], block.result) : block;
+  const result = markOut(bodyWithCaptures);
   if (result === undefined) {
     return problem(ctx, `the body of "${name.text}" does not end in this, so it has no return type`, "a function without a return type returns the struct of its out names, and only a body that ends in this makes that struct.");
   }

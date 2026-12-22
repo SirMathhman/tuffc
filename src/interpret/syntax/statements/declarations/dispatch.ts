@@ -6,6 +6,7 @@ import type { Context, Step } from "../../parse-expr.ts";
 import { malformed } from "../../parse-base.ts";
 import { err } from "../../../../diagnostics/result.ts";
 import { parseFn, parseOutFn } from "./parse-fn.ts";
+import { methodValues } from "./method-values.ts";
 import { parseAlias } from "./parse-alias.ts";
 import { parseStructDeclaration } from "./parse-struct.ts";
 import { parseNamespace } from "./parse-namespace.ts";
@@ -59,13 +60,17 @@ export function parseAfterFn(
   const declared = parseFn(ctx, pos);
   if (!declared.ok) return declared;
 
+  // The receiver-less out fns of a struct-fn follow it, each as a function value named by its path.
   const stmt = declared.value.node;
+  const values = stmt.kind === StatementKind.Fn ? methodValues(stmt) : { fns: [], paths: [] };
+  const inside: Context = { ...ctx, methodPaths: new Set([...(ctx.methodPaths ?? []), ...values.paths]) };
+  const fns = [stmt, ...values.fns];
   if (stmt.kind !== StatementKind.Fn || stmt.thisResult !== true || stmt.returnType.kind === TypeKind.Inferred) {
-    return parseBody(ctx, opener, declared.value.next, [...statements, stmt]);
+    return parseBody(inside, opener, declared.value.next, [...statements, ...fns]);
   }
 
-  const types = new Map(ctx.types).set(stmt.name, stmt.returnType);
-  return parseBody({ ...ctx, types }, opener, declared.value.next, [...statements, stmt]);
+  const types = new Map(inside.types).set(stmt.name, stmt.returnType);
+  return parseBody({ ...inside, types }, opener, declared.value.next, [...statements, ...fns]);
 }
 
 /** Parses "out fn ..." and then the rest of the sequence. pos is the out word. */

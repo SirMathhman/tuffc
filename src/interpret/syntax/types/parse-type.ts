@@ -4,6 +4,7 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts
 import { FnMode } from "../ast-kinds.ts";
 import { TypeKind, type FnType, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
 import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
+import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { bindTypes, instantiate, substitute } from "./instantiate.ts";
 
 /** The fix for a malformed array type: the length goes after the element type. */
@@ -329,7 +330,7 @@ function parseFnType(ctx: Context, pos: number, mode: FnMode): Step<TypeExpr> {
 function parseFnParams(ctx: Context, pos: number, before: readonly TypeExpr[]): Step<readonly TypeExpr[]> {
   if (ctx.tokens[pos]?.kind === TokenKind.CloseParen) return parsed(before, pos + 1);
 
-  const param = parseType(ctx, pos);
+  const param = receiverType(ctx, pos) ?? parseType(ctx, pos);
   if (!param.ok) return param;
 
   const params = [...before, param.value.node];
@@ -338,6 +339,26 @@ function parseFnParams(ctx: Context, pos: number, before: readonly TypeExpr[]): 
   if (next?.kind === TokenKind.CloseParen) return parsed(params, param.value.next + 1);
 
   return fail(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter type`, "the parameter types of a function type are separated by commas and end at a closing parenthesis.");
+}
+
+/**
+ * Parses a parameter of a function type written as a receiver: NAME.this for the struct NAME, &NAME.this for a reference to it, or
+ * &mut NAME.this for a mutable one, as a receiver is written in a fn. Undefined when the tokens at pos are not one.
+ */
+function receiverType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
+  const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
+  const mut = ctx.tokens[pos + 1];
+  const writable = amp && mut?.kind === TokenKind.Identifier && mut.text === "mut";
+  const at = amp ? pos + (writable ? 2 : 1) : pos;
+  const name = ctx.tokens[at];
+  const dot = ctx.tokens[at + 1];
+  const word = ctx.tokens[at + 2];
+  if (name?.kind !== TokenKind.Identifier || dot?.kind !== TokenKind.Dot || word?.kind !== TokenKind.Identifier || word.text !== "this") return undefined;
+
+  const struct = ctx.types.get(name.text);
+  if (struct?.kind !== TypeKind.Struct) return fail(ctx, `"${echoInput(name.text)}" at index ${name.index} is not a struct in scope, where a receiver type is required`, "a receiver type names a struct, which must be declared before the function type that uses it.");
+
+  return parsed(amp ? { kind: TypeKind.Ref, referent: struct, writable } : struct, at + 3);
 }
 
 /** Parses "[mut] T" after the "&" of a reference type. */

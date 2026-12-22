@@ -121,6 +121,8 @@ interface PathParsers {
 
 /** Parses a path into a namespace, which calls a function or builds a struct. A path is not a value by itself. */
 export function parsePathValue(ctx: Context, token: PathToken, pos: number, parsers: PathParsers): Step<Expr> {
+  // A method of a struct-fn is a function value, read by its path as a plain fn is.
+  if (ctx.methodPaths?.has(token.text)) return parsed({ kind: ExprKind.Identifier, name: token.text, alias: false }, pos + 1);
   // An out module read without a member is the same error as a module of the top level, which a path shares.
   if (ctx.modules.has(token.text) && ctx.tokens[pos + 1]?.kind !== TokenKind.Dot) return err(moduleName(ctx, `"${echoInput(token.text)}" at index ${token.index} is a module, where a member or a reference is required`));
 

@@ -38,6 +38,8 @@ export interface Context {
   readonly moduleBody?: boolean;
   /** The names of the modules declared so far, each the one value of its module. */
   readonly modules: ReadonlySet<string>;
+  /** The paths, such as Point::manhattan, of the receiver-less out fns of the struct-fns declared so far, each a function value. */
+  readonly methodPaths?: ReadonlySet<string>;
 }
 
 /**

@@ -617,6 +617,26 @@ let func : &(I32, I32) => I32 = add;
 func(3, 4)
 ```
 
+### Methods as values
+
+An `out fn` with no receiver is a method of the struct its fn returns. It may read the parameters of that fn, which are kept as fields of the struct, and its path is a function value whose first argument is the receiver:
+
+<!-- expect: 7 -->
+```tuff
+fn Point(x : I32, y : I32) => {
+  out fn manhattan() => x + y;
+
+  this
+}
+
+let rawFunction : (&Point.this) => I32 = Point::manhattan;
+
+let pt = Point(3, 4);
+rawFunction(&pt)
+```
+
+- A method that changes the struct, such as one declared `Void`, has no value.
+
 ### Drop
 
 A struct value that has a fn `drop` taking the struct by value is dropped once, right after the last statement that uses its name. A value moved into another name is dropped by that name instead, and a fn that takes the struct by value drops it when its body ends.
