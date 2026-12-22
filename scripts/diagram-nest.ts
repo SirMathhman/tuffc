@@ -1,6 +1,6 @@
 // Draws the graph as nested folder boxes, with each import drawn between the two
 // neighbors where the importer's path and the imported path first differ.
-import type { Graph } from "./diagram-graph.ts";
+import { typeProblem, type Graph } from "./diagram-graph.ts";
 import { layout, rowsOf, type BackEdge } from "./diagram-layout.ts";
 import { box, colorOf, drawLevel, fileBox, page, PLAIN, withLegend, type Content, type Stroke } from "./diagram-svg.ts";
 
@@ -134,7 +134,13 @@ function folder(graph: Graph, code: Graph, prefix: string): Content {
   return drawLevel([...level.keys()], placed, contentOf, (link) => strokeOf(link.source, link.imported));
 }
 
-/** types holds, for each module, the modules it imports only types from. */
+/**
+ * The SVG of the graph. types holds, for each module, the modules it imports only types
+ * from. If one of those is not in the graph, the message saying so is returned instead.
+ */
 export function drawNested(graph: Graph, types: Graph = new Map()): string {
+  const found = typeProblem(graph, types);
+  if (found !== undefined) return found;
+
   return page(withLegend(folder(graph, codeImports(graph, types), ""), LEGEND));
 }

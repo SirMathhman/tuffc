@@ -73,12 +73,26 @@ export async function readGraph(root = "."): Promise<Graph> {
   return new Map(await Promise.all(entries));
 }
 
+function unresolved(kind: string, file: string, imported: string): string {
+  return `diagram: unresolved ${kind} in ${file}: "${imported}" is not index.ts or a .ts file under src/. Import an existing file, with its .ts extension.`;
+}
+
+/** Why the type imports do not belong to the graph, or undefined when they do. */
+export function typeProblem(graph: Graph, types: Graph): string | undefined {
+  for (const [file, imports] of types) {
+    const missing = imports.find((imported) => !graph.has(imported));
+    if (missing !== undefined) return unresolved("type import", file, missing);
+  }
+
+  return undefined;
+}
+
 /** Why the graph cannot be drawn, or undefined when it can. */
 export function problem(graph: Graph, rows: ReadonlyMap<string, number>): string | undefined {
   for (const [file, imports] of graph) {
     const missing = imports.find((imported) => !graph.has(imported));
     if (missing !== undefined) {
-      return `diagram: unresolved import in ${file}: "${missing}" is not index.ts or a .ts file under src/. Import an existing file, with its .ts extension.`;
+      return unresolved("import", file, missing);
     }
   }
 

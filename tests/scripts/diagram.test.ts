@@ -205,3 +205,49 @@ test("arrows into one module that look alike share one arrowhead", () => {
   expect(arrowheads(drawNested(graph), "#8a8a8a")).toBe(1);
   expect(arrowheads(drawNested(graph, new Map([["a.ts", ["c.ts"]]])), "#8a8a8a")).toBe(2);
 });
+
+/** Runs check on the graph of a temporary project that has these files. */
+async function withProject(files: Readonly<Record<string, string>>, check: (graph: Graph, types: Graph) => void): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "diagram-"));
+  try {
+    for (const [name, source] of Object.entries(files)) await Bun.write(join(root, name), source);
+
+    const graph = await readGraph(root);
+    check(graph, await readTypeImports(graph, root));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test("a module imported both as a type and as a value draws a solid arrow", async () => {
+  const files = {
+    "index.ts": "",
+    "src/a.ts": 'import type { X } from "./b.ts";\nimport { y } from "./b.ts";\n',
+    "src/b.ts": "export type X = number;\nexport const y = 1;\n",
+  };
+
+  await withProject(files, (graph, types) => {
+    expect(drawNested(graph, types).match(/<path [^>]*stroke-dasharray/g)).toBeNull();
+  });
+});
+
+test("readTypeImports tells the type-only import forms from the others", async () => {
+  const index = [
+    'import { type A } from "./src/b.ts";',
+    'import type { C } from "./src/c.ts";',
+    'import { type D, E } from "./src/d.ts";',
+    'export type { F } from "./src/f.ts";',
+    'const x: import("./src/g.ts").G = 1;',
+  ];
+  const others = ["b", "c", "d", "f", "g"].map((name) => [`src/${name}.ts`, ""]);
+
+  await withProject({ ...Object.fromEntries(others), "index.ts": index.join("\n") }, (_, types) => {
+    expect(types.get("index.ts")).toEqual(["src/b.ts", "src/c.ts", "src/f.ts", "src/g.ts"]);
+  });
+});
+
+test("drawNested reports a type import of a module that is not in the graph", () => {
+  const drawn = drawNested(new Map([["index.ts", []]]), new Map([["index.ts", ["src/zz.ts"]]]));
+
+  expect(drawn).toStartWith('diagram: unresolved type import in index.ts: "src/zz.ts"');
+});
