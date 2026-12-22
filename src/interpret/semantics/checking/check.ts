@@ -47,6 +47,8 @@ import {
   StatementKind,
   TypeKind,
   type ArrayType,
+  type ArrayExpr,
+  type RepeatCount,
   type Expr,
   type TypeExpr,
   type IdentifierExpr,
@@ -57,7 +59,7 @@ import {
 } from "../../syntax/ast.ts";
 import { aliasAsValue, misuse } from "../scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "../types/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead } from "../types/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
@@ -266,7 +268,7 @@ function inferKind(
     return blockKind(source, expr, body.yields, result.value);
   }
 
-  if (expr.kind === ExprKind.Array) return inferArray(source, expr.elements, kinds);
+  if (expr.kind === ExprKind.Array) return expr.repeat === undefined ? inferArray(source, expr.elements, kinds) : inferRepeat(source, expr, expr.repeat, kinds);
   if (expr.kind === ExprKind.Index) return inferIndex(source, expr, kinds);
   if (expr.kind === ExprKind.Is) {
     const operand = inferKind(source, expr.operand, kinds);
@@ -310,9 +312,23 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   return ok(bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable));
 }
 
+/** The kind of [value; length]: the value is read once and copied, so its type must be one that is copied. */
+function inferRepeat(source: string, expr: ArrayExpr, repeat: RepeatCount, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
+  const [value] = expr.elements;
+  if (value === undefined) return ok(undefined);
+
+  const element = inferKind(source, value, kinds);
+  if (!element.ok || element.value === undefined) return element;
+  if (movesOnRead(element.value)) {
+    return err(typeMismatch(source, `[value; length] repeats ${aKind(element.value)}, which is moved and not copied`, "each element is a copy of the value, so the value must have a type that is copied.", "repeat a number, a boolean, or a value of a copy type, or write each element, such as [a, b]."));
+  }
+
+  return ok(repeat.param === undefined ? { element: element.value, length: Number(repeat.count) } : { element: element.value, lengthParam: repeat.param });
+}
+
 /** The kind of a let's value. An array literal under an array annotation is checked element by element. */
 function letValueKind(source: string, value: Expr, annotation: TypeExpr | undefined, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
-  if (annotation?.kind === TypeKind.Array && value.kind === ExprKind.Array) return checkAnnotatedArray(source, value.elements, annotation, kinds);
+  if (annotation?.kind === TypeKind.Array && value.kind === ExprKind.Array && value.repeat === undefined) return checkAnnotatedArray(source, value.elements, annotation, kinds);
 
   return inferKind(source, value, kinds);
 }
@@ -383,7 +399,7 @@ function inferIndex(
 
   const index = inferKind(source, expr.index, kinds);
   if (!index.ok) return index;
-  if (index.value !== undefined && index.value !== ValueKind.Number) {
+  if (index.value !== undefined && index.value !== ValueKind.Number && index.value !== ValueKind.USize) {
     return err(
       typeMismatch(
         source,

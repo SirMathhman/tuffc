@@ -9,7 +9,7 @@ import {
   type IfStatement,
   type Statement,
 } from "../ast.ts";
-import { blockNode, describe, malformed, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../parse-expr.ts";
+import { blockNode, describe, malformed, parseExpression, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../parse-expr.ts";
 import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
 import { parseYield } from "./parse-yield.ts";
 import { parseReturn } from "./parse-return.ts";
@@ -65,6 +65,7 @@ function parseBranch(
   ctx: Context,
   pos: number,
   parseBlockBody: BlockParser,
+  whole = false,
 ): Result<Branch, InterpretTuffError> {
   const token = ctx.tokens[pos];
   if (token?.kind === TokenKind.OpenBrace && ctx.tokens[pos + 1]?.kind === TokenKind.CloseBrace) {
@@ -110,7 +111,7 @@ function parseBranch(
     });
   }
 
-  const expr = parseValueOperand(ctx, pos);
+  const expr = (whole ? parseExpression : parseValueOperand)(ctx, pos);
   if (!expr.ok) return expr;
 
   const node = expr.value.node;
@@ -159,9 +160,11 @@ export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockPar
   const condition = parseOperand(ctx, pos + 1, false);
   if (!condition.ok) return condition;
 
-  const thenBranch = parseBranch(ctx, condition.value.next, parseBlockBody);
+  // After a condition in parentheses, the then branch is a whole expression, since else ends it.
+  const wrapped = ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen;
+  const thenBranch = parseBranch(ctx, condition.value.next, parseBlockBody, wrapped);
   if (!thenBranch.ok) {
-    if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return thenBranch;
+    if (wrapped) return thenBranch;
 
     return err(
       malformed(

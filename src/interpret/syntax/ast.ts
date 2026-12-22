@@ -345,10 +345,18 @@ export interface IfExpr {
   readonly elseBranch: Expr;
 }
 
+/** The length of [value; length]: a number, or the length parameter that a call gives. */
+export interface RepeatCount {
+  readonly count: bigint;
+  readonly param?: string;
+}
+
 /** [element, ...]. Every element has the same type, and the array has at least one element. */
 export interface ArrayExpr {
   readonly kind: ExprKind.Array;
   readonly elements: readonly Expr[];
+  /** Set for [value; length], whose one element is copied length times. */
+  readonly repeat?: RepeatCount;
 }
 
 /** target[index]. The index counts from 0. Chained indexes such as a[i][j] nest. */

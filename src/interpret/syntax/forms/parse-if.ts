@@ -9,15 +9,18 @@ import { err } from "../../../diagnostics/result.ts";
 export interface IfOperands {
   readonly operand: (ctx: Context, pos: number, suffixes?: boolean) => Step<Expr>;
   readonly valueOperand: (ctx: Context, pos: number) => Step<Expr>;
+  readonly expression: (ctx: Context, pos: number) => Step<Expr>;
 }
 
 export function parseIf(ctx: Context, pos: number, parsers: IfOperands): Step<Expr> {
   const condition = parsers.operand(ctx, pos + 1, false);
   if (!condition.ok) return condition;
 
-  const thenBranch = parsers.valueOperand(ctx, condition.value.next);
+  // After a condition in parentheses, the then branch is a whole expression, since else ends it.
+  const wrapped = ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen;
+  const thenBranch = (wrapped ? parsers.expression : parsers.valueOperand)(ctx, condition.value.next);
   if (!thenBranch.ok) {
-    if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return thenBranch;
+    if (wrapped) return thenBranch;
 
     return err(
       malformed(

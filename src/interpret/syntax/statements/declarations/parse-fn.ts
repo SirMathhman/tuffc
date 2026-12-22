@@ -52,8 +52,8 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   const colon = ctx.tokens[params.value.next];
   if (colon?.kind === TokenKind.FatArrow && isReceiver(params.value.node)) return withBounds(ctx, parseMethodFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next), typeParams.value.node.bounds);
   if (colon?.kind === TokenKind.FatArrow) {
-    const fn = parseThisFn(inside, name, params.value.node, params.value.next);
-    return typeParams.value.node.names.length === 0 ? fn : writtenResult(ctx, fn);
+    const fn = parseThisFn(inside, name, typeParams.value.node.names, params.value.node, params.value.next);
+    return typeParams.value.node.names.length === 0 ? fn : withBounds(ctx, writtenResult(ctx, fn), typeParams.value.node.bounds);
   }
   if (colon?.kind !== TokenKind.Colon) {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
@@ -165,11 +165,12 @@ function parseMethodFn(ctx: Context, name: string, typeParams: readonly string[]
  * Parses "fn NAME ( ... ) => body ;" whose body ends in this. The fn has no return type: the name stands for the
  * struct it returns, which the checker gives the out names of the body. pos is the arrow.
  */
-function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos: number): Step<Statement> {
+function parseThisFn(ctx: Context, name: Token, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
   if (name.kind !== TokenKind.Identifier) return problem(ctx, "the name of a function is not a name", "a function is declared by a plain name.");
 
   const placeholder: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: [], args: [], fields: [] };
-  const body = parseExpression({ ...ctx, enclosing: placeholder, moduleBody: false }, pos + 1);
+  const opened = ctx.tokens[pos + 1]?.kind === TokenKind.OpenBrace ? pos + 1 : undefined;
+  const body = parseExpression({ ...ctx, enclosing: placeholder, moduleBody: false, voidBody: opened }, pos + 1);
   if (!body.ok) return body;
 
   // The parameters that the out fns of the body read become out lets, so the out fns see them as fields of the struct.
@@ -177,7 +178,7 @@ function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos:
   const captured = block.kind === ExprKind.Block ? capturedLets(params, block.statements) : [];
   const bodyWithCaptures = block.kind === ExprKind.Block ? blockNode([...captured, ...block.statements], block.result) : block;
   const result = markOut(bodyWithCaptures);
-  if (result === undefined) return parseValueFn(ctx, name.text, params, pos);
+  if (result === undefined) return parseValueFn(ctx, name.text, typeParams, params, pos);
 
   // A block body ends the fn without a semicolon, as a block ends an if.
   let next = body.value.next;
@@ -188,20 +189,21 @@ function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos:
     next = semi.value;
   }
 
-  return parsed({ kind: StatementKind.Fn, name: name.text, typeParams: [], params, returnType: placeholder, body: result, thisResult: true }, next);
+  return parsed({ kind: StatementKind.Fn, name: name.text, typeParams, params, returnType: placeholder, body: result, thisResult: true }, next);
 }
 
 /**
  * Parses "fn NAME ( ... ) => body ;" whose body does not end in this. The fn has no return type written, so its result has the
  * type of its body, as a lambda's does. pos is the arrow.
  */
-function parseValueFn(ctx: Context, name: string, params: readonly FnParam[], pos: number): Step<Statement> {
-  const body = parseExpression(ctx, pos + 1);
+function parseValueFn(ctx: Context, name: string, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
+  const opened = ctx.tokens[pos + 1]?.kind === TokenKind.OpenBrace;
+  const body = parseExpression(opened ? { ...ctx, voidBody: pos + 1 } : ctx, pos + 1);
   if (!body.ok) return body;
 
   // A braced body ends the fn without a semicolon, as a block ends an if.
   let next = body.value.next;
-  const braced = ctx.tokens[pos + 1]?.kind === TokenKind.OpenBrace && ctx.tokens[next - 1]?.kind === TokenKind.CloseBrace;
+  const braced = opened && ctx.tokens[next - 1]?.kind === TokenKind.CloseBrace;
   if (!braced || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
     const semi = expectSemicolon(ctx, next);
     if (!semi.ok) return semi;
@@ -209,12 +211,15 @@ function parseValueFn(ctx: Context, name: string, params: readonly FnParam[], po
     next = semi.value;
   }
 
-  return parsed({ kind: StatementKind.Fn, name, typeParams: [], params, returnType: { kind: TypeKind.Inferred }, body: body.value.node }, next);
+  // A body that ends in a statement gives no value.
+  const endsInNothing = body.value.node.kind === ExprKind.Block && body.value.node.result.kind === ExprKind.Void;
+  const returnType: ReturnTypeExpr = endsInNothing ? { kind: TypeKind.Void } : { kind: TypeKind.Inferred };
+  return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: body.value.node }, next);
 }
 
 /** A generic fn whose body does not end in this must write its return type, since a call gives its type arguments to that type. */
 function writtenResult(ctx: Context, step: Step<Statement>): Step<Statement> {
-  if (!step.ok || step.value.node.kind !== StatementKind.Fn || step.value.node.thisResult === true) return step;
+  if (!step.ok || step.value.node.kind !== StatementKind.Fn || step.value.node.thisResult === true || step.value.node.returnType.kind === TypeKind.Void) return step;
 
   return problem(ctx, `the generic fn "${echoInput(step.value.node.name)}" does not write its return type`, "the result of a generic fn depends on the type arguments of each call, so its return type is written.");
 }

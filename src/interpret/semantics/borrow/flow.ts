@@ -5,7 +5,8 @@ import { exportedMembers } from "../export-members.ts";
 import { mutOutKey, outKey } from "../functions.ts";
 import { SCOPE_MARK } from "../calls/signature.ts";
 import { signatureKey, type FnSignature, type NameKind, type NameKinds } from "../calls/signature.ts";
-import { isCopyBound, isFnKind, isParamKind, isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { isAggregate, isFnKind, isRefKind, isStructKind, movesOnRead, type Kind } from "../types/kinds.ts";
+export { isAggregate, movesOnRead } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 
 /** One access that a function's body makes to a binding outside it. */
@@ -77,23 +78,6 @@ export interface Flow {
 }
 
 export const START: Flow = { scope: new Map(), holders: new Map(), moved: new Map(), next: 0, events: [], result: NO_LOANS };
-
-/** Whether a value of this kind is moved rather than copied: an array or a struct. */
-export function isAggregate(kind: Kind | undefined): boolean {
-  return kind !== undefined && !isScalarKind(kind) && !isRefKind(kind);
-}
-
-/**
- * Whether reading a value of this kind moves it: an array or a struct, except a copy struct, which is copied instead,
- * and a FnOnce function value, which is used up by its first read or call. Fn and FnMut values are copied, and so is
- * a type parameter bounded by copy.
- */
-export function movesOnRead(kind: Kind | undefined): boolean {
-  if (isFnKind(kind)) return kind.mode === FnMode.FnOnce;
-  if (kind !== undefined && isParamKind(kind) && isCopyBound(kind.bound)) return false;
-
-  return isAggregate(kind) && !(kind !== undefined && isStructKind(kind) && kind.struct.copy === true);
-}
 
 /**
  * The flow after a namespace: what its declarations did stays, and only the entry of each out function stays in scope, under

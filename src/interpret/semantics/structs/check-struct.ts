@@ -8,7 +8,7 @@ import {
   typeMismatch,
 } from "../arrays/kind-lengths.ts";
 import type { InferKind, NameKinds } from "../calls/signature.ts";
-import { aKind, type Kind } from "../types/kinds.ts";
+import { aKind, isArrayKind, ValueKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { findField } from "../arrays/field-cell.ts";
 
@@ -56,6 +56,7 @@ export function checkStructLiteral(
 /** The kind of target.name, when the target's kind is known. */
 export function fieldKind(source: string, target: Kind | undefined, name: string): Result<Kind | undefined, InterpretTuffError> {
   if (target === undefined) return ok(undefined);
+  if (name === "length" && isArrayKind(target)) return ok(ValueKind.USize);
 
   const found = findField(FILES.check, source, target, name);
 

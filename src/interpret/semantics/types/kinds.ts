@@ -332,3 +332,20 @@ export function aKind(kind: Kind): string {
 
   return `an ${kindName(kind)}`;
 }
+
+/** Whether a value of this kind is moved rather than copied: an array or a struct. */
+export function isAggregate(kind: Kind | undefined): boolean {
+  return kind !== undefined && !isScalarKind(kind) && !isRefKind(kind);
+}
+
+/**
+ * Whether reading a value of this kind moves it: an array or a struct, except a copy struct, which is copied instead,
+ * and a FnOnce function value, which is used up by its first read or call. Fn and FnMut values are copied, and so is
+ * a type parameter bounded by copy.
+ */
+export function movesOnRead(kind: Kind | undefined): boolean {
+  if (isFnKind(kind)) return kind.mode === FnMode.FnOnce;
+  if (kind !== undefined && isParamKind(kind) && isCopyBound(kind.bound)) return false;
+
+  return isAggregate(kind) && !(kind !== undefined && isStructKind(kind) && kind.struct.copy === true);
+}

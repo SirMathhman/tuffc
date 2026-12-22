@@ -29,7 +29,7 @@ import {
   declareFunction,
   lookupFunction,
 } from "./scope.ts";
-import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
+import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./matching/match.ts";
 import { sizedValue } from "./matching/joined.ts";
 import type { LetStatement } from "../syntax/ast.ts";
@@ -144,7 +144,7 @@ function runCarried(
   if (stmt.kind === StatementKind.Let) {
     // The annotation names the type arguments of the scope it runs in, so they are put in place first.
     const annotation = stmt.annotation === undefined ? undefined : substitute(stmt.annotation, scope.typeArgs);
-    const value = annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array
+    const value = annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array && stmt.value.repeat === undefined
       ? evaluateAnnotatedArray(source, stmt.value.elements, annotation, scope, evaluate)
       : evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
@@ -359,7 +359,7 @@ export function evaluate(
 
   if (expr.kind === ExprKind.Call) return evaluateCall(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Match) return sizedValue(source, expr, evaluateMatch(source, expr, scope, evaluate));
-  if (expr.kind === ExprKind.Array) return evaluateArray(source, expr.elements, scope, evaluate);
+  if (expr.kind === ExprKind.Array) return expr.repeat === undefined ? evaluateArray(source, expr.elements, scope, evaluate) : evaluateRepeat(source, expr, expr.repeat, scope, evaluate);
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return evaluateAccess(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Struct) return evaluateStruct(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.IsPattern) return runIsPattern(source, expr, scope, evaluate);

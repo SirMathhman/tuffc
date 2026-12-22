@@ -22,7 +22,7 @@ export function checkIndexKinds(
   for (const index of indexes) {
     const indexKind = inferKind(source, index, kinds);
     if (!indexKind.ok) return indexKind;
-    if (indexKind.value !== undefined && indexKind.value !== ValueKind.Number) {
+    if (indexKind.value !== undefined && indexKind.value !== ValueKind.Number && indexKind.value !== ValueKind.USize) {
       return err(
         typeMismatch(
           source,

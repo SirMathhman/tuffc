@@ -1,9 +1,9 @@
 // Finds the storage of one field of a struct.
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import type { FieldDecl } from "../../syntax/ast.ts";
-import { isAggregateCell, type MutableCell } from "../scope.ts";
-import { aKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { TypeKind, type FieldDecl } from "../../syntax/ast.ts";
+import { isAggregateCell, toCell, type MutableCell } from "../scope.ts";
+import { aKind, isArrayKind, isStructKind, ValueKind, type Kind } from "../types/kinds.ts";
 
 /** A field of a struct: its declaration and its position among the fields. */
 export interface FoundField {
@@ -37,6 +37,12 @@ export interface FieldCell {
 }
 
 export function fieldCell(source: string, cell: MutableCell, name: string): Result<FieldCell, InterpretTuffError> {
+  // An array's length is read as a field of it, though no cell stores it.
+  if (name === "length" && isAggregateCell(cell) && isArrayKind(cell.kind)) {
+    const length = toCell({ kind: ValueKind.USize, value: BigInt(cell.elements.length) });
+    return ok({ field: { name, type: { kind: TypeKind.Sized, suffix: "USize" }, mutable: false }, cell: length });
+  }
+
   const found = findField(FILES.evaluate, source, cell.kind, name);
   if (!found.ok) return found;
 

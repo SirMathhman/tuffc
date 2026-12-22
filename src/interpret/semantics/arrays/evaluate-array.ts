@@ -12,13 +12,14 @@ import {
   isAggregateCell,
   isRefCell,
   lookup,
+  spendStep,
   toCell,
   unknownName,
   valueOf,
   type MutableCell,
   type Scope,
 } from "../scope.ts";
-import { ExprKind, TypeKind, type Accessor, type ArrayType, type Expr, type FieldExpr, type IndexExpr } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type Accessor, type ArrayExpr, type ArrayType, type Expr, type RepeatCount, type FieldExpr, type IndexExpr } from "../../syntax/ast.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { accessChain } from "../../syntax/access.ts";
 import { fieldCell } from "./field-cell.ts";
@@ -57,6 +58,29 @@ export function evaluateAnnotatedArray(
   }
 
   return ok({ kind: { element: kindOfType(type.element), length: Number(type.length) }, elements: values });
+}
+
+/** Evaluates [value; length]. The value runs once, and each element is a step, so a long array cannot exhaust memory. */
+export function evaluateRepeat(source: string, expr: ArrayExpr, repeat: RepeatCount, scope: Scope, evaluateExpr: EvaluateExpr): Result<Value, InterpretTuffError> {
+  const [element] = expr.elements;
+  const given = repeat.param === undefined ? undefined : scope.typeArgs.get(repeat.param);
+  const count = given?.kind === TypeKind.Length ? given.length : repeat.count;
+  if (element === undefined || count === 0n) {
+    return err(typeMismatch(source, `the length parameter "${repeat.param ?? ""}" of a repeated array is 0 or not given`, "an array holds at least one element.", "give the call a length of at least 1, such as f<I32, 3>(0)."));
+  }
+
+  const value = evaluateExpr(source, element, scope);
+  if (!value.ok) return value;
+
+  const elements: Value[] = [];
+  for (let index = 0n; index < count; index++) {
+    const spent = spendStep(source, scope);
+    if (spent !== undefined) return err(spent);
+
+    elements.push(value.value);
+  }
+
+  return ok({ kind: { element: value.value.kind, length: elements.length }, elements });
 }
 
 /** Evaluates an array literal. Every element must have the type of the first element. */
@@ -199,7 +223,7 @@ export function elementCell(
 
 /** The position an index value selects. The index must be a number. */
 export function indexValue(source: string, value: Value): Result<bigint, InterpretTuffError> {
-  if (!isTyped(value) || value.kind !== ValueKind.Number) {
+  if (!isTyped(value) || (value.kind !== ValueKind.Number && value.kind !== ValueKind.USize)) {
     return err(
       typeMismatch(
         source,
