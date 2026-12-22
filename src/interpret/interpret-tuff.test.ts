@@ -33,7 +33,7 @@ test("interpretTuff returns the largest safe integer exactly", () => {
   expect(interpretTuff("9007199254740991")).toBe(Number.MAX_SAFE_INTEGER);
 });
 
-test.each(["1.5", "1\n", "abc"])(
+test.each(["1.5", "1\n", "#"])(
   "interpretTuff rejects %p as an unknown character",
   (input) => {
     expectInterpretError(input, "unknown-character");
@@ -48,8 +48,8 @@ test.each(["", "-3"])(
 );
 
 test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
-  expect(() => interpretTuff("abc")).toThrow(
-    /src\/interpret\/tokenize\.ts.*Cause: found "a" at index 0.*Fix:/,
+  expect(() => interpretTuff("#")).toThrow(
+    /src\/interpret\/tokenize\.ts.*Cause: found "#" at index 0.*Fix:/,
   );
 });
 

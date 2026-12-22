@@ -3,7 +3,7 @@ import {
   echoInput,
 } from "../diagnostics/interpret-tuff-error.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import { evaluate } from "./evaluate.ts";
+import { evaluate, rootScope } from "./evaluate.ts";
 import { parse } from "./parse.ts";
 import { tokenize } from "./tokenize.ts";
 
@@ -44,7 +44,7 @@ function run(tuffSourceCode: string): Result<number, InterpretTuffError> {
   if (!tokens.ok) return tokens;
   const tree = parse(tuffSourceCode, tokens.value);
   if (!tree.ok) return tree;
-  const value = evaluate(tuffSourceCode, tree.value);
+  const value = evaluate(tuffSourceCode, tree.value, rootScope());
   if (!value.ok) return value;
   return ok(Number(value.value));
 }

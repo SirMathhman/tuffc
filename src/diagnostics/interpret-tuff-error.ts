@@ -3,7 +3,9 @@ export type InterpretTuffReason =
   | "malformed-expression"
   | "too-long"
   | "too-large"
-  | "division-by-zero";
+  | "division-by-zero"
+  | "unknown-identifier"
+  | "immutable-assignment";
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */
 const MAX_ECHO_LENGTH = 16;
