@@ -5,7 +5,7 @@ import type { Scope, Binding } from "./scope.ts";
 import { toCell } from "./scope.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { InferKind, NameKinds } from "./functions.ts";
-import { aKind, isArrayKind, isStructKind, type Kind } from "./types/kinds.ts";
+import { aKind, isArrayKind, isRefKind, isStructKind, type Kind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
 import type { Value } from "./types/operate.ts";
 
@@ -29,12 +29,21 @@ function mismatch(file: string, source: string, cause: string, why: string, fix:
 }
 
 /** The diagnostic for a pattern whose kind of brackets or braces does not match the value. */
-function shapeMismatch(file: string, source: string, pattern: Pattern, value: string): InterpretTuffError {
+function shapeMismatch(file: string, source: string, pattern: Pattern, value: string, referenced: boolean): InterpretTuffError {
+  if (referenced) {
+    return mismatch(file, source, `a pattern takes the parts of a value, but the value is ${value}`, "a reference points to the value, and a pattern takes the parts of the value itself.", "read each part through the reference by its index or field, such as let a = r[0];.");
+  }
+
   if (pattern.kind === PatternKind.Array) {
     return mismatch(file, source, `a pattern in brackets takes the parts of an array, but the value is ${value}`, "the brackets name the parts of an array, and this value is not one.", "write a struct pattern in braces, such as { x, y }, or use an array value.");
   }
 
   return mismatch(file, source, `a pattern in braces takes the fields of a struct, but the value is ${value}`, "the braces name the fields of a struct, and this value is not one.", "write an array pattern in brackets, such as [a, b], or use a struct value.");
+}
+
+/** Whether a value is a reference to an array or struct, which a pattern cannot take the parts of. */
+function referencesAggregate(value: Kind): boolean {
+  return isRefKind(value) && value.referent !== undefined && (isArrayKind(value.referent) || isStructKind(value.referent));
 }
 
 /** The diagnostic for an array pattern whose part count is not the array's length. */
@@ -57,13 +66,13 @@ export function boundNames(file: string, source: string, pattern: Pattern, value
   }
 
   if (pattern.kind === PatternKind.Array) {
-    if (!isArrayKind(value)) return err(shapeMismatch(file, source, pattern, aKind(value)));
+    if (!isArrayKind(value)) return err(shapeMismatch(file, source, pattern, aKind(value), referencesAggregate(value)));
     if (value.length !== undefined && value.length !== pattern.parts.length) return err(lengthMismatch(file, source, pattern.parts.length, value.length));
 
     return ok(pattern.parts.flatMap((part) => (part.name === undefined ? [] : [{ name: part.name, mutable: part.mutable, kind: value.element }])));
   }
 
-  if (!isStructKind(value)) return err(shapeMismatch(file, source, pattern, aKind(value)));
+  if (!isStructKind(value)) return err(shapeMismatch(file, source, pattern, aKind(value), referencesAggregate(value)));
 
   const bound: Bound[] = [];
   for (const part of pattern.parts) {
@@ -79,16 +88,16 @@ export function boundNames(file: string, source: string, pattern: Pattern, value
 
 /** The names a run of a pattern binds from a value: each part of the value, under its name. */
 export function boundValues(source: string, pattern: Pattern, value: Value): Result<readonly BoundValue[], InterpretTuffError> {
-  if (!("elements" in value)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not an array or struct"));
+  if (!("elements" in value)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not an array or struct", false));
 
   if (pattern.kind === PatternKind.Array) {
-    if (!isArrayKind(value.kind)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not an array"));
+    if (!isArrayKind(value.kind)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not an array", false));
     if (value.elements.length !== pattern.parts.length) return err(lengthMismatch(FILES.evaluate, source, pattern.parts.length, value.elements.length));
 
     return ok(pattern.parts.flatMap((part, index) => bindPart(part, value.elements[index])));
   }
 
-  if (!isStructKind(value.kind)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not a struct"));
+  if (!isStructKind(value.kind)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not a struct", false));
 
   const bound: BoundValue[] = [];
   for (const part of pattern.parts) {

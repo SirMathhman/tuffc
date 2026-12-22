@@ -35,3 +35,25 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
 });
+
+test.each<[string, InterpretTuffReason, string]>([
+  ["let arr = [1U8, 2U8]; let [a, 3] = arr; a", InterpretTuffReason.MalformedExpression, `found "3" at index 30, where a name is required in a pattern`],
+  ["let arr = [1U8, 2U8]; let [a, ] = arr; a", InterpretTuffReason.MalformedExpression, `found "]"`],
+  ["let arr = [1U8, 2U8]; let [a, if] = arr; a", InterpretTuffReason.MalformedExpression, "at index 30, where a name is required in a pattern"],
+])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
+  const result = interpretTuff(input);
+
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  expect(result.ok ? "" : result.error.cause).toContain(cause);
+});
+
+test("destructuring a reference gives a fix that names the indexed form", () => {
+  const result = interpretTuff("let arr = [1U8, 2U8]; let r = &arr; let [a, b] = r; a");
+
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(result.ok ? "" : result.error.fix).toContain("r[0]");
+});
+
+test("the indexed form through a reference is accepted", () => {
+  expect(interpretTuff("let arr = [1U8, 2U8]; let r = &arr; r[0]")).toEqual(ok(1));
+});

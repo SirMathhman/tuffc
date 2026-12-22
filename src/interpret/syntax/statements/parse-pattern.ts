@@ -76,7 +76,7 @@ function parsePart(ctx: Context, pos: number, isArray: boolean, mutable: boolean
   const word = nameText(ctx.tokens[prefixed]);
   const partMutable = mutable || prefixed !== pos;
   if (word === undefined) {
-    return problem(ctx, `${describe(ctx.source, word)}, where a name is required in a pattern`, "each part of a pattern is a plain name, or _ for a part that is skipped.");
+    return problem(ctx, `${describe(ctx.source, ctx.tokens[prefixed])}, where a name is required in a pattern`, "each part of a pattern is a plain name, or _ for a part that is skipped.");
   }
 
   if (isArray) return parsed({ name: word === "_" ? undefined : word, mutable: partMutable }, prefixed + 1);

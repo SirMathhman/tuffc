@@ -17,6 +17,7 @@
 - **Reference:** a value that points to a cell. `&x` and `&mut x` make one, and `&a[i]` points to one element. It may stand wherever a whole value goes: an initializer, an argument, a result, a field, an element, a branch, or a case value. It is never written as the operand of an operator.
 - **Writable:** `&mut x` needs a `mut` name, or a place reached through a `&mut` reference. A `&mut T` value is accepted wherever `&T` is expected, and is then read-only through that name.
 - **Loan:** what a value borrows: a set of owning bindings, each shared or `&mut`. A value that holds a reference borrows its owners until its last use.
+- **Pattern:** a let that takes the parts of a value, `let [a, _, mut c] = array;` for an array or `let { x, y: z } = value;` for a struct. A pattern is one level deep, and each part is a name or `_`. An array pattern needs exactly one part for each element. A struct pattern names any subset of the struct's fields, each once, and `field: name` renames one. A prefix `mut` or a per-name `mut` makes a name mutable. The whole value moves into the pattern, and the names take its parts.
 
 ### Blocks and control flow
 
@@ -142,6 +143,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `parse-match.ts` and `parse-struct-literal.ts`: match and struct literals.
 - `parse-call.ts`: a name followed by `(` or `<...>(`, a call with optional explicit type arguments.
 - `statements/`: blocks, assignments, if, while, `fn`, `struct`, and `type` alias declarations.
+- `statements/parse-pattern.ts`: the `[...]` and `{...}` parts of a let pattern, and their name checks.
 - `statements/parse-type-params.ts`: the `<T, ...>` list after a `fn` or `struct` name.
 - `types/parse-type.ts`: every type form, including `&T` and `&mut T`.
 - `types/instantiate.ts`: replaces a generic struct's parameters with type arguments. `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages.
@@ -154,6 +156,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
 - `functions.ts`: static and runtime rules for declarations and calls.
 - `match.ts`: case rules and selection.
+- `patterns.ts`: the names a let pattern binds, with their kinds before running, and their parts at run time.
 - `types/kinds.ts`: the kinds of values, the one compatibility relation, and the join of two kinds.
 - `types/operate.ts`: value and cell models, and operator meaning.
 - `types/type-test.ts`: type matching, annotation, and `is`.
@@ -208,6 +211,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - **One walk per body:** a function body is checked once, where declared. A move inside it does not leave the outer name moved.
 - **Loop cost:** each loop body is walked at least twice, so the check's time doubles with each level of loop nesting.
 - **Opaque moves:** a generic body treats each `T` as a type that may be an array, so `[x, x]` with `x : T` is a use-after-move even when every call passes a number. The check is conservative by design.
+- **Pattern moves:** a pattern moves its whole value, so `let { x } = p;` leaves `p.y` unusable even though only `x` was taken. The rule is simple and conservative; a partial move would need per-field tracking.
 - **Exclusivity is undecided:** `&mut x` can be made, and written through, while `&x` is still used later. The language owner must decide whether `&mut` is exclusive.
 
 ### Static and runtime split
@@ -237,6 +241,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Allow `&mut` of a union name, with a check of writes made while the name is narrowed.
 - Accept the full Tuff grammar: unary `-` and decimals.
 - Let a loop stop early with break and continue.
+- Let a pattern take the parts of a reference, `let [a, b] = r;` with `r : &[U8; 2]`, without moving the array it refers to. Today the pattern rejects a reference, and the fix text must name the index form.
 - Let an unsuffixed number take the sized type its context needs.
 - Compound assignment to an element or field, such as `a[i] += 1;`.
 - Allow `&pt.x`, so a field can be borrowed the way an element can.
