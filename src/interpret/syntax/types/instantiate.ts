@@ -30,6 +30,12 @@ export function instantiate(template: StructType, args: readonly TypeExpr[]): St
     copy: template.copy,
     template,
     fields: template.fields.map((field) => ({ ...field, type: substitute(field.type, bindings) })),
+    methods: template.methods?.map((method) => ({
+      ...method,
+      receiver: method.receiver === undefined ? undefined : { ...method.receiver, type: substitute(method.receiver.type, bindings) },
+      params: method.params.map((param) => ({ ...param, type: substitute(param.type, bindings) })),
+      returnType: substitute(method.returnType, bindings),
+    })),
   };
 }
 

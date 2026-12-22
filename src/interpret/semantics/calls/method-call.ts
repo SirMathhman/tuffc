@@ -8,6 +8,7 @@ import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-error
 import { receiverArg } from "./receiver-call.ts";
 import { isStructKind } from "../types/kinds.ts";
 import { isRefValue, type Value } from "../types/operate.ts";
+import { bindTypes, type Bindings } from "../../syntax/types/instantiate.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
 import { labelResult } from "../types/this-result.ts";
 
@@ -85,7 +86,10 @@ export function evaluateMethodCall(
 
   // The body sees only the fields, the methods declared before it, and its params, never the caller's names.
   const slot: ReturnSlot = { value: undefined };
-  const methodScope: Scope = { parent: memberScope(held.kind.struct.methods ?? [], method, fields, scope), bindings, functions: new Map(), typeArgs: scope.typeArgs, budget: scope.budget, fnScope: true, returns: slot };
+  // A method of a generic struct sees the type arguments of its instance.
+  const template = held.kind.struct.template;
+  const typeArgs = template === undefined ? scope.typeArgs : bindTypes(template.params, held.kind.struct.args);
+  const methodScope: Scope = { parent: memberScope(held.kind.struct.methods ?? [], method, fields, typeArgs, scope), bindings, functions: new Map(), typeArgs, budget: scope.budget, fnScope: true, returns: slot };
   const body = bodyValue(evaluateExpr(source, method.body, methodScope), slot);
   if (!body.ok) return body;
 
@@ -93,8 +97,8 @@ export function evaluateMethodCall(
 }
 
 /** The scope of the fields, with each method declared before method as a fn in it, so a body calls them by name. */
-function memberScope(methods: readonly MethodDecl[], method: MethodDecl, fields: ReadonlyMap<string, Binding>, caller: Scope): Scope {
-  let members: Scope = { parent: undefined, bindings: fields, functions: new Map(), typeArgs: caller.typeArgs, budget: caller.budget };
+function memberScope(methods: readonly MethodDecl[], method: MethodDecl, fields: ReadonlyMap<string, Binding>, typeArgs: Bindings, caller: Scope): Scope {
+  let members: Scope = { parent: undefined, bindings: fields, functions: new Map(), typeArgs, budget: caller.budget };
   for (const earlier of methods.slice(0, methods.indexOf(method))) {
     const definition = { typeParams: [], params: earlier.params, returnType: earlier.returnType, body: earlier.body, scope: members, thisResult: earlier.thisResult === true };
     members = { ...members, functions: new Map(members.functions).set(earlier.name, definition) };

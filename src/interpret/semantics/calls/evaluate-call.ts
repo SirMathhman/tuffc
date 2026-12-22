@@ -123,7 +123,7 @@ export function runFn(
   // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
   if (def.returnType.kind === TypeKind.Inferred) return ok(returned.value);
 
-  const result = def.thisResult === true ? labelResult(returned.value, def.returnType) : returned.value;
+  const result = def.thisResult === true ? labelResult(returned.value, substitute(def.returnType, typeArgs)) : returned.value;
   return annotate(source, substitute(def.returnType, typeArgs), result);
 }
 

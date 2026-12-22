@@ -30,7 +30,7 @@ export function opensGenericLiteral(ctx: Context, pos: number): boolean {
   if (ctx.aliasParams.has(name.text)) return argumentsThenBrace(ctx, pos);
 
   const generic = plainType(ctx, name.text);
-  if (generic?.kind !== TypeKind.Struct || generic.params.length === 0) return false;
+  if (generic?.kind !== TypeKind.Struct || generic.params.length === 0 || generic.fromFn === true) return false;
 
   const instance = parseInstance(ctx, generic, pos);
 

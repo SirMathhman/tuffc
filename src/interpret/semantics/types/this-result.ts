@@ -2,6 +2,7 @@
 import { TypeKind, type StructType, type TypeExpr } from "../../syntax/ast.ts";
 import { isStructKind, type StructKind } from "./kinds.ts";
 import type { Value } from "./operate.ts";
+import { instantiate } from "../../syntax/types/instantiate.ts";
 
 /** Records the struct that a placeholder stands for, which the checker takes from the body of its fn. */
 export function setResult(placeholder: StructType, struct: StructType): void {
@@ -10,6 +11,10 @@ export function setResult(placeholder: StructType, struct: StructType): void {
 
 /** The struct a type stands for: the resolved struct of a fn's placeholder, or the type itself. */
 export function resolveStruct(struct: StructType): StructType {
+  // An instance of a generic struct-fn was made before its fields were known, so it is made again from what the body gave.
+  const generic = struct.template?.resolution;
+  if (generic !== undefined) return instantiate(generic, struct.args);
+
   return struct.resolution ?? struct;
 }
 

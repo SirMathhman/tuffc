@@ -176,7 +176,10 @@ function parseMethodFn(ctx: Context, name: string, typeParams: readonly string[]
 export function parseThisFn(ctx: Context, name: Token, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
   if (name.kind !== TokenKind.Identifier) return problem(ctx, "the name of a function is not a name", "a function is declared by a plain name.");
 
-  const placeholder: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: [], args: [], fields: [] };
+  const template: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: typeParams, args: [], fields: [], fromFn: true };
+  // A generic struct-fn returns the instance of its struct for its own parameters.
+  const own = typeParams.flatMap((param) => ctx.types.get(param) ?? []);
+  const placeholder: StructType = typeParams.length === 0 ? template : { ...template, params: [], args: own, template };
   const opened = ctx.tokens[pos + 1]?.kind === TokenKind.OpenBrace ? pos + 1 : undefined;
   const body = parseExpression({ ...ctx, enclosing: placeholder, moduleBody: false, voidBody: opened }, pos + 1);
   if (!body.ok) return body;

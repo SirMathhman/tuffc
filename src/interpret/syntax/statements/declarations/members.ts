@@ -104,7 +104,8 @@ const NO_VALUES: MethodValues = { fns: [], paths: [], mutating: [] };
  * has no value.
  */
 export function methodValues(stmt: FnStatement): MethodValues {
-  if (stmt.thisResult !== true || stmt.returnType.kind !== TypeKind.Struct || stmt.body.kind !== ExprKind.Block) return NO_VALUES;
+  // A generic struct-fn's methods have no paths, since a path names no type arguments.
+  if (stmt.thisResult !== true || stmt.typeParams.length > 0 || stmt.returnType.kind !== TypeKind.Struct || stmt.body.kind !== ExprKind.Block) return NO_VALUES;
 
   const placeholder = stmt.returnType;
   const struct = placeholder.name;

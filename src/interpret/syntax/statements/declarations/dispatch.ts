@@ -70,7 +70,9 @@ export function parseAfterFn(
     return parseBody(inside, opener, declared.value.next, [...statements, ...fns]);
   }
 
-  const types = new Map(inside.types).set(stmt.name, stmt.returnType);
+  // A generic struct-fn's name takes type arguments, so it stands for the template.
+  const named = stmt.returnType.kind === TypeKind.Struct ? stmt.returnType.template ?? stmt.returnType : stmt.returnType;
+  const types = new Map(inside.types).set(stmt.name, named);
   return parseBody({ ...inside, types }, opener, declared.value.next, [...statements, ...fns]);
 }
 

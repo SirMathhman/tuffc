@@ -1,6 +1,6 @@
 // The type that writes a kind, where one does.
 import { TypeKind, type TypeExpr } from "../../syntax/ast.ts";
-import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind } from "./kinds.ts";
+import { isArrayKind, isParamKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind } from "./kinds.ts";
 
 /**
  * The type of a value of this kind, or undefined when the kind does not name a type, such as an array
@@ -13,8 +13,11 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
   if (kind === ValueKind.Void) return { kind: TypeKind.Void };
   if (typeof kind === "string") return isSizedKind(kind) ? { kind: TypeKind.Sized, suffix: suffixOf(kind) } : undefined;
   if (isStructKind(kind)) return kind.struct;
+  // A generic body knows a parameter only by name, which the instance of its struct replaces.
+  if (isParamKind(kind)) return { kind: TypeKind.Param, name: kind.param, bound: kind.bound };
   if (isArrayKind(kind)) {
     const element = typeOfKind(kind.element);
+    if (element !== undefined && kind.lengthParam !== undefined) return { kind: TypeKind.Array, element, length: 0n, lengthParam: kind.lengthParam };
     if (element === undefined || kind.length === undefined) return undefined;
 
     return { kind: TypeKind.Array, element, length: BigInt(kind.length) };

@@ -46,6 +46,7 @@ export function sameType(a: TypeExpr, b: TypeExpr): boolean {
     return a.kind === TypeKind.Struct && b.kind === TypeKind.Struct && sameStruct(a, b);
   }
   if (a.kind === TypeKind.Sized && b.kind === TypeKind.Sized) return a.suffix === b.suffix;
+  if (a.kind === TypeKind.Length && b.kind === TypeKind.Length) return a.length === b.length;
   if (a.kind === TypeKind.Ref && b.kind === TypeKind.Ref) {
     return a.writable === b.writable && sameType(a.referent, b.referent);
   }

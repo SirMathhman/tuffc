@@ -282,6 +282,8 @@ export interface StructType {
   readonly params: readonly string[];
   readonly args: readonly TypeExpr[];
   readonly template?: StructType;
+  /** True for the template of a generic struct-fn, which is built by calling the fn, never by a literal. */
+  readonly fromFn?: boolean;
   readonly fields: readonly FieldDecl[];
   /** The placeholder of a fn without a return type holds the struct its body gives. The checker sets it, once per parse. */
   resolution?: StructType;
