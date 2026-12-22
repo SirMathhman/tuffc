@@ -73,6 +73,18 @@ export function methodShadowed(source: string, name: string, struct: string): In
 }
 
 /** A write through a receiver: the receiver is a shared reference, so the method cannot change the struct it reads. */
+/** A write through a name that holds a shared reference: the struct it reaches cannot be changed through it. */
+export function sharedWrite(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(name)}" holds a shared reference, so the struct it reaches cannot be assigned through it`,
+    "a shared reference reads the value it points to and cannot change it, and a copy of the reference is the same kind.",
+    `assign through a &mut reference instead, or copy the value into a mut let and assign that copy.`,
+  );
+}
+
 /** A write to a field of a receiver that is not &mut: a shared reference or the struct value cannot be changed by the method. */
 export function receiverWrite(source: string, name: string, shared: boolean): InterpretTuffError {
   const holds = shared ? "which holds a shared reference" : "which is the struct value itself";

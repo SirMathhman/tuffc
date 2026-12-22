@@ -56,3 +56,25 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
+
+test.each<[string, number]>([
+  [`${POINT}fn get(Point.this) => Point.this.x; let p = Point { x : 3, y : 4 }; let q = p.get(); q`, 3],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason, string]>([
+  [`${POINT}fn get(Point.this) => Point.this.x; let p = Point { x : 3, y : 4 }; let q = p.get(); p.get()`, InterpretTuffReason.UseAfterMove, "p was moved"],
+  [`${MUT_POINT}fn get(&Point.this) => { let mut q = Point.this; q.x = 2; 1 }; let p = Point { x : 3, y : 4 }; p.get()`, InterpretTuffReason.ImmutableAssignment, "holds a shared reference, so the struct it reaches cannot be assigned"],
+  [`${MUT_POINT}fn set(&mut Point.this) => { Point.this.x = 5; 1 }; let p = Point { x : 3, y : 4 }; p.set()`, InterpretTuffReason.ImmutableAssignment, "is not mut and does not reach"],
+])("interpretTuff(%p) fails", (input, reason, cause) => {
+  const result = interpretTuff(input);
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  if (!result.ok) expect(result.error.cause).toContain(cause);
+});
+
+test("a write through a shared receiver's let copy is refused when checked, not when called", () => {
+  const result = interpretTuff(`${MUT_POINT}fn get(&Point.this) => { let mut q = Point.this; q.x = 2; 1 }; 1`);
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ImmutableAssignment } });
+  if (!result.ok) expect(result.error.file).toContain("check");
+});

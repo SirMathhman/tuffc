@@ -3,7 +3,7 @@ import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, ec
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { indexesOf } from "../../syntax/access.ts";
 import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/ast.ts";
-import { receiverWrite } from "../call-errors.ts";
+import { receiverWrite, sharedWrite } from "../call-errors.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { variableKind, type InferKind, type NameKinds } from "../functions.ts";
 import { acceptsKind, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
@@ -104,6 +104,9 @@ export function checkAssignElement(
   if (stmt.name.endsWith(".this") && !(held !== undefined && isRefKind(held) && held.writable)) {
     return err(receiverWrite(source, stmt.name, held !== undefined && isRefKind(held)));
   }
+  // A name that holds a shared reference to a struct, even through a let copy, cannot have the struct written. A shared
+  // reference to a &mut reference is still written through, since the mutable reference below it is writable.
+  if (held !== undefined && isRefKind(held) && !held.writable && held.referent !== undefined && !isRefKind(held.referent)) return err(sharedWrite(source, stmt.name));
 
   const indexes = checkIndexKinds(source, indexesOf(stmt.path), kinds, inferKind);
   if (!indexes.ok) return indexes;
