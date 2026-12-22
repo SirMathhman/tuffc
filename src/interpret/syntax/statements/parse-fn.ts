@@ -232,6 +232,9 @@ function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly
   }
 
   const declared: TypeExpr | undefined = struct.text === ctx.enclosing?.name ? ctx.enclosing : ctx.types.get(struct.text);
+  if (declared === undefined && ctx.enclosing !== undefined) {
+    return problem(ctx, `"${struct.text}" is not the fn "${ctx.enclosing.name}" whose body holds this out fn, so its receiver must name that fn`, "a receiver of an out fn names the struct of the nearest enclosing fn without a return type, and this name is neither that fn nor a struct in scope.");
+  }
   if (declared?.kind !== TypeKind.Struct || declared.params.length > 0) {
     return problem(ctx, `"${struct.text}" is not a struct declared without type parameters`, "a receiver is a struct or a reference to one, and the name before .this is not a struct.");
   }

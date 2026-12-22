@@ -2,10 +2,11 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FieldDecl, type MethodDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
-import { isSignature, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey, SCOPE_MARK, type NameKind, type NameKinds } from "./functions.ts";
+import { isSignature, METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey, SCOPE_MARK, type NameKind, type NameKinds } from "./functions.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
+import { methodExport } from "./call-errors.ts";
 
 /** The struct id of every bare this. No declared struct has a negative id, so the two never match. */
 const THIS_ID = -1;
@@ -113,6 +114,8 @@ export function outProblem(source: string, name: string, kinds: NameKinds, metho
   const entries = [...kinds];
   const start = entries.reduce((found, [key], index) => (key === SCOPE_MARK ? index : found), -1);
   const label = method ? "out fn" : "out let";
+  if (start !== -1 && kinds.has(METHOD_KEY)) return methodExport(source, name, label);
+
   const noun = method ? "method" : "field";
   const key = method ? outFnKey(name) : outKey(name);
   if (start === -1) {

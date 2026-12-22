@@ -98,3 +98,27 @@ export function receiverWrite(source: string, name: string, shared: boolean): In
     `declare the receiver as &mut ${echoInput(struct)}.this, and call the method on a mut name, such as p.f();.`,
   );
 }
+
+/** An out fn in a fn with a declared return type: no struct is built from the out names, so no method can be attached to it. */
+export function declaredOutFn(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `the out fn "${echoInput(name)}" is in a fn with a declared return type, so no struct has it as a method`,
+    "an out fn is a method of the struct that its fn returns, and a fn with a declared return type returns the struct of that type, which has no out names.",
+    `remove the out fn, or declare its fn without a return type and end its body in this, such as fn Pt() => { out fn ${echoInput(name)}() => 1; this }.`,
+  );
+}
+
+/** An out let or out fn inside an out fn body: the body exports nothing, so the name would be dropped. */
+export function methodExport(source: string, name: string, label: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `the ${label} "${echoInput(name)}" is inside an out fn body, which exports nothing, so the name would be dropped`,
+    "a method's body is read with the struct's fields and params only, and an out name there is not a field of any struct.",
+    `move the ${label} into the body of the fn that returns the struct, outside the out fn.`,
+  );
+}

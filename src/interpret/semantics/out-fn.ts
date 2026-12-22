@@ -4,9 +4,10 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement } from "../syntax/ast.ts";
 import type { Kind } from "./types/kinds.ts";
-import { BODY_KEY, bindName, ENCLOSING_KEY, FIRST_PASS_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
+import { BODY_KEY, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
 import { outFields, outProblem, typeOfKind } from "./this-scope.ts";
 import { kindOfType } from "./types/type-test.ts";
+import { declaredOutFn } from "./call-errors.ts";
 
 /**
  * Checks an out fn without running it. Its return type is the type of its body, which must be known before running.
@@ -23,10 +24,12 @@ export function checkOutFn(
 
   const problem = outProblem(source, stmt.name, kinds, true);
   if (problem !== undefined) return err(problem);
+  if (kinds.has(DECLARED_RETURN_KEY)) return err(declaredOutFn(source, stmt.name));
 
   // The body sees only the out lets and params of its fn, so it starts from no names but those, and any other name is unknown.
   let inside: NameKinds = new Map([[BODY_KEY, undefined]]);
   inside = bindName(inside, SCOPE_MARK, undefined);
+  inside = bindName(inside, METHOD_KEY, undefined);
   for (const [name, kind] of outFields(kinds)) inside = bindName(inside, name, kind);
   for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
   if (stmt.receiver !== undefined) inside = bindName(inside, stmt.receiver.name, receiverKind(stmt.receiver, kinds));

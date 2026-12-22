@@ -141,6 +141,12 @@ export const ENCLOSING_KEY = " enclosing";
 /** Set in the names of the first check of a body, which finds the struct. Out fns are skipped then, since they need it. */
 export const FIRST_PASS_KEY = " first pass";
 
+/** Set in the names of a fn with a declared return type, whose out fns have no struct. It starts with a space. */
+export const DECLARED_RETURN_KEY = " declared return";
+
+/** Set in the names of an out fn body, which exports nothing. It starts with a space. */
+export const METHOD_KEY = " method body";
+
 /**
  * The kind of a name. In a function body every name must be declared, since the body may
  * never run. Elsewhere an unknown name is reported when the program runs.
@@ -328,6 +334,13 @@ export function checkFn(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<NameKinds, InterpretTuffError> {
+  // In the first check of an enclosing body, a nested fn without a return type is not checked: it gets an unknown result,
+  // as before its second check. Checking it there as well would double the work at each level of nesting.
+  if (stmt.thisResult === true && kinds.has(FIRST_PASS_KEY)) {
+    const unknown: FnSignature = { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), result: { kind: TypeKind.Inferred }, assigns: new Set<string>() };
+    return ok(bindName(kinds, signatureKey(stmt.name), unknown));
+  }
+
   const receiver = stmt.params[0];
   const receiverType = receiver?.type.kind === TypeKind.Ref ? receiver.type.referent : receiver?.type;
   if (receiver?.name.endsWith(".this") && receiverType?.kind === TypeKind.Struct) {
@@ -345,6 +358,8 @@ export function checkFn(
   if (outer !== undefined) return err(nestedParamMismatch(source, stmt.name, outer));
 
   inside.set(BODY_KEY, undefined);
+  if (stmt.thisResult === true) inside.delete(DECLARED_RETURN_KEY);
+  else inside.set(DECLARED_RETURN_KEY, undefined);
 
   // A fn without a return type is checked twice: the first check finds the struct it returns, so the second can give its out
   // fns' receivers the fields of every out let, including those declared after them.

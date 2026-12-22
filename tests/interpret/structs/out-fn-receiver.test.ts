@@ -24,3 +24,23 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
+
+test.each<[string, InterpretTuffReason, string]>([
+  ["fn W() => { out let x = 1I32; fn inner() => { out fn g(&W.this) => 3I32; this }; this }", InterpretTuffReason.MalformedExpression, "is not the fn \"inner\""],
+  ["fn W() => { out let x = 1I32; out fn g(&W.this) => { out let q = 2I32; 1I32 }; this }; let w = W(); w.g()", InterpretTuffReason.MalformedExpression, "inside an out fn body, which exports nothing"],
+  ["struct W { x : I32 } fn f() : W => { out fn a(&W.this) => 1I32; W { x : 2 } }; f().x", InterpretTuffReason.MalformedExpression, "is in a fn with a declared return type"],
+])("interpretTuff(%p) fails", (input, reason, cause) => {
+  const result = interpretTuff(input);
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  if (!result.ok) expect(result.error.cause).toContain(cause);
+});
+
+test("a chain of 12 nested fns, each with a receiver out fn, is checked in time that does not grow exponentially", () => {
+  const nest = (depth: number): string => (depth === 0 ? "" : `fn N${depth}() => { out let x = 1I32; out fn g(&N${depth}.this) => N${depth}.this.x; ${nest(depth - 1)} this }; `);
+  const source = `${nest(12)}let w : N12 = N12(); w.g()`;
+  const started = performance.now();
+  const result = interpretTuff(source);
+  const elapsed = performance.now() - started;
+  expect(result).toEqual(ok(1));
+  expect(elapsed).toBeLessThan(1000);
+});
