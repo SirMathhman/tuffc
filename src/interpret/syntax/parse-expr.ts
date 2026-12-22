@@ -140,6 +140,12 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
       );
     }
 
+    // this.name reads the name as an ordinary identifier, so this.name is the same value as name.
+    const field = ctx.tokens[pos + 2];
+    if (token.text === "this" && ctx.tokens[pos + 1]?.kind === TokenKind.Dot && field?.kind === TokenKind.Identifier && !RESERVED.has(field.text)) {
+      return parsed({ kind: ExprKind.Identifier, name: field.text, alias: isAlias(ctx, field.text) }, pos + 3);
+    }
+
     if (opensGenericLiteral(ctx, pos + 1)) return parseGenericLiteral(ctx, token.text, pos, parseExpression);
     if (opensStructLiteral(ctx, pos + 1)) return parseStructLiteral(ctx, token.text, pos, parseExpression);
 
