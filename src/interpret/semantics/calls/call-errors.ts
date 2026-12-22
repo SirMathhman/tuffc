@@ -152,9 +152,9 @@ export function outWriteNotVoid(source: string, name: string): InterpretTuffErro
     InterpretTuffReason.ImmutableAssignment,
     FILES.check,
     echoInput(source),
-    `the out let "${echoInput(name)}" is assigned in an out fn that is not declared Void`,
-    "an out fn changes the struct only when it is declared Void, and this one is not, so its write would be dropped.",
-    `declare the out fn with the return type Void, such as out fn f() : Void => { ... }, or read the out let instead.`,
+    `the out let "${echoInput(name)}" is assigned in an out fn that cannot change the struct`,
+    "an out fn changes the struct only when it takes &mut this or is declared Void, and this one does neither, so its write would be dropped.",
+    `take the struct by &mut, such as out fn f(&mut this) => { ... }, declare the return type Void, or read the out let instead.`,
   );
 }
 
@@ -254,4 +254,9 @@ export function tooDeepCalls(source: string, limit: number): InterpretTuffError 
     "a function value can call itself, so a program can recurse without end.",
     "make the recursion stop after fewer calls, so each call returns before the nesting grows past the limit.",
   );
+}
+
+/** The error for a method that does not change its struct calling one that does. */
+export function mutatingInShared(source: string, name: string): InterpretTuffError {
+  return interpretError(InterpretTuffReason.ImmutableAssignment, FILES.check, echoInput(source), `"${echoInput(name)}" changes the struct, and it is called in a method that does not`, "a method changes the struct only when it takes &mut this.", "take the struct by &mut in the calling method, such as out fn f(&mut this) => ...;");
 }

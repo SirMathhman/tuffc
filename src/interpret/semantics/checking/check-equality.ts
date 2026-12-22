@@ -51,7 +51,8 @@ interface Budget {
 /** Compares each field of two struct values with ==, as one && chain. A field must be a number, a boolean, or a struct compared the same way. */
 function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameKinds, budget: Budget): Built {
   const terms: Expr[] = [];
-  for (const field of struct.fields) {
+  // Private fields are no part of what a struct shows, so they are not compared.
+  for (const field of struct.fields.filter((each) => each.hidden !== true)) {
     budget.remaining -= 1;
     if (budget.remaining < 0) {
       return { reason: `it has too many nested fields to compare, more than ${MAX_COMPARED_FIELDS} in all` };

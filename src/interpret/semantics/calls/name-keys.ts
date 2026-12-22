@@ -15,3 +15,11 @@ export function outFieldKey(name: string): string {
 
 /** The key that marks the body of an out fn declared Void, which may change the out lets of its struct. */
 export const MUTATING_KEY = "mutating method";
+
+/** The key that marks a let that a method uses and that is not out: a private field of the struct. It has a space, so no name equals it. */
+export function capturedKey(name: string): string {
+  return `captured ${name}`;
+}
+
+/** Set in the names of an out fn body, which exports nothing. It starts with a space. */
+export const METHOD_KEY = " method body";

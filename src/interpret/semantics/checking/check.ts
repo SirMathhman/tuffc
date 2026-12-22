@@ -25,7 +25,8 @@ import { localKind, outProblem, thisKind } from "../this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
 import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../matching/patterns.ts";
-import { bindName, checkFn, resolveName, writtenName } from "../functions.ts";
+import { bindName, checkFn, METHOD_KEY, resolveName, writtenName } from "../functions.ts";
+import { capturedKey } from "../calls/name-keys.ts";
 import { isSignature, signatureKey, variableKind } from "../calls/signature.ts";
 import { checkCall, fnValueKind } from "../calls/check-call.ts";
 import { genericFnValue } from "../calls/call-errors.ts";
@@ -281,7 +282,7 @@ function inferKind(
   if (expr.kind === ExprKind.Field) {
     const target = expr.target.kind === ExprKind.Deref ? inferReached(source, expr.target, kinds, inferKind) : inferKind(source, expr.target, kinds);
 
-    return target.ok ? fieldKind(source, referentOf(target.value), expr.name) : target;
+    return target.ok ? fieldKind(source, referentOf(target.value), expr.name, kinds.has(METHOD_KEY)) : target;
   }
   if (expr.kind === ExprKind.Call) return checkValueCall(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
@@ -309,7 +310,8 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
   if (!fits.ok) return fits;
 
-  return ok(bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable));
+  const bound = bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable);
+  return ok(stmt.captured === true ? bound.set(capturedKey(stmt.name), undefined) : bound);
 }
 
 /** The kind of [value; length]: the value is read once and copied, so its type must be one that is copied. */

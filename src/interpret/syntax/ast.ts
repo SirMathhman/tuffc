@@ -13,6 +13,8 @@ export interface LetStatement {
   readonly annotation?: TypeExpr;
   /** True for out let: the name is a field of the struct that the fn whose body holds it returns. */
   readonly out?: boolean;
+  /** True for a let that a method uses and that is not out: a private field of that struct. */
+  readonly captured?: boolean;
 }
 
 /**
@@ -118,6 +120,8 @@ export interface ForStatement {
 export interface FnParam {
   readonly name: string;
   readonly type: TypeExpr;
+  /** True for out name: the parameter is a public field of the struct its fn returns. */
+  readonly out?: boolean;
 }
 
 /**
@@ -143,6 +147,10 @@ export interface FnStatement {
  * params are written with out. It is a method of the struct the fn returns, called as NAME.NAME(...).
  */
 export interface OutFnStatement {
+  /** True for a fn of a struct-fn that its methods call: a method that only they see. */
+  readonly private?: boolean;
+  /** True when the body ends in this, so returnType is the placeholder of the struct the method builds. */
+  readonly thisResult?: boolean;
   readonly kind: StatementKind.OutFn;
   readonly name: string;
   /** The receiver, &NAME.this, &mut NAME.this, or NAME.this, when the out fn takes one. Its params are the rest. */
@@ -243,6 +251,8 @@ export interface UnionType {
 /** One field of a struct. Only a mut field can be assigned. */
 export interface FieldDecl {
   readonly name: string;
+  /** True for a private field, which only the methods of its struct read. */
+  readonly hidden?: boolean;
   readonly type: TypeExpr;
   readonly mutable: boolean;
 }
@@ -284,6 +294,8 @@ export interface StructType {
 /** An out fn of a struct. Its body reads the struct's fields and its own params, and nothing else. */
 export interface MethodDecl {
   readonly name: string;
+  readonly private?: boolean;
+  readonly thisResult?: boolean;
   readonly receiver?: FnParam;
   readonly params: readonly FnParam[];
   readonly returnType: TypeExpr;

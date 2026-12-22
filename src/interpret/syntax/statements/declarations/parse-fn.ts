@@ -9,13 +9,13 @@ import { receiverNameOf } from "../../forms/receiver-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { expectSemicolon } from "../parse-assign.ts";
 import { parseBoundedTypeParams } from "./parse-type-params.ts";
-import { capturedLets } from "./method-values.ts";
+import { structMembers } from "./members.ts";
 import { parseOutReceiver } from "./parse-out-receiver.ts";
 
 /** The fix for a function declaration that is not written in full. */
 const FN_FIX = `write a function as fn name(x: I32) : I32 => x;`;
 
-function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
+export function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
   return err(malformed(ctx.source, cause, why, FN_FIX));
 }
 
@@ -50,9 +50,13 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   if (!params.ok) return params;
 
   const colon = ctx.tokens[params.value.next];
+  const exported = params.value.node.some((param) => param.out === true);
+  if (colon?.kind === TokenKind.Colon && exported) return outOutside(ctx);
   if (colon?.kind === TokenKind.FatArrow && isReceiver(params.value.node)) return withBounds(ctx, parseMethodFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next), typeParams.value.node.bounds);
   if (colon?.kind === TokenKind.FatArrow) {
     const fn = parseThisFn(inside, name, typeParams.value.node.names, params.value.node, params.value.next);
+    if (exported && fn.ok && !(fn.value.node.kind === StatementKind.Fn && fn.value.node.thisResult === true)) return outOutside(ctx);
+
     return typeParams.value.node.names.length === 0 ? fn : withBounds(ctx, writtenResult(ctx, fn), typeParams.value.node.bounds);
   }
   if (colon?.kind !== TokenKind.Colon) {
@@ -104,6 +108,10 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
  * Parses "fn NAME ( ... ) : Void => body ;". A braced body may end in no expression, and then it gives the Void value.
  * pos is the arrow.
  */
+function outOutside<T>(ctx: Context): Step<T> {
+  return problem(ctx, `"out" is written before a parameter of a fn that is not an out fn`, "out makes a parameter a field of the struct its fn returns, and this fn does not end in this.");
+}
+
 /** The statement with the bounds of its type parameters. Only a fn takes bounds, so any other statement with one is an error. */
 function withBounds(ctx: Context, step: Step<Statement>, bounds: readonly TypeBound[]): Step<Statement> {
   if (!step.ok || bounds.length === 0) return step;
@@ -132,7 +140,7 @@ function parseVoidFn(ctx: Context, name: string, typeParams: readonly string[], 
 }
 
 /** Whether the first parameter is a receiver, written &NAME.this, whose name holds a dot and so is never a plain name. */
-function isReceiver(params: readonly FnParam[]): boolean {
+export function isReceiver(params: readonly FnParam[]): boolean {
   return params[0]?.name.endsWith(".this") === true;
 }
 
@@ -165,7 +173,7 @@ function parseMethodFn(ctx: Context, name: string, typeParams: readonly string[]
  * Parses "fn NAME ( ... ) => body ;" whose body ends in this. The fn has no return type: the name stands for the
  * struct it returns, which the checker gives the out names of the body. pos is the arrow.
  */
-function parseThisFn(ctx: Context, name: Token, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
+export function parseThisFn(ctx: Context, name: Token, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
   if (name.kind !== TokenKind.Identifier) return problem(ctx, "the name of a function is not a name", "a function is declared by a plain name.");
 
   const placeholder: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: [], args: [], fields: [] };
@@ -173,16 +181,18 @@ function parseThisFn(ctx: Context, name: Token, typeParams: readonly string[], p
   const body = parseExpression({ ...ctx, enclosing: placeholder, moduleBody: false, voidBody: opened }, pos + 1);
   if (!body.ok) return body;
 
-  // The parameters that the out fns of the body read become out lets, so the out fns see them as fields of the struct.
+  // What the methods of the body use becomes fields and methods of the struct.
   const block = body.value.node;
-  const captured = block.kind === ExprKind.Block ? capturedLets(params, block.statements) : [];
-  const bodyWithCaptures = block.kind === ExprKind.Block ? blockNode([...captured, ...block.statements], block.result) : block;
+  const statements = block.kind === ExprKind.Block ? block.statements : [];
+  const members = structMembers(name.text, params, statements, block.kind === ExprKind.Block ? block.result : block);
+  const bodyWithCaptures = members.length === 0 ? block : blockNode([...members], block.kind === ExprKind.Block ? block.result : block);
   const result = markOut(bodyWithCaptures);
   if (result === undefined) return parseValueFn(ctx, name.text, typeParams, params, pos);
 
   // A block body ends the fn without a semicolon, as a block ends an if.
   let next = body.value.next;
-  if (body.value.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
+  const braced = opened !== undefined && ctx.tokens[next - 1]?.kind === TokenKind.CloseBrace;
+  if (!braced || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
     const semi = expectSemicolon(ctx, next);
     if (!semi.ok) return semi;
 
@@ -232,146 +242,8 @@ export function markOut(body: Expr): Expr | undefined {
   return undefined;
 }
 
-/**
- * Parses "fn NAME ( out PARAM : TYPE, ... ) => expression ;" as an out fn, which has no return type. The "fn" is at pos.
- * Its params are written with out, since the method takes them from its caller; a fn without out takes none.
- */
-export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
-  const name = ctx.tokens[pos + 1];
-  if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
-    return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "out fn"`, "an out fn is declared by a plain name, and the token after fn is not one.");
-  }
-  if (ctx.modules.has(name.text)) {
-    return err(moduleName(ctx, `the out fn "${echoInput(name.text)}" at index ${name.index} is named as a module, so it cannot be declared`));
-  }
-
-  const open = ctx.tokens[pos + 2];
-  if (open?.kind !== TokenKind.OpenParen) {
-    return problem(ctx, `${describe(ctx.source, open)}, where "(" is required after the name of an out fn`, "an out fn's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.");
-  }
-
-  const params = parseParams(ctx, pos + 3, true);
-  if (!params.ok) return params;
-
-  const listed = withModuleReceiver(ctx, params.value.node);
-
-  if (ctx.tokens[params.value.next]?.kind === TokenKind.Colon) return parseVoidOutFn(ctx, name.text, listed, params.value.next + 1);
-
-  const arrow = ctx.tokens[params.value.next];
-  if (arrow?.kind !== TokenKind.FatArrow) {
-    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
-  }
-
-  const body = parseExpression(ctx, params.value.next + 1);
-  if (!body.ok) return body;
-
-  // In a module, a braced body needs no ";", as a block ends the body of a Void fn.
-  const braced = ctx.moduleBody === true && ctx.tokens[params.value.next + 1]?.kind === TokenKind.OpenBrace;
-  const end = braced && ctx.tokens[body.value.next]?.kind !== TokenKind.Semicolon ? ok(body.value.next) : expectSemicolon(ctx, body.value.next);
-  if (!end.ok) return end;
-
-  const receiver = isReceiver(listed) ? listed[0] : undefined;
-  const rest = receiver === undefined ? listed : listed.slice(1);
-  const returned = moduleReturn(ctx, body.value.node);
-  if (returned !== undefined) {
-    return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: true, returnType: returned }, end.value);
-  }
-
-  return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node }, end.value);
-}
-
-/**
- * In a module, an out fn with no return type whose body ends in NAME.this returns &mut NAME.this, and it may write the module.
- * Undefined for any other body.
- */
-function moduleReturn(ctx: Context, body: Expr): TypeExpr | undefined {
-  const enclosing = ctx.enclosing;
-  if (ctx.moduleBody !== true || enclosing === undefined) return undefined;
-
-  const last = body.kind === ExprKind.Block ? body.result : body;
-  if (last.kind !== ExprKind.Identifier || last.name !== `${enclosing.name}.this`) return undefined;
-
-  return { kind: TypeKind.Ref, referent: enclosing, writable: true };
-}
-
-/**
- * Parses "fn NAME ( out PARAM : TYPE, ... ) : Void => body ;" as an out fn that changes the out lets of its struct. pos is
- * the token after the colon, which must be Void.
- */
-function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], pos: number): Step<Statement> {
-  const returned = outReturn(ctx, pos);
-  if (returned === undefined) {
-    return problem(ctx, `${describe(ctx.source, ctx.tokens[pos - 1])}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
-  }
-
-  const receiver = isReceiver(params) ? params[0] : undefined;
-  if (returned.type.kind === TypeKind.Ref && !(receiver?.type.kind === TypeKind.Ref && receiver.type.writable)) {
-    return problem(ctx, `the out fn "${name}" returns &mut ${ctx.enclosing?.name ?? ""}.this, so its receiver must be &mut ${ctx.enclosing?.name ?? ""}.this`, "a reference to the struct can be returned only from a receiver that is itself a mutable reference to it.");
-  }
-
-  const arrow = ctx.tokens[returned.next];
-  if (arrow?.kind !== TokenKind.FatArrow) {
-    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
-  }
-
-  const opener = ctx.tokens[returned.next + 1];
-  const inside: Context = opener?.kind === TokenKind.OpenBrace ? { ...ctx, voidBody: returned.next + 1 } : ctx;
-  const body = parseExpression(inside, returned.next + 1);
-  if (!body.ok) return body;
-
-  // A braced body ends the fn without a semicolon, as a block ends an if.
-  let next = body.value.next;
-  if (body.value.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
-    const semi = expectSemicolon(ctx, next);
-    if (!semi.ok) return semi;
-
-    next = semi.value;
-  }
-
-  const rest = receiver === undefined ? params : params.slice(1);
-  return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: body.value.node, mutates: true, returnType: returned.type }, next);
-}
-
-/**
- * In a module, an out fn with no receiver takes &mut NAME.this first, where NAME is the module, so that its body may write the
- * module's out lets. Any other params are returned as they are.
- */
-function withModuleReceiver(ctx: Context, params: readonly FnParam[]): readonly FnParam[] {
-  if (ctx.moduleBody !== true || ctx.enclosing === undefined || isReceiver(params)) return params;
-
-  const receiver: FnParam = { name: `${ctx.enclosing.name}.this`, type: { kind: TypeKind.Ref, referent: ctx.enclosing, writable: true } };
-  return [receiver, ...params];
-}
-
-/** The return type of an out fn and the token after it. */
-interface OutReturn {
-  readonly type: TypeExpr;
-  readonly next: number;
-}
-
-/**
- * The return type of an out fn written after its colon, at pos: Void, or &mut NAME.this where NAME is the enclosing fn, which
- * returns a reference to its own struct. next is the token after the type. Undefined for any other type.
- */
-function outReturn(ctx: Context, pos: number): OutReturn | undefined {
-  const word = ctx.tokens[pos];
-  if (word?.kind === TokenKind.Identifier && word.text === "Void") return { type: { kind: TypeKind.Void }, next: pos + 1 };
-
-  const enclosing = ctx.enclosing;
-  const mut = ctx.tokens[pos + 1];
-  const struct = ctx.tokens[pos + 2];
-  const dot = ctx.tokens[pos + 3];
-  const self = ctx.tokens[pos + 4];
-  const reference = ctx.tokens[pos]?.kind === TokenKind.Ampersand && mut?.kind === TokenKind.Identifier && mut.text === "mut";
-  const ofEnclosing = enclosing !== undefined && struct?.kind === TokenKind.Identifier && struct.text === enclosing.name;
-  const isSelf = dot?.kind === TokenKind.Dot && self?.kind === TokenKind.Identifier && self.text === "this";
-  if (!reference || !ofEnclosing || !isSelf || enclosing === undefined) return undefined;
-
-  return { type: { kind: TypeKind.Ref, referent: enclosing, writable: true }, next: pos + 5 };
-}
-
-/** Parses the parameters after "(", through the ")". There may be none. Each one of an out fn is written with out. */
-function parseParams(ctx: Context, pos: number, outFn = false): Step<readonly FnParam[]> {
+/** Parses the parameters after "(", through the ")". There may be none. outFn marks the list of an out fn. */
+export function parseParams(ctx: Context, pos: number, outFn = false): Step<readonly FnParam[]> {
   if (ctx.tokens[pos]?.kind === TokenKind.CloseParen) return parsed([], pos + 1);
 
   return parseParamsFrom(ctx, pos, [], outFn);
@@ -379,16 +251,11 @@ function parseParams(ctx: Context, pos: number, outFn = false): Step<readonly Fn
 
 /** Parses one "[out] NAME : TYPE" at pos, then the rest. before holds the parameters already parsed. */
 function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], outFn: boolean): Step<readonly FnParam[]> {
-  if (before.length === 0 && (isReceiverStart(ctx, pos) || (outFn && isThisWord(ctx, pos)))) return parseReceiver(ctx, pos, outFn);
+  const shorthand = (outFn || ctx.enclosing !== undefined) && isThisReceiver(ctx, pos);
+  if (before.length === 0 && (shorthand || isReceiverStart(ctx, pos))) return parseReceiver(ctx, pos, outFn || shorthand);
 
   const first = ctx.tokens[pos];
   const marked = first?.kind === TokenKind.Identifier && first.text === "out" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier;
-  if (marked !== outFn) {
-    return outFn
-      ? problem(ctx, `${describe(ctx.source, first)}, where "out" is required before a parameter of an out fn`, "a parameter of an out fn is written out NAME : TYPE, so the method can take it from its caller.")
-      : problem(ctx, `"out" is written before a parameter of a fn that is not an out fn`, "out marks a parameter of an out fn only, and this fn is not one.");
-  }
-
   const at = marked ? pos + 1 : pos;
   const name = ctx.tokens[at];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
@@ -406,7 +273,7 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], 
   const type = parseType(ctx, at + 2);
   if (!type.ok) return type;
 
-  const params = [...before, { name: name.text, type: type.value.node }];
+  const params = [...before, marked ? { name: name.text, type: type.value.node, out: true } : { name: name.text, type: type.value.node }];
   const next = ctx.tokens[type.value.next];
   if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, type.value.next + 1, params, outFn);
   if (next?.kind === TokenKind.CloseParen) return parsed(params, type.value.next + 1);
@@ -426,10 +293,13 @@ function isReceiverStart(ctx: Context, pos: number): boolean {
   return ctx.tokens[pos]?.kind === TokenKind.Identifier && (after?.kind === TokenKind.Dot || generic);
 }
 
-/** Whether the token at pos is the word this, which starts a receiver written without its struct. */
-function isThisWord(ctx: Context, pos: number): boolean {
-  const token = ctx.tokens[pos];
-  return token?.kind === TokenKind.Identifier && token.text === "this";
+/** Whether the tokens at pos are this, &this, or &mut this: a receiver written without its struct. */
+function isThisReceiver(ctx: Context, pos: number): boolean {
+  const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
+  const next = ctx.tokens[pos + 1];
+  const at = !amp ? pos : next?.kind === TokenKind.Identifier && next.text === "mut" ? pos + 2 : pos + 1;
+  const token = ctx.tokens[at];
+  return token?.kind === TokenKind.Identifier && token.text === "this" && ctx.tokens[at + 1]?.kind !== TokenKind.Dot;
 }
 
 /**
@@ -437,7 +307,7 @@ function isThisWord(ctx: Context, pos: number): boolean {
  * shared reference, or &mut T.this for a mutable one. It is named T.this, which no plain name can be. An out fn keeps the struct rules.
  */
 function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly FnParam[]> {
-  if (outFn) return parseOutReceiverList(ctx, pos);
+  if (outFn) return parseOutReceiverList(ctx, pos, ctx.enclosing !== undefined);
 
   const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
   const word = ctx.tokens[pos + 1];
@@ -467,13 +337,13 @@ function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly
 }
 
 /** Parses the receiver of an out fn at pos, then the rest of its parameter list. */
-function parseOutReceiverList(ctx: Context, pos: number): Step<readonly FnParam[]> {
+function parseOutReceiverList(ctx: Context, pos: number, outParams: boolean): Step<readonly FnParam[]> {
   const receiver = parseOutReceiver(ctx, pos);
   if (!receiver.ok) return receiver;
 
   const at = receiver.value.next;
   const next = ctx.tokens[at];
-  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, at + 1, [receiver.value.node], true);
+  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, at + 1, [receiver.value.node], outParams);
   if (next?.kind === TokenKind.CloseParen) return parsed([receiver.value.node], at + 1);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after the receiver`, "the receiver is the only parameter before the rest of the list, so a comma or closing parenthesis must follow it.");

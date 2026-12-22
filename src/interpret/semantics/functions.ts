@@ -11,7 +11,7 @@ import { PATH_SEPARATOR } from "../syntax/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../syntax/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
-import { mutableKey, outFieldKey, plainKey } from "./calls/name-keys.ts";
+import { capturedKey, METHOD_KEY, mutableKey, outFieldKey, plainKey } from "./calls/name-keys.ts";
 import {
   argumentLengthMismatch,
   typeMismatch,
@@ -40,6 +40,7 @@ export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = f
   next.delete(mutableKey(name));
   next.delete(outFieldKey(name));
   next.delete(plainKey(name));
+  next.delete(capturedKey(name));
   next.set(name, kind);
 
   if (out) next.set(outKey(name), undefined);
@@ -79,8 +80,7 @@ export const FIRST_PASS_KEY = " first pass";
 /** Set in the names of a fn with a declared return type, whose out fns have no struct. It starts with a space. */
 export const DECLARED_RETURN_KEY = " declared return";
 
-/** Set in the names of an out fn body, which exports nothing. It starts with a space. */
-export const METHOD_KEY = " method body";
+export { METHOD_KEY };
 
 /**
  * The kind of a name. In a function body every name must be declared, since the body may

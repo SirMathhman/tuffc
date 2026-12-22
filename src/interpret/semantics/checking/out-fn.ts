@@ -2,18 +2,18 @@
 // that fn and its own params as the only names it sees, since those are the fields and params a method call gives it.
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/ast.ts";
+import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/ast.ts";
 import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
-import { mutableKey, outFieldKey, MUTATING_KEY } from "../calls/name-keys.ts";
-import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey } from "../functions.ts";
-import { SCOPE_MARK } from "../calls/signature.ts";
-import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKinds } from "../calls/signature.ts";
+import { capturedKey, mutableKey, outFieldKey, MUTATING_KEY } from "../calls/name-keys.ts";
+import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions.ts";
+import { SCOPE_MARK, signatureKey } from "../calls/signature.ts";
+import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKind, type NameKinds } from "../calls/signature.ts";
 import { outFields, outProblem } from "../this-scope.ts";
 import { checkReturnsDeclared, inFnBody, joinReturns } from "../check-return.ts";
 import { recordSized } from "../matching/joined.ts";
 import { typeOfKind } from "../types/kind-type.ts";
-import { kindOfType } from "../types/type-test.ts";
+import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../calls/call-errors.ts";
 
 /**
@@ -36,36 +36,49 @@ export function checkOutFn(
   // The body sees only the out lets and params of its fn, so it starts from no names but those, and any other name is unknown.
   let inside: NameKinds = new Map([[BODY_KEY, undefined]]);
   inside = bindName(inside, SCOPE_MARK, undefined);
-  inside = bindName(inside, METHOD_KEY, undefined);
+  // A method that builds a struct is checked as a struct-fn, whose body may export names of its own.
+  if (stmt.thisResult !== true) inside = bindName(inside, METHOD_KEY, undefined);
   if (stmt.mutates === true) inside = bindName(inside, MUTATING_KEY, undefined);
-  for (const [name, kind] of outFields(kinds)) inside = new Map(bindName(inside, name, kind, false, kinds.has(mutOutKey(name)))).set(outFieldKey(name), undefined);
+  for (const [name, kind] of outFields(kinds)) {
+    const mutable = kinds.has(mutOutKey(name)) || (kinds.has(capturedKey(name)) && kinds.has(mutableKey(name)));
+    inside = new Map(bindName(inside, name, kind, false, mutable)).set(outFieldKey(name), undefined);
+  }
+
+  inside = withSiblings(inside, kinds);
   for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
   if (stmt.receiver !== undefined) inside = bindName(inside, stmt.receiver.name, receiverKind(stmt.receiver, kinds));
+
+  if (stmt.thisResult === true) return checkStructOutFn(source, stmt, kinds, inside, inferKind);
 
   const checked = inFnBody(true, () => inferKind(source, stmt.body, inside));
   const final = checked.value;
   if (!final.ok) return final;
 
-  // A return gives the result too: a Void or reference result checks each return, and any other is the join of them all.
-  const written = stmt.returnType;
-  const wanted = written?.kind === TypeKind.Ref ? receiverKind({ name: stmt.name, type: written }, kinds) : ValueKind.Void;
-  const returns = written === undefined
+  // A return gives the result too: a declared result checks each return, and an inferred one is the join of them all.
+  const declared = stmt.returnType;
+  const self = declared?.kind === TypeKind.Ref && declared.writable && declared.referent.kind === TypeKind.Struct;
+  if (declared?.kind === TypeKind.Ref && !self) return err(referenceResult(source, stmt.name));
+
+  const wanted = declared === undefined ? undefined : self ? receiverKind({ name: stmt.name, type: declared }, kinds) : kindOfType(declared);
+  const returns = declared === undefined
     ? joinReturns(source, stmt.body, final.value, checked.returns, recordSized)
     : wanted === undefined ? ok(undefined) : checkReturnsDeclared(source, checked.returns, wanted, recordSized);
   if (!returns.ok) return returns;
 
-  const body = written === undefined ? returns.value : final.value;
+  const body = declared === undefined ? returns.value : final.value;
 
   // A Void out fn changes the out lets of its struct and gives no value, so its body must give none either.
-  if (stmt.returnType?.kind === TypeKind.Void && body !== undefined && body !== ValueKind.Void) {
+  if (declared?.kind === TypeKind.Void && body !== undefined && body !== ValueKind.Void) {
     return err(typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is Void`, "a Void out fn's body gives no value, and this body gives one.", "end the body with a statement, or remove the Void return type."));
   }
 
   // A declared reference to the receiver's struct has the kind that the receiver has, so the body is compared with that.
-  const declared = stmt.returnType;
-  const declaredKind = declared?.kind === TypeKind.Ref ? receiverKind({ name: stmt.name, type: declared }, kinds) : undefined;
-  if (declaredKind !== undefined && body !== undefined && !compatibleKinds(declaredKind, body)) {
-    return err(typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is ${aKind(declaredKind)}`, "a method returns the type it declares, and the body has another.", "end the body with a reference to the receiver, such as Counter.this, or change the return type."));
+  if (wanted !== undefined && body !== undefined && !compatibleKinds(wanted, body)) {
+    return err(typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is ${aKind(wanted)}`, "a method returns the type it declares, and the body has another.", self ? "end the body with a reference to the receiver, such as Counter.this, or change the return type." : "change the body or the return type, so they have one type."));
+  }
+  if (declared !== undefined && !self && declared.kind !== TypeKind.Void) {
+    const fits = checkLiteralFits(source, stmt.body, declared);
+    if (!fits.ok) return fits;
   }
 
   const result: TypeExpr | undefined = declared ?? typeOfKind(body);
@@ -82,26 +95,54 @@ export function checkOutFn(
     );
   }
 
-  if (result.kind === TypeKind.Ref && declared?.kind !== TypeKind.Ref) {
-    return err(
-      interpretError(
-        InterpretTuffReason.TypeMismatch,
-        FILES.check,
-        echoInput(source),
-        `the body of the out fn "${echoInput(stmt.name)}" is a reference, which a method cannot return`,
-        "a method's result is a value, since a reference to a field would point at the copy of the struct that the call reads.",
-        `give the body the value that the reference points to, instead of a reference to it.`,
-      ),
-    );
-  }
+  if (result.kind === TypeKind.Ref && declared === undefined) return err(referenceResult(source, stmt.name));
 
-  const method: MethodDecl = { name: stmt.name, receiver: stmt.receiver, params: stmt.params, returnType: result, body: stmt.body, mutates: stmt.mutates };
+  return ok(withMethod(kinds, stmt, result));
+}
+
+/** The names after the method of an out fn, whose result is given, is added. */
+function withMethod(kinds: NameKinds, stmt: OutFnStatement, result: TypeExpr): NameKinds {
+  const method: MethodDecl = { name: stmt.name, receiver: stmt.receiver, params: stmt.params, returnType: result, body: stmt.body, mutates: stmt.mutates, private: stmt.private, thisResult: stmt.thisResult };
   const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), receiver: false, result, assigns: new Set<string>(), method };
 
   // Deleted first, so an out fn of the same name in an outer body does not keep its place, which is before this body's mark.
   const next = new Map(kinds);
   next.delete(outFnKey(stmt.name));
-  return ok(next.set(outFnKey(stmt.name), signature));
+  return next.set(outFnKey(stmt.name), signature);
+}
+
+/** An out fn whose body ends in this: it builds a struct, as a struct-fn does, from the fields of this one and its parameters. */
+function checkStructOutFn(source: string, stmt: OutFnStatement, kinds: NameKinds, inside: NameKinds, inferKind: InferKind): Result<NameKinds, InterpretTuffError> {
+  const result = stmt.returnType;
+  if (result?.kind !== TypeKind.Struct) return ok(kinds);
+
+  const built: FnStatement = { kind: StatementKind.Fn, name: stmt.name, typeParams: [], params: stmt.params, returnType: result, body: stmt.body, thisResult: true };
+  const checked = checkFn(source, built, inside, inferKind, recordSized);
+  return checked.ok ? ok(withMethod(kinds, stmt, result)) : checked;
+}
+
+/** The names with a call signature for each method declared before this one, which its body calls by name. */
+function withSiblings(inside: NameKinds, kinds: NameKinds): Map<string, NameKind> {
+  const entries = [...kinds];
+  const start = entries.reduce((found, [key], index) => (key === SCOPE_MARK ? index : found), -1);
+  const next = new Map(inside);
+  for (const [key, kind] of entries.slice(start + 1)) {
+    if (key.startsWith(OUT_FN_PREFIX) && isSignature(kind) && kind.method !== undefined) next.set(signatureKey(kind.method.name), kind);
+  }
+
+  return next;
+}
+
+/** The error for a method whose result is a reference. */
+function referenceResult(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `the body of the out fn "${echoInput(name)}" is a reference, which a method cannot return`,
+    "a method's result is a value, since a reference to a field would point at the copy of the struct that the call reads.",
+    `give the body the value that the reference points to, instead of a reference to it.`,
+  );
 }
 
 /**

@@ -1,5 +1,6 @@
 // A let without an annotation whose value is a plain number takes the sized type that the assignments to it give it. The
 // checker records that type on the let (see adoption.ts), and this file binds the names and adopts the types as it goes.
+import { capturedKey } from "../calls/name-keys.ts";
 import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { LetStatement } from "../../syntax/ast.ts";
@@ -18,9 +19,9 @@ type Kinds = NameKinds;
  * plainKey, so that an assignment of a sized value can adopt the type.
  */
 export function bindInferred(kinds: Kinds, stmt: LetStatement, kind: Kind | undefined): Map<string, NameKind> {
-  if (kind !== ValueKind.Number) return bindName(kinds, stmt.name, kind, stmt.out === true, stmt.mutable);
+  if (kind !== ValueKind.Number) return captured(bindName(kinds, stmt.name, kind, stmt.out === true, stmt.mutable), stmt);
 
-  const bound = bindName(kinds, stmt.name, adoptedKind(stmt) ?? ValueKind.Number, stmt.out === true, stmt.mutable);
+  const bound = captured(bindName(kinds, stmt.name, adoptedKind(stmt) ?? ValueKind.Number, stmt.out === true, stmt.mutable), stmt);
   return bound.set(plainKey(stmt.name), { let: stmt });
 }
 
@@ -44,4 +45,9 @@ export function adoptAssigned(source: string, name: string, kinds: Kinds, value:
       `give ${name} the same sized type everywhere it is assigned, such as ${name} = 1I32; in each place.`,
     ),
   );
+}
+
+/** The names with the let marked as a private field, when a method uses it. */
+function captured(kinds: Map<string, NameKind>, stmt: LetStatement): Map<string, NameKind> {
+  return stmt.captured === true ? kinds.set(capturedKey(stmt.name), undefined) : kinds;
 }

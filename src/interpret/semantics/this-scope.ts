@@ -5,6 +5,7 @@ import { TypeKind, type FieldDecl, type MethodDecl, type StructType, type TypeEx
 import { METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey } from "./functions.ts";
 import { SCOPE_MARK } from "./calls/signature.ts";
 import { isKindEntry, isSignature, type NameKind, type NameKinds } from "./calls/signature.ts";
+import { capturedKey, mutableKey } from "./calls/name-keys.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
@@ -68,12 +69,13 @@ export function thisKind(kinds: NameKinds, outOnly: boolean): Kind | undefined {
       continue;
     }
 
-    if (!IDENTIFIER.test(name) || !isKindEntry(kind) || (outOnly && !kinds.has(outKey(name)))) continue;
+    const hidden = kinds.has(capturedKey(name));
+    if (!IDENTIFIER.test(name) || !isKindEntry(kind) || (outOnly && !kinds.has(outKey(name)) && !hidden)) continue;
 
     const type = typeOfKind(kind);
     if (type === undefined) return undefined;
 
-    fields.push([name, { name, type, mutable: kinds.has(mutOutKey(name)) }]);
+    fields.push([name, { name, type, mutable: kinds.has(mutOutKey(name)) || (hidden && kinds.has(mutableKey(name))), hidden }]);
   }
 
   const struct: StructKind = { struct: thisStruct(byName(fields).map(([, field]) => field), methods) };
@@ -129,12 +131,12 @@ export function outProblem(source: string, name: string, kinds: NameKinds, metho
   return undefined;
 }
 
-/** The out lets of the nearest fn, with their kinds: the names a method of the struct it returns reads. */
+/** The fields of the nearest fn, public and private, with their kinds: the names a method of the struct it returns reads. */
 export function outFields(kinds: NameKinds): [string, NameKind][] {
   const entries = [...kinds];
   const start = entries.reduce((found, [name], index) => (name === SCOPE_MARK ? index : found), -1);
 
-  return entries.slice(start + 1).filter(([name, kind]) => IDENTIFIER.test(name) && !isSignature(kind) && kinds.has(outKey(name)));
+  return entries.slice(start + 1).filter(([name, kind]) => IDENTIFIER.test(name) && !isSignature(kind) && (kinds.has(outKey(name)) || kinds.has(capturedKey(name))));
 }
 
 /** A plain number becomes an I32, since a bare this declares each field with a type. Aggregates are changed inside. */
@@ -186,7 +188,7 @@ export function thisValue(source: string, scope: Scope, outOnly: boolean): Resul
   const fields: FieldDecl[] = [];
   const elements: Value[] = [];
   for (const [name, binding] of byName([...found])) {
-    if (outOnly && binding.out !== true) continue;
+    if (outOnly && binding.out !== true && binding.hidden !== true) continue;
     // A bare this moves the value of each owning name it holds into its struct, so the name no longer drops it.
     if (binding.owner !== undefined) binding.owner.moved = true;
 
@@ -207,7 +209,7 @@ export function thisValue(source: string, scope: Scope, outOnly: boolean): Resul
     const element = withTypedNumbers(source, valueOf(binding.cell));
     if (!element.ok) return element;
 
-    fields.push({ name, type, mutable: binding.out === true && binding.mutable });
+    fields.push({ name, type, mutable: (binding.out === true || binding.hidden === true) && binding.mutable, hidden: binding.hidden === true });
     elements.push(element.value);
   }
 

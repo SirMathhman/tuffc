@@ -10,7 +10,8 @@ import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue } from "./check-struct.ts";
-import { findField } from "../arrays/field-cell.ts";
+import { METHOD_KEY } from "../functions.ts";
+import { findField, privateField } from "../arrays/field-cell.ts";
 
 /** Checks that each index whose kind is known is a number. */
 export function checkIndexKinds(
@@ -48,6 +49,7 @@ function placeAt(
   source: string,
   kind: Kind | undefined,
   path: readonly Accessor[],
+  inMethod: boolean,
   frozen?: string,
 ): Result<Place, InterpretTuffError> {
   const [step, ...rest] = path;
@@ -55,7 +57,7 @@ function placeAt(
   if (kind === undefined) return ok({ kind });
   if (step === undefined) return frozen === undefined ? ok({ kind }) : err(frozenField(source, frozen));
   // A step into a reference applies to what it points to.
-  if (isRefKind(kind)) return placeAt(source, kind.referent, path);
+  if (isRefKind(kind)) return placeAt(source, kind.referent, path, inMethod);
 
   if ("index" in step) {
     if (!isArrayKind(kind)) {
@@ -64,16 +66,18 @@ function placeAt(
       );
     }
 
-    return placeAt(source, kind.element, rest, frozen);
+    return placeAt(source, kind.element, rest, inMethod, frozen);
   }
 
   const found = findField(FILES.check, source, kind, step.field);
   if (!found.ok) return found;
 
   const { field } = found.value;
+  if (field.hidden === true && !inMethod) return err(privateField(FILES.check, source, field.name));
+
   const stuck = frozen ?? (field.mutable ? undefined : field.name);
   const inner = kindOfType(field.type);
-  if (rest.length > 0) return placeAt(source, inner, rest, stuck);
+  if (rest.length > 0) return placeAt(source, inner, rest, inMethod, stuck);
 
   return stuck === undefined ? ok({ kind: inner, field }) : err(frozenField(source, stuck));
 }
@@ -112,7 +116,7 @@ export function checkAssignElement(
   const indexes = checkIndexKinds(source, indexesOf(stmt.path), kinds, inferKind);
   if (!indexes.ok) return indexes;
 
-  const place = placeAt(source, variableKind(kinds, stmt.name), stmt.path);
+  const place = placeAt(source, variableKind(kinds, stmt.name), stmt.path, kinds.has(METHOD_KEY));
   if (!place.ok) return place;
 
   const { kind, field } = place.value;

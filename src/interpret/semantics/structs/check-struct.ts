@@ -10,7 +10,7 @@ import {
 import type { InferKind, NameKinds } from "../calls/signature.ts";
 import { aKind, isArrayKind, ValueKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
-import { findField } from "../arrays/field-cell.ts";
+import { findField, privateField } from "../arrays/field-cell.ts";
 
 /** Checks that a value can be stored in a field, when its kind is known. A plain number takes a sized field's type. */
 export function checkFieldValue(
@@ -54,11 +54,14 @@ export function checkStructLiteral(
 }
 
 /** The kind of target.name, when the target's kind is known. */
-export function fieldKind(source: string, target: Kind | undefined, name: string): Result<Kind | undefined, InterpretTuffError> {
+export function fieldKind(source: string, target: Kind | undefined, name: string, inMethod: boolean): Result<Kind | undefined, InterpretTuffError> {
   if (target === undefined) return ok(undefined);
   if (name === "length" && isArrayKind(target)) return ok(ValueKind.USize);
 
   const found = findField(FILES.check, source, target, name);
 
-  return found.ok ? ok(kindOfType(found.value.field.type)) : found;
+  if (!found.ok) return found;
+  if (found.value.field.hidden === true && !inMethod) return err(privateField(FILES.check, source, name));
+
+  return ok(kindOfType(found.value.field.type));
 }

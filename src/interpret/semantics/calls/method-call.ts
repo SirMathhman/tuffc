@@ -1,6 +1,6 @@
 import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
+import { TypeKind, type CallExpr, type MethodDecl } from "../../syntax/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type ReturnSlot, type Scope } from "../scope.ts";
 import { bodyValue } from "../drop/returns.ts";
@@ -9,6 +9,7 @@ import { receiverArg } from "./receiver-call.ts";
 import { isStructKind } from "../types/kinds.ts";
 import { isRefValue, type Value } from "../types/operate.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
+import { labelResult } from "../types/this-result.ts";
 
 /** Runs NAME.f(...) as a method of the struct that NAME holds, which is one of the out fns of the fn that returns it. */
 /**
@@ -36,7 +37,7 @@ export function evaluateMethodCall(
   if (!("elements" in held) || !isStructKind(held.kind)) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
 
   const method = held.kind.struct.methods?.find((candidate) => candidate.name === expr.name);
-  if (method === undefined) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
+  if (method === undefined || method.private === true) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
 
   const writable = through === undefined ? binding.mutable : through.kind.writable;
 
@@ -45,14 +46,14 @@ export function evaluateMethodCall(
     return err(arityMismatch(FILES.evaluate, source, expr.name, method.params.length, expr.args.length));
   }
 
-  const bindings = new Map<string, Binding>();
-  // A Void method changes the caller's fields, so each field is bound to the caller's cell, mut only where declared mut.
+  const fields = new Map<string, Binding>();
+  // A mutating method changes the caller's fields, so each field is bound to the caller's cell, mut only where declared mut.
   const cells = method.mutates === true && isAggregateCell(structCell) ? structCell.elements : undefined;
   for (const [index, field] of held.kind.struct.fields.entries()) {
     const cell = cells?.[index];
     const element = held.elements[index];
-    if (cell !== undefined) bindings.set(field.name, { mutable: field.mutable, cell });
-    else if (element !== undefined) bindings.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
+    if (cell !== undefined) fields.set(field.name, { mutable: field.mutable, cell });
+    else if (element !== undefined) fields.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
   }
   // The receiver is bound as the call passes it: a reference to the caller's name, or the struct value itself.
   if (method.receiver !== undefined) {
@@ -65,8 +66,10 @@ export function evaluateMethodCall(
     const given = annotateArgument(source, method.receiver.type, value.value);
     if (!given.ok) return given;
 
-    bindings.set(method.receiver.name, { mutable: false, cell: toCell(given.value, kindOfType(method.receiver.type)) });
+    fields.set(method.receiver.name, { mutable: false, cell: toCell(given.value, kindOfType(method.receiver.type)) });
   }
+
+  const bindings = new Map<string, Binding>();
   for (const [index, param] of method.params.entries()) {
     const argument = expr.args[index];
     if (argument === undefined) continue;
@@ -80,11 +83,22 @@ export function evaluateMethodCall(
     bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });
   }
 
-  // The body has no parent scope, so it reads only the receiver's fields and its params, never the caller's names.
+  // The body sees only the fields, the methods declared before it, and its params, never the caller's names.
   const slot: ReturnSlot = { value: undefined };
-  const methodScope: Scope = { parent: undefined, bindings, functions: new Map(), typeArgs: scope.typeArgs, budget: scope.budget, fnScope: true, returns: slot };
+  const methodScope: Scope = { parent: memberScope(held.kind.struct.methods ?? [], method, fields, scope), bindings, functions: new Map(), typeArgs: scope.typeArgs, budget: scope.budget, fnScope: true, returns: slot };
   const body = bodyValue(evaluateExpr(source, method.body, methodScope), slot);
   if (!body.ok) return body;
 
-  return annotate(source, method.returnType, body.value);
+  return annotate(source, method.returnType, method.thisResult === true ? labelResult(body.value, method.returnType) : body.value);
+}
+
+/** The scope of the fields, with each method declared before method as a fn in it, so a body calls them by name. */
+function memberScope(methods: readonly MethodDecl[], method: MethodDecl, fields: ReadonlyMap<string, Binding>, caller: Scope): Scope {
+  let members: Scope = { parent: undefined, bindings: fields, functions: new Map(), typeArgs: caller.typeArgs, budget: caller.budget };
+  for (const earlier of methods.slice(0, methods.indexOf(method))) {
+    const definition = { typeParams: [], params: earlier.params, returnType: earlier.returnType, body: earlier.body, scope: members, thisResult: earlier.thisResult === true };
+    members = { ...members, functions: new Map(members.functions).set(earlier.name, definition) };
+  }
+
+  return members;
 }

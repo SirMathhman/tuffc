@@ -30,6 +30,11 @@ export function findField(file: string, source: string, kind: Kind, name: string
   );
 }
 
+/** The error for reading or writing a private field outside a method of its struct. */
+export function privateField(file: string, source: string, name: string): InterpretTuffError {
+  return interpretError(InterpretTuffReason.TypeMismatch, file, echoInput(source), `.${echoInput(name)} is a private field`, "a field that is not declared out is private to the methods of its struct.", `declare it as out ${echoInput(name)} to read it here, or add an out fn that returns it.`);
+}
+
 /** The cell of a field, with its declaration. */
 export interface FieldCell {
   readonly field: FieldDecl;

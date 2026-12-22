@@ -118,6 +118,8 @@ export function storeInto(cell: MutableCell, value: Value): void {
 /** A name and its storage. Only a mutable binding may be assigned after its let. */
 export interface Binding {
   readonly mutable: boolean;
+  /** Set for a let that is a private field of the struct its fn returns. */
+  readonly hidden?: boolean;
   readonly cell: MutableCell;
   /** True for out let: the name is a field of the struct that a fn's bare this returns. */
   readonly out?: boolean;

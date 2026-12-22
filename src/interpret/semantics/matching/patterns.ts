@@ -104,7 +104,7 @@ export function boundNames(file: string, source: string, pattern: Pattern, value
 
   const bound: Bound[] = [];
   for (const part of pattern.parts) {
-    const field = value.struct.fields.find((declared) => declared.name === part.field);
+    const field = value.struct.fields.find((declared) => declared.name === part.field && declared.hidden !== true);
     if (field === undefined) {
       return lenient ? ok(unknownKinds(pattern)) : err(missingField(file, source, value.struct.name, part.field ?? "", value.struct.fields.map((declared) => declared.name)));
     }

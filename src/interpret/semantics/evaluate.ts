@@ -156,6 +156,7 @@ function runCarried(
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
       out: stmt.out === true,
+      hidden: stmt.captured === true,
       cell: toCell(given.value, annotation === undefined ? undefined : kindOfType(annotation)),
       owner: dropOwnerOf(scope, given.value),
     });

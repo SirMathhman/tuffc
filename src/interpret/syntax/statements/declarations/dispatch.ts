@@ -5,8 +5,9 @@ import { StatementKind, TypeKind, type Body, type Statement } from "../../ast.ts
 import type { Context, Step } from "../../parse-expr.ts";
 import { malformed } from "../../parse-base.ts";
 import { err } from "../../../../diagnostics/result.ts";
-import { parseFn, parseOutFn } from "./parse-fn.ts";
-import { declareMethods } from "./method-values.ts";
+import { parseFn } from "./parse-fn.ts";
+import { parseOutFn } from "./parse-out-fn.ts";
+import { declareMethods } from "./members.ts";
 import { parseAlias } from "./parse-alias.ts";
 import { parseStructDeclaration } from "./parse-struct.ts";
 import { parseNamespace } from "./parse-namespace.ts";

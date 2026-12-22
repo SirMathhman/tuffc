@@ -2,10 +2,10 @@ import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type CallExpr } from "../../syntax/ast.ts";
 import { compatibleKinds, isFnKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
-import { mutableKey } from "./name-keys.ts";
+import { METHOD_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { mutatingWithoutMut, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, mutatingInShared, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
@@ -65,6 +65,8 @@ export function checkCall(
     return err(unknownFunction(FILES.check, source, expr.name));
   }
 
+  if (kinds.has(METHOD_KEY) && signature.method?.mutates === true && !kinds.has(MUTATING_KEY)) return err(mutatingInShared(source, expr.name));
+
   return checkSignedCall(source, expr, signature, kinds, inferKind);
 }
 
@@ -101,7 +103,7 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
   }
 
   const method = struct.struct.methods?.find((candidate) => candidate.name === name);
-  if (method === undefined) return err(unknownFunction(FILES.check, source, `${receiver}.${name}`));
+  if (method === undefined || method.private === true) return err(unknownFunction(FILES.check, source, `${receiver}.${name}`));
 
   return ok({ typeParams: [], params: method.params.map((param) => param.type), receiver: false, result: method.returnType, assigns: new Set<string>(), method });
 }
