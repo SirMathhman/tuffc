@@ -1,5 +1,5 @@
 export type InterpretTuffReason =
-  "not-decimal-integer" | "too-long" | "too-large";
+  "not-decimal-integer" | "too-long" | "too-large" | "division-by-zero";
 
 /**
  * Thrown by interpretTuff. The message states what failed, where (the file

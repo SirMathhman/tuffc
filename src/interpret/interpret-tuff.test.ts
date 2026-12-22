@@ -60,3 +60,47 @@ test("the diagnostic for a very long input stays under 200 characters", () => {
     expect((error as Error).message.length).toBeLessThan(200);
   }
 });
+
+test.each([
+  ["1 + 2", 3],
+  ["1+2", 3],
+  ["  1  +  2 ", 3],
+  ["1 + 2 + 3", 6],
+  ["1 - 2", -1],
+  ["2 * 3", 6],
+  ["7 / 2", 3],
+  ["1 + 2 * 3", 7],
+  ["8 / 2 / 2", 2],
+])("interpretTuff(%p) evaluates the expression", (input, expected) => {
+  expect(interpretTuff(input)).toBe(expected);
+});
+
+test("interpretTuff throws division-by-zero for a zero divisor", () => {
+  try {
+    interpretTuff("1 / 0");
+    expect.unreachable("expected an error");
+  } catch (error) {
+    expect((error as InterpretTuffError).reason).toBe("division-by-zero");
+  }
+});
+
+test("interpretTuff rejects an intermediate result outside the safe range", () => {
+  try {
+    interpretTuff("9007199254740991 + 1");
+    expect.unreachable("expected an error");
+  } catch (error) {
+    expect((error as InterpretTuffError).reason).toBe("too-large");
+  }
+});
+
+test.each(["1 +", "1 + + 2", "* 2"])(
+  "interpretTuff rejects malformed expression %p",
+  (input) => {
+    try {
+      interpretTuff(input);
+      expect.unreachable("expected an error");
+    } catch (error) {
+      expect((error as InterpretTuffError).reason).toBe("not-decimal-integer");
+    }
+  },
+);
