@@ -32,6 +32,7 @@ export interface UseEvent {
 export interface AccessEvent {
   readonly kind: EventKind.Access;
   readonly name: string;
+  readonly owner: number;
   readonly write: boolean;
   readonly moving: boolean;
   readonly borrowers: readonly Borrower[];

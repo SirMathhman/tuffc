@@ -1,0 +1,60 @@
+// What a function's body does to the bindings outside it, and doing it again at each call.
+import {
+  type Flow,
+  type OuterAccess,
+  type Summary,
+  accessAt,
+  storedIn,
+  withEvent,
+} from "./flow.ts";
+import { NO_LOANS, paramOfExternal, type Loans } from "./loans.ts";
+import { EventKind } from "./borrow-conflicts.ts";
+
+/** Whether an owner is declared by the function whose parameters begin at the mark, or stands for one of them. */
+export function isOwn(owner: number, mark: number): boolean {
+  return owner >= mark || (owner < 0 && paramOfExternal(owner) >= mark);
+}
+
+function outside(loans: Loans, mark: number): Loans {
+  return new Map([...loans].filter(([owner]) => !isOwn(owner, mark)));
+}
+
+/**
+ * What the body did to the bindings declared before the mark. before is the flow at the
+ * declaration, and externals holds the holder each parameter's references point to, if any.
+ */
+export function summarize(before: Flow, body: Flow, externals: readonly (number | undefined)[], mark: number): Summary {
+  const accesses = new Map<string, OuterAccess>();
+  const uses = new Set<number>();
+  for (const event of body.events.slice(before.events.length)) {
+    if (event.kind === EventKind.Use) {
+      if (!isOwn(event.id, mark) && before.holders.has(event.id)) uses.add(event.id);
+
+      continue;
+    }
+
+    const { name, owner, write, moving } = event;
+    if (!isOwn(owner, mark)) accesses.set(`${owner} ${write} ${moving}`, { name, owner, write, moving });
+  }
+
+  const stores = [...body.holders].flatMap(([id, holder]): readonly (readonly [number, Loans])[] => {
+    const earlier = before.holders.get(id);
+    return earlier === undefined || earlier === holder ? [] : [[id, outside(holder.loans, mark)]];
+  });
+  const params = externals.map((id) => (id === undefined ? NO_LOANS : outside(body.holders.get(id)?.loans ?? NO_LOANS, mark)));
+
+  return { accesses: [...accesses.values()], uses: [...uses], stores, params };
+}
+
+/** Does again what a function's body does to the outer bindings: its accesses, its uses, and its stores. */
+export function replay(flow: Flow, summary: Summary): Flow {
+  let current = flow;
+  for (const { name, owner, write, moving } of summary.accesses) {
+    current = withEvent(current, accessAt(current, name, owner, write, moving));
+  }
+  for (const id of summary.uses) current = withEvent(current, { kind: EventKind.Use, id });
+
+  for (const [id, loans] of summary.stores) current = storedIn(current, [id], loans);
+
+  return current;
+}

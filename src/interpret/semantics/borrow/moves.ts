@@ -4,6 +4,7 @@ import { kindOf } from "../check.ts";
 import {
   type Flow,
   START,
+  accessAt,
   declare,
   escapeFrom,
   isAggregate,
@@ -11,7 +12,8 @@ import {
   loansOf,
   withMoved,
   withEvent,
-  withHolder,
+  rebound,
+  settled,
   withResult,
   stored,
   storedIn,
@@ -22,7 +24,6 @@ import { kindOfType } from "../types/type-test.ts";
 import { loansOfKind, NO_LOANS } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import {
-  accessAt,
   accessProblem,
   firstPath,
   nounFor,
@@ -116,6 +117,11 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   return walkElements(source, expr.elements, flow, walkExpr);
 }
 
+/** The flow where paths split, for a path after an earlier one: its new bindings take ids of their own. */
+function sibling(split: Flow, earlier: Flow | undefined): Flow {
+  return earlier === undefined ? split : { ...split, next: earlier.next };
+}
+
 /** Walks an if-expression: the condition, then both branches, whose effects join. */
 function walkIf(source: string, expr: IfExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   const condition = walkExpr(source, expr.condition, flow, false);
@@ -124,7 +130,7 @@ function walkIf(source: string, expr: IfExpr, flow: Flow, moving: boolean): Resu
   const thenFlow = walkExpr(source, expr.thenBranch, condition.value, moving);
   if (!thenFlow.ok) return thenFlow;
 
-  const elseFlow = walkExpr(source, expr.elseBranch, condition.value, moving);
+  const elseFlow = walkExpr(source, expr.elseBranch, sibling(condition.value, thenFlow.value), moving);
   if (!elseFlow.ok) return elseFlow;
 
   return ok(merge(condition.value, thenFlow.value, elseFlow.value));
@@ -137,7 +143,7 @@ function walkMatch(source: string, expr: MatchExpr, flow: Flow, moving: boolean)
 
   let joined: Flow | undefined;
   for (const arm of expr.arms) {
-    const armFlow = walkExpr(source, arm.value, value.value, moving);
+    const armFlow = walkExpr(source, arm.value, sibling(value.value, joined), moving);
     if (!armFlow.ok) return armFlow;
 
     joined = joined === undefined ? armFlow.value : merge(value.value, joined, armFlow.value);
@@ -252,7 +258,7 @@ function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<F
 
   const loans = loansOfKind(entry.kind, value.value.result);
   const written = withEvent(value.value, accessAt(value.value, stmt.name, entry.id, true, false));
-  return ok(withMoved(withHolder(written, entry.id, stmt.name, loans), entry.id, new Set<string>()));
+  return ok(withMoved(rebound(written, entry.id, stmt.name, loans), entry.id, new Set<string>()));
 }
 
 /**
@@ -308,7 +314,7 @@ function walkIfStatement(source: string, stmt: IfStatement, flow: Flow): Result<
   const thenPart = walkStatements(source, stmt.thenBranch, condition.value);
   if (!thenPart.ok) return thenPart;
 
-  const elsePart = walkStatements(source, stmt.elseBranch ?? [], condition.value);
+  const elsePart = walkStatements(source, stmt.elseBranch ?? [], sibling(condition.value, thenPart.value));
   if (!elsePart.ok) return elsePart;
 
   const thenClosed = close(source, condition.value, withResult(thenPart.value, NO_LOANS));
@@ -321,8 +327,9 @@ function walkIfStatement(source: string, stmt: IfStatement, flow: Flow): Result<
 }
 
 /**
- * Walks a while loop. The body may run more than once, so it is walked a second
- * time from the flow that joins the loop's entry and the end of its first run.
+ * Walks a while loop. The body may run many times, so it is walked again from the flow that
+ * joins the loop's entry and the end of each run, at least twice, until the names declared
+ * before the loop stop changing. Borrows and moves only grow, so it ends.
  */
 function walkWhile(source: string, stmt: WhileStatement, flow: Flow): Result<Flow, InterpretTuffError> {
   const condition = walkExpr(source, stmt.condition, flow, false);
@@ -331,14 +338,19 @@ function walkWhile(source: string, stmt: WhileStatement, flow: Flow): Result<Flo
   const first = walkBody(source, stmt.body, condition.value);
   if (!first.ok) return first;
 
-  const entry = merge(condition.value, condition.value, first.value);
-  const again = walkExpr(source, stmt.condition, entry, false);
-  if (!again.ok) return again;
+  let entry = merge(condition.value, condition.value, first.value);
+  while (true) {
+    const again = walkExpr(source, stmt.condition, entry, false);
+    if (!again.ok) return again;
 
-  const second = walkBody(source, stmt.body, again.value);
-  if (!second.ok) return second;
+    const run = walkBody(source, stmt.body, again.value);
+    if (!run.ok) return run;
 
-  return ok(merge(entry, entry, leave(entry, second.value)));
+    const next = merge(entry, entry, leave(entry, run.value));
+    if (settled(entry, next, condition.value.next)) return ok(next);
+
+    entry = next;
+  }
 }
 
 /** Walks one run of a loop body, which is a scope of its own. */

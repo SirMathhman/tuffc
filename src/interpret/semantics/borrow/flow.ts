@@ -1,7 +1,27 @@
-import type { FlowEvent } from "./borrow-conflicts.ts";
+import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
 import type { FnSignature, NameKind, NameKinds } from "../functions.ts";
 import { isRefKind, isScalarKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
+
+/** One access that a function's body makes to a binding outside it. */
+export interface OuterAccess {
+  readonly name: string;
+  readonly owner: number;
+  readonly write: boolean;
+  readonly moving: boolean;
+}
+
+/** What a function's body does to the bindings outside it, which each call does again. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the summary is built once at the declaration and never mutated
+export interface Summary {
+  readonly accesses: readonly OuterAccess[];
+  /** The outer bindings whose values the body uses. */
+  readonly uses: readonly number[];
+  /** What the body stores into each outer holder. */
+  readonly stores: readonly (readonly [number, Loans])[];
+  /** What the body stores through each parameter's references, in the order of the parameters. */
+  readonly params: readonly Loans[];
+}
 
 /** A name in scope for the move check: the id of the binding it names, and the kind of its value. */
 export interface Entry {
@@ -9,6 +29,8 @@ export interface Entry {
   readonly kind: Kind | undefined;
   /** Set for a declared function, stored under its signature key. */
   readonly signature?: FnSignature;
+  /** Set for a declared function: what a call of it does to the names outside it. */
+  readonly summary?: Summary;
 }
 
 /** A binding, or a temporary value, that may hold references: its name for messages, and what it borrows. */
@@ -77,9 +99,14 @@ export function withHolder(flow: Flow, id: number, name: string, loans: Loans): 
 }
 
 /** The flow after a new name is bound to a value that borrows these loans. */
-export function declare(flow: Flow, name: string, kind: Kind | undefined, loans: Loans, signature?: FnSignature): Flow {
-  const id = flow.next;
-  const scope = new Map(flow.scope).set(name, { id, kind, signature });
+export function declare(flow: Flow, name: string, kind: Kind | undefined, loans: Loans): Flow {
+  return declareEntry(flow, name, { id: flow.next, kind }, loans);
+}
+
+/** The flow after a new entry, whose id is the next one, is bound under the name. */
+export function declareEntry(flow: Flow, name: string, entry: Entry, loans: Loans): Flow {
+  const { id } = entry;
+  const scope = new Map(flow.scope).set(name, entry);
 
   return { ...withHolder(flow, id, name, loans), scope, next: id + 1 };
 }
@@ -95,15 +122,67 @@ export function stored(flow: Flow, id: number, loans: Loans): Flow {
   return storedIn(flow, [id, ...owners], loans);
 }
 
-/** The flow after each of these holders may also hold the loans. */
+/**
+ * The flow after each of these holders may also hold the loans. A holder that borrows one of
+ * them may reach the loans through it, so it may hold them too, and so on.
+ */
 export function storedIn(flow: Flow, ids: readonly number[], loans: Loans): Flow {
   const holders = new Map(flow.holders);
-  for (const id of ids) {
+  const waiting = [...ids];
+  const add = (id: number): boolean => {
     const holder = holders.get(id);
-    if (holder !== undefined) holders.set(id, { name: holder.name, loans: unionLoans([holder.loans, loans]) });
+    if (holder === undefined) return false;
+
+    const joined = unionLoans([holder.loans, loans]);
+    if (sameLoans(joined, holder.loans)) return false;
+
+    holders.set(id, { name: holder.name, loans: joined });
+    return true;
+  };
+  for (const id of ids) add(id);
+
+  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+    for (const [other, holder] of holders) {
+      if (holder.loans.has(id) && add(other)) waiting.push(other);
+    }
   }
 
   return { ...flow, holders };
+}
+
+/** The flow after the holder with this id takes a new value: whoever borrows it may reach what the value borrows. */
+export function rebound(flow: Flow, id: number, name: string, loans: Loans): Flow {
+  const replaced = withHolder(flow, id, name, loans);
+
+  return storedIn(replaced, [...borrowersOf(replaced, id)].map((borrower) => borrower.id), loans);
+}
+
+/** The holders that borrow the binding with this id now. */
+function borrowersOf(flow: Flow, id: number): readonly Borrower[] {
+  return [...flow.holders].flatMap(([holder, { name, loans }]): readonly Borrower[] => {
+    const writable = loans.get(id);
+    return writable === undefined ? [] : [{ id: holder, name, writable }];
+  });
+}
+
+/** An access to the binding with this id, recorded with the borrows that are visible at it. */
+export function accessAt(flow: Flow, name: string, id: number, write: boolean, moving: boolean): AccessEvent {
+  return { kind: EventKind.Access, name, owner: id, write, moving, borrowers: borrowersOf(flow, id) };
+}
+
+export function sameLoans(a: Loans, b: Loans): boolean {
+  return a.size === b.size && [...a].every(([owner, writable]) => b.get(owner) === writable);
+}
+
+/** Whether the bindings declared before the mark borrow the same and have the same parts moved in both flows. */
+export function settled(a: Flow, b: Flow, mark: number): boolean {
+  const outer = [...new Set([...a.holders.keys(), ...b.holders.keys()])].filter((id) => id < mark);
+  const moved = [...new Set([...a.moved.keys(), ...b.moved.keys()])].filter((id) => id < mark);
+
+  return (
+    outer.every((id) => sameLoans(loansOf(a, id), loansOf(b, id))) &&
+    moved.every((id) => [...(a.moved.get(id) ?? [])].sort().join() === [...(b.moved.get(id) ?? [])].sort().join())
+  );
 }
 
 /** A holder that borrows an owner declared after the mark, which is gone once the scope that began at the mark ends. */
@@ -143,7 +222,9 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
   );
   const holders = new Map(a.holders);
   for (const [id, holder] of b.holders) {
-    holders.set(id, { name: holder.name, loans: unionLoans([holder.loans, holders.get(id)?.loans ?? NO_LOANS]) });
+    const other = holders.get(id);
+    // A holder that neither path changed stays the same object, so a change can be told apart.
+    if (other !== holder) holders.set(id, { name: holder.name, loans: unionLoans([holder.loans, other?.loans ?? NO_LOANS]) });
   }
 
   return {

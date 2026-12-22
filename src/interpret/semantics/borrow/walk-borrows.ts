@@ -12,7 +12,11 @@ import { signatureKey, signatureOf } from "../functions.ts";
 import {
   type Entry,
   type Flow,
+  accessAt,
   declare,
+  declareEntry,
+  sameLoans,
+  type Holder,
   isAggregate,
   kindsOf,
   loansOf,
@@ -28,7 +32,6 @@ import {
   holdsMutRef,
   holdsRef,
   loansOfKind,
-  paramOfExternal,
   unionLoans,
   NO_LOANS,
   type Loans,
@@ -37,27 +40,13 @@ import {
   EventKind,
   borrowConflicts,
   outlives,
-  type AccessEvent,
-  type Borrower,
 } from "./borrow-conflicts.ts";
+import { isOwn, replay, summarize } from "./summaries.ts";
 import { isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
 import type { CallExpr, Expr, FnStatement, RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
 export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
-
-/** The holders that borrow the binding with this id now. */
-function borrowersOf(flow: Flow, id: number): readonly Borrower[] {
-  return [...flow.holders].flatMap(([holder, { name, loans }]): readonly Borrower[] => {
-    const writable = loans.get(id);
-    return writable === undefined ? [] : [{ id: holder, name, writable }];
-  });
-}
-
-/** An access to the binding with this id, recorded with the borrows that are visible at it. */
-export function accessAt(flow: Flow, name: string, id: number, write: boolean, moving: boolean): AccessEvent {
-  return { kind: EventKind.Access, name, write, moving, borrowers: borrowersOf(flow, id) };
-}
 
 /**
  * The error for a use of a moved name. path is the moved path: "" for the whole value, or
@@ -191,9 +180,15 @@ export function walkElements(source: string, elements: readonly Expr[], flow: Fl
   return ok(withResult(parts.value.flow, unionLoans(parts.value.loans)));
 }
 
+/** The writable owners among the loans: the holders that a write through a &mut reference can reach. */
+function writableOwners(loans: Loans): readonly number[] {
+  return [...loans].filter(([, writable]) => writable).map(([owner]) => owner);
+}
+
 /**
- * Walks a call. A returned value that holds a reference borrows from every argument, and from
- * what the function captured. A &mut argument to a place that holds references may receive any of them.
+ * Walks a call, which does again what the body does to outer names. A returned value that holds
+ * a reference borrows from every argument, and from what the function captured or uses. A &mut
+ * reference anywhere in an argument may receive any of them.
  */
 export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const parts = walkParts(source, expr.args, flow, walk);
@@ -201,42 +196,50 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
 
   let current = parts.value.flow;
   const declared = current.scope.get(signatureKey(expr.name));
-  if (declared?.signature === undefined) return ok(withResult(current, unionLoans(parts.value.loans)));
+  if (declared?.signature === undefined || declared.summary === undefined) {
+    return ok(withResult(current, unionLoans(parts.value.loans)));
+  }
 
-  current = withEvent(current, { kind: EventKind.Use, id: declared.id });
-  const all = unionLoans([...parts.value.loans, loansOf(current, declared.id)]);
+  const { summary } = declared;
+  current = replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary);
+  const captured = loansOf(current, declared.id);
+  const reached = [...captured.keys(), ...summary.uses].map((id) => loansOf(current, id));
+  const all = unionLoans([...parts.value.loans, captured, ...reached]);
   for (const [index, type] of declared.signature.params.entries()) {
-    const kind = kindOfType(type);
-    if (!isRefKind(kind) || !kind.writable || !holdsRef(kind.referent)) continue;
-
-    const owners = [...(parts.value.loans[index] ?? NO_LOANS)].filter(([, writable]) => writable).map(([owner]) => owner);
-    current = storedIn(current, owners, all);
+    const owners = writableOwners(parts.value.loans[index] ?? NO_LOANS);
+    current = storedIn(current, owners, summary.params[index] ?? NO_LOANS);
+    if (holdsMutRef(kindOfType(type))) current = storedIn(current, owners, all);
   }
 
   return ok(withResult(current, loansOfKind(kindOfType(declared.signature.result), all)));
 }
 
+/** The flow inside a function, and the holder that each parameter's references point to, if it has any. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the flow is copied at each step, never mutated in place
+interface Inside {
+  readonly flow: Flow;
+  readonly externals: readonly (number | undefined)[];
+}
+
 /** The flow inside a function: its parameters are new bindings, and their references point to what the caller owns. */
-function withParams(stmt: FnStatement, flow: Flow): Flow {
+function withParams(stmt: FnStatement, flow: Flow): Inside {
   let inside = flow;
+  let externals: readonly (number | undefined)[] = [];
   for (const param of stmt.params) {
     const kind: Kind = kindOfType(param.type);
     if (!holdsRef(kind)) {
       inside = declare(inside, param.name, kind, NO_LOANS);
+      externals = [...externals, undefined];
       continue;
     }
 
     const external = externalOwner(inside.next);
     inside = withHolder(inside, external, `the argument ${echoInput(param.name)}`, NO_LOANS);
     inside = declare(inside, param.name, kind, new Map([[external, holdsMutRef(kind)]]));
+    externals = [...externals, external];
   }
 
-  return inside;
-}
-
-/** Whether an owner is declared by the function whose parameters begin at the mark, or stands for one of them. */
-function isOwn(owner: number, mark: number): boolean {
-  return owner >= mark || (owner < 0 && paramOfExternal(owner) >= mark);
+  return { flow: inside, externals };
 }
 
 /**
@@ -257,14 +260,25 @@ function bodyEscape(source: string, body: Flow, mark: number): InterpretTuffErro
   return undefined;
 }
 
+/** The outer holders after a declaration. The body may never run, so each keeps what it borrowed before too. */
+function afterBody(before: Flow, body: Flow): ReadonlyMap<number, Holder> {
+  return new Map(
+    [...before.holders].map(([id, holder]): [number, Holder] => {
+      const loans = unionLoans([holder.loans, loansOf(body, id)]);
+      return [id, sameLoans(loans, holder.loans) ? holder : { name: holder.name, loans }];
+    }),
+  );
+}
+
 /**
  * Walks a function's body once, with its parameters as new bindings, and records its
- * signature. The body runs only when called, so what it moves stays inside it. What it
- * stores in outer variables stays, and what its result borrows from them is recorded.
+ * signature and what it does to outer names. The body runs only when called, so what it moves
+ * stays inside it. What its result borrows from outer names is recorded too.
  */
 export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
-  const body = walk(source, stmt.body, withParams(stmt, flow), true);
+  const inside = withParams(stmt, flow);
+  const body = walk(source, stmt.body, inside.flow, true);
   if (!body.ok) return body;
 
   const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));
@@ -274,8 +288,10 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const escape = bodyEscape(source, result, mark);
   if (escape !== undefined) return err(escape);
 
-  const holders = new Map([...flow.holders].map(([id]) => [id, result.holders.get(id) ?? { name: "", loans: NO_LOANS }]));
+  const summary = summarize(flow, result, inside.externals, mark);
   const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
+  const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next };
+  const entry: Entry = { id: outer.next, kind: undefined, signature: signatureOf(stmt), summary };
 
-  return ok(declare({ ...flow, holders, next: result.next }, signatureKey(stmt.name), undefined, captured, signatureOf(stmt)));
+  return ok(declareEntry(outer, signatureKey(stmt.name), entry, captured));
 }
