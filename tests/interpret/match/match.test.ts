@@ -2,6 +2,10 @@ import { expect, test } from "bun:test";
 import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
+import { ExprKind, type MatchExpr } from "../../../src/interpret/syntax/ast.ts";
+import { evaluate } from "../../../src/interpret/semantics/evaluate.ts";
+import { evaluateMatch } from "../../../src/interpret/semantics/match.ts";
+import { rootScope } from "../../../src/interpret/semantics/scope.ts";
 
 test.each<[string, number]>([
   ["let x = match (true) { case true => 1; case _ => 2; }; x", 1],
@@ -40,4 +44,34 @@ test.each<[string, InterpretTuffReason]>([
   ["let x: U8 = match (true) { case true => 1; case _ => 300; }; x", InterpretTuffReason.Overflow],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test("a duplicate boolean case is allowed, and the first matching case wins (reviewer-provided)", () => {
+  expect(interpretTuff("match (true) { case true => 1; case false => 2; case true => 3; }")).toEqual(ok(1));
+});
+
+test.each<string>([
+  "match (1U8) { case 1U16 => 2; case _ => 3; }",
+  "let mut z = 1; match (z) { case 1 => { z = true; 1 }; case _ => 2; }",
+])("interpretTuff(%p) is a type mismatch (reviewer-provided)", (input) => {
+  expect(interpretTuff(input)).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.TypeMismatch },
+  });
+});
+
+test("an assignment as a case value says to wrap it in a block (reviewer-provided)", () => {
+  const result = interpretTuff("let mut n = 0; match (1) { case 1 => n += 1; case _ => 0; }");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  expect(result.ok ? "" : result.error.fix).toContain("block");
+});
+
+test("the runtime no-case diagnostic fires when no case matches a value (reviewer-provided backstop)", () => {
+  const expr: MatchExpr = {
+    kind: ExprKind.Match,
+    scrutinee: { kind: ExprKind.Boolean, value: false },
+    arms: [{ pattern: { kind: ExprKind.Boolean, value: true }, value: { kind: ExprKind.Literal, value: 1n, suffix: "" } }],
+  };
+  const result = evaluateMatch("match (false) { case true => 1; }", expr, rootScope(), evaluate);
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
 });

@@ -123,6 +123,20 @@ function parseCaseValue(ctx: Context, pos: number, pattern: Expr | undefined, pa
     );
   }
 
+  const assigned = ctx.tokens[pos + 2];
+  if (
+    ctx.tokens[pos + 1]?.kind === TokenKind.Identifier &&
+    (assigned?.kind === TokenKind.Equals || assigned?.kind === TokenKind.CompoundAssign)
+  ) {
+    return err(
+      malformed(
+        ctx.source,
+        `a case value is an expression, but an assignment was written after "=>"`,
+        `a case value is an expression, not an assignment; wrap the assignment in a block, such as { n += 1; 0 }`,
+      ),
+    );
+  }
+
   const value = parsers.expression(ctx, pos + 1);
   if (!value.ok) return value;
 
