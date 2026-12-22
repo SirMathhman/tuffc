@@ -25,7 +25,8 @@ export type { Expr, Statement } from "./ast.ts";
  *   Sum          = Term (("+" | "-") Term)*
  *   Term         = Operand (("*" | "/") Operand)*
  *   Operand      = NUMBER | "true" | "false" | NAME | "*"+ NAME | "!" Operand
- *                | "(" Expression ")" | BlockExpression
+ *                | "(" Expression ")" | BlockExpression | IfExpression
+ *   IfExpression = "if" Operand Operand "else" Operand
  *   BlockExpression = "{" Statement* Expression "}"
  *
  * A block with a final expression is a block expression. It cannot start a

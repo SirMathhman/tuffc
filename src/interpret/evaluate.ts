@@ -313,6 +313,23 @@ export function evaluate(
     return evaluate(source, expr.result, inner.value);
   }
 
+  if (expr.kind === ExprKind.If) {
+    const condition = evaluate(source, expr.condition, scope);
+    if (!condition.ok) return condition;
+    if (condition.value.kind !== ValueKind.Boolean) {
+      return err(
+        typeMismatch(
+          source,
+          `the condition of "if" is a ${condition.value.kind}, but a boolean is required`,
+          `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
+        ),
+      );
+    }
+
+    const branch = condition.value.value === 1n ? expr.thenBranch : expr.elseBranch;
+    return evaluate(source, branch, scope);
+  }
+
   if (expr.kind === ExprKind.Not) {
     const operand = evaluate(source, expr.operand, scope);
     if (!operand.ok) return operand;

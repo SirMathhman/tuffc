@@ -19,6 +19,7 @@ export enum ExprKind {
   Binary = "binary",
   Not = "not",
   Block = "block",
+  If = "if",
 }
 
 export interface LetStatement {
@@ -113,6 +114,14 @@ export interface BlockExpr {
   readonly result: Expr;
 }
 
+/** if (condition) thenBranch else elseBranch. Only the branch the condition selects is run. */
+export interface IfExpr {
+  readonly kind: ExprKind.If;
+  readonly condition: Expr;
+  readonly thenBranch: Expr;
+  readonly elseBranch: Expr;
+}
+
 // eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
 export type Expr =
   | LiteralExpr
@@ -121,4 +130,5 @@ export type Expr =
   | DerefExpr
   | BinaryExpr
   | NotExpr
-  | BlockExpr;
+  | BlockExpr
+  | IfExpr;

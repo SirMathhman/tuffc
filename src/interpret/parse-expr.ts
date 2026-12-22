@@ -10,7 +10,7 @@ import { Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, type Expr } from "./ast.ts";
 
 /** Words that cannot be used as names. */
-export const RESERVED = new Set(["let", "mut", "true", "false"]);
+export const RESERVED = new Set(["let", "mut", "true", "false", "if", "else"]);
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
@@ -106,6 +106,7 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
   if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Identifier) {
+    if (token.text === "if") return parseIf(ctx, pos);
     if (token.text === "true" || token.text === "false") {
       return parsed(
         { kind: ExprKind.Boolean, value: token.text === "true" },
@@ -154,6 +155,36 @@ function parseParenthesized(
   }
 
   return parsed(inner.value.node, inner.value.next + 1);
+}
+
+/** Parses "if operand operand else operand". The "if" is at pos. */
+function parseIf(ctx: Context, pos: number): Step<Expr> {
+  const condition = parseOperand(ctx, pos + 1);
+  if (!condition.ok) return condition;
+
+  const thenBranch = parseOperand(ctx, condition.value.next);
+  if (!thenBranch.ok) return thenBranch;
+
+  const elseToken = ctx.tokens[thenBranch.value.next];
+  if (elseToken?.kind !== TokenKind.Identifier || elseToken.text !== "else") {
+    return fail(
+      ctx,
+      `${describe(ctx.source, elseToken)}, where "else" is required after the then branch of "if"`,
+    );
+  }
+
+  const elseBranch = parseOperand(ctx, thenBranch.value.next + 1);
+  if (!elseBranch.ok) return elseBranch;
+
+  return parsed(
+    {
+      kind: ExprKind.If,
+      condition: condition.value.node,
+      thenBranch: thenBranch.value.node,
+      elseBranch: elseBranch.value.node,
+    },
+    elseBranch.value.next,
+  );
 }
 
 /* The operators of each precedence level, from the tightest to the loosest. */
