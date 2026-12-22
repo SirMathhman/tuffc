@@ -9,6 +9,7 @@ import { kindOfType } from "../types/type-test.ts";
 import { aKind, compatibleKinds, type FnKind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
 import { modeOfWrites, writesThrough } from "../writes.ts";
+import { CLOSURE_KEY } from "../calls/name-keys.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
 
 function untypedParameter(source: string, expr: LambdaExpr): InterpretTuffError {
@@ -31,7 +32,7 @@ export function checkLambda(source: string, expr: LambdaExpr, kinds: NameKinds, 
   const params = typed.map((param) => kindOfType(param.type));
   const named = typed.reduce<NameKinds>((names, param, index) => bindName(names, param.name, params[index]), kinds);
   // As in a fn body, a name that is not declared is unknown, rather than a name with no kind.
-  const inner = new Map(named);
+  const inner = bindName(named, CLOSURE_KEY, undefined);
   inner.set(BODY_KEY, undefined);
   // A return may not leave a closure, so its body is checked in a frame that refuses one.
   const checked = inFnBody(false, () => inferKind(source, expr.body, inner));

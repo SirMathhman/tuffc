@@ -32,5 +32,8 @@ export function privateKey(id: number): string {
 /** Set in the names of every method body, including one that builds a struct, where a call may not change the struct unnoticed. */
 export const MEMBER_KEY = " member body";
 
+/** Bound at the start of a closure's body, so what is declared before it is told apart from what is declared in it. */
+export const CLOSURE_KEY = " closure body";
+
 /** Set in the names of an out fn body. It starts with a space. */
 export const METHOD_KEY = " method body";

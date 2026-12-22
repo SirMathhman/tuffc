@@ -70,3 +70,8 @@ test.each<[string, InterpretTuffReason, string]>([
 ])("interpretTuff(%#) is an error with reason %p (reviewer-provided)", (input, reason, cause) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });
+
+test("satisfies in a closure body is not beside its struct-fn", () => {
+  const result = interpretTuff(`${A} contract P { fn size() : I32; } let f = () => { type A satisfies P; 0 }; 1`);
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});

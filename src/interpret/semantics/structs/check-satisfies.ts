@@ -6,6 +6,7 @@ import { sameType } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { resolveStruct } from "../types/this-result.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { CLOSURE_KEY } from "../calls/name-keys.ts";
 import { FIRST_PASS_KEY } from "../functions.ts";
 import { SCOPE_MARK, signatureKey, type NameKinds } from "../calls/signature.ts";
 
@@ -21,7 +22,7 @@ export function checkSatisfies(source: string, stmt: SatisfiesStatement, kinds: 
  */
 function placeProblem(source: string, stmt: SatisfiesStatement, kinds: NameKinds): InterpretTuffError | undefined {
   const keys = [...kinds.keys()];
-  if (keys.indexOf(signatureKey(stmt.struct.name)) > keys.lastIndexOf(SCOPE_MARK)) return undefined;
+  if (keys.indexOf(signatureKey(stmt.struct.name)) > Math.max(keys.lastIndexOf(SCOPE_MARK), keys.lastIndexOf(CLOSURE_KEY))) return undefined;
 
   return interpretError(
     InterpretTuffReason.MalformedExpression,
