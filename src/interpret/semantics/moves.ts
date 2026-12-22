@@ -68,13 +68,14 @@ function accessAt(flow: Flow, name: string, id: number, write: boolean, moving: 
  * the name holds.
  */
 function useAfterMove(source: string, name: string, path: string, through: boolean, noun = "array"): InterpretTuffError {
+  const example = noun === "struct" ? "Name { ... }" : "[1]";
   if (through) {
     return interpretError(
       InterpretTuffReason.UseAfterMove,
       FILES.moves,
       echoInput(source),
-      `${echoInput(name)} refers to an ${noun} that was moved, so the reference cannot be used`,
-      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = [1];, or stop using it after the move.`,
+      `${echoInput(name)} refers to ${noun === "array" ? "an" : "a"} ${noun} that was moved, so the reference cannot be used`,
+      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = ${example};, or stop using it after the move.`,
     );
   }
   if (path === "") {
@@ -83,7 +84,7 @@ function useAfterMove(source: string, name: string, path: string, through: boole
       FILES.moves,
       echoInput(source),
       `${echoInput(name)} was moved, so its ${noun} cannot be used until it is given a new value`,
-      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = [1];, or stop using it after the move.`,
+      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = ${example};, or stop using it after the move.`,
     );
   }
 
@@ -102,11 +103,19 @@ function firstPath(paths: ReadonlySet<string> | undefined): string {
   return [...(paths ?? [])][0] ?? "";
 }
 
-/** The error when a name cannot be used because its array was moved, or a reference's array was. */
+/** What a binding of this kind holds, for a message. */
+function nounFor(kind: Kind | undefined): string {
+  return kind !== undefined && isStructKind(kind) ? "struct" : "array";
+}
+
+/** The error when a name cannot be used because its value was moved, or a reference's value was. */
 function accessProblem(source: string, name: string, entry: Entry, flow: Flow): InterpretTuffError | undefined {
-  const noun = entry.kind !== undefined && isStructKind(entry.kind) ? "struct" : "array";
-  if (!usable(flow, entry.id)) return useAfterMove(source, name, firstPath(flow.moved.get(entry.id)), false, noun);
-  if (entry.borrows !== undefined && !usable(flow, entry.borrows)) return useAfterMove(source, name, "", true);
+  if (!usable(flow, entry.id)) return useAfterMove(source, name, firstPath(flow.moved.get(entry.id)), false, nounFor(entry.kind));
+  if (entry.borrows !== undefined && !usable(flow, entry.borrows)) {
+    const borrowed = [...flow.scope.values()].find((other) => other.id === entry.borrows);
+
+    return useAfterMove(source, name, "", true, nounFor(borrowed?.kind));
+  }
 
   return undefined;
 }
@@ -369,13 +378,13 @@ function walkAssignElement(source: string, stmt: AssignElementStatement, flow: F
   const moved = current.moved.get(entry.id) ?? new Set<string>();
   const path = literalPath(stmt.path);
   if (path === undefined) {
-    if (moved.size > 0) return err(useAfterMove(source, stmt.name, firstPath(moved), false));
+    if (moved.size > 0) return err(useAfterMove(source, stmt.name, firstPath(moved), false, nounFor(entry.kind)));
 
     return ok(written);
   }
 
   const inside = [...moved].find((q) => q !== path && (q === "" || path.startsWith(`${q}.`)));
-  if (inside !== undefined) return err(useAfterMove(source, stmt.name, inside, false));
+  if (inside !== undefined) return err(useAfterMove(source, stmt.name, inside, false, nounFor(entry.kind)));
 
   const remaining = new Set([...moved].filter((q) => q !== path && !q.startsWith(`${path}.`)));
   return ok(withMoved(written, entry.id, remaining));

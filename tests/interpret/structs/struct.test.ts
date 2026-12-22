@@ -58,3 +58,17 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) fails with %p", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+test.each<[string, string]>([
+  ["struct Point { mut x : I32, y : I32 } let pt : Point = Point { x : 3, y : 4 }; pt.x = 5; pt.x", "elements"],
+  ["struct Point { mut x : I32 } let mut p = Point { x : 1 }; let r = &p; r.x = 2; r.x", "array"],
+])("the error of %p does not speak of %p", (input, word) => {
+  const result = interpretTuff(input);
+
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ImmutableAssignment } });
+  expect(result.ok ? "" : result.error.cause).not.toContain(word);
+});
+
+test("a variable may share the name of a struct", () => {
+  expect(interpretTuff("struct Point { x : I32 } let Point = 1; Point")).toEqual(ok(1));
+});

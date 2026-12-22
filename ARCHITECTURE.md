@@ -5,8 +5,9 @@
 ### Values and bindings
 
 - **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `fn`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
-- **Value:** a typed number, boolean, or array. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values retain their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
+- **Value:** a typed number, boolean, array, or struct. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values retain their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
 - **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Nested arrays must agree on their element type, though the elements of one array may differ in length. Each array keeps its length: a name, or any position that holds an array, cannot take an array of another length, so assigning one there is an error. `a[i]` reads element `i` from 0 up to one less than the length, and `a[i][j]` chains. The index is any expression that gives a number, and each array has its own storage for its elements. A reference to an array is read and written as `r[i]`; `*r` cannot read or write a whole array.
+- **Struct:** `struct NAME { field : T, ... }` declares a named type, and `NAME { field : value, ... }` builds one. Each field is given exactly once, in any order. A field is written only when it is declared `mut`, and a struct is moved like an array. A struct name works everywhere a type does, and it cannot be redeclared where it is visible. A struct cannot contain itself, so recursive structs are rejected. Struct names are separate from variable names, so a variable may share a struct's name.
 - **Scope:** the bindings and functions visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
 - **Binding:** either a value binding or a reference binding. A value binding holds a name, its own typed value cell, and whether it is `mut`. A reference binding holds a name, whether it is `mut`, whether it is shared or `&mut`, the value cell at the end of its chain, and `target`, the binding it was borrowed from. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name without changing its value kind.
 - **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. `x` may be a value or another reference, so `let z = &y;` borrows a reference. A reference shares the cell of the value at the end of its chain, so reads through `*y` see later changes. Only `&mut` allows writes. A reference may also point to one element of an array, as in `let r = &a[i];`.
@@ -59,7 +60,7 @@
 - A reference to an array, or to one element, is made with `let r = &[mut] a[i]...;`. Writes through `r[i] = v;` follow the `*` rule: the last reference in the chain must be `&mut`. `*r` on an array is rejected, since arrays are written one element at a time.
 - Arrays move. `let b = a;`, `x = a;`, `[a]`, and `let x = outer[i];` (when that element is an array) move that element out of `outer`. Until that same element is reassigned, `outer` cannot be used at all, not even its other elements. A moved name cannot be used until it is given a new value with `let mut`. A move in one branch of an if, or in a loop, counts as a possible move. A borrow lasts until its last use. A move or write of the owner is an error while a reference that borrows it is used later, and a read of the owner is an error only while a `&mut` borrow is used later. A reference is an error once its array has moved. Moving an element with a non-literal index moves the whole array.
 - An array's elements all have the same type. A program whose final value is an array is rejected, since the result is a number. An index outside the array is an `index-out-of-range` diagnostic when the program runs, because the index is an expression that is only known then.
-- A compound assignment `NAME op= expression;` (with op one of `+ - * /`) stores `NAME op expression`. It reads the target first, and it follows the same rules as `=`: the target must be mutable and the kinds must match. The same holds for `*NAME op= expression;`.
+- A field is written as `NAME.field = expression;` (or through a longer path such as `NAME.a.x = ...`, or `NAME[i].x = ...`). The name must be `let mut`, and every field on the path must be declared `mut`. A field is read with `.field` through any name that can read it, including a shared or `&mut` reference, so `let r = &p; r.x` reads and `let r = &mut p; r.x = v;` writes.- A compound assignment `NAME op= expression;` (with op one of `+ - * /`) stores `NAME op expression`. It reads the target first, and it follows the same rules as `=`: the target must be mutable and the kinds must match. The same holds for `*NAME op= expression;`.
 - Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
 - A write through a `*` chain is allowed only when the last reference the chain passes through is `&mut`. Shared references earlier in the chain do not block it: `let mut x = 1; let mut y = &mut x; let z = &y; **z = 2;` is valid.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
@@ -105,6 +106,9 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `parse-if.ts`: the if form, as a statement or an expression. Parses each branch once. It takes the block parser as a parameter, so it does not import parse-block.
 - `parse-while.ts`: the while form. Takes the block parser as a parameter, like parse-if.ts.
 - `parse-fn.ts`: the `fn` declaration statement. Calls are parsed in `parse-expr.ts`.
+- `parse-struct-literal.ts`: `NAME { field : value, ... }`. Checks that each field is given once and that no field is missing. Struct names resolve at parse time through the parser context, so `parse-struct.ts` declares them.
+- `access.ts`: the accessor path of an assignment or read, a list of field names and indexes, shared by the parser and the checks.
+- `statements/parse-struct.ts`: the `struct` declaration statement.
 - `parse-block.ts`: statements and braces.
 - `parse-match.ts`: `match (value) { case ... }`. Takes the operand and expression parsers as parameters, so it does not import `parse-expr.ts`.
 - `parse-type.ts`: the type after `is`, a sized type, `Bool`, or `[T; N]`. `parse-base.ts` holds the parser context and error helpers that `parse-expr.ts` and `parse-type.ts` share. `ast-type.ts` holds the type shapes.
@@ -123,6 +127,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `flow.ts`: what the move check knows at one point, and the pure helpers that copy and join it.
 - `borrow-conflicts.ts`: the last-use check, run after the walk. It compares each owner access with the later uses of the references that borrow it.
 - `type-test.ts`: whether a value matches a type after `is`.
+- `structs/`: struct checks and evaluation. `check-struct.ts` checks a literal and its fields, `check-place.ts` checks a write to a path, `evaluate-struct.ts` builds a value, and `field-cell.ts` finds the cell a path names. Each receives the evaluator or checker as a parameter, like the array modules.
 - `match.ts`: the static rules for match cases and the runtime choice of the case that runs. Takes the expression evaluator as a parameter, so it does not import `evaluate.ts`.
 - `kind-lengths.ts`: the kind helpers for array lengths and the length mismatch error, shared by `check.ts`.
 - `operate.ts`: value and type models, and the meaning of each operator on evaluated values. A type is a scalar kind or an array of a type. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
@@ -171,6 +176,7 @@ Tests live in `tests/`. The interpreter tests in `tests/interpret/` are grouped 
 - Let an unsuffixed number take the sized type its context needs, so `let x = 1U8; x + 1` is accepted and `let x: U8 = 1` is possible.
 - Compound assignment to an array element, such as `a[i] += 1;`. Only plain `=` is supported for elements now.
 - Check element kinds through references, so `r[0] + true` is a static error when `r` borrows an array of numbers.
+- Allow a reference to a struct field, such as `let r = &pt.x;`, so a field can be borrowed the way an element can. Until then, a field is reached only through its struct name.
 - Report the line and column of the failing character in every diagnostic.
 
 ### Nonfunctional Requirements

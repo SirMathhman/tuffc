@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { kindName, type Value } from "../types/operate.ts";
+import { isStructKind, kindName, type Kind, type Value } from "../types/operate.ts";
 import { annotate } from "../types/type-test.ts";
 import { fieldCell } from "../structs/field-cell.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
@@ -24,12 +24,23 @@ import {
 } from "../scope.ts";
 import type { Accessor, AssignElementStatement, FieldDecl } from "../../syntax/ast.ts";
 
+/** The words for a value and its parts: a struct has fields, and an array has elements. */
+interface Words {
+  readonly whole: string;
+  readonly part: string;
+}
+
+function wordsFor(kind: Kind): Words {
+  return isStructKind(kind) ? { whole: "struct", part: "field" } : { whole: "array", part: "element" };
+}
+
 /**
  * Checks that a part may be written through the name. A value must be mut.
  * A reference must reach its value through a mutable reference, the last one in
  * its chain, as a write through * does.
  */
 function checkWritable(source: string, name: string, binding: Binding): Result<undefined, InterpretTuffError> {
+  const { whole, part } = wordsFor(binding.cell.kind);
   const depth = referenceDepth(binding);
   if (depth === 0) {
     if (binding.mutable) return ok(undefined);
@@ -39,8 +50,8 @@ function checkWritable(source: string, name: string, binding: Binding): Result<u
         InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
-        `"${echoInput(name)}" was declared without mut, so its elements cannot be assigned`,
-        `declare it as let mut ${echoInput(name)} = ...; to allow element assignment.`,
+        `"${echoInput(name)}" was declared without mut, so its ${part}s cannot be assigned`,
+        `declare it as let mut ${echoInput(name)} = ...; to allow ${part} assignment.`,
       ),
     );
   }
@@ -53,8 +64,8 @@ function checkWritable(source: string, name: string, binding: Binding): Result<u
         InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
-        `"${echoInput(name)}" reaches its array through a shared reference, which cannot be written through`,
-        `bind the shared reference in this chain with &mut instead of &, so the element write is allowed.`,
+        `"${echoInput(name)}" reaches its ${whole} through a shared reference, which cannot be written through`,
+        `bind the shared reference in this chain with &mut instead of &, so the ${part} write is allowed.`,
       ),
     );
   }
@@ -134,7 +145,7 @@ export function runAssignElement(
         FILES.evaluate,
         echoInput(source),
         `no binding named "${echoInput(stmt.name)}" is in scope`,
-        `declare "${echoInput(stmt.name)}" with let before assigning to one of its elements.`,
+        `declare "${echoInput(stmt.name)}" with let before assigning to a part of it.`,
       ),
     );
   }
