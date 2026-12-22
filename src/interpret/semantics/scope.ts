@@ -5,7 +5,8 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
-import type { Expr, FnParam, ReturnTypeExpr, TypeExpr } from "../syntax/ast.ts";
+import type { Expr, FnParam, FnStatement, ReturnTypeExpr, TypeExpr } from "../syntax/ast.ts";
+import { eqStructOf, structEqKey } from "./struct-equality.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, compatibleKinds, isArrayKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
@@ -324,4 +325,24 @@ export function misuse(
     why,
     fix,
   );
+}
+
+/**
+ * The scope after a declaration. The function keeps the scope from before the declaration,
+ * so its body sees the names declared earlier and never itself.
+ */
+export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
+  const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+  const definition = {
+    typeParams: stmt.typeParams,
+    params: stmt.params,
+    returnType: stmt.returnType,
+    body: stmt.body,
+    scope,
+    thisResult: stmt.thisResult === true,
+  };
+  const functions = new Map(scope.functions).set(stmt.name, definition);
+  if (struct !== undefined) functions.set(structEqKey(struct), definition);
+
+  return { ...scope, functions };
 }

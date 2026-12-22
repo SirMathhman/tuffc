@@ -28,6 +28,7 @@ import {
   storedIn,
 } from "./flow.ts";
 import { kindOfType } from "../types/type-test.ts";
+import { eqStructOf, structEqKey } from "../struct-equality.ts";
 import {
   externalOwner,
   holdsMutRef,
@@ -368,7 +369,10 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const summary = summarize(flow, result, inside.externals, mark);
   const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
   const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next };
-  const entry: Entry = { id: outer.next, kind: undefined, signature: signatureOf(stmt, kindsOf(flow)), summary };
+  const signature = signatureOf(stmt, kindsOf(flow));
+  const entry: Entry = { id: outer.next, kind: undefined, signature, summary };
+  const declared = declareEntry(outer, signatureKey(stmt.name), entry, captured);
+  const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
 
-  return ok(declareEntry(outer, signatureKey(stmt.name), entry, captured));
+  return ok(struct === undefined ? declared : declareEntry(declared, signatureKey(structEqKey(struct)), entry, captured));
 }

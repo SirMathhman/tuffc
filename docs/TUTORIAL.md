@@ -529,7 +529,7 @@ first == second
 - An `eq` must have exactly this form, `(&Point.this, other : &Point)`, and give a `Bool`. A fn named `eq` of any other form is an error, not ignored.
 - Without `eq`, every field must be a number, a boolean, or a struct compared the same way. An array or a struct with its own `eq` as a field is an error.
 - Both sides must be variable names. Neither is moved.
-- A name has one function, so a later `eq` for another struct replaces an earlier one.
+- Each struct has its own `eq`: an `eq` for one struct does not change how another struct compares.
 
 ### Calls on any value
 

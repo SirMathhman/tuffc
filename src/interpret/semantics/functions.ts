@@ -19,7 +19,7 @@ import { paramNames } from "../syntax/types/same-type.ts";
 import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { plainCall, plainCallOnValue, takesReceiver } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
-import { operatorExpansion } from "./struct-equality.ts";
+import { eqStructOf, operatorExpansion, structEqKey } from "./struct-equality.ts";
 import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -414,23 +414,10 @@ export function checkFn(
 
   // A generic body may have the kind of a type parameter, which is not a kind a call can have, so its result stays unknown.
   const inferred = declared || stmt.typeParams.length > 0 ? undefined : body.value;
-  return ok(bindName(kinds, signatureKey(stmt.name), signatureOf(stmt, kinds, inferred)));
-}
-
-/**
- * The scope after a declaration. The function keeps the scope from before the declaration,
- * so its body sees the names declared earlier and never itself.
- */
-export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
-  const functions = new Map(scope.functions).set(stmt.name, {
-    typeParams: stmt.typeParams,
-    params: stmt.params,
-    returnType: stmt.returnType,
-    body: stmt.body,
-    scope,
-    thisResult: stmt.thisResult === true,
-  });
-  return { ...scope, functions };
+  const signature = signatureOf(stmt, kinds, inferred);
+  const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+  const bound = bindName(kinds, signatureKey(stmt.name), signature);
+  return ok(struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature));
 }
 
 /**

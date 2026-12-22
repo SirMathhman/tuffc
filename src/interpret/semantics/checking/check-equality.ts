@@ -1,23 +1,18 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { ExprKind, TypeKind, type BinaryExpr, type CallExpr, type Expr, type StructType } from "../../syntax/ast.ts";
+import { ExprKind, type BinaryExpr, type CallExpr, type Expr, type RefExpr, type StructType } from "../../syntax/ast.ts";
 import { Operator } from "../../syntax/tokenize.ts";
-import { isSignature, signatureKey, type FnSignature, type InferKind, type NameKinds } from "../functions.ts";
-import { takesReceiver } from "../receiver-call.ts";
-import { recordOperatorExpansion } from "../struct-equality.ts";
-import { aKind, isScalarKind, isStructKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { isSignature, signatureKey, type InferKind, type NameKinds } from "../functions.ts";
+import { comparedStruct, recordOperatorExpansion, structEqKey } from "../struct-equality.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, ValueKind, type Kind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 
-/** Whether a fn has exactly the form (&T.this, other : &T) for the struct T: two shared references to it, and no type parameters. */
-function comparesStruct(signature: FnSignature, struct: string): boolean {
-  if (!signature.receiver || signature.typeParams.length !== 0 || signature.params.length !== 2) return false;
-
-  return signature.params.every((type) => type.kind === TypeKind.Ref && !type.writable && takesReceiver(type, struct));
-}
+/** The most fields one comparison may visit, counting the fields of nested structs. */
+const MAX_COMPARED_FIELDS = 256;
 
 /**
- * Whether the scope has an eq fn for the struct: none, one of the exact form (fits), or a fn named eq of another
- * form (wrong), which is an error rather than being ignored.
+ * Whether a struct has an eq of its own: one of the exact form for it (fits), or none. A fn named eq that is of no struct's
+ * exact form is an error rather than being ignored (wrong).
  */
 enum EqState {
   None = "none",
@@ -26,35 +21,42 @@ enum EqState {
 }
 
 function eqState(kinds: NameKinds, struct: string): EqState {
-  const signature = kinds.get(signatureKey("eq"));
-  if (signature === undefined) return EqState.None;
-  if (!isSignature(signature)) return EqState.Wrong;
+  if (kinds.has(signatureKey(structEqKey(struct)))) return EqState.Fits;
 
-  return comparesStruct(signature, struct) ? EqState.Fits : EqState.Wrong;
+  const latest = kinds.get(signatureKey("eq"));
+  if (latest === undefined) return EqState.None;
+
+  const fitting = isSignature(latest) ? comparedStruct(latest.params, latest.receiver, latest.typeParams) : undefined;
+  return fitting === undefined ? EqState.Wrong : EqState.None;
 }
 
-/** The call eq(&left, &right), which compares two variables. */
-function eqCall(left: Expr, right: Expr): CallExpr {
-  return {
-    kind: ExprKind.Call,
-    name: "eq",
-    typeArgs: [],
-    args: [left, right].map((side) => ({ kind: ExprKind.Ref, name: side.kind === ExprKind.Identifier ? side.name : "", indexes: [], writable: false })),
-  };
+/** The call eq(&left, &right) of the struct's own eq, which compares two variables. */
+function eqCall(left: string, right: string, struct: string): CallExpr {
+  const args: RefExpr[] = [left, right].map((name): RefExpr => ({ kind: ExprKind.Ref, name, indexes: [], writable: false }));
+
+  return { kind: ExprKind.Call, name: structEqKey(struct), typeArgs: [], args };
 }
 
 /** Either the expression that compares a struct, or why it cannot be compared. */
 interface Built {
-  /** The expression that compares the structs, when ok. */
   readonly expr?: Expr;
-  /** Why the structs cannot be compared, when not ok. */
   readonly reason?: string;
 }
 
+/** How many fields a comparison may still visit. */
+interface Budget {
+  remaining: number;
+}
+
 /** Compares each field of two struct values with ==, as one && chain. A field must be a number, a boolean, or a struct compared the same way. */
-function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameKinds): Built {
+function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameKinds, budget: Budget): Built {
   const terms: Expr[] = [];
   for (const field of struct.fields) {
+    budget.remaining -= 1;
+    if (budget.remaining < 0) {
+      return { reason: `it has too many nested fields to compare, more than ${MAX_COMPARED_FIELDS} in all` };
+    }
+
     const l: Expr = { kind: ExprKind.Field, target: left, name: field.name };
     const r: Expr = { kind: ExprKind.Field, target: right, name: field.name };
     const type = kindOfType(field.type);
@@ -62,7 +64,7 @@ function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameK
     if (isStructKind(type)) {
       if (eqState(kinds, type.struct.name) !== EqState.None) return { reason: `field ${field.name} is a struct with its own eq, which a field cannot call` };
 
-      const inner = compareFields(l, r, type.struct, kinds);
+      const inner = compareFields(l, r, type.struct, kinds, budget);
       if (inner.expr === undefined) return inner;
 
       terms.push(inner.expr);
@@ -78,6 +80,13 @@ function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameK
   return { expr: terms.reduce((chain, term) => ({ kind: ExprKind.Binary, op: Operator.And, left: chain, right: term })) };
 }
 
+/** Whether a kind is a struct, or a reference to one. */
+function isStructSide(kind: Kind): boolean {
+  const referent = isRefKind(kind) ? kind.referent : undefined;
+
+  return isStructKind(kind) || (referent !== undefined && isStructKind(referent));
+}
+
 /** Why a comparison of the struct cannot be done, with the fix. */
 function uncompared(source: string, op: Operator, struct: string, reason: string, fix: string): InterpretTuffError {
   return interpretError(
@@ -90,10 +99,21 @@ function uncompared(source: string, op: Operator, struct: string, reason: string
   );
 }
 
+/** Why the two sides of == or != are not variables of one struct type. */
+function mismatched(source: string, op: Operator, left: Kind, right: Kind): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `${op} is used with ${aKind(left)} and ${aKind(right)}, where both sides must be variables of one struct type`,
+    "== and != compare two variables of the same struct type, and these sides are not, or one is a reference.",
+    `compare two variables of the same struct type, such as a ${op} b; to compare a reference, compare fields, such as r.x ${op} a.x.`,
+  );
+}
+
 /**
- * Checks == or != whose operands are both a struct. The comparison is either a call of eq(&a, &b), or the fields compared
- * one by one, and != is the ! of that. The expression is recorded for the later passes. Undefined for any other operands,
- * which are checked as usual.
+ * Checks == or != whose operands are structs. The comparison is either a call of the struct's own eq, or its fields compared
+ * one by one, and != is the ! of that. The expression is recorded for the later passes. Undefined when neither side is a struct.
  */
 export function checkEquality(
   source: string,
@@ -104,22 +124,26 @@ export function checkEquality(
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> | undefined {
   if (expr.op !== Operator.Equal && expr.op !== Operator.NotEqual) return undefined;
-  if (left === undefined || !isStructKind(left)) return undefined;
-  if (right === undefined || !isStructKind(right) || right.struct.name !== left.struct.name) return undefined;
+  if (left === undefined || right === undefined) return undefined;
+  if (!isStructSide(left) && !isStructSide(right)) return undefined;
+  if (!isStructKind(left) || !isStructKind(right) || left.struct.name !== right.struct.name) {
+    return err(mismatched(source, expr.op, left, right));
+  }
 
   const struct = left.struct.name;
-  const named = expr.left.kind === ExprKind.Identifier && expr.right.kind === ExprKind.Identifier;
-  const state = eqState(kinds, struct);
-  if (state === EqState.Wrong) {
-    return err(uncompared(source, expr.op, struct, `the fn eq in scope is not fn eq(&${struct}.this, other : &${struct})`, `a scope holds only one fn named eq, so give it the form (&${struct}.this, other : &${struct}), or rename it.`));
-  }
-  if (!named) {
+  const { left: l, right: r } = expr;
+  if (l.kind !== ExprKind.Identifier || r.kind !== ExprKind.Identifier) {
     return err(uncompared(source, expr.op, struct, "its operands are not both variable names", `bind each side to a name with let, then compare the names with ${expr.op}.`));
   }
 
+  const state = eqState(kinds, struct);
+  if (state === EqState.Wrong) {
+    return err(uncompared(source, expr.op, struct, `the fn eq in scope is not fn eq(&${struct}.this, other : &${struct})`, `give fn eq the form (&${struct}.this, other : &${struct}), or rename it.`));
+  }
+
   const built: Built = state === EqState.Fits
-    ? { expr: eqCall(expr.left, expr.right) }
-    : compareFields(expr.left, expr.right, left.struct, kinds);
+    ? { expr: eqCall(l.name, r.name, struct) }
+    : compareFields(l, r, left.struct, kinds, { remaining: MAX_COMPARED_FIELDS });
   if (built.expr === undefined) {
     return err(uncompared(source, expr.op, struct, built.reason ?? "its fields cannot be compared", `make the fields of ${struct} comparable, or write fn eq(&${struct}.this, other : &${struct}).`));
   }
@@ -134,7 +158,7 @@ export function checkEquality(
         echoInput(source),
         `${expr.op} calls eq, which gives ${aKind(compared.value)}, where a boolean is required`,
         "a comparison is true or false, so the fn that makes it has to return a Bool.",
-        `make the body of eq a comparison, such as Point.this.x == other.x.`,
+        "make the body of eq a comparison, such as Point.this.x == other.x.",
       ),
     );
   }

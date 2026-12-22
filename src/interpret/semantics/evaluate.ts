@@ -25,6 +25,7 @@ import {
   type Scope,
   childScope,
   spendStep,
+  declareFunction,
 } from "./scope.ts";
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./matching/match.ts";
@@ -33,7 +34,7 @@ import type { NamespaceStatement } from "../syntax/ast.ts";
 import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
-import { declareFunction, evaluateCall } from "./functions.ts";
+import { evaluateCall } from "./functions.ts";
 import { operatorExpansion } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";

@@ -45,12 +45,18 @@ Lint enforces the last three.
 
 ### Operators that stand for calls
 
-`==` on two struct variables stands for the call `eq(&a, &b)`, or for the fields compared one by one. `!=` is `!` of that.
+`==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
 
-- The checker alone decides that an operator is a call, and records it on the expression, as it records sized results.
-- The borrow checker, the narrowing rules, and the evaluator read that record and treat the expression as the call. None of them decides again, so an operator can do nothing a written call cannot.
-- Only `fn eq(&T.this, other : &T)`, with no type parameters, counts. A fn named `eq` of another form is an error.
-- A struct operand the operator cannot use gets a diagnostic that says why: a field that has no `==`, a fn of another form, or an operand that is not a variable name.
+- The checker alone decides what an operator stands for, and records it on the expression, as it records sized results. The first record stands, so a later walk that infers kinds again cannot change it.
+- The borrow checker, the narrowing rules, and the evaluator read that record. Both operands are always read, even when the expansion uses neither.
+
+### Which comparison is used
+
+- Each struct has its own `eq`, `fn eq(&T.this, other : &T)` with no type parameters. An `eq` for one struct changes nothing for another.
+- A fn named `eq` that fits no struct is an error.
+- Without an `eq`, every field must be a number, a boolean, or a struct compared field by field. A nested struct with its own `eq` is an error.
+- The expansion is bounded, since nested structs multiply it at every level.
+- A struct operand the operator cannot use gets a diagnostic that says why, with a fix that would be accepted.
 
 ## Structure
 
@@ -187,7 +193,9 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 
 ### Struct operators
 
-- **One fn per name:** a later `eq` for another struct replaces an earlier one, so only one struct in a scope can be compared.
+- **Two readings of `eq`:** a written call `eq(&a, &b)` finds the latest fn of that name, while `==` finds the fn of its struct.
+- **Expansion size:** field comparison is syntax, so its size is the number of leaf fields, not the source length.
+- **Methods:** an out fn cannot call an outer `eq`, so `==` there fails on a struct that has one.
 - **Name operands:** `&` takes only a name, so fields, literals, and call results cannot be compared.
 
 ### Borrow checker limits
@@ -237,7 +245,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Operators
 
-- Let each struct in a scope have its own `eq`, chosen by the receiver's type.
+- Compare array fields element by element, and union fields by member and then value.
+- Let a field comparison call the `eq` of a nested struct.
 - Compare any two struct expressions, holding each in a hidden temporary as a method chain does.
 
 #### Namespaces
@@ -279,6 +288,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Performance
 
+- Compare struct values directly at run time instead of expanding every field into syntax.
 - Move an array to its new owner without copying it.
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, and error formatting near linear in input length. Nested loop checks are exponential now.

@@ -104,13 +104,15 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Not) return plain(walkExpr(source, expr.operand, flow, false));
   if (expr.kind === ExprKind.Is || expr.kind === ExprKind.IsPattern) return plain(walkExpr(source, expr.operand, flow, false));
   if (expr.kind === ExprKind.Binary) {
-    const expansion = operatorExpansion(expr);
-    if (expansion !== undefined) return walkExpr(source, expansion, flow, false);
-
+    // Both operands are read even when the expression stands for one that reads neither, such as an empty struct's ==.
     const left = walkExpr(source, expr.left, flow, false);
     if (!left.ok) return left;
 
-    return plain(walkExpr(source, expr.right, left.value, false));
+    const right = walkExpr(source, expr.right, left.value, false);
+    if (!right.ok) return right;
+
+    const expansion = operatorExpansion(expr);
+    return plain(expansion === undefined ? right : walkExpr(source, expansion, right.value, false));
   }
   if (expr.kind === ExprKind.Block) {
     const inner = walkStatements(source, expr.statements, flow);

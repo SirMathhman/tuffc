@@ -53,11 +53,36 @@ test("a non-name operand is told to use a name", () => {
   expect(result).toMatchObject({ ok: false, error: { fix: expect.stringContaining("bind each side to a name") } });
 });
 
-test("a replaced eq is told there is one fn per name", () => {
+test("each struct keeps its own eq", () => {
   const input = "struct A { v : I32 } struct B { v : I32 } fn eq(&A.this, other : &A) => true; fn eq(&B.this, other : &B) => true; let a = A { v : 1 }; a == a";
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { fix: expect.stringContaining("only one fn named eq") } });
+  expect(interpretTuff(input)).toEqual(ok(1));
 });
 
 test("a field is read through two references", () => {
   expect(interpretTuff(`${POINT}let p = Point { x : 3, y : 4 }; let r = &p; let rr = &r; (**rr).x`)).toEqual(ok(3));
+});
+
+test("== reads its operands even when there are no fields", () => {
+  const input = "struct E {} let a = E {}; let b = E {}; fn t(p : E) : I32 => 1; let q = t(a); a == b";
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UseAfterMove } });
+});
+
+test("a comparison of too many nested fields is refused", () => {
+  const levels = Array.from({ length: 20 }, (_, i) => `struct A${i + 1} { a : A${i}, b : A${i} } `).join("");
+  const input = `struct A0 {} ${levels}fn f(p : A20, q : A20) : Bool => p == q; 1`;
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, cause: expect.stringContaining("too many nested fields") } });
+});
+
+const TWO = "struct A { v : I32 } struct B { v : I32 } ";
+
+test.each<[string, number]>([
+  [`${TWO}fn eq(&B.this, other : &B) => true; let a = A { v : 1 }; let c = A { v : 2 }; a == c`, 0],
+  [`${TWO}fn eq(&A.this, other : &A) => true; fn eq(&B.this, other : &B) => false; let a = A { v : 1 }; let c = A { v : 2 }; a == c`, 1],
+])("each struct has its own eq: %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test("two different structs are told to match", () => {
+  const input = "struct P { x : I32 } struct Q { x : I32 } let a = P { x : 1 }; let c = Q { x : 1 }; a == c";
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { fix: expect.stringContaining("same struct type") } });
 });
