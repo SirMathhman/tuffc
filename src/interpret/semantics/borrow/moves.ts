@@ -46,7 +46,8 @@ import {
 } from "./walk-borrows.ts";
 import { isRefKind, type Kind } from "../types/kinds.ts";
 import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
-import { joinPaths, walkYield } from "./walk-yield.ts";
+import { walkYield } from "./walk-yield.ts";
+import { endBlock, walkBorrowed, walkIf, walkIfStatement, walkMatch } from "./walk-branches.ts";
 import { accessChain, indexesOf } from "../../syntax/access.ts";
 import {
   ExprKind,
@@ -129,105 +130,15 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
     const result = inner.value.unreachable === true ? ok(withResult(inner.value, NO_LOANS)) : walkExpr(source, expr.result, inner.value, moving);
     if (!result.ok) return result;
 
-    return endBlock(source, flow, result.value);
+    return endBlock(NESTED_WALK, source, flow, result.value);
   }
-  if (expr.kind === ExprKind.If) return walkIf(source, expr, flow, moving);
-  if (expr.kind === ExprKind.Match) return walkMatch(source, expr, flow, moving);
+  if (expr.kind === ExprKind.If) return walkIf(NESTED_WALK, source, expr, flow, moving);
+  if (expr.kind === ExprKind.Match) return walkMatch(NESTED_WALK, source, expr, flow, moving);
   if (expr.kind === ExprKind.Call) return walkCall(source, expr, flow, walkExpr);
   // A closure reads the names it sees by reference, and its body is checked where it is written, so it moves nothing here.
   if (expr.kind === ExprKind.Lambda) return walkLambda(source, expr, flow);
 
   return walkElements(source, expr.elements, flow, walkExpr);
-}
-
-/**
- * Ends a block. A yield that left it gives its value, so the loans of the yields are part of the block's value, which no name
- * declared in the block may outlive. Its statements have ended, so its flow is reachable again after it.
- */
-function endBlock(source: string, outer: Flow, inner: Flow): Result<Flow, InterpretTuffError> {
-  const value = withResult(inner, unionLoans([inner.result, inner.exits ?? NO_LOANS]));
-  const closed = close(source, outer, value);
-  if (!closed.ok) return closed;
-
-  return ok({ ...closed.value, exits: NO_LOANS, unreachable: false });
-}
-
-/** The flow where paths split, for a path after an earlier one: its new bindings take ids of their own. */
-function sibling(split: Flow, earlier: Flow | undefined): Flow {
-  return earlier === undefined ? split : { ...split, next: earlier.next };
-}
-
-/** Walks an if-expression: the condition, then both branches, whose effects join. */
-function walkIf(source: string, expr: IfExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
-  const condition = walkExpr(source, expr.condition, flow, false);
-  if (!condition.ok) return condition;
-
-  const thenFlow = walkExpr(source, expr.thenBranch, condition.value, moving);
-  if (!thenFlow.ok) return thenFlow;
-
-  const elseFlow = walkExpr(source, expr.elseBranch, sibling(condition.value, thenFlow.value), moving);
-  if (!elseFlow.ok) return elseFlow;
-
-  return ok(merge(condition.value, thenFlow.value, elseFlow.value));
-}
-
-/**
- * Walks a match: the value is moved as a let's value is, then each case from the same flow, whose
- * effects join. A shape case declares the names it binds for its own value.
- */
-function walkMatch(source: string, expr: MatchExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
-  const moves = expr.arms.some((arm) => arm.shape !== undefined && arm.shape.borrowed !== true);
-  const value = walkExpr(source, expr.scrutinee, flow, moves);
-  if (!value.ok) return value;
-
-  const scrutinee = kindOf(source, expr.scrutinee, kindsOf(flow));
-  let joined: Flow | undefined;
-  for (const arm of expr.arms) {
-    const armFlow = walkArm(source, arm, expr.scrutinee, scrutinee, value.value, sibling(value.value, joined), moving);
-    if (!armFlow.ok) return armFlow;
-
-    joined = joined === undefined ? armFlow.value : merge(value.value, joined, armFlow.value);
-  }
-
-  return ok(joined ?? value.value);
-}
-
-/**
- * Walks one case's value. A shape case first declares the names it binds, with the loans of the
- * matched value, and the names leave the flow after the value.
- */
-function walkArm(
-  source: string,
-  arm: MatchArm,
-  subjectExpr: Expr,
-  scrutinee: Kind | undefined,
-  subject: Flow,
-  base: Flow,
-  moving: boolean,
-): Result<Flow, InterpretTuffError> {
-  if (arm.shape === undefined) return walkExpr(source, arm.value, base, moving);
-
-  const bound = boundNames(FILES.check, source, arm.shape, armKind(arm, scrutinee), false);
-  if (!bound.ok) return bound;
-
-  const held = arm.shape.borrowed === true ? walkBorrowed(source, subjectExpr, base) : ok(withResult(base, subject.result));
-  if (!held.ok) return held;
-
-  const declared = bound.value.reduce(
-    (next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, held.value.result)),
-    held.value,
-  );
-  const value = walkExpr(source, arm.value, declared, moving);
-  if (!value.ok) return value;
-
-  return close(source, base, value.value);
-}
-
-/** Walks the subject of a borrowing pattern: a name is borrowed, so its loans are kept and nothing is moved. */
-function walkBorrowed(source: string, subject: Expr, flow: Flow): Result<Flow, InterpretTuffError> {
-  if (subject.kind !== ExprKind.Identifier) return walkExpr(source, subject, flow, false);
-
-  return walkRef(source, borrowedSubject(subject.name), flow, walkExpr);
 }
 
 /** Walks a name: it records a use of what the name borrows and an access to the name, and a move when a whole array is moved out. */
@@ -372,14 +283,14 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
 
     return close(source, flow, withResult(inner.value, NO_LOANS));
   }
-  if (stmt.kind === StatementKind.If) return walkIfStatement(source, stmt, flow);
-  if (stmt.kind === StatementKind.For) return walkFor(source, stmt, flow, LOOP_WALK);
+  if (stmt.kind === StatementKind.If) return walkIfStatement(NESTED_WALK, source, stmt, flow);
+  if (stmt.kind === StatementKind.For) return walkFor(source, stmt, flow, NESTED_WALK);
 
-  return walkWhile(source, stmt, flow, LOOP_WALK);
+  return walkWhile(source, stmt, flow, NESTED_WALK);
 }
 
 /** The walks that loops use. */
-const LOOP_WALK: LoopWalk = {
+const NESTED_WALK: LoopWalk = {
   expr: walkExpr,
   statements: walkStatements,
   close,
@@ -444,26 +355,6 @@ function walkAssignDeref(source: string, stmt: AssignDerefStatement, flow: Flow)
   return ok(storedIn(target.value, owners, value.value.result));
 }
 
-/** Walks if (condition) branch [else branch]. Either branch may run, so their effects join. */
-function walkIfStatement(source: string, stmt: IfStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const condition = walkExpr(source, stmt.condition, flow, false);
-  if (!condition.ok) return condition;
-
-  const thenPart = walkStatements(source, stmt.thenBranch, condition.value);
-  if (!thenPart.ok) return thenPart;
-
-  const elsePart = walkStatements(source, stmt.elseBranch ?? [], sibling(condition.value, thenPart.value));
-  if (!elsePart.ok) return elsePart;
-
-  const thenClosed = close(source, condition.value, withResult(thenPart.value, NO_LOANS));
-  if (!thenClosed.ok) return thenClosed;
-
-  const elseClosed = close(source, condition.value, withResult(elsePart.value, NO_LOANS));
-  if (!elseClosed.ok) return elseClosed;
-
-  return ok(joinPaths(condition.value, thenClosed.value, elseClosed.value));
-}
-
 /** The program itself: its names live as long as its value, so the top level is not closed. */
 function walkProgram(source: string, expr: Expr): Result<Flow, InterpretTuffError> {
   if (expr.kind !== ExprKind.Block) return walkExpr(source, expr, START, false);
@@ -485,7 +376,7 @@ export function checkMoves(source: string, expr: Expr): Result<undefined, Interp
 
 /** A let of a pattern moves its value whole, except a pattern test's let, which only reads it. Then it binds each name. */
 function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const value = stmt.pattern.borrowed === true ? walkBorrowed(source, stmt.value, flow) : walkExpr(source, stmt.value, flow, stmt.test !== true);
+  const value = stmt.pattern.borrowed === true ? walkBorrowed(NESTED_WALK, source, stmt.value, flow) : walkExpr(source, stmt.value, flow, stmt.test !== true);
   if (!value.ok) return value;
 
   const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)), stmt.lenient === true);

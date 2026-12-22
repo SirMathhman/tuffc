@@ -1,6 +1,6 @@
 // The types of values, and the one relation that says which type fits where.
 import type { StructType } from "../../syntax/ast.ts";
-import { FnMode, Suffix } from "../../syntax/ast-kinds.ts";
+import { COPY_BOUND, FnMode, Suffix } from "../../syntax/ast-kinds.ts";
 import { sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 
@@ -143,6 +143,11 @@ export function isFnKind(kind: Kind | undefined): kind is FnKind {
 
 /** How much a function may do with what it sees, from the least to the most: Fn reads, FnMut writes, FnOnce is consumed. */
 const MODE_RANK: Readonly<Record<FnMode, number>> = { [FnMode.Fn]: 0, [FnMode.FnMut]: 1, [FnMode.FnOnce]: 2 };
+
+/** Whether a type parameter with this bound is a copy type: one written copy, or one bounded by Int, whose types are all copy types. */
+export function isCopyBound(bound: string | undefined): boolean {
+  return bound === COPY_BOUND || bound === "Int";
+}
 
 export function isParamKind(kind: Kind): kind is ParamKind {
   return !isScalarKind(kind) && "param" in kind;

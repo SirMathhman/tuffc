@@ -23,6 +23,11 @@ test.each<[string, number]>([
 });
 
 test.each<[string, InterpretTuffReason, string]>([
+  // A move or a store on a path that yields reaches the end of the block, as it would on any other path.
+  ["let p = [1]; let v = { if (true) { let m = p; yield 1; } 0 }; p[0]", InterpretTuffReason.UseAfterMove, "p"],
+  ["let p = [1]; let v = { while (true) { let m = p; yield 1; } 0 }; p[0]", InterpretTuffReason.UseAfterMove, "p"],
+  ["let a = 1I32; let mut r = &a; let v = { let b = 2I32; if (true) { r = &b; yield 1; } 0 }; *r", InterpretTuffReason.ReferenceMisuse, "b"],
+  ["let a = 1I32; let mut x = 2I32; let mut r = &a; let v = { if (true) { r = &x; yield 1; } 0 }; x = 5; *r", InterpretTuffReason.ReferenceMisuse, "x"],
   // The yield and the final value must have one type.
   ["let x = { yield true; 0 }; x", InterpretTuffReason.TypeMismatch, "the same type"],
   // The final value is a plain number that does not fit the sized type of the yield.

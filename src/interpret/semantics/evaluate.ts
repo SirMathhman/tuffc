@@ -38,8 +38,9 @@ import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
-import { carryOn, completionOf, type Completion } from "./completion.ts";
+import { carryOn, completionOf, type Completion } from "./drop/completion.ts";
 import { runYield } from "./yield/run-yield.ts";
+import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./run-control.ts";
 import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
 import { movedReads } from "./drop/move-reads.ts";
 import { exportMembers } from "./export-members.ts";
@@ -64,117 +65,11 @@ import {
   TypeKind,
 } from "../syntax/ast.ts";
 
-/** The result of a block that has none: a void value, which drops nothing. */
-const VOID_RESULT: Expr = { kind: ExprKind.Void };
-
 /** What the blocks of this module run with: its statements, its expressions, and the body of a fn. */
 const BLOCK_RUNNER: BlockRunner = { statement: runStatement, evaluate, call: runFn };
 
-function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
-  return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, why, fix);
-}
-
-/** Reads the truth of a condition. Only a boolean is accepted, since if and while need one. */
-function conditionTruth(source: string, keyword: string, value: Value): Result<boolean, InterpretTuffError> {
-  if (!isTyped(value) || value.kind !== ValueKind.Boolean) {
-    return err(
-      typeMismatch(
-        source,
-        `the condition of "${keyword}" is ${aKind(value.kind)}, but a boolean is required`,
-        "if and while branch on a boolean, and this condition is not one.",
-        `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
-      ),
-    );
-  }
-
-  return ok(value.value === 1n);
-}
-
-/** The most times one while loop may run its body. A loop that reaches it stops with a loop-limit diagnostic. */
-export const MAX_LOOP_ITERATIONS = 10000;
-
-/** Runs a while loop. The condition is checked before each run of the body, which runs in its own scope. */
-function runWhile(
-  source: string,
-  stmt: WhileStatement,
-  scope: Scope,
-): Result<Completion, InterpretTuffError> {
-  let runs = 0;
-  while (true) {
-    const condition = evaluate(source, stmt.condition, scope);
-    if (!condition.ok) return condition;
-
-    const truth = conditionTruth(source, "while", condition.value);
-    if (!truth.ok) return truth;
-
-    if (!truth.value) return ok(carryOn(scope));
-    if (runs === MAX_LOOP_ITERATIONS) {
-      return err(
-        interpretError(
-          InterpretTuffReason.LoopLimit,
-          FILES.evaluate,
-          echoInput(source),
-          `the while loop ran more than ${MAX_LOOP_ITERATIONS} times, so it was stopped`,
-          "a loop is stopped after a fixed number of runs, so a program cannot run forever.",
-          `make the condition false sooner, such as by counting toward a bound, so the loop ends within ${MAX_LOOP_ITERATIONS} runs.`,
-        ),
-      );
-    }
-
-    runs++;
-    const ran = runBlock(source, stmt.body, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
-    if (!ran.ok) return ran;
-    if (ran.value.yielded) return ok(completionOf(ran.value, scope));
-  }
-}
-
-/**
- * Runs a for loop: the body runs once for each element of the array, in a scope of its own, which binds the name to a
- * read-only copy of that element. The checker has already found the iterable to be an array.
- */
-function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Completion, InterpretTuffError> {
-  const iterable = evaluate(source, stmt.iterable, scope);
-  if (!iterable.ok) return iterable;
-
-  // A reference to an array goes through the array it points to.
-  const held = iterable.value;
-  const array = isRefValue(held) ? valueOf(held.target) : held;
-  if (!isElements(array) || !isArrayKind(array.kind)) {
-    return err(typeMismatch(source, `the value after "in" in a for loop is not an array`, "a for loop goes through each element of an array.", "give the loop an array, such as for (element in array) { ... }."));
-  }
-
-  const element = array.kind.element;
-  for (const value of array.elements) {
-    const spent = spendStep(source, scope);
-    if (spent !== undefined) return err(spent);
-
-    const binding: Binding = { mutable: false, cell: toCell(value, element) };
-    const ran = runBlock(source, stmt.body, VOID_RESULT, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, BLOCK_RUNNER);
-    if (!ran.ok) return ran;
-    if (ran.value.yielded) return ok(completionOf(ran.value, scope));
-  }
-
-  return ok(carryOn(scope));
-}
-
-/** Runs the statement form of if. Only the branch the condition selects runs, in its own scope. */
-function runIfStatement(
-  source: string,
-  stmt: IfStatement,
-  scope: Scope,
-): Result<Completion, InterpretTuffError> {
-  const condition = evaluate(source, stmt.condition, scope);
-  if (!condition.ok) return condition;
-
-  const truth = conditionTruth(source, "if", condition.value);
-  if (!truth.ok) return truth;
-
-  const branch = truth.value ? stmt.thenBranch : (stmt.elseBranch ?? []);
-  const ran = runBlock(source, branch, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
-  if (!ran.ok) return ran;
-
-  return ok(completionOf(ran.value, scope));
-}
+/** The control statements' walks: the evaluator and the block runner of this module. */
+const CONTROL: ControlRun = { evaluate, blocks: BLOCK_RUNNER };
 
 /** Runs one statement and returns the scope the statements after it see. */
 /**
@@ -212,9 +107,9 @@ function runStatement(source: string, stmt: Statement, scope: Scope): Result<Com
 
     return ok(completionOf(inner.value, scope));
   }
-  if (stmt.kind === StatementKind.If) return runIfStatement(source, stmt, scope);
-  if (stmt.kind === StatementKind.While) return runWhile(source, stmt, scope);
-  if (stmt.kind === StatementKind.For) return runFor(source, stmt, scope);
+  if (stmt.kind === StatementKind.If) return runIfStatement(CONTROL, source, stmt, scope);
+  if (stmt.kind === StatementKind.While) return runWhile(CONTROL, source, stmt, scope);
+  if (stmt.kind === StatementKind.For) return runFor(CONTROL, source, stmt, scope);
   if (stmt.kind === StatementKind.Namespace) {
     const inner = runStatements(source, stmt.statements, childScope(scope));
     if (!inner.ok || inner.value.yielded) return inner;

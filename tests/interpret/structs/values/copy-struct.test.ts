@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
-import { ok } from "../../../src/diagnostics/result.ts";
+import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../../src/diagnostics/result.ts";
 
 test.each<[string, number]>([
   ["copy struct Point { x : I32, y : I32 } let pt = Point { x : 3, y : 4 }; let other = pt; pt.x + other.y", 7],

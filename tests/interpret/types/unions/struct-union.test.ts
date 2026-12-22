@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
-import { ok } from "../../../src/diagnostics/result.ts";
+import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../../src/diagnostics/result.ts";
 
 const OPTION = "struct Some<T> { field : T } struct None<T> {} type Option<T> = Some<T> | None<T>; ";
 const SOME_100 = `${OPTION}let option : Option<I32> = Some<I32> { field : 100 }; `;

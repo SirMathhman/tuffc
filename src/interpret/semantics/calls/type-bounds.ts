@@ -7,7 +7,7 @@ import { COPY_BOUND } from "../../syntax/ast-kinds.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { receiverMismatch } from "./call-errors.ts";
-import type { Kind } from "../types/kinds.ts";
+import { isCopyBound, type Kind } from "../types/kinds.ts";
 import { argumentLengthMismatch } from "../arrays/kind-lengths.ts";
 import { kindOfType } from "../types/type-test.ts";
 
@@ -62,7 +62,7 @@ export function boundProblem(
 /** Whether a type argument meets the bound. */
 function satisfies(bound: string, arg: TypeExpr): boolean {
   // A parameter of the calling fn passes on its own bound, so the bound must be the same.
-  if (arg.kind === TypeKind.Param) return arg.bound === bound;
+  if (arg.kind === TypeKind.Param) return arg.bound === bound || (bound === COPY_BOUND && isCopyBound(arg.bound));
   if (bound === "Int") return arg.kind === TypeKind.Sized;
   if (bound === COPY_BOUND) return arg.kind === TypeKind.Sized || arg.kind === TypeKind.Bool || arg.kind === TypeKind.Ref || (arg.kind === TypeKind.Struct && arg.copy === true);
 

@@ -3,7 +3,7 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
 import type { YieldStatement } from "../../syntax/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
-import type { Completion } from "../completion.ts";
+import type { Completion } from "../drop/completion.ts";
 import { sizedValue } from "../matching/joined.ts";
 import type { Scope } from "../scope.ts";
 

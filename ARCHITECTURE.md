@@ -13,7 +13,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
 - **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point.
 - **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
-- **Copy type:** a number, a boolean, a reference, or a struct declared `copy`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
+- **Copy type:** a number, a boolean, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
@@ -59,6 +59,7 @@ Lint enforces the last three.
 ### Moves and copies
 
 - One predicate in the borrow checker decides whether a read moves. Every consumer of a value goes through it: lets, arguments, receivers, patterns, literals, and a bare `this`.
+- One predicate says which types are copied. The move check and the bound check of a call both ask it, so they cannot disagree.
 - `copy` belongs to the declaration. Every struct type built from it, including each generic instance and namespace path, keeps it.
 - A `copy` struct's fields are copy types, checked where it is declared. It is valid wherever a struct is, including in a namespace.
 - The run copies every aggregate it reads, so each copy has its own `mut` fields.
@@ -82,7 +83,7 @@ Lint enforces the last three.
 
 - `yield` leaves the nearest block written in braces, a fn body included. The program itself is not braced, so a `yield` outside all braces is rejected.
 - Every yield of a block and its final value have one kind, joined as the branches of an `if` are.
-- A yield is a second way out of its block, and every pass treats it as one. The borrow checker joins the moves, loans, and drops of each way out, and nothing after a yield flows from it.
+- A yield is a second way out of its block, and every pass treats it as one. The borrow checker carries what each way out moved, stored, borrowed, read, wrote, and dropped to the end of its block, and nothing after a yield flows from it.
 - A yielded value is checked like a final value: it cannot borrow from a scope it leaves.
 - A block drops every value it still owns when a yield leaves it, however the yielded value was computed from them. Only a move passes ownership on.
 - Running a statement returns how it completed, carried on or yielded with a value. No scope holds a flag to be polled.
@@ -103,7 +104,7 @@ Lint enforces the last three.
 
 ### Generic fns
 
-- A type parameter may be bounded: `T : Int` takes any sized integer type, and `L : USize` takes a length, which a call gives as a type argument, as in `array.computeSum<I32, 3>()`.
+- A type parameter may be bounded: `T : Int` takes any sized integer type, and `L : USize` takes a length, which a call gives as a type argument, as in `array.computeSum<I32, 3>()`. `copy T` takes any copy type, including a parameter bounded by `Int`, and its values are copied in the body.
 - Each call checks its type arguments against the bounds. A generic body may pass its own bounded parameter to a parameter with the same bound.
 - A generic body is checked once, with each parameter opaque. A parameter bounded by `Int` takes part in arithmetic, and a plain number assigned to it adopts it.
 - A length parameter is a `USize` parameter, written only where a fn's array type has a length. Any other use of it is rejected at the declaration, and two length parameters are different lengths.
@@ -163,7 +164,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Syntax: core
 
-- `tokenize.ts`: source text to tokens with positions, paths included. Knows characters, not grammar.
+- `tokenize.ts`: source text to tokens with positions, paths included. Knows characters, not grammar. A `//` comment is dropped here, and no later pass reads the raw source to decide what it means.
 - `ast.ts`: statement, expression, and type shapes. No logic.
 - `type-ast.ts`: the type nodes that refer to no other type, such as a sized type or a length, re-exported by `ast.ts`.
 - `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types, pattern parts, and the path separator, which import nothing.
@@ -197,6 +198,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Semantics: core
 
 - `evaluate.ts`: tree and scope to a value. Does no parsing.
+- `run-control.ts`: runs `if`, `while`, and `for`. The evaluator and the block runner are passed in, so the module does not import `evaluate.ts`.
 - `export-members.ts`: the members a namespace exports under their paths, shared by checking, running, and the borrow checker.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
 - `writes.ts`: the names a tree writes or refers to, and the mode of a fn that writes them. Shared by checking, running, and the borrow checker. Imports nothing from the checker.
@@ -227,7 +229,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Semantics: yield
 
-`semantics/yield/` holds what `yield` adds, apart from the walk the borrow checker does itself. How a statement completed, carried on or yielded, is in `semantics/completion.ts`.
+`semantics/yield/` holds what `yield` adds, apart from the walk the borrow checker does itself.
 
 - `check-yield.ts`: gathers the yields of each block and joins their kinds.
 - `run-yield.ts`: runs a `yield`, which completes the statement as a yield of its block.
@@ -253,6 +255,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `owner.ts`: which struct values have a drop, and running it.
 - `last-use.ts`: the statement after which a name's value is dropped, and the statements that keep a name alive.
 - `run-block.ts`: runs a block and its due drops, on every way out.
+- `completion.ts`: how a statement completed, carried on or yielded. The blocks and statements that run another statement read it, and so does `yield`.
 - `move-reads.ts`: the reads the borrow checker found to move, which the run consults.
 - `check-drop.ts`: the rules a drop declaration keeps, checked with the fn.
 - `borrow/drop-points.ts` (borrow checker): replays each due drop's writes and accesses where it runs.
@@ -286,6 +289,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `moves.ts`: walks statements and expressions.
 - `walk-borrows.ts`: references, containers, and calls.
 - `walk-loops.ts`: `while` and `for`, over one shared fixed point.
+- `walk-branches.ts`: `if` and `match`, with the walks of the move check passed in, as loops receive them.
 - `walk-yield.ts`: a `yield` on the move check's paths, and the join of paths that a yield may leave.
 - `flow.ts`: the state at one point, with pure copy and join helpers.
 - `summaries.ts`: what a function does to outer names and parameters, replayed at each call.
@@ -298,7 +302,7 @@ Loans form a graph, so a change to what a holder borrows reaches everyone who bo
 
 Syntax modules live in `src/interpret/syntax/` and semantic modules in `src/interpret/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration, this document, and the public entry. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
 
-Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by language feature, lint-rule tests in `tests/config/`, and script tests in `tests/scripts/`. Production modules never sit beside tests or import from `tests/`.
+Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by language feature, and a feature with many files split into subfolders, such as `tests/interpret/structs/methods/`, lint-rule tests in `tests/config/`, and script tests in `tests/scripts/`. Production modules never sit beside tests or import from `tests/`.
 
 ## Potential Problems
 
@@ -375,7 +379,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a union member be an array or reference. The move and borrow checks must then treat union values.
 - Accept a mixed-member array literal as an argument or return value, not only under a let annotation.
 - Allow `&mut` of a union name, checking writes while it is narrowed.
-- Accept the full Tuff grammar: unary `-` and decimals.
+- Accept the full Tuff grammar: unary `-`, decimals, and `/* */` comments.
 - Accept `USize` as an array index and length. Only a plain number indexes now.
 - Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
 - Let a loop stop early with `break` and `continue`, as further ways a statement completes.
@@ -397,7 +401,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Copy types
 
-- Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type.
+- Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
 - Read a whole `copy` struct through a reference, `*r`.
 - Let an array of copy types be a copy type, once its length limits the cost.
 
@@ -416,7 +420,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - Compare values of an `Int` parameter with `==` and `<`, against each other and against plain numbers.
 - Let a plain number be written where an `Int` parameter is required, `let s : T = 0;`, checking its range for each type argument.
-- Let a struct or alias bound its parameters, and take a length parameter.
+- Let a struct or alias bound its parameters, `copy` included, and take a length parameter.
+- Give a type parameter both bounds, `copy T : USize`, once a bound other than `Int` needs it.
 - Infer a type argument from the type a call's result goes to, so `let y : U8 = id(5);` works.
 - Let a plain number passed to an inferred parameter still take the sized type a later use gives it.
 - Borrow a plain number where a sized reference is required, `id(&x)` for `a : &T`.

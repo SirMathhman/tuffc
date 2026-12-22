@@ -5,6 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
+import { tokenize, TokenKind } from "../syntax/tokenize.ts";
 import { TypeKind, type Expr, type FnParam, type FnStatement, type ReturnTypeExpr, type TypeExpr } from "../syntax/ast.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
 import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "./struct-equality.ts";
@@ -248,10 +249,22 @@ export function immutableName(source: string, name: string): InterpretTuffError 
   );
 }
 
+/** Whether the source declares a namespace of this name, as its tokens read: a comment or a word inside one does not. */
+function declaresNamespace(source: string, name: string): boolean {
+  const tokens = tokenize(source);
+  if (!tokens.ok) return false;
+
+  const found = tokens.value;
+  return found.some((token, index) => {
+    const next = found[index + 1];
+    return token.kind === TokenKind.Identifier && token.text === "namespace" && next?.kind === TokenKind.Identifier && next.text === name;
+  });
+}
+
 /** Builds an unknown-identifier error for a name that is not in scope. */
 export function unknownName(file: string, source: string, name: string): InterpretTuffError {
   // A name that the source declares as a namespace holds no value, so the fix is a member of it.
-  const namespace = new RegExp(`\\bnamespace\\s+${name}\\b`).test(source);
+  const namespace = declaresNamespace(source, name);
   const fix = namespace
     ? `${echoInput(name)} is a namespace, so call one of its members with ${echoInput(name)}::member(...) instead of the name alone`
     : `declare "${echoInput(name)}" with let before using it, such as let ${echoInput(name)} = 1;`;

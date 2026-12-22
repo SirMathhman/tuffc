@@ -6,7 +6,7 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { StatementKind, type Expr, type Statement } from "../../syntax/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { spendStep, type Binding, type Scope } from "../scope.ts";
-import type { BlockEnd, Completion } from "../completion.ts";
+import type { BlockEnd, Completion } from "./completion.ts";
 import type { Value } from "../types/operate.ts";
 import { lastUse } from "./last-use.ts";
 import { invokeDrop, type RunFunction } from "./owner.ts";

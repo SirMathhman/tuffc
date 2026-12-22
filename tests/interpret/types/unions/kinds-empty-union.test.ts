@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ValueKind, compatibleKinds } from "../../../src/interpret/semantics/types/kinds.ts";
+import { ValueKind, compatibleKinds } from "../../../../src/interpret/semantics/types/kinds.ts";
 
 // No program reaches an empty union, since a type parameter has none. The fit must still refuse it,
 // so a missing member could not pass as a value of any union.

@@ -1,11 +1,11 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
 import type { NamespaceStatement } from "../../syntax/ast.ts";
-import { COPY_BOUND, FnMode } from "../../syntax/ast-kinds.ts";
+import { FnMode } from "../../syntax/ast-kinds.ts";
 import { exportedMembers } from "../export-members.ts";
 import { mutOutKey, outKey } from "../functions.ts";
 import { SCOPE_MARK } from "../calls/signature.ts";
 import { signatureKey, type FnSignature, type NameKind, type NameKinds } from "../calls/signature.ts";
-import { isFnKind, isParamKind, isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { isCopyBound, isFnKind, isParamKind, isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 
 /** One access that a function's body makes to a binding outside it. */
@@ -68,8 +68,8 @@ export interface Flow {
   readonly result: Loans;
   /** The id of the first binding declared in the fn whose body is being walked; undefined at the top level. */
   readonly fnStart?: number;
-  /** The loans of the values that yields on the paths here leave their blocks with: the block's value may borrow them. */
-  readonly exits?: Loans;
+  /** The flows of the paths that yields left their blocks by, from each yield on: the block's end joins them, so what they did reaches it. */
+  readonly exits?: readonly Flow[];
   /** Set when a yield has run on every path here, so the statements after it are not on this path. */
   readonly unreachable?: boolean;
 }
@@ -88,7 +88,7 @@ export function isAggregate(kind: Kind | undefined): boolean {
  */
 export function movesOnRead(kind: Kind | undefined): boolean {
   if (isFnKind(kind)) return kind.mode === FnMode.FnOnce;
-  if (kind !== undefined && isParamKind(kind) && kind.bound === COPY_BOUND) return false;
+  if (kind !== undefined && isParamKind(kind) && isCopyBound(kind.bound)) return false;
 
   return isAggregate(kind) && !(kind !== undefined && isStructKind(kind) && kind.struct.copy === true);
 }
@@ -298,6 +298,6 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
     next: Math.max(a.next, b.next),
     events: [...a.events, ...b.events.slice(base.events.length)],
     result: unionLoans([a.result, b.result]),
-    exits: unionLoans([a.exits ?? NO_LOANS, b.exits ?? NO_LOANS]),
+    exits: [...(a.exits ?? []), ...(b.exits ?? [])],
   };
 }
