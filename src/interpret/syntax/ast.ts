@@ -3,6 +3,7 @@ import { StatementKind, ExprKind, TypeKind, type FnMode, type PatternKind, type 
 import type { LiteralExpr, ThisScopeExpr, BooleanExpr, VoidExpr, IdentifierExpr } from "./nodes/expr-ast.ts";
 import type { ContractMethodOf, ContractOf, ContractParamOf, SatisfiesStatementOf, TypeBoundOf } from "./nodes/contract-ast.ts";
 import type { SizedType, BoolType, VoidType, LengthType, InferredType } from "./nodes/type-ast.ts";
+import type { FnParamOf, FnStatementOf, MethodDeclOf, OutFnStatementOf } from "./nodes/fn-ast.ts";
 export { StatementKind, ExprKind, TypeKind, PatternKind, type PatternPart } from "./ast-kinds.ts";
 
 export interface LetStatement {
@@ -117,53 +118,10 @@ export interface ForStatement {
   readonly body: readonly Statement[];
 }
 
-/** One parameter of a fn: its name and the type its argument must have. */
-export interface FnParam {
-  readonly name: string;
-  readonly type: TypeExpr;
-  /** True for out name: the parameter is a public field of the struct its fn returns. */
-  readonly out?: boolean;
-}
-
-/**
- * fn NAME(params) : returnType => body ; declares a function. The statements after it can
- * call it, but its own body cannot, since the name is added after the body is captured.
- */
-export interface FnStatement {
-  readonly kind: StatementKind.Fn;
-  readonly name: string;
-  /** The type parameters, such as T in fn id<T>(x: T) : T. Empty for an ordinary function. */
-  readonly typeParams: readonly string[];
-  /** The bounds of the type parameters that have one, such as T : Int. */
-  readonly typeBounds?: readonly TypeBound[];
-  readonly params: readonly FnParam[];
-  readonly returnType: ReturnTypeExpr;
-  readonly body: Expr;
-  /** True for a fn without a return type, whose body ends in this: returnType is then the struct the name stands for. */
-  readonly thisResult?: boolean;
-}
-
-/**
- * out fn NAME(out PARAM : TYPE, ...) => body ; inside a fn body. Its return type is the type of the body, and its
- * params are written with out. It is a method of the struct the fn returns, called as NAME.NAME(...).
- */
-export interface OutFnStatement {
-  /** True for a fn of a struct-fn that its methods call: a method that only they see. */
-  readonly private?: boolean;
-  /** True when the body ends in this, so returnType is the placeholder of the struct the method builds. */
-  readonly thisResult?: boolean;
-  readonly kind: StatementKind.OutFn;
-  readonly name: string;
-  /** The receiver, &NAME.this, &mut NAME.this, or NAME.this, when the out fn takes one. Its params are the rest. */
-  readonly receiver?: FnParam;
-  readonly params: readonly FnParam[];
-  readonly body: Expr;
-  /** Declared with a return type, Void or &mut NAME.this: the body changes the out lets of its struct, through the caller's mut name. */
-  readonly mutates?: boolean;
-  /** The declared return type: Void, or a reference to the receiver's struct. Absent when the type is the body's. */
-  readonly returnType?: TypeExpr;
-}
-
+export type FnParam = FnParamOf<TypeExpr>;
+export type FnStatement = FnStatementOf<TypeExpr, Expr>;
+export type OutFnStatement = OutFnStatementOf<TypeExpr, Expr>;
+export type MethodDecl = MethodDeclOf<TypeExpr, Expr>;
 export type Contract = ContractOf<TypeExpr>;
 export type ContractMethod = ContractMethodOf<TypeExpr>;
 export type ContractParam = ContractParamOf<TypeExpr>;
@@ -294,6 +252,8 @@ export interface StructType {
   readonly template?: StructType;
   /** True for the template of a generic struct-fn, which is built by calling the fn, never by a literal. */
   readonly fromFn?: boolean;
+  /** Set for the template of a struct-fn: its type parameters as declared, with their bounds. */
+  readonly declared?: readonly TypeExpr[];
   /** Set for the struct of a struct-fn: the contracts declared for it, which its instances share. */
   readonly satisfied?: Contract[];
   readonly fields: readonly FieldDecl[];
@@ -303,19 +263,6 @@ export interface StructType {
   readonly methods?: readonly MethodDecl[];
   /** True for a struct declared copy: reading it copies it, so it does not move. Its fields are numbers, booleans, or copy structs. */
   readonly copy?: boolean;
-}
-
-/** An out fn of a struct. Its body reads the struct's fields and its own params, and nothing else. */
-export interface MethodDecl {
-  readonly name: string;
-  readonly private?: boolean;
-  readonly thisResult?: boolean;
-  readonly receiver?: FnParam;
-  readonly params: readonly FnParam[];
-  readonly returnType: TypeExpr;
-  readonly body: Expr;
-  /** Whether the method changes the fields of the struct it is called on. */
-  readonly mutates?: boolean;
 }
 
 /** &(A, B) => R, &mut (A, B) => R, or (A, B) => R, for the modes Fn, FnMut and FnOnce. */

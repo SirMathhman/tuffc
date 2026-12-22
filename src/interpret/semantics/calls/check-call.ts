@@ -2,10 +2,10 @@ import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type CallExpr, type Contract, type MethodDecl } from "../../syntax/ast.ts";
 import { compatibleKinds, isFnKind, isParamKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
-import { METHOD_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
+import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { mutatingWithoutMut, mutatingInShared, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, mutatingInShared, unseenSibling, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
@@ -51,7 +51,10 @@ export function checkCall(
 
     const held = variableKind(kinds, expr.receiver);
     const writable = held !== undefined && isRefKind(held) ? held.writable : kinds.has(mutableKey(expr.receiver));
-    if (method.value.method?.mutates === true && !writable) return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name));
+    if (method.value.method?.mutates === true && !writable) {
+      const { receiver } = method.value.method;
+      return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name, receiver?.type.kind === TypeKind.Ref && receiver.type.writable));
+    }
 
     return checkSignedCall(source, expr, method.value, kinds, inferKind);
   }
@@ -62,10 +65,10 @@ export function checkCall(
     if (isFnKind(held)) return checkFnValueCall(source, expr, held, kinds, inferKind);
     if (held !== undefined) return err(notAFunction(source, expr.name, held));
 
-    return err(unknownFunction(FILES.check, source, expr.name));
+    return err(kinds.has(MEMBER_KEY) ? unseenSibling(source, expr.name) : unknownFunction(FILES.check, source, expr.name));
   }
 
-  if (kinds.has(METHOD_KEY) && signature.method?.mutates === true && !kinds.has(MUTATING_KEY)) return err(mutatingInShared(source, expr.name));
+  if (kinds.has(MEMBER_KEY) && signature.method?.mutates === true && !kinds.has(MUTATING_KEY)) return err(mutatingInShared(source, expr.name));
 
   return checkSignedCall(source, expr, signature, kinds, inferKind);
 }

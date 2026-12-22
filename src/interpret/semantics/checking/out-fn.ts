@@ -5,7 +5,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/ast.ts";
 import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
-import { capturedKey, mutableKey, outFieldKey, MUTATING_KEY } from "../calls/name-keys.ts";
+import { capturedKey, mutableKey, outFieldKey, MEMBER_KEY, MUTATING_KEY, PRIVATE_PREFIX } from "../calls/name-keys.ts";
 import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions.ts";
 import { SCOPE_MARK, signatureKey } from "../calls/signature.ts";
 import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKind, type NameKinds } from "../calls/signature.ts";
@@ -36,8 +36,12 @@ export function checkOutFn(
   // The body sees only the out lets and params of its fn, so it starts from no names but those, and any other name is unknown.
   let inside: NameKinds = new Map([[BODY_KEY, undefined]]);
   inside = bindName(inside, SCOPE_MARK, undefined);
+  inside = bindName(inside, MEMBER_KEY, undefined);
   // A method that builds a struct is checked as a struct-fn, whose body may export names of its own.
   if (stmt.thisResult !== true) inside = bindName(inside, METHOD_KEY, undefined);
+
+  // A method reaches the private fields of its own struct, and of the structs whose methods it is nested in.
+  inside = new Map([...inside, ...[...kinds].filter(([key]) => key.startsWith(PRIVATE_PREFIX))]);
   if (stmt.mutates === true) inside = bindName(inside, MUTATING_KEY, undefined);
   for (const [name, kind] of outFields(kinds)) {
     const mutable = kinds.has(mutOutKey(name)) || (kinds.has(capturedKey(name)) && kinds.has(mutableKey(name)));
@@ -150,7 +154,7 @@ function referenceResult(source: string, name: string): InterpretTuffError {
  * Undefined when the name is not an out let of the body.
  */
 export function fieldWriteProblem(source: string, name: string, kinds: NameKinds): InterpretTuffError | undefined {
-  if (!kinds.has(METHOD_KEY) || !kinds.has(outFieldKey(name))) return undefined;
+  if (!kinds.has(MEMBER_KEY) || !kinds.has(outFieldKey(name))) return undefined;
   if (!kinds.has(MUTATING_KEY)) return outWriteNotVoid(source, name);
 
   return kinds.has(mutableKey(name)) ? undefined : outWriteNotMut(source, name);

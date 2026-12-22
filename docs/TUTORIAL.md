@@ -586,7 +586,7 @@ let result = outer.Inner(100);
 result.value
 ```
 
-`==` compares only the public fields.
+Private means private to one object type: a method of another type cannot read the field either. Since `==` cannot read it, `==` rejects a struct that has a private field, unless the struct declares its own `eq`. A method cannot return, or move out, a private or public field whose value has a `drop`.
 
 ### Generic objects and contracts
 
@@ -627,7 +627,7 @@ addMembers<SizedList<I32, 3>>(&mut list);
 list.size()
 ```
 
-Each contract method must be an `out fn` with the same parameter and return types. A method that changes the object needs `&mut this` in the contract.
+Each contract method must be an `out fn` with the same parameter and return types. A method that changes the object needs `&mut this` in the contract. `satisfies` goes in the same function body as the function it names (or at the top level, for a top-level one), and writes that function's type parameters with the same bounds.
 
 ### Receiver shorthands
 

@@ -3,7 +3,7 @@ import { Operator, TokenKind } from "../../tokenize.ts";
 import { TypeKind, type FieldDecl, type StructType } from "../../ast.ts";
 import { typeName } from "../../types/type-name.ts";
 import { parseType } from "../../types/parse-type.ts";
-import { parseTypeParams } from "./parse-type-params.ts";
+import { parseTypeParams } from "./generics/parse-type-params.ts";
 import { RESERVED, describe, isFieldName, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 
 /** The fix for a struct declaration that is not written in full. */

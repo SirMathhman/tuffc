@@ -1,9 +1,9 @@
-import { err } from "../../../../diagnostics/result.ts";
-import { COPY_BOUND, TYPE_BOUNDS } from "../../ast-kinds.ts";
-import { TypeKind, type Contract, type TypeBound, type TypeExpr } from "../../ast.ts";
-import { parseTypeArguments } from "../../types/parse-type.ts";
-import { Operator, TokenKind } from "../../tokenize.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
+import { err } from "../../../../../diagnostics/result.ts";
+import { COPY_BOUND, TYPE_BOUNDS } from "../../../ast-kinds.ts";
+import { TypeKind, type Contract, type TypeBound, type TypeExpr } from "../../../ast.ts";
+import { parseTypeArguments } from "../../../types/parse-type.ts";
+import { Operator, TokenKind } from "../../../tokenize.ts";
+import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../../parse-expr.ts";
 
 /** The fix for type parameters that are not written in angle brackets. */
 const TYPE_PARAMS_FIX = `write the type parameters in angle brackets after the name, such as <T, U>.`;

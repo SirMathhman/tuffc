@@ -40,10 +40,10 @@ import {
   walkFnName,
   walkLambda,
   walkFn,
-  walkOutFn,
   walkIndexes,
   walkRef,
 } from "./walk-borrows.ts";
+import { walkOutFn } from "./methods/walk-method.ts";
 import { isRefKind, type Kind } from "../types/kinds.ts";
 import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
 import { walkYield } from "./walk-yield.ts";

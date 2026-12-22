@@ -135,13 +135,18 @@ export function declaredOutFn(source: string, name: string): InterpretTuffError 
 }
 
 /** A Void out fn changes the fields of the struct its caller's name holds, so that name must be declared mut. */
-export function mutatingWithoutMut(file: string, source: string, name: string, method: string): InterpretTuffError {
+export function mutatingWithoutMut(file: string, source: string, name: string, method: string, takesMut = false): InterpretTuffError {
+  // A method that writes &mut this asks for a mutable reference, so the message is the one a borrow of the name gives.
+  const cause = takesMut
+    ? `"${echoInput(name)}" is not mut and does not reach its struct through a &mut reference, but "${echoInput(method)}" takes &mut this`
+    : `"${echoInput(name)}" was declared without mut, but "${echoInput(method)}" changes the fields of the struct it holds`;
+
   return interpretError(
     InterpretTuffReason.ImmutableAssignment,
     file,
     echoInput(source),
-    `"${echoInput(name)}" was declared without mut, but "${echoInput(method)}" changes the fields of the struct it holds`,
-    "a Void out fn writes the out lets of the struct its caller's name holds, so that name must be declared mut to allow the call.",
+    cause,
+    "a method that changes its struct writes the fields of the struct its caller's name holds, so that name must be declared mut to allow the call.",
     `declare it as let mut ${echoInput(name)} = ...; to allow the call.`,
   );
 }
@@ -152,9 +157,9 @@ export function outWriteNotVoid(source: string, name: string): InterpretTuffErro
     InterpretTuffReason.ImmutableAssignment,
     FILES.check,
     echoInput(source),
-    `the out let "${echoInput(name)}" is assigned in an out fn that cannot change the struct`,
+    `the field "${echoInput(name)}" is assigned in an out fn that cannot change the struct`,
     "an out fn changes the struct only when it takes &mut this or is declared Void, and this one does neither, so its write would be dropped.",
-    `take the struct by &mut, such as out fn f(&mut this) => { ... }, declare the return type Void, or read the out let instead.`,
+    `take the struct by &mut, such as out fn f(&mut this) => { ... }, declare the return type Void, or read the field instead.`,
   );
 }
 
@@ -165,8 +170,8 @@ export function outWriteNotMut(source: string, name: string): InterpretTuffError
     FILES.check,
     echoInput(source),
     `"${echoInput(name)}" was declared without mut, so the out fn cannot assign it`,
-    "a Void out fn may assign only the out lets declared mut, since the struct's fields keep their mutability.",
-    `declare the out let as out let mut ${echoInput(name)} = ...; to allow the assignment.`,
+    "a Void out fn may assign only the fields declared mut, since the struct's fields keep their mutability.",
+    `declare the field with mut, such as let mut ${echoInput(name)} = ...; or out let mut ${echoInput(name)} = ...; to allow the assignment.`,
   );
 }
 
@@ -257,6 +262,18 @@ export function tooDeepCalls(source: string, limit: number): InterpretTuffError 
 }
 
 /** The error for a method that does not change its struct calling one that does. */
+/** The error for a method that calls a name it does not see, which may be itself or a method declared after it. */
+export function unseenSibling(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.UnknownIdentifier,
+    FILES.check,
+    echoInput(source),
+    `no function named "${echoInput(name)}" is declared before this call`,
+    "a method calls only the methods declared before it, so it cannot call itself or one declared later.",
+    `declare fn ${echoInput(name)} above the method that calls it.`,
+  );
+}
+
 export function mutatingInShared(source: string, name: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.ImmutableAssignment, FILES.check, echoInput(source), `"${echoInput(name)}" changes the struct, and it is called in a method that does not`, "a method changes the struct only when it takes &mut this and declares its result type or gives no value.", "declare the calling method with &mut this and a result type, such as out fn f(&mut this) : Bool => ...;");
 }

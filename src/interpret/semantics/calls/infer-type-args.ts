@@ -30,7 +30,7 @@ function unify(type: TypeExpr, kind: Kind | undefined, into: Unifier): void {
   if (type.kind === TypeKind.Param) {
     if (!into.names.has(type.name) || into.found.has(type.name) || (kind === ValueKind.Number && !into.plain)) return;
 
-    const given: TypeExpr | undefined = isParamKind(kind) ? { kind: TypeKind.Param, name: kind.param, bound: kind.bound } : typeOfKind(kind);
+    const given: TypeExpr | undefined = isParamKind(kind) ? { kind: TypeKind.Param, name: kind.param, bound: kind.bound, contract: kind.contract } : typeOfKind(kind);
     if (given !== undefined) into.found.set(type.name, given);
 
     return;

@@ -9,8 +9,7 @@ import { variableKind } from "../calls/signature.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { checkFieldValue } from "./check-struct.ts";
-import { METHOD_KEY } from "../functions.ts";
+import { checkFieldValue, reachesPrivate } from "./check-struct.ts";
 import { findField, privateField } from "../arrays/field-cell.ts";
 
 /** Checks that each index whose kind is known is a number. */
@@ -49,7 +48,7 @@ function placeAt(
   source: string,
   kind: Kind | undefined,
   path: readonly Accessor[],
-  inMethod: boolean,
+  kinds: NameKinds,
   frozen?: string,
 ): Result<Place, InterpretTuffError> {
   const [step, ...rest] = path;
@@ -57,7 +56,7 @@ function placeAt(
   if (kind === undefined) return ok({ kind });
   if (step === undefined) return frozen === undefined ? ok({ kind }) : err(frozenField(source, frozen));
   // A step into a reference applies to what it points to.
-  if (isRefKind(kind)) return placeAt(source, kind.referent, path, inMethod);
+  if (isRefKind(kind)) return placeAt(source, kind.referent, path, kinds);
 
   if ("index" in step) {
     if (!isArrayKind(kind)) {
@@ -66,20 +65,34 @@ function placeAt(
       );
     }
 
-    return placeAt(source, kind.element, rest, inMethod, frozen);
+    return placeAt(source, kind.element, rest, kinds, frozen);
   }
+
+  if (step.field === "length" && isArrayKind(kind)) return err(readOnlyLength(source));
 
   const found = findField(FILES.check, source, kind, step.field);
   if (!found.ok) return found;
 
   const { field } = found.value;
-  if (field.hidden === true && !inMethod) return err(privateField(FILES.check, source, field.name));
+  if (field.hidden === true && !reachesPrivate(kind, kinds)) return err(privateField(FILES.check, source, field.name));
 
   const stuck = frozen ?? (field.mutable ? undefined : field.name);
   const inner = kindOfType(field.type);
-  if (rest.length > 0) return placeAt(source, inner, rest, inMethod, stuck);
+  if (rest.length > 0) return placeAt(source, inner, rest, kinds, stuck);
 
   return stuck === undefined ? ok({ kind: inner, field }) : err(frozenField(source, stuck));
+}
+
+/** The error for writing an array's length, which is read as a field but is part of its type. */
+function readOnlyLength(source: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    "the length of an array is read-only, so it cannot be assigned",
+    "an array keeps the number of elements it was made with, and .length only reads that number.",
+    "assign the elements instead, such as a[0] = 1;, or give the name a new array of the length you need.",
+  );
 }
 
 /** The error for writing a field that is not mut. */
@@ -116,7 +129,7 @@ export function checkAssignElement(
   const indexes = checkIndexKinds(source, indexesOf(stmt.path), kinds, inferKind);
   if (!indexes.ok) return indexes;
 
-  const place = placeAt(source, variableKind(kinds, stmt.name), stmt.path, kinds.has(METHOD_KEY));
+  const place = placeAt(source, variableKind(kinds, stmt.name), stmt.path, kinds);
   if (!place.ok) return place;
 
   const { kind, field } = place.value;

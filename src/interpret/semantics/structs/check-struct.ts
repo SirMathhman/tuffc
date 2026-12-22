@@ -8,7 +8,8 @@ import {
   typeMismatch,
 } from "../arrays/kind-lengths.ts";
 import type { InferKind, NameKinds } from "../calls/signature.ts";
-import { aKind, isArrayKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { privateKey } from "../calls/name-keys.ts";
+import { aKind, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { findField, privateField } from "../arrays/field-cell.ts";
 
@@ -53,15 +54,22 @@ export function checkStructLiteral(
   return ok({ struct: expr.type });
 }
 
+/** Whether the code with these names may reach the private fields of a value of this kind: it is in a method of its struct. */
+export function reachesPrivate(kind: Kind, kinds: NameKinds): boolean {
+  if (isRefKind(kind)) return kind.referent !== undefined && reachesPrivate(kind.referent, kinds);
+
+  return isStructKind(kind) && kinds.has(privateKey(kind.struct.id));
+}
+
 /** The kind of target.name, when the target's kind is known. */
-export function fieldKind(source: string, target: Kind | undefined, name: string, inMethod: boolean): Result<Kind | undefined, InterpretTuffError> {
+export function fieldKind(source: string, target: Kind | undefined, name: string, kinds: NameKinds): Result<Kind | undefined, InterpretTuffError> {
   if (target === undefined) return ok(undefined);
   if (name === "length" && isArrayKind(target)) return ok(ValueKind.USize);
 
   const found = findField(FILES.check, source, target, name);
 
   if (!found.ok) return found;
-  if (found.value.field.hidden === true && !inMethod) return err(privateField(FILES.check, source, name));
+  if (found.value.field.hidden === true && !reachesPrivate(target, kinds)) return err(privateField(FILES.check, source, name));
 
   return ok(kindOfType(found.value.field.type));
 }

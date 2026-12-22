@@ -21,5 +21,16 @@ export function capturedKey(name: string): string {
   return `captured ${name}`;
 }
 
-/** Set in the names of an out fn body, which exports nothing. It starts with a space. */
+/** The prefix of the keys that privateKey gives. */
+export const PRIVATE_PREFIX = " private ";
+
+/** The key that marks the body of a method of the struct with this id, and of what is nested in it, which may reach its private fields. */
+export function privateKey(id: number): string {
+  return `${PRIVATE_PREFIX}${id}`;
+}
+
+/** Set in the names of every method body, including one that builds a struct, where a call may not change the struct unnoticed. */
+export const MEMBER_KEY = " member body";
+
+/** Set in the names of an out fn body. It starts with a space. */
 export const METHOD_KEY = " method body";

@@ -19,7 +19,9 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Public entry:** the module that exports the public API and nothing else.
 - **Drop:** a struct's own `fn drop(T.this) : Void`, which runs once on each value of that struct when its owner is done with it.
 - **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace (a fn, type, struct, namespace, or module) or a method of a struct-fn. It is one token, so no declaration can take one.
-- **Struct-fn:** a fn whose body ends in `this`. It builds a struct of its `out` names, and its `out fn`s are the methods of that struct.
+- **Struct-fn:** a fn whose body ends in `this`. It builds a struct of its members, and its `out fn`s are the methods of that struct. It may have type parameters.
+- **Private member:** a `let`, parameter, or fn of a struct-fn that is not `out` and that a method uses. It is a field or method that only the methods of that struct type reach.
+- **Contract:** a named list of method signatures. `type NAME satisfies CONTRACT;` states that the struct of a struct-fn has them.
 - **Module:** a singleton. `module M { ... this }` builds one struct value, held under the name `M`.
 
 ## Invariants
@@ -45,7 +47,7 @@ Lint enforces the last three.
 - The parser resolves type aliases, so no check sees an alias name.
 - A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. Member names clash exactly where they would at the top level. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope. One helper builds a path, and one lists the members a pass exports under it, so no pass can miss a kind of member.
 - A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding, so no semantic pass knows about modules. This holds wherever it is declared, and a path reaches an `out` module exactly as a name reaches a top-level one: the same reads, writes, calls, and diagnostics.
-- Generic struct arguments replace parameters before any check runs. A generic function body is checked once, with each type parameter opaque.
+- Generic struct arguments replace parameters before any check runs, and an instance of a generic struct-fn takes its fields and methods from the one check of its body. A generic function body is checked once, with each type parameter opaque.
 - The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
 - Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
 
@@ -132,11 +134,27 @@ Lint enforces the last three.
 
 ### Method values
 
-- A method sees only its own parameters and the fields of its struct. A parameter of the struct-fn that a method reads, in any way, the receiver included, is a field of the struct.
+- A method sees its own parameters, the fields of its struct, and the methods declared before it.
 - The path of a method is a function value that takes the receiver first, by reference, or by value when the method takes its struct by value, whether or not the method writes its receiver out. It can be called directly, stored, or passed, wherever the struct-fn is declared, a namespace included.
 - A method value runs the method itself on the referenced struct. It copies and drops none of its fields, so calling by value or by name gives one result and one set of effects.
 - Its receiver is read only for the call. Its result keeps the loans of its arguments until its result type is known, see Borrow checker limits.
 - A method that changes its struct has no path, so reading it as a value is an error. It is called on a value, such as `p.inc()`.
+
+### Struct members
+
+- A private member is visible only inside the methods of its own struct type. A method of another struct, a pattern, and a path see only `out` names. `==` rejects a struct with a private field.
+- What a method uses is decided by the language's scoping, so a method's own parameter or `let` never captures an outer name that it shadows.
+- A call of a sibling method is a call that every pass sees: its writes and borrows are checked, and a method that may not change its struct cannot call one that does.
+- One flag says whether a method changes its struct. The checker, the run, method paths, and contracts all read it.
+- A method cannot give its caller a second owner of a field, so returning a field that holds a value with a drop is refused.
+
+### Contracts
+
+- A type satisfies a contract only by `type NAME satisfies CONTRACT;`, written in the fn body that declares the struct-fn. It names the struct-fn's parameters as declared, and the parser accepts nothing else before `satisfies`.
+- A contract is identified by its declaration, never by its name.
+- A bound is met when the type states the same contract with the same type arguments, after the call's type arguments replace any parameters in them. A parameter passes its bound on, whether the call writes its type arguments or infers them.
+- A contract method that takes `&mut this` allows a method that changes the struct, and a call of it counts as writing the receiver.
+- The run finds the method on the struct of the argument, so a bound adds no value or table to the program.
 
 ### Operators that stand for calls
 
@@ -177,9 +195,11 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `tokenize.ts`: source text to tokens with positions, paths included. Knows characters, not grammar. A `//` comment is dropped here, and no later pass reads the raw source to decide what it means.
 - `ast.ts`: statement, expression, and type shapes. No logic.
 - `nodes/type-ast.ts`, `nodes/expr-ast.ts`: the type and expression nodes that refer to no other node, such as a sized type or a boolean, re-exported by `ast.ts`. The other nodes refer to each other, so they stay in `ast.ts`.
+- `nodes/contract-ast.ts`: contracts, their methods, type bounds, and the `satisfies` statement, generic over the type node.
+- `nodes/fn-ast.ts`: fns, their parameters, out fns, and methods, generic over the type and expression nodes.
 - `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
-- `parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Array literals and suffixes live here.
+- `parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Suffixes live here.
 - `parse-base.ts`: parser context and error helpers.
 - `access.ts`: the path of an assignment or read, shared with the checks.
 
@@ -191,14 +211,16 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `parse-call.ts`: calls, with optional type arguments, their arguments and the `_` form of one, comma-separated lists, method calls on a value that is not a name, and values reached by a path.
 - `parse-pattern.ts`: let patterns, the `is` test, and their name checks.
 - `parse-ref.ts`: `&[mut] NAME[index]...`.
+- `parse-array.ts`: `[element, ...]` and `[value; length]`.
 - `parse-lambda.ts`: closures, with or without parameter types.
 - `parse-if.ts`: the if expression, given the operand parsers of `parse-expr.ts` so the two do not import each other.
 
 ### Syntax: statements and types
 
 - `statements/`: blocks, assignments, `if`, `while`, `for`, `yield`, and `return`.
-- `statements/declarations/`: `fn`, `struct` and `copy struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
-- `statements/declarations/method-values.ts`: the parameters a struct-fn's out fns read, which become fields, and the function value each method has under its path. That value calls the method on its receiver.
+- `statements/declarations/`: `fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
+- `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
+- `statements/declarations/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
 - `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.
 - `statements/declarations/parse-out-receiver.ts`: the receiver of an `out fn`.
@@ -231,6 +253,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `out-fn.ts`: checks an out fn.
 - `void-call.ts`: refuses a Void call wherever its value is used.
 - `scoped.ts`: blocks and namespaces, whose names end with them.
+- `literals/check-array.ts`: array literals, repeated arrays, and indexes.
 
 `semantics/matching/` is shared by checking and running.
 
@@ -253,7 +276,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `calls/check-call.ts`: static rules for calls.
 - `calls/infer-type-args.ts`: the type arguments of a call, written or inferred, for every pass.
 - `calls/evaluate-call.ts`: runs a call.
-- `calls/method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
+- `calls/method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees its fields, its params, and the methods before it.
 - `calls/receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
 - `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
 - `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
@@ -274,6 +297,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `move-reads.ts`: the reads the borrow checker found to move, which the run consults.
 - `check-drop.ts`: the rules a drop declaration keeps, checked with the fn.
 - `borrow/drop-points.ts` (borrow checker): replays each due drop's writes and accesses where it runs.
+- `borrow/methods/walk-method.ts` (borrow checker): walks a method body, and keeps what it does to the fields so that a sibling's call does the same.
 
 ### Semantics: function values
 
@@ -293,7 +317,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
 - `arrays/evaluate-array.ts`, `assign-element.ts`, `references.ts`: array access, element writes, and `&` and `*` at run time.
 - `arrays/field-cell.ts`, `kind-lengths.ts`: field lookup and length compatibility.
-- `structs/`: literal and path-write checks, and struct evaluation.
+- `structs/`: literal and path-write checks, the check of a `satisfies` statement, and struct evaluation.
 
 `arrays/` never imports `structs/`.
 
@@ -332,6 +356,8 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 ### Methods
 
 - **Two meanings of `this`:** `this` in a receiver position names the struct, and `this` as a value names the method's scope. `this is Wrapper` is false where `Wrapper.this is Wrapper` is true.
+- **Receiver mode in contracts:** a contract records only whether a method takes `&mut this`, so a method that takes `this` by value also fits `&this`.
+- **Sibling scopes:** each method call rebuilds the scope of the methods before it, so its cost grows with the square of their number.
 
 ### Namespaces
 
@@ -343,7 +369,7 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 ### Modules
 
 - **Lowering leaks:** a module lowers to a fn and a let, so any rule for either applies to it unless the parser forbids it.
-- **Isolated methods:** like every out fn, a module's method sees only fields and params. It cannot call a sibling, a fn, or another module.
+- **Isolated methods:** like every out fn, a module's method sees only fields, params, and earlier methods. It cannot call a later sibling, an outer fn, or another module.
 - **Whole-value borrows:** a method takes `&mut` of the whole module, so a reference to one field blocks every method call.
 
 ### Struct operators
@@ -400,7 +426,6 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let `return;` leave a `Void` fn without a value.
 - Allow `&mut` of a union name, checking writes while it is narrowed.
 - Accept the full Tuff grammar: unary `-`, decimals, and `/* */` comments.
-- Accept `USize` as an array index and length. Only a plain number indexes now.
 - Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
 - Let a loop stop early with `break` and `continue`, as further ways a statement completes.
 - Let a block end without a final value when every path yields, `{ yield 1; }`.
@@ -415,7 +440,9 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Call any expression that gives a function, such as `pick()()`, `(f)(1)`, and `a[0](x)`.
 - Use a generic or receiver fn as a value, with its type arguments or receiver given.
 - Give a mutating method a value that takes `&mut` of the receiver first.
-- Let a generic struct-fn have methods, and give each instance's methods their paths.
+- Give the methods of each instance of a generic struct-fn their paths.
+- Let a method that builds a struct name the type parameters of its struct-fn.
+- Let a contract method say that it takes `this` by value.
 - Accept a struct-fn's name as a type anywhere in its own body, as after `is` today.
 - Report the line and column of the failing character in every diagnostic.
 
@@ -461,7 +488,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Modules
 
-- Let a method call a sibling method, another module, and a namespace member.
+- Let a method call a later sibling, another module, and a namespace member.
 - Name a module's struct in a type outside its body, or decide that it has no type name.
 - Export a module from a module, so one singleton can offer another.
 - Borrow one field of a module while a method changes another.

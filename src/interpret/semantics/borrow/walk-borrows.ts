@@ -50,9 +50,10 @@ import { isOwn, replay, summarize } from "./summaries.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
 import { FnMode } from "../../syntax/ast-kinds.ts";
 import { captures } from "../fn-values/fn-mode.ts";
+import { lambdaParams } from "../calls/lambda-params.ts";
 import { writesThrough } from "../writes.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
 export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
@@ -183,6 +184,18 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow): Result
     current = withEvent(current, { kind: EventKind.Use, id: entry.id });
     current = withEvent(current, accessAt(current, name, entry.id, writable, false, false));
     loans.push(new Map([[entry.id, writable]]));
+  }
+
+  // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
+  for (const param of lambdaParams(expr) ?? []) {
+    const kind = kindOfType(param.type);
+    if (!isStructKind(kind)) continue;
+
+    const dropped = walkFnName(source, structDropKey(kind.struct.name), current);
+    if (!dropped.ok) return dropped;
+
+    current = dropped.value;
+    loans.push(current.result);
   }
 
   return ok(withResult(current, unionLoans(loans)));
@@ -369,15 +382,6 @@ function afterBody(before: Flow, body: Flow): ReadonlyMap<number, Holder> {
 }
 
 /**
- * Walks a function's body once, with its parameters as new bindings, and records its
- * signature and what it does to outer names. The body runs only when called, so what it moves
- * stays inside it. What its result borrows from outer names is recorded too.
- */
-/**
- * Walks the body of an out fn. The body runs on its own copies of the out lets and params, which are declared here
- * with no loans, so its moves and borrows do not reach the names of the fn that declares it.
- */
-/**
  * Whether a method call NAME.f(...) moves NAME: when the method takes its receiver by value. A reference receiver only reads NAME.
  */
 function receiverMoves(expr: CallExpr, flow: Flow): boolean {
@@ -418,7 +422,7 @@ function writtenReceiver(expr: CallExpr, flow: Flow): Flow {
 }
 
 /** Walks a fn body, whose end joins the paths that return out of it. The exits of the code around the fn are not its own. */
-function walkBody(source: string, body: Expr, entry: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+export function walkBody(source: string, body: Expr, entry: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const start: Flow = { ...entry, exits: [] };
   const walked = walk(source, body, start, true);
   if (!walked.ok) return walked;
@@ -426,28 +430,14 @@ function walkBody(source: string, body: Expr, entry: Flow, walk: Walk): Result<F
   return ok({ ...joinExits(start, walked.value, walked.value.exits ?? []), exits: [], unreachable: false });
 }
 
-export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
-  const mark = flow.next;
-  let inside = flow;
-  for (const [name, entry] of flow.scope) {
-    if (entry.out === true) inside = declare(inside, name, entry.kind, NO_LOANS);
-  }
-  if (stmt.receiver !== undefined) inside = declare(inside, stmt.receiver.name, kindOfType(stmt.receiver.type), NO_LOANS);
-  for (const param of stmt.params) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
-
-  const walked = walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk);
-  if (!walked.ok) return walked;
-
-  const body = walked;
-  const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));
-  if (conflict !== undefined) return err(conflict);
-
-  return ok({ ...flow, next: body.value.next });
-}
-
 /** Replays the drops that a fn's by-value parameters make due at its end. Passed in so this module does not import the drops. */
 type ParamDrops = (source: string, stmt: FnStatement, inside: Flow, ended: Flow) => Result<Flow, InterpretTuffError>;
 
+/**
+ * Walks a function's body once, with its parameters as new bindings, and records its
+ * signature and what it does to outer names. The body runs only when called, so what it moves
+ * stays inside it. What its result borrows from outer names is recorded too.
+ */
 export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk, dropParams: ParamDrops): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
   const inside = withParams(stmt, flow);

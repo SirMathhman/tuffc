@@ -1,27 +1,68 @@
 // The members of a struct-fn that its methods reach: the lets and parameters they read become fields of the struct, and the fns
 // they call become methods of it. Those that are not declared out are private: only the methods see them.
-import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type OutFnStatement, type Statement } from "../../ast.ts";
+import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type OutFnStatement, type Statement, type TypeExpr } from "../../ast.ts";
 import { memberPath, PATH_SEPARATOR, RECEIVER_SUFFIX } from "../../ast-kinds.ts";
 import { collectFieldReads } from "../../names.ts";
 import type { Context } from "../../parse-base.ts";
 
-/** The names that a tree reads or writes, and the names of the fns it calls, at any depth. seen holds the objects already visited. */
-function collectUses(node: unknown, names: Set<string>, calls: Set<string>, seen: Set<object>): void {
-  if (typeof node !== "object" || node === null || seen.has(node)) return;
+/** What a walk of a tree has found: the names it reads or writes and the fns it calls. seen holds the objects already visited. */
+interface Uses {
+  readonly names: Set<string>;
+  readonly calls: Set<string>;
+  readonly seen: Set<object>;
+}
 
-  seen.add(node);
-  if ("kind" in node && node.kind !== ExprKind.Field) {
-    if ("name" in node && typeof node.name === "string") names.add(node.name);
-    if ("receiver" in node && typeof node.receiver === "string") names.add(node.receiver);
-    if (node.kind === ExprKind.Call && "name" in node && typeof node.name === "string") calls.add(node.name);
+/** The names that a let, or the parameters of a fn or closure, bind for what follows them or for their body. */
+function bindings(node: object): readonly string[] {
+  if ("kind" in node && node.kind === StatementKind.Let && "name" in node && typeof node.name === "string" && "value" in node) return [node.name];
+  if (!("params" in node) || !("body" in node) || !Array.isArray(node.params)) return [];
+
+  return node.params.flatMap((param: unknown) => (typeof param === "object" && param !== null && "name" in param && typeof param.name === "string" ? [param.name] : []));
+}
+
+/** Adds the name that a node itself reads, writes or calls, unless the tree around it binds that name. */
+function useName(node: object, uses: Uses, bound: ReadonlySet<string>): void {
+  if (!("kind" in node) || node.kind === ExprKind.Field) return;
+
+  if ("receiver" in node && typeof node.receiver === "string" && !bound.has(node.receiver)) uses.names.add(node.receiver);
+  if (!("name" in node) || typeof node.name !== "string" || bound.has(node.name) || bindings(node).includes(node.name)) return;
+
+  uses.names.add(node.name);
+  if (node.kind === ExprKind.Call) uses.calls.add(node.name);
+}
+
+/** Finds the uses that a tree makes of names from outside it, at any depth. bound holds the names the tree around it binds. */
+function collectUses(node: unknown, uses: Uses, bound: ReadonlySet<string>): void {
+  if (typeof node !== "object" || node === null || uses.seen.has(node)) return;
+
+  uses.seen.add(node);
+  // Each statement of a list sees the lets before it, and the result of a block sees those of its statements.
+  if (Array.isArray(node)) {
+    let scope = bound;
+    for (const child of node) {
+      collectUses(child, uses, scope);
+      if (typeof child === "object" && child !== null && !("params" in child)) scope = new Set([...scope, ...bindings(child)]);
+    }
+
+    return;
   }
-  for (const child of Object.values(node)) collectUses(child, names, calls, seen);
+
+  useName(node, uses, bound);
+  const inner = "params" in node ? new Set([...bound, ...bindings(node)]) : bound;
+  const after = "statements" in node && Array.isArray(node.statements) && "result" in node
+    ? new Set([...inner, ...node.statements.flatMap((stmt: unknown) => (typeof stmt === "object" && stmt !== null && !("params" in stmt) ? bindings(stmt) : []))])
+    : inner;
+  for (const [key, child] of Object.entries(node)) collectUses(child, uses, key === "result" ? after : inner);
+}
+
+function usesOf(nodes: unknown): Uses {
+  const uses: Uses = { names: new Set(), calls: new Set(), seen: new Set() };
+  collectUses(nodes, uses, new Set());
+  return uses;
 }
 
 function callsOf(nodes: unknown): ReadonlySet<string> {
-  const calls = new Set<string>();
-  collectUses(nodes, new Set(), calls, new Set());
-  return calls;
+  return usesOf(nodes).calls;
 }
 
 /** The fns of the body that are methods of the struct: those that take it as this, and those a method calls. */
@@ -40,13 +81,22 @@ function memberFns(struct: string, statements: readonly Statement[]): ReadonlySe
   return members;
 }
 
+/**
+ * Whether a method changes its struct: it takes it by &mut, or it gives no value, or a reference to the struct. Every later
+ * stage reads this from the method.
+ */
+export function changesStruct(receiver: FnParam | undefined, returnType: TypeExpr | undefined): boolean {
+  if (receiver?.type.kind === TypeKind.Ref && receiver.type.writable) return true;
+
+  return returnType?.kind === TypeKind.Void || returnType?.kind === TypeKind.Ref;
+}
+
 /** The private method that a member fn of the body is. */
 function privateMethod(struct: string, fn: FnStatement): OutFnStatement {
   const receiver = fn.params[0]?.name === `${struct}${RECEIVER_SUFFIX}` ? fn.params[0] : undefined;
-  const writable = receiver?.type.kind === TypeKind.Ref && receiver.type.writable;
   const returnType = fn.returnType.kind === TypeKind.Inferred ? undefined : fn.returnType;
 
-  return { kind: StatementKind.OutFn, name: fn.name, receiver, params: receiver === undefined ? fn.params : fn.params.slice(1), body: fn.body, mutates: writable && returnType !== undefined, returnType, private: true };
+  return { kind: StatementKind.OutFn, name: fn.name, receiver, params: receiver === undefined ? fn.params : fn.params.slice(1), body: fn.body, mutates: changesStruct(receiver, returnType), returnType, private: true };
 }
 
 /**
@@ -73,8 +123,7 @@ function withPrivateMethods(struct: string, statements: readonly Statement[], re
 export function structMembers(struct: string, params: readonly FnParam[], statements: readonly Statement[], result: unknown): readonly Statement[] {
   const members = withPrivateMethods(struct, statements, result);
   const methods = members.flatMap((stmt) => (stmt.kind === StatementKind.OutFn ? [stmt] : []));
-  const used = new Set<string>();
-  collectUses(methods, used, new Set(), new Set());
+  const used = usesOf(methods).names;
   // A method with a receiver reads a field of its struct through it too, as P.this.x does.
   for (const method of methods) {
     if (method.receiver !== undefined) collectFieldReads(method.body, method.receiver.name, used);
@@ -112,9 +161,8 @@ export function methodValues(stmt: FnStatement): MethodValues {
   // The first parameter is not named NAME.this, which would make the fn a receiver fn, and no value of one is allowed.
   const receiver = `${struct}${PATH_SEPARATOR}this`;
   const outs = stmt.body.statements.flatMap((inner) => (inner.kind === StatementKind.OutFn && inner.private !== true && inner.thisResult !== true && (inner.receiver === undefined || inner.receiver.name === `${struct}${RECEIVER_SUFFIX}`) ? [inner] : []));
-  const changes = (method: OutFnStatement): boolean => method.mutates === true || (method.receiver?.type.kind === TypeKind.Ref && method.receiver.type.writable);
-  const methods = outs.filter((method) => !changes(method));
-  const mutating = outs.filter(changes).map((method) => memberPath(struct, method.name));
+  const methods = outs.filter((method) => method.mutates !== true);
+  const mutating = outs.filter((method) => method.mutates === true).map((method) => memberPath(struct, method.name));
 
   const fns = methods.map((method): FnStatement => {
     const call: CallExpr = {

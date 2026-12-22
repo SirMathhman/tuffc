@@ -11,7 +11,7 @@ import { PATH_SEPARATOR } from "../syntax/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../syntax/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
-import { capturedKey, METHOD_KEY, mutableKey, outFieldKey, plainKey } from "./calls/name-keys.ts";
+import { capturedKey, METHOD_KEY, mutableKey, outFieldKey, plainKey, privateKey } from "./calls/name-keys.ts";
 import {
   argumentLengthMismatch,
   typeMismatch,
@@ -104,6 +104,15 @@ export function writtenName(stmt: Statement): string | undefined {
   return undefined;
 }
 
+/** The names in the body of a struct-fn: the struct it returns, whose private fields its methods may reach. */
+function enclosed(inside: NameKinds, stmt: FnStatement, found: Kind | undefined): NameKinds {
+  if (stmt.returnType.kind !== TypeKind.Struct || found === undefined || !isStructKind(found)) return bindName(inside, ENCLOSING_KEY, found);
+
+  // A method's receiver has the struct's own id, so a value of it keeps its identity wherever it goes.
+  const { id } = stmt.returnType.template ?? stmt.returnType;
+  return bindName(inside, ENCLOSING_KEY, { struct: { ...found.struct, id } }).set(privateKey(id), undefined);
+}
+
 /**
  * Gives the placeholder of a fn without a return type the struct of its body's out names. The name then stands for
  * that struct, in every later type.
@@ -172,7 +181,7 @@ export function checkFn(
   const first = stmt.thisResult === true ? inferKind(source, stmt.body, bindName(inside, FIRST_PASS_KEY, undefined)) : undefined;
   if (first !== undefined && !first.ok) return first;
 
-  const checked = inFnBody(stmt.thisResult !== true, () => inferKind(source, stmt.body, first === undefined ? inside : bindName(inside, ENCLOSING_KEY, first.value)));
+  const checked = inFnBody(stmt.thisResult !== true, () => inferKind(source, stmt.body, first === undefined ? inside : enclosed(inside, stmt, first.value)));
   const body = checked.value;
   if (!body.ok) return body;
 

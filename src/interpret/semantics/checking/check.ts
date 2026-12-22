@@ -26,7 +26,7 @@ import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
 import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../matching/patterns.ts";
 import { checkSatisfies } from "../structs/check-satisfies.ts";
-import { bindName, checkFn, METHOD_KEY, resolveName, writtenName } from "../functions.ts";
+import { bindName, checkFn, resolveName, writtenName } from "../functions.ts";
 import { capturedKey } from "../calls/name-keys.ts";
 import { isSignature, signatureKey, variableKind } from "../calls/signature.ts";
 import { checkCall, fnValueKind } from "../calls/check-call.ts";
@@ -42,6 +42,7 @@ import {
   typeMismatch,
   withoutLengths,
 } from "../arrays/kind-lengths.ts";
+import { inferArray, inferIndex, inferRepeat, letValueKind } from "./literals/check-array.ts";
 import { checkAssignElement, checkIndexKinds } from "../structs/check-place.ts";
 import { checkStructLiteral, fieldKind } from "../structs/check-struct.ts";
 import {
@@ -271,8 +272,8 @@ function inferKind(
     return blockKind(source, expr, body.yields, result.value);
   }
 
-  if (expr.kind === ExprKind.Array) return expr.repeat === undefined ? inferArray(source, expr.elements, kinds) : inferRepeat(source, expr, expr.repeat, kinds);
-  if (expr.kind === ExprKind.Index) return inferIndex(source, expr, kinds);
+  if (expr.kind === ExprKind.Array) return expr.repeat === undefined ? inferArray(source, expr.elements, kinds, inferKind) : inferRepeat(source, expr, expr.repeat, kinds, inferKind);
+  if (expr.kind === ExprKind.Index) return inferIndex(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Is) {
     const operand = inferKind(source, expr.operand, kinds);
     if (!operand.ok) return operand;
@@ -284,7 +285,7 @@ function inferKind(
   if (expr.kind === ExprKind.Field) {
     const target = expr.target.kind === ExprKind.Deref ? inferReached(source, expr.target, kinds, inferKind) : inferKind(source, expr.target, kinds);
 
-    return target.ok ? fieldKind(source, referentOf(target.value), expr.name, kinds.has(METHOD_KEY)) : target;
+    return target.ok ? fieldKind(source, referentOf(target.value), expr.name, kinds) : target;
   }
   if (expr.kind === ExprKind.Call) return checkValueCall(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
@@ -300,7 +301,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const exportProblem = stmt.out === true ? outProblem(source, stmt.name, kinds, false) : undefined;
   if (exportProblem !== undefined) return err(exportProblem);
 
-  const kind = letValueKind(source, stmt.value, stmt.annotation, kinds);
+  const kind = letValueKind(source, stmt.value, stmt.annotation, kinds, inferKind);
   if (!kind.ok) return kind;
   if (kind.value === ValueKind.Void) return err(voidValue(source, "the value of this let"));
   if (stmt.annotation === undefined) return ok(bindInferred(kinds, stmt, kind.value));
@@ -314,120 +315,6 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
 
   const bound = bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable);
   return ok(stmt.captured === true ? bound.set(capturedKey(stmt.name), undefined) : bound);
-}
-
-/** The kind of [value; length]: the value is read once and copied, so its type must be one that is copied. */
-function inferRepeat(source: string, expr: ArrayExpr, repeat: RepeatCount, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
-  const [value] = expr.elements;
-  if (value === undefined) return ok(undefined);
-
-  const element = inferKind(source, value, kinds);
-  if (!element.ok || element.value === undefined) return element;
-  if (movesOnRead(element.value)) {
-    return err(typeMismatch(source, `[value; length] repeats ${aKind(element.value)}, which is moved and not copied`, "each element is a copy of the value, so the value must have a type that is copied.", "repeat a number, a boolean, or a value of a copy type, or write each element, such as [a, b]."));
-  }
-
-  return ok(repeat.param === undefined ? { element: element.value, length: Number(repeat.count) } : { element: element.value, lengthParam: repeat.param });
-}
-
-/** The kind of a let's value. An array literal under an array annotation is checked element by element. */
-function letValueKind(source: string, value: Expr, annotation: TypeExpr | undefined, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
-  if (annotation?.kind === TypeKind.Array && value.kind === ExprKind.Array && value.repeat === undefined) return checkAnnotatedArray(source, value.elements, annotation, kinds);
-
-  return inferKind(source, value, kinds);
-}
-
-/**
- * Checks an array literal under an array annotation, element by element, as evaluateAnnotatedArray
- * runs it. The result is the kind of the literal, with the annotated element type and its length.
- */
-function checkAnnotatedArray(source: string, elements: readonly Expr[], type: ArrayType, kinds: Kinds): Result<Kind, InterpretTuffError> {
-  const element = kindOfType(type.element);
-  for (const part of elements) {
-    const kind = part.kind === ExprKind.Array && type.element.kind === TypeKind.Array
-      ? checkAnnotatedArray(source, part.elements, type.element, kinds)
-      : inferKind(source, part, kinds);
-    if (!kind.ok) return kind;
-
-    const problem = kind.value === undefined ? undefined : annotationMismatch(source, element, kind.value);
-    if (problem !== undefined) return err(problem);
-  }
-
-  return ok({ element, length: elements.length });
-}
-
-function inferArray(
-  source: string,
-  elements: readonly Expr[],
-  kinds: Kinds,
-): Result<Kind | undefined, InterpretTuffError> {
-  const parts = elements.map((expr) => inferKind(source, expr, kinds));
-  for (const part of parts) {
-    if (!part.ok) return part;
-  }
-
-  const known = parts.flatMap((part) => (part.ok && part.value !== undefined ? [part.value] : []));
-  const element = known[0];
-  if (element === undefined) return ok(undefined);
-
-  let joined: Kind = element;
-  for (const kind of known) {
-    const next = joinKind(joined, kind);
-    if (next === undefined) {
-      return err(
-        typeMismatch(
-          source,
-          `the elements of an array must all have the same type, but one element is ${aKind(kind)} and another is ${aKind(joined)}`,
-          "an array holds elements of one type, and this element has another.",
-          "make every element the same type, such as [1, 2, 3].",
-        ),
-      );
-    }
-
-    joined = next;
-  }
-
-  // The element kind keeps its lengths only when every element has the same lengths.
-  const uniform = parts.every((part) => part.ok && part.value !== undefined && sameLengths(part.value, element));
-  return ok({ element: uniform ? joined : withoutLengths(joined), length: elements.length });
-}
-
-/** The kind of target[index]: the element kind of an array, when the array's kind is known. */
-function inferIndex(
-  source: string,
-  expr: IndexExpr,
-  kinds: Kinds,
-): Result<Kind | undefined, InterpretTuffError> {
-  const target = inferKind(source, expr.target, kinds);
-  if (!target.ok) return target;
-
-  const index = inferKind(source, expr.index, kinds);
-  if (!index.ok) return index;
-  if (index.value !== undefined && index.value !== ValueKind.Number && index.value !== ValueKind.USize) {
-    return err(
-      typeMismatch(
-        source,
-        `the index is ${aKind(index.value)}, but a number is required`,
-        "the index selects an element by its position, and a position is a number.",
-        "use a number as the index, such as a[0] or a[i + 1].",
-      ),
-    );
-  }
-
-  const indexed = referentOf(target.value);
-  if (indexed === undefined) return ok(undefined);
-  if (!isArrayKind(indexed)) {
-    return err(
-      typeMismatch(
-        source,
-        `[] needs an array, but the value indexed is ${aKind(indexed)}`,
-        "only an array can be indexed, and this value is not one.",
-        "index an array, such as let a = [1, 2]; a[0].",
-      ),
-    );
-  }
-
-  return ok(indexed.element);
 }
 
 /**

@@ -1,11 +1,12 @@
 // contract NAME<T, ...> { fn name(...) : TYPE; ... } and type NAME [<T, ...>] satisfies CONTRACT;.
-import { err } from "../../../../diagnostics/result.ts";
-import { Operator, TokenKind } from "../../tokenize.ts";
-import { StatementKind, TypeKind, type Contract, type ContractMethod, type ContractParam, type Statement, type TypeExpr } from "../../ast.ts";
-import { parseType } from "../../types/parse-type.ts";
-import { bindTypes, substitute } from "../../types/instantiate.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-base.ts";
-import { parseContractRef, parseTypeParams } from "./parse-type-params.ts";
+import { err } from "../../../../../diagnostics/result.ts";
+import { Operator, TokenKind } from "../../../tokenize.ts";
+import { StatementKind, TypeKind, type Contract, type ContractMethod, type ContractParam, type Statement, type TypeExpr } from "../../../ast.ts";
+import { parseType } from "../../../types/parse-type.ts";
+import { bindTypes, substitute, type Bindings } from "../../../types/instantiate.ts";
+import { sameType } from "../../../types/same-type.ts";
+import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../../parse-base.ts";
+import { parseBoundedTypeParams, parseContractRef, parseTypeParams } from "./parse-type-params.ts";
 
 const CONTRACT_FIX = `write a contract as contract List<T> { fn add(&mut this, element : T) : Bool; fn size() : USize; }`;
 
@@ -104,7 +105,7 @@ export function parseContract(ctx: Context, pos: number): Step<Contract> {
   for (const param of typeParams.value.node) types.set(param, { kind: TypeKind.Param, name: param });
 
   const methods = parseMethods({ ...ctx, types }, typeParams.value.next + 1, []);
-  return methods.ok ? parsed({ name, typeParams: typeParams.value.node, args: [], methods: methods.value.node }, methods.value.next) : methods;
+  return methods.ok ? parsed({ id: ctx.tokens[pos + 1]?.index ?? 0, name, typeParams: typeParams.value.node, args: [], methods: methods.value.node }, methods.value.next) : methods;
 }
 
 /** Whether the "type" at pos opens type NAME [<...>] satisfies CONTRACT; rather than an alias. */
@@ -126,15 +127,29 @@ export function parseSatisfies(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 1])}, where the name of a struct-fn is required before "satisfies"`, "only a fn that ends in this builds a struct with methods, which a contract asks for.");
   }
 
-  // The names written after NAME stand for the parameters of the struct-fn, in order.
-  const names: string[] = [];
-  let at = pos + 2;
-  for (; at < ctx.tokens.length && wordAt(ctx, at) !== "satisfies"; at++) {
-    const word = wordAt(ctx, at);
-    if (word !== undefined && ["<", ","].includes(punctuation(ctx, at - 1)) && word !== "copy") names.push(word);
-    if (word === "copy" && wordAt(ctx, at + 1) !== undefined) names.push(wordAt(ctx, ++at) ?? "");
-  }
+  // The names written after NAME stand for the parameters of the struct-fn, in order. They may be its own names, so those are
+  // not taken as types in scope here.
+  const outer = new Map(ctx.types);
+  for (const param of struct.params) outer.delete(param);
+
+  const angle = ctx.tokens[pos + 2];
+  const list = angle?.kind === TokenKind.Operator && angle.op === Operator.Less
+    ? parseBoundedTypeParams({ ...ctx, types: outer }, pos + 3, { names: [], bounds: [] })
+    : parsed({ names: [], bounds: [] }, pos + 2);
+  if (!list.ok) return list;
+
+  const { names, bounds } = list.value.node;
+  const at = list.value.next;
+  if (wordAt(ctx, at) !== "satisfies") return problem(ctx, `${describe(ctx.source, ctx.tokens[at])}, where "satisfies" is required`, "satisfies follows the name of the struct-fn and its type parameters.");
   if (names.length !== struct.params.length) return problem(ctx, `"${struct.name}" has ${struct.params.length} type parameters, but ${names.length} are named before "satisfies"`, "each parameter of the struct-fn is named once, in order.");
+
+  const own = bindTypes(names, struct.params.map((param): TypeExpr => ({ kind: TypeKind.Param, name: param })));
+  const differs = struct.params.find((param, index) => {
+    const bound = bounds.find((each) => each.name === names[index]);
+    const declared = struct.declared?.[index];
+    return declared?.kind !== TypeKind.Param || declared.bound !== bound?.bound || !sameContract(declared.contract, bound?.contract, own);
+  });
+  if (differs !== undefined) return problem(ctx, `the bound of "${differs}" before "satisfies" is not the one "${struct.name}" declares`, "the type parameters are written again with the bounds that the struct-fn gives them.");
 
   const types = new Map(ctx.types);
   for (const each of names) types.set(each, { kind: TypeKind.Param, name: each });
@@ -143,16 +158,17 @@ export function parseSatisfies(ctx: Context, pos: number): Step<Statement> {
   if (!contract.ok) return contract;
   if (ctx.tokens[contract.value.next]?.kind !== TokenKind.Semicolon) return problem(ctx, `${describe(ctx.source, ctx.tokens[contract.value.next])}, where ";" is required after "satisfies"`, "the declaration ends with a semicolon.");
 
-  const own = bindTypes(names, struct.params.map((param): TypeExpr => ({ kind: TypeKind.Param, name: param })));
   const ref = { ...contract.value.node, args: contract.value.node.args.map((arg) => substitute(arg, own)) };
   struct.satisfied.push(ref);
   return parsed({ kind: StatementKind.Satisfies, struct, contract: ref }, contract.value.next + 1);
 }
 
-/** The punctuation at pos, as far as a list of type parameters uses it. */
-function punctuation(ctx: Context, pos: number): string {
-  const token = ctx.tokens[pos];
-  if (token?.kind === TokenKind.Comma) return ",";
+/** Whether a struct-fn's contract bound is the one written before "satisfies", whose names own renames to the struct-fn's. */
+function sameContract(declared: Contract | undefined, written: Contract | undefined, own: Bindings): boolean {
+  if (declared === undefined || written === undefined) return declared === written;
 
-  return token?.kind === TokenKind.Operator && token.op === Operator.Less ? "<" : "";
+  return declared.id === written.id && declared.args.every((arg, index) => {
+    const given = written.args[index];
+    return given !== undefined && sameType(substitute(given, own), arg);
+  });
 }

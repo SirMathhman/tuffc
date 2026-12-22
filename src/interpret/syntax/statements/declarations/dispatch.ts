@@ -9,7 +9,7 @@ import { parseFn } from "./parse-fn.ts";
 import { parseOutFn } from "./parse-out-fn.ts";
 import { declareMethods } from "./members.ts";
 import { parseAlias } from "./parse-alias.ts";
-import { opensSatisfies, parseContract, parseSatisfies } from "./parse-contract.ts";
+import { opensSatisfies, parseContract, parseSatisfies } from "./generics/parse-contract.ts";
 import { parseStructDeclaration } from "./parse-struct.ts";
 import { parseNamespace } from "./parse-namespace.ts";
 

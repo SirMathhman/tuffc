@@ -1,0 +1,102 @@
+// The move check's walk of a method, and what the methods after it do when they call it by name.
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../../diagnostics/result.ts";
+import type { OutFnStatement } from "../../../syntax/ast.ts";
+import { signatureKey, type FnSignature } from "../../calls/signature.ts";
+import { structDropKey } from "../../struct-equality.ts";
+import { isStructKind } from "../../types/kinds.ts";
+import { kindOfType } from "../../types/type-test.ts";
+import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
+import { declare, declareEntry, usable, type Flow, type OuterAccess } from "../flow.ts";
+import { NO_LOANS } from "../loans.ts";
+import { walkBody, type Walk } from "../walk-borrows.ts";
+
+/** The name under which the walk keeps what a method does to the fields, for the methods declared after it. */
+const METHOD_ENTRY = "method ";
+
+/**
+ * Walks the body of an out fn. The body runs on its own copies of the fields and params, which are declared here with no
+ * loans, so its moves and borrows do not reach the names of the fn that declares it. What it does to the fields is kept, and
+ * a later method that calls it does the same to its own copies.
+ */
+export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+  const mark = flow.next;
+  let inside = flow;
+  const fields = new Map<number, string>();
+  for (const [name, entry] of flow.scope) {
+    if (entry.out !== true) continue;
+
+    fields.set(inside.next, name);
+    inside = declare(inside, name, entry.kind, NO_LOANS);
+  }
+
+  inside = withSiblings(inside, fields, flow.fnStart ?? 0);
+  if (stmt.receiver !== undefined) inside = declare(inside, stmt.receiver.name, kindOfType(stmt.receiver.type), NO_LOANS);
+  for (const param of stmt.params) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
+
+  const walked = walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk);
+  if (!walked.ok) return walked;
+
+  const events = walked.value.events.slice(flow.events.length);
+  const conflict = borrowConflicts(source, events);
+  if (conflict !== undefined) return err(conflict);
+
+  const gone = movedField(walked.value, fields);
+  if (gone !== undefined) return err(fieldMoved(source, stmt.name, gone));
+
+  const accesses = events.flatMap((event): readonly OuterAccess[] => {
+    const name = event.kind === EventKind.Access ? fields.get(event.owner) : undefined;
+    return event.kind === EventKind.Access && name !== undefined ? [{ name, owner: event.owner, write: event.write, moving: event.moving, exclusive: event.exclusive }] : [];
+  });
+
+  return ok(withMethodEntry({ ...flow, next: walked.value.next }, stmt, accesses));
+}
+
+/** The flow with each method declared before this one callable by name, where a call does its accesses to the fields here. */
+function withSiblings(inside: Flow, fields: ReadonlyMap<number, string>, start: number): Flow {
+  const ids = new Map([...fields].map(([id, name]) => [name, id]));
+  const prefix = signatureKey(METHOD_ENTRY);
+  let current = inside;
+  for (const [key, entry] of inside.scope) {
+    if (!key.startsWith(prefix) || entry.id < start || entry.summary === undefined) continue;
+
+    const accesses = entry.summary.accesses.flatMap((access) => {
+      const owner = ids.get(access.name);
+      return owner === undefined ? [] : [{ ...access, owner }];
+    });
+    current = declareEntry(current, signatureKey(key.slice(prefix.length)), { ...entry, id: current.next, summary: { ...entry.summary, accesses } }, NO_LOANS);
+  }
+
+  return current;
+}
+
+/** The flow that remembers what a method does to the fields. */
+function withMethodEntry(flow: Flow, stmt: OutFnStatement, accesses: readonly OuterAccess[]): Flow {
+  const result = stmt.returnType;
+  if (result === undefined) return flow;
+
+  const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), receiver: false, result, assigns: new Set<string>() };
+  const summary = { accesses, uses: [], stores: [], params: [] };
+  return declareEntry(flow, signatureKey(`${METHOD_ENTRY}${stmt.name}`), { id: flow.next, kind: undefined, signature, summary }, NO_LOANS);
+}
+
+/** A field that the body moved and whose value has a drop, which the method would leave the struct to drop again. */
+function movedField(body: Flow, fields: ReadonlyMap<number, string>): string | undefined {
+  const moved = [...fields].find(([id, name]) => {
+    const kind = body.scope.get(name)?.kind;
+    return !usable(body, id) && kind !== undefined && isStructKind(kind) && body.scope.has(signatureKey(structDropKey(kind.struct.name)));
+  });
+
+  return moved?.[1];
+}
+
+function fieldMoved(source: string, method: string, field: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.UseAfterMove,
+    FILES.moves,
+    echoInput(source),
+    `the out fn "${echoInput(method)}" moves the field "${echoInput(field)}", whose struct has a drop`,
+    "the struct keeps the field while it lives, so a moved copy would be dropped once by the caller and again by the struct.",
+    `read a field of "${echoInput(field)}" in "${echoInput(method)}" instead, such as ${echoInput(field)}.v, or take a reference to it.`,
+  );
+}

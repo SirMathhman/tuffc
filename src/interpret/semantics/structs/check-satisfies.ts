@@ -7,12 +7,30 @@ import { typeName } from "../../syntax/types/type-name.ts";
 import { resolveStruct } from "../types/this-result.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { FIRST_PASS_KEY } from "../functions.ts";
-import type { NameKinds } from "../calls/signature.ts";
+import { SCOPE_MARK, signatureKey, type NameKinds } from "../calls/signature.ts";
 
 /** Checks the declaration, which adds no name. The first check of an enclosing body only finds its struct, so it waits. */
 export function checkSatisfies(source: string, stmt: SatisfiesStatement, kinds: NameKinds): Result<NameKinds, InterpretTuffError> {
-  const problem = kinds.has(FIRST_PASS_KEY) ? undefined : satisfiesProblem(source, stmt);
+  const problem = kinds.has(FIRST_PASS_KEY) ? undefined : placeProblem(source, stmt, kinds) ?? satisfiesProblem(source, stmt);
   return problem === undefined ? ok(kinds) : err(problem);
+}
+
+/**
+ * The problem with a declaration that is not in the fn body that declares its struct-fn. It holds wherever the struct-fn is
+ * used, so it cannot sit in the body of another fn.
+ */
+function placeProblem(source: string, stmt: SatisfiesStatement, kinds: NameKinds): InterpretTuffError | undefined {
+  const keys = [...kinds.keys()];
+  if (keys.indexOf(signatureKey(stmt.struct.name)) > keys.lastIndexOf(SCOPE_MARK)) return undefined;
+
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `"type ${echoInput(stmt.struct.name)} satisfies ${echoInput(stmt.contract.name)}" is in another fn body than the one that declares "${echoInput(stmt.struct.name)}"`,
+    "a contract holds for a struct-fn everywhere it is used, so it is declared beside the struct-fn.",
+    `move the declaration into the body that declares fn ${echoInput(stmt.struct.name)}, after the fn.`,
+  );
 }
 
 /** The problem with the declaration, or undefined when the struct has every method the contract asks for. */

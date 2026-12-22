@@ -27,10 +27,12 @@ export function boundProblem(
   const given = bindTypes(typeParams, typeArgs);
   for (const bound of bounds) {
     const arg = given.get(bound.name);
-    if (arg !== undefined && !satisfies(bound, arg)) {
+    // A bound's contract may name the type parameters before it, such as L : List<T>.
+    const contract = bound.contract === undefined ? undefined : { ...bound.contract, args: bound.contract.args.map((each) => substitute(each, given)) };
+    if (arg !== undefined && !satisfies({ ...bound, contract }, arg)) {
       return problem(
         source,
-        `the type argument for "${bound.name}" in the call to "${echoInput(name)}" is ${typeName(arg)}, which is not ${describe(bound.bound, bound.contract)}`,
+        `the type argument for "${bound.name}" in the call to "${echoInput(name)}" is ${typeName(arg)}, which is not ${describe(bound.bound, contract)}`,
         `a bound says what a type argument may be, and ${bound.name} has the bound ${bound.bound}.`,
         bound.contract === undefined ? `give "${bound.name}" a type argument that is ${describe(bound.bound)}, such as ${example(bound.bound)}.` : `give "${bound.name}" a struct-fn's type and declare type NAME satisfies ${bound.bound}; for it.`,
       );
@@ -62,7 +64,7 @@ export function boundProblem(
 
 /** Whether a struct or a type parameter meets a contract: it declares it, with the same type arguments. */
 function meets(contract: Contract, arg: TypeExpr): boolean {
-  const same = (given: Contract, bindings: Bindings): boolean => given.name === contract.name && given.args.every((each, index) => {
+  const same = (given: Contract, bindings: Bindings): boolean => given.id === contract.id && given.args.every((each, index) => {
     const wanted = contract.args[index];
     return wanted !== undefined && sameType(substitute(each, bindings), wanted);
   });

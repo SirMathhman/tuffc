@@ -18,6 +18,8 @@ export interface ContractMethodOf<Type> {
 
 /** contract NAME<T, ...> { ... } with the type arguments given for it. A declaration has none. */
 export interface ContractOf<Type> {
+  /** Tells apart contracts of one name declared in different blocks. */
+  readonly id: number;
   readonly name: string;
   readonly typeParams: readonly string[];
   readonly args: readonly Type[];

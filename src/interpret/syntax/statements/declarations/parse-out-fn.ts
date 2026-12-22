@@ -8,6 +8,7 @@ import { moduleName } from "../../parse-base.ts";
 import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { expectSemicolon } from "../parse-assign.ts";
 import { isReceiver, parseParams, parseThisFn, problem } from "./parse-fn.ts";
+import { changesStruct } from "./members.ts";
 
 /**
  * Parses "fn NAME ( PARAM : TYPE, ... ) [: TYPE] => expression ;" as an out fn. The "fn" is at pos.
@@ -57,9 +58,8 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
     return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: true, returnType: returned }, end.value);
   }
 
-  // A method whose result is inferred changes the struct only when it gives no value.
   const returnType: TypeExpr | undefined = empty ? { kind: TypeKind.Void } : undefined;
-  return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: empty, returnType }, end.value);
+  return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: changesStruct(receiver, returnType), returnType }, end.value);
 }
 
 /**
@@ -111,8 +111,7 @@ function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], 
   const rest = receiver === undefined ? params : params.slice(1);
   // A Void or chaining method changes the struct, and so does one that takes it by &mut.
   const type = returned.value.node;
-  const mutates = type.kind === TypeKind.Void || type.kind === TypeKind.Ref || (receiver?.type.kind === TypeKind.Ref && receiver.type.writable);
-  return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: body.value.node, mutates, returnType: returned.value.node }, next);
+  return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: body.value.node, mutates: changesStruct(receiver, type), returnType: returned.value.node }, next);
 }
 
 /**
@@ -172,6 +171,5 @@ function parseStructOutFn(ctx: Context, name: Token, params: readonly FnParam[],
 
   const fn = built.value.node;
   const receiver = isReceiver(params) ? params[0] : undefined;
-  const writable = receiver?.type.kind === TypeKind.Ref && receiver.type.writable;
-  return parsed({ kind: StatementKind.OutFn, name: fn.name, receiver, params: receiver === undefined ? params : params.slice(1), body: fn.body, mutates: writable, returnType: fn.returnType.kind === TypeKind.Inferred ? undefined : fn.returnType, thisResult: true }, built.value.next);
+  return parsed({ kind: StatementKind.OutFn, name: fn.name, receiver, params: receiver === undefined ? params : params.slice(1), body: fn.body, mutates: changesStruct(receiver, undefined), returnType: fn.returnType.kind === TypeKind.Inferred ? undefined : fn.returnType, thisResult: true }, built.value.next);
 }

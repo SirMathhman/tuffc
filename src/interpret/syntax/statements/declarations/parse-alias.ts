@@ -4,7 +4,7 @@ import { TypeKind, type TypeExpr } from "../../ast.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { paramNames } from "../../types/same-type.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
-import { parseTypeParams } from "./parse-type-params.ts";
+import { parseTypeParams } from "./generics/parse-type-params.ts";
 
 /** The fix for a type alias that is not written in full. */
 const ALIAS_FIX = `write a type alias as type Byte = U8;`;
