@@ -30,3 +30,30 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+// Reviewer-provided (architectural review of the arrays change). Finding 1 tests follow the
+// current per-element restoration rule, which is pending the user's decision.
+test.each<[string, InterpretTuffReason]>([
+  ["let mut a = [[1], [2]]; let b = a[1]; a[0] = [5]; a[1][0]", InterpretTuffReason.UseAfterMove],
+  ["let mut a = [[1], [2]]; let x = a[1]; a[1][0]", InterpretTuffReason.UseAfterMove],
+  ["let a = [1, 2]; if (false) { let b = a; } a[0]", InterpretTuffReason.UseAfterMove],
+  ["let a = [1]; let mut i = 0; while (i < 2) { let b = a; i += 1; } i", InterpretTuffReason.UseAfterMove],
+  ["let mut a = [1, 2]; let r = &a[0]; let b = a; 1", InterpretTuffReason.MoveRejected],
+  ["let mut a = [[1], [2]]; let i = 1; let b = a[i]; a[0][0]", InterpretTuffReason.UseAfterMove],
+])("interpretTuff(%p) is a %p error", (input, reason) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test("reassigning the moved element restores the array (reviewer-provided)", () => {
+  expect(interpretTuff("let mut a = [[1], [2]]; let b = a[1]; a[1] = [5]; a[0][0]")).toEqual(ok(1));
+});
+
+test("reassigning an element other than the moved one does not restore it (reviewer-provided)", () => {
+  expect(interpretTuff("let mut a = [[1, 2], [3]]; let b = a[0]; a[0] = [5]; a[0][0] + b[0]")).toEqual(ok(6));
+});
+
+test("the fix for an element move names that element (reviewer-provided)", () => {
+  const result = interpretTuff("let mut a = [[1], [2]]; let b = a[1]; a[1][0]");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UseAfterMove } });
+  expect(result.ok ? "" : result.error.fix).toContain("a[1] =");
+});

@@ -86,16 +86,43 @@ function merge(a: Flow, b: Flow): Flow {
   return { scope: a.scope, moved, next: Math.max(a.next, b.next) };
 }
 
-function useAfterMove(source: string, name: string, through: boolean): InterpretTuffError {
+/**
+ * The error for a use of a moved name. path is the moved path: "" for the whole
+ * array, or an element path such as "1" or "0.1", whose fix reassigns that element.
+ */
+function useAfterMove(source: string, name: string, path: string, through: boolean): InterpretTuffError {
+  if (through) {
+    return interpretError(
+      InterpretTuffReason.UseAfterMove,
+      FILES.moves,
+      echoInput(source),
+      `${echoInput(name)} refers to an array that was moved, so the reference cannot be used`,
+      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = [1];, or stop using it after the move.`,
+    );
+  }
+  if (path === "") {
+    return interpretError(
+      InterpretTuffReason.UseAfterMove,
+      FILES.moves,
+      echoInput(source),
+      `${echoInput(name)} was moved, so its array cannot be used until it is given a new value`,
+      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = [1];, or stop using it after the move.`,
+    );
+  }
+
+  const indexes = path.split(".").map((index) => `[${index}]`).join("");
   return interpretError(
     InterpretTuffReason.UseAfterMove,
     FILES.moves,
     echoInput(source),
-    through
-      ? `${echoInput(name)} refers to an array that was moved, so the reference cannot be used`
-      : `${echoInput(name)} was moved, so its array cannot be used until it is given a new value`,
-    `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = [1];, or stop using it after the move.`,
+    `${echoInput(name)}${indexes} was moved out of ${echoInput(name)}, so ${echoInput(name)} cannot be used until ${echoInput(name)}${indexes} is given a new value`,
+    `give ${echoInput(name)}${indexes} a new value, such as ${echoInput(name)}${indexes} = ...;, which makes ${echoInput(name)} usable again, or stop using ${echoInput(name)} after the move.`,
   );
+}
+
+/** The first moved path of a binding. The caller has checked that the set is not empty. */
+function firstPath(paths: ReadonlySet<string> | undefined): string {
+  return [...(paths ?? [])][0] ?? "";
 }
 
 /** The name of a visible reference that borrows the binding with this id, if any. */
@@ -119,8 +146,8 @@ function moveAllowed(source: string, name: string, id: number, flow: Flow): Inte
 
 /** The error when a name cannot be used because its array was moved, or a reference's array was. */
 function accessProblem(source: string, name: string, entry: Entry, flow: Flow): InterpretTuffError | undefined {
-  if (!usable(flow, entry.id)) return useAfterMove(source, name, false);
-  if (entry.borrows !== undefined && !usable(flow, entry.borrows)) return useAfterMove(source, name, true);
+  if (!usable(flow, entry.id)) return useAfterMove(source, name, firstPath(flow.moved.get(entry.id)), false);
+  if (entry.borrows !== undefined && !usable(flow, entry.borrows)) return useAfterMove(source, name, "", true);
 
   return undefined;
 }
@@ -346,13 +373,13 @@ function walkAssignElement(source: string, stmt: AssignElementStatement, flow: F
   const moved = indexed.value.moved.get(entry.id) ?? new Set<string>();
   const path = literalPath(stmt.indexes);
   if (path === undefined) {
-    if (moved.size > 0) return err(useAfterMove(source, stmt.name, false));
+    if (moved.size > 0) return err(useAfterMove(source, stmt.name, firstPath(moved), false));
 
     return ok(indexed.value);
   }
 
-  const inside = [...moved].some((q) => q !== path && (q === "" || path.startsWith(`${q}.`)));
-  if (inside) return err(useAfterMove(source, stmt.name, false));
+  const inside = [...moved].find((q) => q !== path && (q === "" || path.startsWith(`${q}.`)));
+  if (inside !== undefined) return err(useAfterMove(source, stmt.name, inside, false));
 
   const remaining = new Set([...moved].filter((q) => q !== path && !q.startsWith(`${path}.`)));
   return ok(withMoved(indexed.value, entry.id, remaining));
