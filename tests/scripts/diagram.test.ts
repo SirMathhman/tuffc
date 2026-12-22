@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { problem, readGraph, type Graph } from "../../scripts/diagram-graph.ts";
+import { problem, readGraph, readTypeImports, type Graph } from "../../scripts/diagram-graph.ts";
 import { layout, rowsOf } from "../../scripts/diagram-layout.ts";
 import { drawNested, levelGraph, splitCycles } from "../../scripts/diagram-nest.ts";
 import { draw } from "../../scripts/diagram-svg.ts";
@@ -155,4 +155,53 @@ test("a file cycle across folders is drawn with one edge pointing up", () => {
 
   expect(() => drawNested(graph)).not.toThrow();
   expect(splitCycles(levelGraph(graph, "src/")).back).toHaveLength(1);
+});
+
+test("readTypeImports lists the modules imported only for their types", async () => {
+  const root = await mkdtemp(join(tmpdir(), "diagram-"));
+  try {
+    const index = [
+      'import type { A } from "./src/a.ts";',
+      'import { type B } from "./src/b.ts";',
+      'import type { C } from "./src/c.ts";',
+      'import { c } from "./src/c.ts";',
+    ];
+    await Bun.write(join(root, "index.ts"), index.join("\n"));
+    for (const name of ["a", "b", "c"]) await Bun.write(join(root, `src/${name}.ts`), "export const c = 1;\n");
+
+    const types = await readTypeImports(await readGraph(root), root);
+
+    expect(types.get("index.ts")).toEqual(["src/a.ts", "src/b.ts"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const arrowheads = (svg: string, color: string): number => svg.split(`<path fill="${color}"`).length - 1;
+
+test("arrows are colored by cycle, then folder, and dashed for types", () => {
+  const graph: Graph = new Map([
+    ["a/x.ts", []],
+    ["b/y.ts", ["c.ts"]],
+    ["c.ts", ["b/y.ts"]],
+    ["d.ts", ["a/x.ts", "e.ts"]],
+    ["e.ts", []],
+  ]);
+  const svg = drawNested(graph, new Map([["d.ts", ["e.ts"]]]));
+
+  expect(arrowheads(svg, "#ff5f5f")).toBe(2);
+  expect(arrowheads(svg, "#5fafd7")).toBe(1);
+  expect(arrowheads(svg, "#8a8a8a")).toBe(1);
+  expect(svg.match(/<path [^>]*stroke-dasharray/g)).toHaveLength(1);
+});
+
+test("arrows into one module that look alike share one arrowhead", () => {
+  const graph: Graph = new Map([
+    ["a.ts", ["c.ts"]],
+    ["b.ts", ["c.ts"]],
+    ["c.ts", []],
+  ]);
+
+  expect(arrowheads(drawNested(graph), "#8a8a8a")).toBe(1);
+  expect(arrowheads(drawNested(graph, new Map([["a.ts", ["c.ts"]]])), "#8a8a8a")).toBe(2);
 });

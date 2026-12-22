@@ -17,6 +17,52 @@ async function importsOf(root: string, file: string): Promise<readonly string[]>
   return [...new Set(paths)].sort();
 }
 
+/** Whether the declaration brings in types and no code. */
+function isTypeOnly(node: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  if (ts.isExportDeclaration(node)) {
+    const named = node.exportClause !== undefined && ts.isNamedExports(node.exportClause) ? node.exportClause.elements : undefined;
+
+    return node.isTypeOnly || (named !== undefined && named.length > 0 && named.every((element) => element.isTypeOnly));
+  }
+
+  const clause = node.importClause;
+  if (clause === undefined) return false;
+
+  const bindings = clause.name === undefined ? clause.namedBindings : undefined;
+  const named = bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements : undefined;
+
+  return clause.isTypeOnly || (named !== undefined && named.length > 0 && named.every((element) => element.isTypeOnly));
+}
+
+/** The modules the file imports only types from. */
+async function typeImportsOf(root: string, file: string): Promise<readonly string[]> {
+  const source = ts.createSourceFile(file, await Bun.file(join(root, file)).text(), ts.ScriptTarget.Latest);
+  const types = new Set<string>();
+  const code = new Set<string>();
+  const add = (found: Set<string>, specifier: ts.Node | undefined): void => {
+    if (specifier !== undefined && ts.isStringLiteral(specifier) && specifier.text.startsWith(".")) {
+      found.add(posix.join(posix.dirname(file), specifier.text));
+    }
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) add(isTypeOnly(node) ? types : code, node.moduleSpecifier);
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) add(types, node.argument.literal);
+    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) add(code, node.arguments[0]);
+
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+
+  return [...types].filter((imported) => !code.has(imported)).sort();
+}
+
+/** For each module of the graph, the modules it imports only types from. */
+export async function readTypeImports(graph: Graph, root = "."): Promise<Graph> {
+  const entries = [...graph.keys()].map(async (file): Promise<readonly [string, readonly string[]]> => [file, await typeImportsOf(root, file)]);
+
+  return new Map(await Promise.all(entries));
+}
+
 /** The graph of the project in the root directory. Module paths are relative to it. */
 export async function readGraph(root = "."): Promise<Graph> {
   const found = await Array.fromAsync(new Bun.Glob("src/**/*.ts").scan({ cwd: root }));

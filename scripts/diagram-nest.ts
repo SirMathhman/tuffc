@@ -2,7 +2,16 @@
 // neighbors where the importer's path and the imported path first differ.
 import type { Graph } from "./diagram-graph.ts";
 import { layout, rowsOf, type BackEdge } from "./diagram-layout.ts";
-import { box, drawLevel, fileBox, page, type Content } from "./diagram-svg.ts";
+import { box, drawLevel, fileBox, page, PLAIN, withLegend, type Content, type Stroke } from "./diagram-svg.ts";
+
+const CYCLE: Stroke = { color: "#ff5f5f", dashed: false };
+const FOLDER: Stroke = { color: "#5fafd7", dashed: false };
+const LEGEND = [
+  { stroke: CYCLE, meaning: "part of a cycle" },
+  { stroke: FOLDER, meaning: "into or out of a folder" },
+  { stroke: PLAIN, meaning: "file to file" },
+  { stroke: { ...PLAIN, dashed: true }, meaning: "dashed: imports only types" },
+];
 
 /**
  * The imports among the direct children of a folder. prefix is "" for the project root,
@@ -80,19 +89,50 @@ function importsNothingOutside(graph: Graph, prefix: string): boolean {
   return [...graph].every(([file, imports]) => !file.startsWith(prefix) || imports.every((imported) => imported.startsWith(prefix)));
 }
 
+/** Whether the imports lead from one name to another, directly or not. */
+function reaches(graph: Graph, from: string, to: string): boolean {
+  const seen = new Set([from]);
+  for (const name of seen) {
+    for (const imported of graph.get(name) ?? []) seen.add(imported);
+  }
+
+  return seen.has(to);
+}
+
+/** The graph without the imports that bring in only types. */
+function codeImports(graph: Graph, types: Graph): Graph {
+  return new Map([...graph].map(([file, imports]) => [file, imports.filter((imported) => !types.get(file)?.includes(imported))]));
+}
+
 /** The drawing of everything in one folder. */
-function folder(graph: Graph, prefix: string): Content {
+function folder(graph: Graph, code: Graph, prefix: string): Content {
   const level = levelGraph(graph, prefix);
+  const codeLevel = levelGraph(code, prefix);
+  // A cycle matters most, then a folder at either end.
+  const strokeOf = (importer: string, imported: string): Stroke => {
+    const inFolder = importer.endsWith("/") || imported.endsWith("/");
+    const base = reaches(level, imported, importer) ? CYCLE : inFolder ? FOLDER : PLAIN;
+
+    return { color: base.color, dashed: !codeLevel.get(importer)?.includes(imported) };
+  };
   const { forward, back } = splitCycles(level);
   const contentOf = (name: string): Content => {
     if (!name.endsWith("/")) return fileBox(name, graph.get(prefix + name)?.every((imported) => imported === prefix + name) ?? true);
 
-    return box(name, importsNothingOutside(graph, prefix + name), folder(graph, prefix + name));
+    return box(name, importsNothingOutside(graph, prefix + name), folder(graph, code, prefix + name));
   };
 
-  return drawLevel([...level.keys()], layout(forward, rowsOf(forward), back), contentOf);
+  const styles = (importer: string, imported: string): string => {
+    const { color, dashed } = strokeOf(importer, imported);
+
+    return `${color}${dashed ? " dashed" : ""}`;
+  };
+  const placed = layout(forward, rowsOf(forward), back, styles);
+
+  return drawLevel([...level.keys()], placed, contentOf, (link) => strokeOf(link.source, link.imported));
 }
 
-export function drawNested(graph: Graph): string {
-  return page(folder(graph, ""));
+/** types holds, for each module, the modules it imports only types from. */
+export function drawNested(graph: Graph, types: Graph = new Map()): string {
+  return page(withLegend(folder(graph, codeImports(graph, types), ""), LEGEND));
 }

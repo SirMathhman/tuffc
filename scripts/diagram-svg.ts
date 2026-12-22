@@ -15,10 +15,21 @@ const MARGIN = 20;
 /** The space inside a folder box around its contents, and the height of its name. */
 const FOLDER_PADDING = 12;
 const TITLE_HEIGHT = 28;
-/** How far from the middle of a module an edge that points up meets it. */
-const BACK_OFFSET = 10;
-/** One color for the edges from each module, so a line can be followed back to its importer. */
-const EDGE_COLORS = ["#8a8a8a", "#d7875f", "#5fafd7", "#87af5f", "#d787af", "#d7af5f", "#5fd7af", "#af87d7"];
+/** The way one edge is drawn. */
+export interface Stroke {
+  readonly color: string;
+  readonly dashed: boolean;
+}
+
+export const PLAIN: Stroke = { color: "#8a8a8a", dashed: false };
+
+const LEGEND_SPACING = 22;
+const LEGEND_LINE = 32;
+
+export interface LegendEntry {
+  readonly stroke: Stroke;
+  readonly meaning: string;
+}
 
 /** A drawing with its top left corner at 0,0. */
 export interface Content {
@@ -35,7 +46,7 @@ interface Box {
   readonly height: number;
 }
 
-/** A row of boxes and the horizontal lines below it: each importer has its own. */
+/** A row of boxes and the horizontal lines below it: each bundle of edges has its own. */
 // eslint-disable-next-line functional/type-declaration-immutability -- every member is readonly, but the rule rates arrays of interfaces ReadonlyDeep
 interface Row {
   readonly slots: Readonly<readonly Slot[]>;
@@ -87,57 +98,67 @@ function center(of: Box): number {
   return of.left + of.width / 2;
 }
 
-/** Where an edge leaves the upper box. An edge that points up stays clear of the others. */
-function exitX(from: Box, link: Link): number {
-  return center(from) + (link.back && !from.slot.passing ? BACK_OFFSET : 0);
+/** An end of a link, named for the field of Link that holds it. */
+enum Side {
+  From = "from",
+  To = "to",
 }
 
-/** Where an edge meets the lower box: the edges there are spread along its top, left to right. */
-function entryX(target: Box, link: Link, links: readonly Link[], boxes: ReadonlyMap<string, Box>): number {
-  if (target.slot.passing) return center(target);
+/**
+ * Where a link meets a box. The bundles that meet one side of a box are spread along it,
+ * in the order of the boxes at their other ends.
+ */
+function attachX(on: Box, link: Link, side: Side, links: readonly Link[], boxes: ReadonlyMap<string, Box>): number {
+  if (on.slot.passing) return center(on);
 
-  const sources = links
-    .filter((other) => other.to === link.to)
-    .sort((a, b) => {
-      const from = boxes.get(a.from);
-      const to = boxes.get(b.from);
-      return (from === undefined ? 0 : center(from)) - (to === undefined ? 0 : center(to));
-    });
+  const other = side === Side.From ? Side.To : Side.From;
+  const ends = new Map<string, number[]>();
+  for (const each of links) {
+    const far = boxes.get(each[other]);
+    if (each[side] !== on.slot.key || far === undefined) continue;
 
-  return target.left + (target.width * (sources.indexOf(link) + 1)) / (sources.length + 1);
+    const found = ends.get(each.bundle) ?? [];
+    ends.set(each.bundle, [...found, center(far)]);
+  }
+
+  const average = (of: readonly number[]): number => of.reduce((sum, x) => sum + x, 0) / of.length;
+  const order = [...ends].sort(([, a], [, b]) => average(a) - average(b)).map(([bundle]) => bundle);
+
+  return on.left + (on.width * (order.indexOf(link.bundle) + 1)) / (order.length + 1);
 }
 
 function arrow(x: number, y: number, direction: 1 | -1, color: string): string {
   return `<path fill="${color}" d="M${x - 3.5},${y - 7 * direction}L${x},${y}L${x + 3.5},${y - 7 * direction}Z"/>`;
 }
 
-function edge(link: Link, row: Row, links: readonly Link[], boxes: ReadonlyMap<string, Box>, color: string): string {
+function edge(link: Link, row: Row, links: readonly Link[], boxes: ReadonlyMap<string, Box>, stroke: Stroke): readonly string[] {
   const from = boxes.get(link.from);
   const to = boxes.get(link.to);
-  if (from === undefined || to === undefined) return "";
+  if (from === undefined || to === undefined) return [];
 
-  const track = from.top + row.height + ROW_SPACING / 2 + (row.tracks.get(link.source) ?? 0) * TRACK_SPACING;
-  const start = exitX(from, link);
-  const x = entryX(to, link, links, boxes);
+  const track = from.top + row.height + ROW_SPACING / 2 + (row.tracks.get(link.bundle) ?? 0) * TRACK_SPACING;
+  const start = attachX(from, link, Side.From, links, boxes);
+  const x = attachX(to, link, Side.To, links, boxes);
   const bottom = from.top + from.height;
   // A passing slot is crossed from top to bottom; an edge into a box ends at its top.
   const end = to.slot.passing ? to.top + to.height : to.top;
-  const line = `<path fill="none" stroke="${color}" d="M${start},${bottom}V${track}H${x}V${end}"/>`;
-  if (link.back) return from.slot.passing ? line : line + arrow(start, bottom, -1, color);
+  const dashes = stroke.dashed ? ` stroke-dasharray="4 3"` : "";
+  const line = `<path fill="none" stroke="${stroke.color}"${dashes} d="M${start},${bottom}V${track}H${x}V${end}"/>`;
+  if (link.back) return from.slot.passing ? [line] : [line, arrow(start, bottom, -1, stroke.color)];
 
-  return to.slot.passing ? line : line + arrow(x, end, 1, color);
+  return to.slot.passing ? [line] : [line, arrow(x, end, 1, stroke.color)];
 }
 
 function rowOf(slots: readonly Slot[], links: readonly Link[], contents: ReadonlyMap<string, Content>): Row {
   const keys = new Set(slots.map((slot) => slot.key));
   const leaving = slots.flatMap((slot) => links.filter((link) => link.from === slot.key));
-  const sources = [...new Set(leaving.map((link) => link.source))];
+  const bundles = [...new Set(leaving.map((link) => link.bundle))];
   const heights = slots.map((slot) => (slot.passing ? NODE_HEIGHT : (contents.get(slot.file)?.height ?? NODE_HEIGHT)));
 
   return {
     slots,
     links: links.filter((link) => keys.has(link.from)),
-    tracks: new Map(sources.map((source, index) => [source, index])),
+    tracks: new Map(bundles.map((bundle, index) => [bundle, index])),
     height: Math.max(...heights),
   };
 }
@@ -168,20 +189,44 @@ function rowWidth(slots: readonly Slot[], contents: ReadonlyMap<string, Content>
   );
 }
 
-/** The drawing of one layout. names orders the edge colors; contentOf draws each box. */
-export function drawLevel(names: readonly string[], layout: Layout, contentOf: (name: string) => Content): Content {
+/** The drawing of one layout. contentOf draws each box, and strokeOf each edge. */
+export function drawLevel(
+  names: readonly string[],
+  layout: Layout,
+  contentOf: (name: string) => Content,
+  strokeOf: (link: Link) => Stroke = () => PLAIN,
+): Content {
   const contents = new Map(names.map((name) => [name, contentOf(name)]));
   const rows = layout.rows.map((slots) => rowOf(slots, layout.links, contents));
   const width = Math.max(...layout.rows.map((slots) => rowWidth(slots, contents)));
   const boxes = boxesOf(rows, contents, width);
   const height = Math.max(...[...boxes.values()].map((placed) => placed.top + placed.height));
-  const color = (source: string): string => EDGE_COLORS[names.indexOf(source) % EDGE_COLORS.length] ?? "#8a8a8a";
-  const edges = rows.flatMap((row) => row.links.map((link) => edge(link, row, layout.links, boxes, color(link.source))));
+  const edges = rows.flatMap((row) => row.links.flatMap((link) => edge(link, row, layout.links, boxes, strokeOf(link))));
   const nodes = [...boxes.values()]
     .filter((placed) => !placed.slot.passing)
     .map((placed) => `<g transform="translate(${placed.left},${placed.top})">${contents.get(placed.slot.file)?.body ?? ""}</g>`);
 
-  return { width, height, body: [...edges, ...nodes].join("\n") };
+  return { width, height, body: [...new Set(edges), ...nodes].join("\n") };
+}
+
+/** The drawing with a line below it for each stroke, saying what it means. */
+export function withLegend(content: Content, entries: Readonly<readonly LegendEntry[]>): Content {
+  const lines = entries.map(({ stroke, meaning }, index) => {
+    const y = content.height + LEGEND_SPACING * (index + 1);
+    const dashes = stroke.dashed ? ` stroke-dasharray="4 3"` : "";
+
+    return (
+      `<line x1="0" y1="${y}" x2="${LEGEND_LINE}" y2="${y}" stroke="${stroke.color}"${dashes}/>` +
+      `<text x="${LEGEND_LINE + 8}" y="${y + 5}" fill="${stroke.color}" text-anchor="start">${escape(meaning)}</text>`
+    );
+  });
+  const widths = entries.map(({ meaning }) => LEGEND_LINE + 8 + labelWidth(meaning));
+
+  return {
+    width: Math.max(content.width, ...widths),
+    height: content.height + LEGEND_SPACING * (entries.length + 1),
+    body: [content.body, ...lines].join("\n"),
+  };
 }
 
 /** The SVG file that shows one drawing. */
