@@ -603,6 +603,26 @@ let func : &(I32, I32) => I32 = add;
 func(3, 4)
 ```
 
+### Drop
+
+A struct value that has a fn `drop` taking the struct by value is dropped once, right after the last statement that uses its name. A value moved into another name is dropped by that name instead, and a fn that takes the struct by value drops it when its body ends.
+
+<!-- expect: 100 -->
+```tuff
+struct Wrapper {
+  field : I32
+}
+
+let mut amount = 0;
+fn drop(Wrapper.this) : Void => {
+  amount = Wrapper.this.field;
+};
+
+let wrapper = Wrapper { field : 100 };
+
+amount
+```
+
 ## 14. When something goes wrong
 
 Tuff stops at the first problem and tells you four things: what is wrong, where, why, and how to fix it. Common surprises:

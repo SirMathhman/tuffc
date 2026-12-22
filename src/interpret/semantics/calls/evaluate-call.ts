@@ -7,8 +7,9 @@ import { bindTypes, substitute, type Bindings } from "../../syntax/types/instant
 import { arityMismatch, tooDeepCalls, unknownFunction } from "./call-errors.ts";
 import { plainCallOnValue } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
-import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, type Binding, type FunctionDef, type Scope } from "../scope.ts";
+import { annotateArgument, childScope, dropOwnerOf, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type Scope } from "../scope.ts";
 import { type Value } from "../types/operate.ts";
+import { movedReads } from "../move-reads.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
 
 /**
@@ -56,6 +57,12 @@ function evaluateReceiverCall(
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
+  // A by-value receiver moves its name, as the borrow check found.
+  if (movedReads.has(expr)) {
+    const binding = lookup(scope, receiver);
+    if (binding?.owner !== undefined) binding.owner.moved = true;
+  }
+
   const plain = plainCallOnValue(expr, receiver, scope);
   if (plain !== undefined) return evaluateCall(source, plain, scope, evaluateExpr);
 
@@ -69,11 +76,19 @@ export const MAX_CALL_DEPTH = 200;
  * Runs a fn's body with its arguments already evaluated, in a scope inside the one the fn was declared in. Each argument
  * is annotated with its parameter type under typeArgs. The result is labelled and annotated as a call gives it.
  */
-export function runFn(source: string, def: FunctionDef, args: readonly Value[], typeArgs: Bindings, evaluateExpr: EvaluateExpr): Result<Value, InterpretTuffError> {
+export function runFn(
+  source: string,
+  def: FunctionDef,
+  args: readonly Value[],
+  typeArgs: Bindings,
+  evaluateExpr: EvaluateExpr,
+  ownsArguments = true,
+): Result<Value, InterpretTuffError> {
   const budget = def.scope.budget;
   if (budget.depth >= MAX_CALL_DEPTH) return err(tooDeepCalls(source, MAX_CALL_DEPTH));
 
   const bindings = new Map<string, Binding>();
+  const owned: Binding[] = [];
   for (const [index, param] of def.params.entries()) {
     const value = args[index];
     if (value === undefined) continue;
@@ -82,7 +97,10 @@ export function runFn(source: string, def: FunctionDef, args: readonly Value[], 
     const given = annotateArgument(source, type, value);
     if (!given.ok) return given;
 
-    bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(type)) });
+    const owner = ownsArguments ? dropOwnerOf(def.scope, given.value) : undefined;
+    const binding: Binding = { mutable: false, cell: toCell(given.value, kindOfType(type)), owner };
+    bindings.set(param.name, binding);
+    if (owner !== undefined) owned.push(binding);
   }
 
   budget.depth += 1;
@@ -90,11 +108,26 @@ export function runFn(source: string, def: FunctionDef, args: readonly Value[], 
   budget.depth -= 1;
   if (!body.ok) return body;
 
+  // A parameter that owns its struct value drops it when the body ends, last first, unless the body moved it out.
+  for (const binding of owned.reverse()) {
+    const dropped = invokeDrop(source, binding, evaluateExpr);
+    if (!dropped.ok) return dropped;
+  }
+
   // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
   if (def.returnType.kind === TypeKind.Inferred) return ok(body.value);
 
   const result = def.thisResult === true ? labelResult(body.value, def.returnType) : body.value;
   return annotate(source, substitute(def.returnType, typeArgs), result);
+}
+
+/** Runs the drop of the struct value that a name owns, unless a move has taken the value out of the name. */
+export function invokeDrop(source: string, binding: Binding, evaluateExpr: EvaluateExpr): Result<Value | undefined, InterpretTuffError> {
+  const owner = binding.owner;
+  if (owner === undefined || owner.moved) return ok(undefined);
+
+  owner.moved = true;
+  return runFn(source, owner.drop, [valueOf(binding.cell)], owner.drop.scope.typeArgs, evaluateExpr, false);
 }
 
 /** Runs a call whose name holds a function value, such as func(3, 4) after let func = add;. */

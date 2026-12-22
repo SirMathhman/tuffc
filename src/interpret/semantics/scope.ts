@@ -9,7 +9,7 @@ import { TypeKind, type Expr, type FnParam, type FnStatement, type ReturnTypeExp
 import { ok, type Result } from "../../diagnostics/result.ts";
 import { eqStructOf, structEqKey } from "./struct-equality.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
-import { acceptsKind, aKind, compatibleKinds, isArrayKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind } from "./types/kinds.ts";
+import { acceptsKind, aKind, compatibleKinds, isArrayKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, sameKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type AggregateCell, type FnCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
@@ -120,6 +120,29 @@ export interface Binding {
   readonly cell: MutableCell;
   /** True for out let: the name is a field of the struct that a fn's bare this returns. */
   readonly out?: boolean;
+  /** Set when the name owns a struct value that has a drop, which runs once, after the last use of the name. */
+  readonly owner?: DropOwner;
+}
+
+/** The owner of a struct value with a drop. moved is set when the value is moved out of its name, so the name does not drop it. */
+export interface DropOwner {
+  moved: boolean;
+  readonly drop: FunctionDef;
+}
+
+/**
+ * The owner that a let or a parameter gives its value: the struct value, when a fn drop takes the struct by value, and
+ * undefined for any other value.
+ */
+export function dropOwnerOf(scope: Scope, value: Value): DropOwner | undefined {
+  if (!isElements(value) || !isStructKind(value.kind)) return undefined;
+
+  const drop = lookupFunction(scope, "drop");
+  const receiver = drop?.params[0];
+  if (drop === undefined || drop.params.length !== 1 || receiver === undefined) return undefined;
+  if (!receiver.name.endsWith(".this") || receiver.type.kind !== TypeKind.Struct) return undefined;
+
+  return sameKind(kindOfType(receiver.type), value.kind) ? { moved: false, drop } : undefined;
 }
 
 /** The most statements one program may run. Every scope of the program draws on the same budget. */

@@ -49,6 +49,7 @@ import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts"
 import { FnMode } from "../../syntax/ast-kinds.ts";
 import { captures } from "../fn-values/fn-mode.ts";
 import { writesThrough } from "../writes.ts";
+import { movedReads } from "../move-reads.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
@@ -248,9 +249,18 @@ function writableOwners(loans: Loans): readonly number[] {
 export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   // NAME.f(...) to a plain fn is walked as the plain call it stands for, so a struct receiver moves into it.
   const plain = expr.receiver === undefined ? undefined : plainCallOnHeld(expr, kindsOf(flow));
-  if (plain !== undefined) return walkCall(source, plain, flow, walk);
+  if (plain !== undefined) {
+    // A fn whose receiver is taken by value moves the struct NAME holds.
+    const takesValue = flow.scope.get(signatureKey(plain.name))?.signature?.params[0]?.kind === TypeKind.Struct;
+    if (takesValue) movedReads.add(expr);
+
+    return walkCall(source, plain, flow, walk);
+  }
 
   // NAME.f(...) to an out fn reads NAME. A method body reads only the fields of the struct, so it has no summary to replay.
+  // A by-value receiver moves its name, which the run then sees as a move.
+  if (expr.receiver !== undefined && receiverMoves(expr, flow)) movedReads.add(expr);
+
   const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, writtenReceiver(expr, flow), receiverMoves(expr, flow));
   if (!receiver.ok) return receiver;
 

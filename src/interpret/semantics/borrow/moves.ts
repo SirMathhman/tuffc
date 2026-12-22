@@ -28,6 +28,7 @@ import { kindOfType } from "../types/type-test.ts";
 import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
+import { movedReads } from "../move-reads.ts";
 import {
   accessProblem,
   firstPath,
@@ -92,7 +93,11 @@ function close(source: string, outer: Flow, inner: Flow): Result<Flow, Interpret
 function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean || expr.kind === ExprKind.Void) return ok(withResult(flow, NO_LOANS));
   if (expr.kind === ExprKind.ThisScope) return walkThis(source, flow, expr.out === true);
-  if (expr.kind === ExprKind.Identifier) return walkName(source, expr.name, flow, moving);
+  if (expr.kind === ExprKind.Identifier) {
+    if (moving && movesOnRead(flow.scope.get(expr.name)?.kind)) movedReads.add(expr);
+
+    return walkName(source, expr.name, flow, moving);
+  }
   if (expr.kind === ExprKind.Ref) return walkRef(source, expr, flow, walkExpr);
   if (expr.kind === ExprKind.Deref) {
     const operand = walkExpr(source, expr.operand, flow, false);

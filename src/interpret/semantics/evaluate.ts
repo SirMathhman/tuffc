@@ -37,6 +37,12 @@ import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { evaluateCall } from "./calls/evaluate-call.ts";
+import { runBlock } from "./run-block.ts";
+import { dropOwnerOf } from "./scope.ts";
+import { movedReads } from "./move-reads.ts";
+
+/** The result of a block that has none: a void value, which drops nothing. */
+const VOID_RESULT: Expr = { kind: ExprKind.Void };
 import { fnValueOf, lambdaValue } from "./fn-values/fn-value.ts";
 import { operatorExpansion } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
@@ -106,7 +112,7 @@ function runWhile(
     }
 
     runs++;
-    const ran = runStatements(source, stmt.body, childScope(scope));
+    const ran = runBlock(source, stmt.body, VOID_RESULT, childScope(scope), runStatement, evaluate);
     if (!ran.ok) return ran;
   }
 }
@@ -132,7 +138,7 @@ function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Scope,
     if (spent !== undefined) return err(spent);
 
     const binding: Binding = { mutable: false, cell: toCell(value, element) };
-    const ran = runStatements(source, stmt.body, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) });
+    const ran = runBlock(source, stmt.body, VOID_RESULT, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, runStatement, evaluate);
     if (!ran.ok) return ran;
   }
 
@@ -152,7 +158,7 @@ function runIfStatement(
   if (!truth.ok) return truth;
 
   const branch = truth.value ? stmt.thenBranch : (stmt.elseBranch ?? []);
-  const ran = runStatements(source, branch, childScope(scope));
+  const ran = runBlock(source, branch, VOID_RESULT, childScope(scope), runStatement, evaluate);
   if (!ran.ok) return ran;
 
   return ok(scope);
@@ -197,7 +203,7 @@ function runStatement(
     return ok(scope);
   }
   if (stmt.kind === StatementKind.Block) {
-    const inner = runStatements(source, stmt.statements, childScope(scope));
+    const inner = runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), runStatement, evaluate);
     if (!inner.ok) return inner;
 
     return ok(scope);
@@ -218,6 +224,7 @@ function runStatement(
       mutable: stmt.mutable,
       out: stmt.out === true,
       cell: toCell(given.value, annotation === undefined ? undefined : kindOfType(annotation)),
+      owner: dropOwnerOf(scope, given.value),
     });
     return ok({ ...scope, bindings });
   }
@@ -410,17 +417,14 @@ export function evaluate(
       return err(expr.alias ? aliasAsValue(FILES.evaluate, source, expr.name) : unknownName(FILES.evaluate, source, expr.name));
     }
 
+    if (movedReads.has(expr) && binding.owner !== undefined) binding.owner.moved = true;
+
     return ok(valueOf(binding.cell));
   }
   if (expr.kind === ExprKind.Lambda) return ok(lambdaValue(expr, scope, evaluate));
   if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Ref) return evaluateRef(source, expr, scope, evaluate);
-  if (expr.kind === ExprKind.Block) {
-    const inner = runStatements(source, expr.statements, childScope(scope));
-    if (!inner.ok) return inner;
-
-    return evaluate(source, expr.result, inner.value);
-  }
+  if (expr.kind === ExprKind.Block) return runBlock(source, expr.statements, expr.result, childScope(scope), runStatement, evaluate);
 
   if (expr.kind === ExprKind.If) {
     const condition = evaluate(source, expr.condition, scope);

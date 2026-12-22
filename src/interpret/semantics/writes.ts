@@ -1,5 +1,5 @@
 // The names a tree of syntax writes, the names it refers to, and the mode of a fn that writes them.
-import { ExprKind, StatementKind } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, type Expr, type Statement } from "../syntax/ast.ts";
 import { FnMode } from "../syntax/ast-kinds.ts";
 import { operatorExpansion } from "./struct-equality.ts";
 
@@ -42,6 +42,8 @@ export function collectNames(node: unknown, names: Set<string>, seen: Set<object
   }
 
   if ("kind" in node && node.kind === ExprKind.Identifier && "name" in node && typeof node.name === "string") names.add(node.name);
+  // NAME.f(...) names its receiver as text, not as an identifier.
+  if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") names.add(node.receiver);
   for (const child of Object.values(node)) collectNames(child, names, seen);
 }
 
@@ -58,6 +60,54 @@ export function writesThrough(node: unknown, calleeWrites: (name: string) => Ite
   }
 
   return written;
+}
+
+/**
+ * The position at which a block drops the value of a name that its let at index gives: the index of the last statement
+ * after it that refers to the name. A refer in the result of the block, or inside a closure, lasts to the end, at
+ * statements.length. With no later refer the position is index, so the value is dropped right after the let.
+ */
+export function lastUse(name: string, statements: readonly Statement[], index: number, result: Expr): number {
+  if (refers(result, name) || statements.slice(index + 1).some((stmt) => inClosure(stmt, name))) return statements.length;
+
+  for (let position = statements.length - 1; position > index; position -= 1) {
+    const statement = statements[position];
+    if (statement !== undefined && refers(statement, name)) return position;
+  }
+
+  return index;
+}
+
+/** Whether a tree refers to a name, by reading it or by writing it. */
+function refers(node: unknown, name: string): boolean {
+  const names = new Set<string>();
+  collectNames(node, names);
+  const written = new Set<string>();
+  collectWrites(node, written, new Set());
+  return names.has(name) || written.has(name);
+}
+
+/** Whether a tree refers to a name inside a closure. */
+function inClosure(node: unknown, name: string): boolean {
+  const names = new Set<string>();
+  namesInClosures(node, names, new Set(), false);
+  return names.has(name);
+}
+
+/** The names that a tree gives inside a closure: every name of a node below a lambda. */
+function namesInClosures(node: unknown, names: Set<string>, seen: Set<object>, inside: boolean): void {
+  if (typeof node !== "object" || node === null || seen.has(node)) return;
+
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const child of node) namesInClosures(child, names, seen, inside);
+
+    return;
+  }
+
+  const closed = inside || ("kind" in node && node.kind === ExprKind.Lambda);
+  if (closed && "name" in node && typeof node.name === "string") names.add(node.name);
+  for (const child of Object.values(node)) namesInClosures(child, names, seen, closed);
 }
 
 /**
