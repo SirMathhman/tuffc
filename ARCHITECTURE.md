@@ -67,7 +67,7 @@
 - An index outside the array is an `index-out-of-range` diagnostic when the program runs.
 - A statement-if condition and an if-expression condition are booleans. The two branches of an if-expression have compatible types.
 - `match (value) { case PATTERN => value; ... }` takes a number or boolean. Each pattern is a literal or `_`, has the value's type, and fits a sized value. `_` must be last. The cases must cover every value, and their results must have compatible types. Only the first matching case runs.
-- A match on an array or struct takes shape cases, such as `case [a, b] => a + b;` or `case { x, y } => x;`. A shape case covers every value of its shape, so `_` is not needed. Its names are visible only in its own value. A shape that does not fit a known subject, such as `[a, b]` on a length-3 array, is a static error, as in a let. An aggregate subject needs at least one shape case. Matching an aggregate subject moves it whole, as a let does.
+- A match on an array or struct takes shape cases, such as `case [a, b] => a + b;` or `case { x, y } => x;`. A shape case covers every value of its shape, so `_` is not needed. Its names are visible only in its own value. A shape that does not fit a known subject, such as `[a, b]` on a length-3 array, is a static error, as in a let. An aggregate subject needs at least one shape case. Matching an aggregate subject moves it whole, as a let does. A shape case after an earlier case that already matches every value of it is an error, since it can never run.
 
 ### Invariants: references
 
@@ -255,6 +255,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 
 - Type-check the whole program before running it, so no type error is left to the run.
 - Decide whether `&mut` is exclusive, and enforce the decision.
+- Decide whether a shape case should read its subject without moving it, as a pattern test does, and make the document and the check agree.
 
 ### Nonfunctional Requirements
 

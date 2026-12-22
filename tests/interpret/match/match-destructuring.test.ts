@@ -14,6 +14,7 @@ test.each<[string, number]>([
   [`${POINT}match (p) { case { x: a } => a; }`, 1],
   [`${POINT}let mut n = 0U8; match (p) { case { x, y } => { n = x; n }; }`, 1],
   ["let arr = [true, false]; match (arr) { case [a, b] => a; case _ => false; }", 1],
+  ["let v = [1U8, 2U8]; match (v) { case [a, b] => a; case _ => 0U8; }", 1],
   ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; n", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
@@ -28,6 +29,8 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; a", InterpretTuffReason.UnknownIdentifier, "named \"a\""],
   [`${POINT}match (p) { case { z } => 1U8; case _ => 0U8; }`, InterpretTuffReason.TypeMismatch, "z"],
   ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; arr", InterpretTuffReason.UseAfterMove, "arr"],
+  ["let v = [1U8, 2U8]; match (v) { case [_, _] => 1U8; case [a, b] => a; }", InterpretTuffReason.MalformedExpression, "can never run"],
+  ["let v = [1U8, 2U8]; match (v) { case [a, b] => a; case [c, d] => d; }", InterpretTuffReason.MalformedExpression, "can never run"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
   const result = interpretTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });

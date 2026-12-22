@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, type Expr, type MatchArm, type MatchExpr, type Pattern } from "../syntax/ast.ts";
+import { ExprKind, PatternKind, type Expr, type MatchArm, type MatchExpr, type Pattern } from "../syntax/ast.ts";
 import { joinKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { Scope } from "./scope.ts";
@@ -103,18 +103,51 @@ export function matchProblem(
   }
   if (!coversEveryValue(arms, scrutinee)) return notCovered(source);
 
+  const earlier: Pattern[] = [];
   for (const arm of arms) {
     if (arm.pattern !== undefined) {
       const pattern = patternProblem(source, scrutinee, arm.pattern);
       if (!pattern.ok) return pattern.error;
     }
-    if (arm.shape !== undefined) {
-      const shape = shapeProblem(source, scrutinee, arm.shape);
-      if (shape !== undefined) return shape;
+
+    const shape = arm.shape;
+    if (shape !== undefined) {
+      const problem = shapeProblem(source, scrutinee, shape);
+      if (problem !== undefined) return problem;
+      if (earlier.some((covering) => coversShape(covering, shape, scrutinee !== undefined))) return unreachableCase(source);
+
+      earlier.push(shape);
     }
   }
 
   return undefined;
+}
+
+/**
+ * Whether an earlier shape matches every value a later shape matches, so the later case can
+ * never run. Two arrays of one length are the same shape. A struct shape covers a later one whose
+ * fields include each of its fields, but only when the matched value's type is known, since
+ * another struct could have the same field names.
+ */
+function coversShape(earlier: Pattern, later: Pattern, sameStruct: boolean): boolean {
+  if (earlier.kind !== later.kind) return false;
+  if (earlier.kind === PatternKind.Array) return earlier.parts.length === later.parts.length;
+  if (!sameStruct) return false;
+
+  const fields = later.parts.map((part) => part.field);
+  return earlier.parts.every((part) => fields.includes(part.field));
+}
+
+/** The error for a case that an earlier case already covers, so it can never run. */
+function unreachableCase(source: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `a case of match can never run, because an earlier case already matches every value it matches`,
+    "the earlier case matches every value this case matches, so this case is never reached.",
+    `remove this case, or move it before the case that covers it.`,
+  );
 }
 
 /**
