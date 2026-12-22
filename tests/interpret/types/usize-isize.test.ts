@@ -43,3 +43,19 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) fails", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+test.each(["USize", "ISize"])("a bare this keeps the type of a %s field", (suffix) => {
+  const input = `let x = 5${suffix}; let s = this; if (false) { let y : U8 = s.x; } 1`;
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+});
+
+test.each<[string, number]>([
+  ["let x : USize = 9007199254740993; x > 1USize", 1],
+  ["fn f(n : USize) : Bool => n > 1USize; f(18446744073709551615)", 1],
+])("a large plain literal takes its annotated type: %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each(["9007199254740993USize", "18446744073709551615USize", "0ISize - 9223372036854775807ISize"])("%p is not rounded", (input) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge } });
+});

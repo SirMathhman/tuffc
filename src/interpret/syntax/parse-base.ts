@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "./tokenize.ts";
-import { PATH_SEPARATOR } from "./ast-kinds.ts";
+import { PATH_SEPARATOR, Suffix } from "./ast-kinds.ts";
 import { ExprKind, TypeKind, type Expr, type Statement, type StructType, type TypeExpr } from "./ast.ts";
 
 /**
@@ -130,16 +130,7 @@ export const RESERVED = new Set([
   "Bool",
   "struct",
   "type",
-  "U8",
-  "U16",
-  "U32",
-  "I8",
-  "I16",
-  "I32",
-  "U64",
-  "I64",
-  "USize",
-  "ISize",
+  ...Object.values(Suffix),
 ]);
 
 /** Whether a token can name a type or a function where one is used: a name, or a path into a namespace. */

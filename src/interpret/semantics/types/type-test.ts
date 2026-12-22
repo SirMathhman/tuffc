@@ -177,6 +177,14 @@ export function annotate(source: string, written: TypeExpr, value: Value): Resul
  * those in branches that do not run. Literals inside arithmetic are not checked here; the runtime
  * check covers them.
  */
+/** The sized kind that a plain literal takes from the annotation it fits, so a large literal is the 64-bit value it names. */
+const typedLiterals = new WeakMap<Expr, ValueKind>();
+
+/** The sized kind that an annotation gave a plain literal, or undefined when no annotation did. */
+export function typedLiteralKind(expr: Expr): ValueKind | undefined {
+  return typedLiterals.get(expr);
+}
+
 export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Result<undefined, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal) {
     // A plain number in a union must fit exactly one member, as checked when it is stored.
@@ -188,9 +196,11 @@ export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Re
     }
     if (expr.suffix !== "" || type.kind !== TypeKind.Sized) return ok(undefined);
 
-    const fit = fitKind(literalKind(type.suffix), expr.value, source);
+    const kind = literalKind(type.suffix);
+    const fit = fitKind(kind, expr.value, source);
     if (!fit.ok) return fit;
 
+    typedLiterals.set(expr, kind);
     return ok(undefined);
   }
   if (expr.kind === ExprKind.Array && type.kind === TypeKind.Array) {

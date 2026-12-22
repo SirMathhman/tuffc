@@ -4,7 +4,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { TypeKind, type FieldDecl, type MethodDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
 import { isSignature, METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey, SCOPE_MARK, type NameKind, type NameKinds } from "./functions.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
-import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
+import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
 import { methodExport } from "./call-errors.ts";
 
@@ -26,7 +26,7 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
   if (kind === ValueKind.Number) return { kind: TypeKind.Sized, suffix: "I32" };
   if (kind === ValueKind.Boolean) return { kind: TypeKind.Bool };
   if (kind === ValueKind.Void) return { kind: TypeKind.Void };
-  if (typeof kind === "string") return isSizedKind(kind) ? { kind: TypeKind.Sized, suffix: kind.toUpperCase() } : undefined;
+  if (typeof kind === "string") return isSizedKind(kind) ? { kind: TypeKind.Sized, suffix: suffixOf(kind) } : undefined;
   if (isStructKind(kind)) return kind.struct;
   if (isArrayKind(kind)) {
     const element = typeOfKind(kind.element);

@@ -5,7 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
-import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, compatibleKinds, kindName, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, compatibleKinds, kindName, suffixOf, ValueKind, type Kind } from "../types/kinds.ts";
 
 export function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(
@@ -82,7 +82,7 @@ export function assignFix(name: string, target: Kind, value: Kind): string {
     return `assign a value of type ${kindName(target)}, or declare a new name with let.`;
   }
 
-  return `write the number with its suffix, such as ${name} = 2${target.toUpperCase()}.`;
+  return `write the number with its suffix, such as ${name} = 2${suffixOf(target)}.`;
 }
 
 /** The kind that field and index steps apply to: references are passed through. undefined when not known before running. */

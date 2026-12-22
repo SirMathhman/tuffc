@@ -1,4 +1,4 @@
-import { PATH_SEPARATOR } from "./ast-kinds.ts";
+import { PATH_SEPARATOR, Suffix } from "./ast-kinds.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -107,11 +107,8 @@ function isDigit(c: string): boolean {
   return c >= "0" && c <= "9";
 }
 
-/**
- * The suffixes that make a number literal a sized integer, such as 100U8. The same list is
- * mapped to types in operate.ts.
- */
-export const NUMBER_SUFFIXES: readonly string[] = ["U8", "U16", "U32", "U64", "I8", "I16", "I32", "I64", "USize", "ISize"];
+/** The suffixes that make a number literal a sized integer, such as 100U8, from the one list in ast-kinds.ts. */
+export const NUMBER_SUFFIXES: readonly string[] = Object.values(Suffix);
 
 /** The length of a number suffix that starts at at and is not followed by a letter or digit, or 0 when there is none. */
 function suffixLength(source: string, at: number): number {

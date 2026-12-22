@@ -1,5 +1,6 @@
 // The types of values, and the one relation that says which type fits where.
 import type { StructType } from "../../syntax/ast.ts";
+import { Suffix } from "../../syntax/ast-kinds.ts";
 import { sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 
@@ -26,23 +27,38 @@ export enum ValueKind {
   I64 = "i64",
 }
 
-/** The smallest and largest value of each sized integer type. */
-export const RANGES: ReadonlyMap<ValueKind, readonly [bigint, bigint]> = new Map<ValueKind, readonly [bigint, bigint]>([
-  [ValueKind.U8, [0n, 255n]],
-  [ValueKind.U16, [0n, 65535n]],
-  [ValueKind.U32, [0n, 4294967295n]],
-  [ValueKind.I8, [-128n, 127n]],
-  [ValueKind.I16, [-32768n, 32767n]],
-  [ValueKind.I32, [-2147483648n, 2147483647n]],
-  [ValueKind.USize, [0n, 18446744073709551615n]],
-  [ValueKind.ISize, [-9223372036854775808n, 9223372036854775807n]],
-  [ValueKind.U64, [0n, 18446744073709551615n]],
-  [ValueKind.I64, [-9223372036854775808n, 9223372036854775807n]],
-]);
+/** A sized integer type: its kind, its suffix, and the smallest and largest value it holds. */
+interface SizedType {
+  readonly kind: ValueKind;
+  readonly suffix: Suffix;
+  readonly min: bigint;
+  readonly max: bigint;
+}
 
-/** The suffix that names a sized integer type, such as U8 or USize. Most are the kind's name in capitals. */
+/** The sized integer types. USize and ISize are 64 bits wide, the same as U64 and I64. */
+const SIZED_TYPES: readonly SizedType[] = [
+  { kind: ValueKind.U8, suffix: Suffix.U8, min: 0n, max: 255n },
+  { kind: ValueKind.U16, suffix: Suffix.U16, min: 0n, max: 65535n },
+  { kind: ValueKind.U32, suffix: Suffix.U32, min: 0n, max: 4294967295n },
+  { kind: ValueKind.U64, suffix: Suffix.U64, min: 0n, max: 18446744073709551615n },
+  { kind: ValueKind.I8, suffix: Suffix.I8, min: -128n, max: 127n },
+  { kind: ValueKind.I16, suffix: Suffix.I16, min: -32768n, max: 32767n },
+  { kind: ValueKind.I32, suffix: Suffix.I32, min: -2147483648n, max: 2147483647n },
+  { kind: ValueKind.I64, suffix: Suffix.I64, min: -9223372036854775808n, max: 9223372036854775807n },
+  { kind: ValueKind.USize, suffix: Suffix.USize, min: 0n, max: 18446744073709551615n },
+  { kind: ValueKind.ISize, suffix: Suffix.ISize, min: -9223372036854775808n, max: 9223372036854775807n },
+];
+
+/** The smallest and largest value of each sized integer type. */
+export const RANGES: ReadonlyMap<ValueKind, readonly [bigint, bigint]> = new Map(
+  SIZED_TYPES.map((sized): [ValueKind, readonly [bigint, bigint]] => [sized.kind, [sized.min, sized.max]]),
+);
+
+const SUFFIXES: ReadonlyMap<ValueKind, Suffix> = new Map(SIZED_TYPES.map((sized): [ValueKind, Suffix] => [sized.kind, sized.suffix]));
+
+/** The suffix that names a sized integer type, such as U8 or USize. */
 export function suffixOf(kind: ValueKind): string {
-  return kind === ValueKind.USize ? "USize" : kind === ValueKind.ISize ? "ISize" : kind.toUpperCase();
+  return SUFFIXES.get(kind) ?? kind;
 }
 
 /** Whether a value is inside the range of a sized type. */

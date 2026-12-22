@@ -8,7 +8,7 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { aKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
 import { applyBinary, applyNot, booleanValue, checked, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
-import { annotate, kindOfType, matchesType } from "./types/type-test.ts";
+import { annotate, kindOfType, matchesType, typedLiteralKind } from "./types/type-test.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
 import {
   isRefCell,
@@ -324,7 +324,7 @@ export function evaluate(
   scope: Scope,
 ): Result<Value, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal) {
-    const kind = literalKind(expr.suffix);
+    const kind = typedLiteralKind(expr) ?? literalKind(expr.suffix);
     const number = fitKind(kind, expr.value, source);
     if (!number.ok) return number;
 

@@ -8,6 +8,23 @@ export function memberPath(namespace: string, member: string): string {
   return `${namespace}${PATH_SEPARATOR}${member}`;
 }
 
+/**
+ * The suffix that makes a number literal a sized integer, such as 100U8, and names that type. The tokenizer,
+ * the reserved names, and the sized types of kinds.ts all read this one list.
+ */
+export enum Suffix {
+  U8 = "U8",
+  U16 = "U16",
+  U32 = "U32",
+  U64 = "U64",
+  I8 = "I8",
+  I16 = "I16",
+  I32 = "I32",
+  I64 = "I64",
+  USize = "USize",
+  ISize = "ISize",
+}
+
 /** The kind of each statement. Each member's value is the kind's name. */
 export enum StatementKind {
   Let = "let",

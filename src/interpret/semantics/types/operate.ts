@@ -108,7 +108,7 @@ export function checked(
         echoInput(source),
         `result ${echoInput(value.toString())} is outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`,
         "a plain number is computed exactly only within the safe integer range, and this result is outside it.",
-        `keep every intermediate result within ±${Number.MAX_SAFE_INTEGER}.`,
+        `keep every intermediate result within ±${Number.MAX_SAFE_INTEGER}, or give a large number a sized suffix, such as 9007199254740993USize.`,
       ),
     );
   }

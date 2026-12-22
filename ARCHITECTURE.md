@@ -12,6 +12,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
 - **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point.
+- **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
@@ -42,6 +43,13 @@ Lint enforces the last three.
 - Generic struct arguments replace parameters before any check runs. A generic function body is checked once, with each type parameter opaque.
 - The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
 - Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
+
+### Numbers
+
+- One list in the syntax layer names each sized type's suffix, and one table in `types/kinds.ts` gives each its kind and range. The tokenizer, the reserved names, the kinds, and every message read them, and none spells a suffix from a kind's name.
+- Integers are computed as `bigint`, so a sized value is exact through its whole range. A plain number stays within the safe integer range.
+- A plain literal that the checker gives a sized type is evaluated in that type, so its range is the type's own.
+- A program whose result cannot be held exactly by the public entry's `number` gets a diagnostic. It is never rounded.
 
 ### Operators that stand for calls
 
@@ -81,7 +89,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `tokenize.ts`: source text to tokens with positions, paths included. Knows characters, not grammar.
 - `ast.ts`: statement, expression, and type shapes. No logic.
-- `ast-kinds.ts`: the kind enums, pattern parts, and the path separator, which import nothing.
+- `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
 - `parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Array literals and suffixes live here.
 - `parse-base.ts`: parser context and error helpers.
@@ -224,7 +232,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Array copies:** reading an array name copies it recursively, even after a move was proved.
 - **Moves through references:** `let x = r[0];` copies and is never a static move.
 - **Error precedence:** a use-after-move is reported before a borrow conflict.
-- **Integer limits:** plain numbers are exact only in the safe integer range, and division truncates toward zero.
+- **Integer limits:** plain numbers and results are limited to the safe integer range, narrower than `USize` and `ISize`. Division truncates toward zero.
+- **Literals in arithmetic:** a plain literal outside the safe range is rejected there, even beside a sized operand. It needs a suffix.
 - **Hardcoded locations:** diagnostics name files through one `FILES` table, updated by hand when a stage moves.
 
 ## Future Work
@@ -237,6 +246,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Accept a mixed-member array literal as an argument or return value, not only under a let annotation.
 - Allow `&mut` of a union name, checking writes while it is narrowed.
 - Accept the full Tuff grammar: unary `-` and decimals.
+- Accept `USize` as an array index and length. Only a plain number indexes now.
+- Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
 - Let a loop stop early with `break` and `continue`.
 - Let a pattern take the parts of a reference, `let [a, b] = r;`, without moving the array. Until then, the fix text must name the index form.
 - Allow compound assignment to an element or field, `a[i] += 1;`.
