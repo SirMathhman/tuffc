@@ -7,9 +7,10 @@ import { bindTypes, substitute, type Bindings } from "../../syntax/types/instant
 import { arityMismatch, tooDeepCalls, unknownFunction } from "./call-errors.ts";
 import { plainCallOnValue } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
-import { annotateArgument, childScope, dropOwnerOf, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type Scope } from "../scope.ts";
+import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type Scope } from "../scope.ts";
 import { type Value } from "../types/operate.ts";
-import { movedReads } from "../move-reads.ts";
+import { movedReads } from "../drop/move-reads.ts";
+import { dropOwnerOf, invokeDrop } from "../drop/owner.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
 
 /**
@@ -110,7 +111,7 @@ export function runFn(
 
   // A parameter that owns its struct value drops it when the body ends, last first, unless the body moved it out.
   for (const binding of owned.reverse()) {
-    const dropped = invokeDrop(source, binding, evaluateExpr);
+    const dropped = invokeDrop(source, binding, evaluateExpr, runFn);
     if (!dropped.ok) return dropped;
   }
 
@@ -119,15 +120,6 @@ export function runFn(
 
   const result = def.thisResult === true ? labelResult(body.value, def.returnType) : body.value;
   return annotate(source, substitute(def.returnType, typeArgs), result);
-}
-
-/** Runs the drop of the struct value that a name owns, unless a move has taken the value out of the name. */
-export function invokeDrop(source: string, binding: Binding, evaluateExpr: EvaluateExpr): Result<Value | undefined, InterpretTuffError> {
-  const owner = binding.owner;
-  if (owner === undefined || owner.moved) return ok(undefined);
-
-  owner.moved = true;
-  return runFn(source, owner.drop, [valueOf(binding.cell)], owner.drop.scope.typeArgs, evaluateExpr, false);
 }
 
 /** Runs a call whose name holds a function value, such as func(3, 4) after let func = add;. */

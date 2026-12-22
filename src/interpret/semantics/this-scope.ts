@@ -216,6 +216,8 @@ export function thisValue(source: string, scope: Scope, outOnly: boolean): Resul
   const elements: Value[] = [];
   for (const [name, binding] of byName([...found])) {
     if (outOnly && binding.out !== true) continue;
+    // A bare this moves the value of each owning name it holds into its struct, so the name no longer drops it.
+    if (binding.owner !== undefined) binding.owner.moved = true;
 
     const type = typeOfCell(binding.cell);
     if (type === undefined) {

@@ -2,7 +2,7 @@ import { echoInput } from "../../../../diagnostics/diagnostic.ts";
 import { moduleName } from "../../parse-base.ts";
 import { err, ok } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../ast.ts";
 import type { Token } from "../../tokenize.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { receiverNameOf } from "../../forms/receiver-name.ts";
@@ -125,16 +125,25 @@ function isReceiver(params: readonly FnParam[]): boolean {
 
 /**
  * Parses "fn NAME ( &STRUCT.this, ... ) => body ;" as a method of STRUCT. The body's type is the return type, which is
- * not written. pos is the arrow.
+ * not written: a braced body that ends in no expression returns Void. A braced body needs no ";" after its "}". pos is the arrow.
  */
 function parseMethodFn(ctx: Context, name: string, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
-  const body = parseExpression(ctx, pos + 1);
+  const braced = ctx.tokens[pos + 1]?.kind === TokenKind.OpenBrace;
+  const inside: Context = braced ? { ...ctx, voidBody: pos + 1 } : ctx;
+  const body = parseExpression(inside, pos + 1);
   if (!body.ok) return body;
 
-  const semi = expectSemicolon(ctx, body.value.next);
-  if (!semi.ok) return semi;
+  let next = body.value.next;
+  if (body.value.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
+    const semi = expectSemicolon(ctx, next);
+    if (!semi.ok) return semi;
 
-  return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType: { kind: TypeKind.Inferred }, body: body.value.node }, semi.value);
+    next = semi.value;
+  }
+
+  const endsInNothing = body.value.node.kind === ExprKind.Block && body.value.node.result.kind === ExprKind.Void;
+  const returnType: ReturnTypeExpr = endsInNothing ? { kind: TypeKind.Void } : { kind: TypeKind.Inferred };
+  return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: body.value.node }, next);
 }
 
 /**

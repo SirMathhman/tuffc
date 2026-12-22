@@ -29,7 +29,7 @@ import {
   storedIn,
 } from "./flow.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { eqStructOf, structEqKey } from "../struct-equality.ts";
+import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "../struct-equality.ts";
 import {
   externalOwner,
   holdsMutRef,
@@ -49,7 +49,7 @@ import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts"
 import { FnMode } from "../../syntax/ast-kinds.ts";
 import { captures } from "../fn-values/fn-mode.ts";
 import { writesThrough } from "../writes.ts";
-import { movedReads } from "../move-reads.ts";
+import { movedReads } from "../drop/move-reads.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
@@ -444,6 +444,8 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const entry: Entry = { id: outer.next, kind: undefined, signature, summary };
   const declared = declareEntry(outer, signatureKey(stmt.name), entry, captured);
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+  const withEq = struct === undefined ? declared : declareEntry(declared, signatureKey(structEqKey(struct)), entry, captured);
+  const dropped = droppedStructOf(stmt.name, stmt.params);
 
-  return ok(struct === undefined ? declared : declareEntry(declared, signatureKey(structEqKey(struct)), entry, captured));
+  return ok(dropped === undefined ? withEq : declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured));
 }

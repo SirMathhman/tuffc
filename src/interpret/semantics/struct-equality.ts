@@ -22,6 +22,22 @@ export function structEqKey(struct: string): string {
   return `eq ${struct}`;
 }
 
+/** The name under which the drop of struct is stored, the same way as its eq. */
+export function structDropKey(struct: string): string {
+  return `drop ${struct}`;
+}
+
+/**
+ * The struct that a fn drops, when the fn is named drop and takes its struct by value as its receiver (W.this). Undefined
+ * for any other fn.
+ */
+export function droppedStructOf(name: string, params: readonly FnParam[]): string | undefined {
+  const receiver = params[0];
+  if (name !== "drop" || receiver === undefined || !receiver.name.endsWith(".this")) return undefined;
+
+  return receiver.type.kind === TypeKind.Struct ? receiver.type.name : undefined;
+}
+
 /**
  * The struct that a fn compares, when its parameters are exactly (&T.this, other : &T) with no type parameters. Undefined
  * for any other form.

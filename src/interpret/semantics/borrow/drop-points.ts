@@ -1,0 +1,45 @@
+// The drops that a block runs, replayed in the borrow walk after the statement at which each one runs.
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { ok, err, type Result } from "../../../diagnostics/result.ts";
+import type { Expr, LetStatement, Statement } from "../../syntax/ast.ts";
+import { lastUse } from "../drop/last-use.ts";
+import { signatureKey } from "../calls/signature.ts";
+import { structDropKey } from "../struct-equality.ts";
+import { isStructKind } from "../types/kinds.ts";
+import { usable, withResult, type Flow } from "./flow.ts";
+import { walkFnName } from "./walk-borrows.ts";
+
+/** A let whose struct has a drop, and the statement position after which its value is dropped. */
+export interface PendingDrop {
+  readonly struct: string;
+  readonly id: number;
+  readonly at: number;
+}
+
+/** The drop that a let makes due, when its value is a struct with a drop. flow is the flow after the let. */
+export function pendingDrop(flow: Flow, stmt: LetStatement, statements: readonly Statement[], index: number, result: Expr): PendingDrop | undefined {
+  const entry = flow.scope.get(stmt.name);
+  const kind = entry?.kind;
+  if (entry === undefined || kind === undefined || !isStructKind(kind)) return undefined;
+  if (flow.scope.get(signatureKey(structDropKey(kind.struct.name)))?.summary === undefined) return undefined;
+
+  return { struct: kind.struct.name, id: entry.id, at: lastUse(stmt.name, statements, index, result) };
+}
+
+/**
+ * Replays the drops due after the statement at position, last declared first. A drop of a value that a move has taken is
+ * not run, as at run time. The accesses the drop makes to outer names are checked where the drop runs.
+ */
+export function replayDrops(source: string, pending: readonly PendingDrop[], position: number, flow: Flow): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const drop of [...pending].reverse()) {
+    if (drop.at !== position || !usable(current, drop.id)) continue;
+
+    const replayed = walkFnName(source, structDropKey(drop.struct), current);
+    if (!replayed.ok) return err(replayed.error);
+
+    current = withResult(replayed.value, current.result);
+  }
+
+  return ok(current);
+}

@@ -36,13 +36,11 @@ import { adoptedKind } from "./adoption.ts";
 import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
-import { evaluateCall } from "./calls/evaluate-call.ts";
-import { runBlock } from "./run-block.ts";
-import { dropOwnerOf } from "./scope.ts";
-import { movedReads } from "./move-reads.ts";
+import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
+import { runBlock, type BlockRunner } from "./drop/run-block.ts";
+import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
+import { movedReads } from "./drop/move-reads.ts";
 
-/** The result of a block that has none: a void value, which drops nothing. */
-const VOID_RESULT: Expr = { kind: ExprKind.Void };
 import { fnValueOf, lambdaValue } from "./fn-values/fn-value.ts";
 import { operatorExpansion } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
@@ -59,6 +57,12 @@ import {
   type Statement,
   TypeKind,
 } from "../syntax/ast.ts";
+
+/** The result of a block that has none: a void value, which drops nothing. */
+const VOID_RESULT: Expr = { kind: ExprKind.Void };
+
+/** What the blocks of this module run with: its statements, its expressions, and the body of a fn. */
+const BLOCK_RUNNER: BlockRunner = { statement: runStatement, evaluate, call: runFn };
 
 function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, why, fix);
@@ -112,7 +116,7 @@ function runWhile(
     }
 
     runs++;
-    const ran = runBlock(source, stmt.body, VOID_RESULT, childScope(scope), runStatement, evaluate);
+    const ran = runBlock(source, stmt.body, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
     if (!ran.ok) return ran;
   }
 }
@@ -138,7 +142,7 @@ function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Scope,
     if (spent !== undefined) return err(spent);
 
     const binding: Binding = { mutable: false, cell: toCell(value, element) };
-    const ran = runBlock(source, stmt.body, VOID_RESULT, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, runStatement, evaluate);
+    const ran = runBlock(source, stmt.body, VOID_RESULT, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, BLOCK_RUNNER);
     if (!ran.ok) return ran;
   }
 
@@ -158,7 +162,7 @@ function runIfStatement(
   if (!truth.ok) return truth;
 
   const branch = truth.value ? stmt.thenBranch : (stmt.elseBranch ?? []);
-  const ran = runBlock(source, branch, VOID_RESULT, childScope(scope), runStatement, evaluate);
+  const ran = runBlock(source, branch, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
   if (!ran.ok) return ran;
 
   return ok(scope);
@@ -203,7 +207,7 @@ function runStatement(
     return ok(scope);
   }
   if (stmt.kind === StatementKind.Block) {
-    const inner = runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), runStatement, evaluate);
+    const inner = runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
     if (!inner.ok) return inner;
 
     return ok(scope);
@@ -358,7 +362,14 @@ function runAssign(
   );
   if (lengths !== undefined) return err(lengths);
 
+  // The old value of an owning name is dropped before the new one is stored, unless a move has taken it out of the name.
+  const dropped = invokeDrop(source, binding, evaluate, runFn);
+  if (!dropped.ok) return dropped;
+
   storeInto(binding.cell, value.value);
+  // The new value is owned by the name too, since the name's kind has a drop, so the name holds it again.
+  if (binding.owner !== undefined) binding.owner.moved = false;
+
   return ok(scope);
 }
 
@@ -424,7 +435,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Lambda) return ok(lambdaValue(expr, scope, evaluate));
   if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Ref) return evaluateRef(source, expr, scope, evaluate);
-  if (expr.kind === ExprKind.Block) return runBlock(source, expr.statements, expr.result, childScope(scope), runStatement, evaluate);
+  if (expr.kind === ExprKind.Block) return runBlock(source, expr.statements, expr.result, childScope(scope), BLOCK_RUNNER);
 
   if (expr.kind === ExprKind.If) {
     const condition = evaluate(source, expr.condition, scope);

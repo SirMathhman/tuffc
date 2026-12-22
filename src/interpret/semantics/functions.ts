@@ -21,7 +21,8 @@ import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch,
 import { plainCall, plainCallOnValue, takesReceiver } from "./calls/receiver-call.ts";
 import { boundProblem, firstParam, receiverProblem } from "./calls/type-bounds.ts";
 import { evaluateMethodCall } from "./calls/method-call.ts";
-import { eqStructOf, operatorExpansion, structEqKey } from "./struct-equality.ts";
+import { droppedStructOf, eqStructOf, operatorExpansion, structDropKey, structEqKey } from "./struct-equality.ts";
+import { dropProblem } from "./drop/check-drop.ts";
 import { annotateArgument, childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -178,6 +179,8 @@ export function checkFn(
   if (!declared && body.value !== undefined && isRefKind(body.value)) return err(referenceMethod(source, stmt.name));
 
   const wanted = declared ? kindOfType(stmt.returnType) : undefined;
+  const dropError = dropProblem(source, stmt, declared ? wanted : body.value);
+  if (dropError !== undefined) return err(dropError);
   // A fn whose body ends in this returns the struct built from that body, so the return type matches by construction.
   if (declared && stmt.thisResult !== true && body.value !== undefined && wanted !== undefined && !compatibleKinds(wanted, body.value)) {
     const lengths = argumentLengthMismatch(source, `the body of "${echoInput(stmt.name)}"`, wanted, body.value, "the return type");
@@ -204,7 +207,9 @@ export function checkFn(
   const inferred = declared || stmt.typeParams.length > 0 ? undefined : body.value;
   const signature = signatureOf(stmt, kinds, inferred);
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+  const dropped = droppedStructOf(stmt.name, stmt.params);
   const bound = bindName(kinds, signatureKey(stmt.name), signature);
-  return ok(struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature));
+  const withEq = struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature);
+  return ok(dropped === undefined ? withEq : bindName(withEq, signatureKey(structDropKey(dropped)), signature));
 }
 

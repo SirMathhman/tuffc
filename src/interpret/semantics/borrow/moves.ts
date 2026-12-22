@@ -28,7 +28,8 @@ import { kindOfType } from "../types/type-test.ts";
 import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
-import { movedReads } from "../move-reads.ts";
+import { movedReads } from "../drop/move-reads.ts";
+import { pendingDrop, replayDrops, type PendingDrop } from "./drop-points.ts";
 import {
   accessProblem,
   firstPath,
@@ -121,7 +122,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
     return plain(expansion === undefined ? right : walkExpr(source, expansion, right.value, false));
   }
   if (expr.kind === ExprKind.Block) {
-    const inner = walkStatements(source, expr.statements, flow);
+    const inner = walkStatements(source, expr.statements, flow, expr.result);
     if (!inner.ok) return inner;
 
     const result = walkExpr(source, expr.result, inner.value, moving);
@@ -297,17 +298,31 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
   return ok(withMoved(read, entry.id, new Set([...(current.moved.get(entry.id) ?? []), path])));
 }
 
-/** Walks statements in order. Each let adds its name for the statements after it. */
-function walkStatements(source: string, statements: readonly Statement[], flow: Flow): Result<Flow, InterpretTuffError> {
+/** The result of a block that ends in no value. */
+const VOID_RESULT: Expr = { kind: ExprKind.Void };
+
+/**
+ * Walks statements in order. Each let adds its name for the statements after it, and a let of a struct with a drop makes
+ * that drop due after its last use, which is replayed at that point. result is the value of the block, which is read last.
+ */
+function walkStatements(source: string, statements: readonly Statement[], flow: Flow, result: Expr = VOID_RESULT): Result<Flow, InterpretTuffError> {
   let current = flow;
-  for (const stmt of statements) {
+  const pending: PendingDrop[] = [];
+  for (const [index, stmt] of statements.entries()) {
     const next = walkStatement(source, stmt, current);
     if (!next.ok) return next;
 
     current = next.value;
+    const drop = stmt.kind === StatementKind.Let ? pendingDrop(current, stmt, statements, index, result) : undefined;
+    if (drop !== undefined) pending.push(drop);
+
+    const replayed = replayDrops(source, pending, index, current);
+    if (!replayed.ok) return replayed;
+
+    current = replayed.value;
   }
 
-  return ok(current);
+  return replayDrops(source, pending, statements.length, current);
 }
 
 /** Walks one statement and returns the flow the statements after it see. */
@@ -435,7 +450,7 @@ function walkIfStatement(source: string, stmt: IfStatement, flow: Flow): Result<
 function walkProgram(source: string, expr: Expr): Result<Flow, InterpretTuffError> {
   if (expr.kind !== ExprKind.Block) return walkExpr(source, expr, START, false);
 
-  const statements = walkStatements(source, expr.statements, START);
+  const statements = walkStatements(source, expr.statements, START, expr.result);
   return statements.ok ? walkExpr(source, expr.result, statements.value, false) : statements;
 }
 

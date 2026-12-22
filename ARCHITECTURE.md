@@ -17,6 +17,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
+- **Drop:** a struct's own `fn drop(T.this) : Void`, which runs once on each value of that struct when its owner is done with it.
 - **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace. It is one token, so no declaration can take one.
 - **Module:** a singleton. `module M { ... this }` builds one struct value, held under the name `M`.
 
@@ -58,6 +59,14 @@ Lint enforces the last three.
 - `copy` belongs to the declaration. Every struct type built from it, including each generic instance and namespace path, keeps it.
 - A `copy` struct's fields are copy types, checked where it is declared. It is valid wherever a struct is, including in a namespace.
 - The run copies every aggregate it reads, so each copy has its own `mut` fields.
+
+### Drop
+
+- Each struct has its own `drop`, chosen by the receiver's type. A fn named `drop` that takes a struct by value in any other shape is an error, and a `copy` struct has none.
+- A let or a by-value parameter owns its value. The value is dropped after the last use of the name, where a reference, fn, or closure that holds the name counts as a use until the block ends.
+- A move hands the drop to the new owner, including a move through a bare `this`. Assigning to an owner drops the old value, and the name owns the new one.
+- A drop is a call that every pass sees: its writes and moves are borrow-checked and count toward the mode of the fn or closure that owns the value.
+- Where a value is dropped is decided before running. The run only tracks whether a move on the taken path has passed ownership on.
 
 ### Loops
 
@@ -199,6 +208,17 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `struct-equality.ts`: the record of which `==` and `!=` the checker read as another expression, read by every pass after the checker.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
 
+### Semantics: drop
+
+`semantics/drop/` holds what a value's owner does when it is done with it.
+
+- `owner.ts`: which struct values have a drop, and running it.
+- `last-use.ts`: the statement after which a name's value is dropped, and the statements that keep a name alive.
+- `run-block.ts`: runs a block and its due drops.
+- `move-reads.ts`: the reads the borrow checker found to move, which the run consults.
+- `check-drop.ts`: the rules a drop declaration keeps, checked with the fn.
+- `borrow/drop-points.ts` (borrow checker): replays each due drop's writes and accesses where it runs.
+
 ### Semantics: function values
 
 `semantics/fn-values/` is shared by checking and running.
@@ -319,6 +339,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Make a closure that moves a captured array or struct a FnOnce value, and stop a closure from outliving the names it borrows, since it can be returned now.
 - Read a field of the struct that a fn without a return type returns, as in `mk().x`. Today the field read fails, for a call and for a let alike.
 - Reject `&mut x` while a shared reference to `x` is still used later. Today the borrow check accepts it.
+- Drop a value wherever it ends: in a temporary no name holds, in a let pattern, and inside a struct or array that is itself dropped. A closure that holds a name then delays the drop only as long as the closure lives.
+- Allow a drop on a generic struct.
 - Call any expression that gives a function, such as `pick()()`, `(f)(1)`, and `a[0](x)`.
 - Use a generic or receiver fn as a value, with its type arguments or receiver given.
 - Report the line and column of the failing character in every diagnostic.
@@ -382,6 +404,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
 - Resolve every decision the checker makes into one typed tree, so later passes need no side tables.
+- Lower implicit work, such as drops and operator calls, into explicit calls before any check, so no pass has to know it is implicit.
 - Fail to type-check when a semantic pass does not handle a statement kind.
 - Enforce folder-size and nesting-depth limits by lint.
 - Run every lint check through the one `lint` script.
@@ -395,6 +418,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Compare struct values directly at run time instead of expanding every field into syntax.
 - Iterate an array in place. A `for` loop copies it first, though the borrow rules forbid changing it.
 - Move an array to its new owner without copying it.
+- Compute each block's drop points once, not on every run of a loop body.
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, and error formatting near linear in input length. Nested loop checks are exponential now.
 - Profile and benchmark before changing structure for speed.

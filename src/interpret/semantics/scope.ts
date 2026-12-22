@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type Expr, type FnParam, type FnStatement, type ReturnTypeExpr, type TypeExpr } from "../syntax/ast.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
-import { eqStructOf, structEqKey } from "./struct-equality.ts";
+import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "./struct-equality.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, compatibleKinds, isArrayKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, sameKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
@@ -128,21 +128,6 @@ export interface Binding {
 export interface DropOwner {
   moved: boolean;
   readonly drop: FunctionDef;
-}
-
-/**
- * The owner that a let or a parameter gives its value: the struct value, when a fn drop takes the struct by value, and
- * undefined for any other value.
- */
-export function dropOwnerOf(scope: Scope, value: Value): DropOwner | undefined {
-  if (!isElements(value) || !isStructKind(value.kind)) return undefined;
-
-  const drop = lookupFunction(scope, "drop");
-  const receiver = drop?.params[0];
-  if (drop === undefined || drop.params.length !== 1 || receiver === undefined) return undefined;
-  if (!receiver.name.endsWith(".this") || receiver.type.kind !== TypeKind.Struct) return undefined;
-
-  return sameKind(kindOfType(receiver.type), value.kind) ? { moved: false, drop } : undefined;
 }
 
 /** The most statements one program may run. Every scope of the program draws on the same budget. */
@@ -383,6 +368,7 @@ export function misuse(
  */
 export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+  const dropped = droppedStructOf(stmt.name, stmt.params);
   const definition = {
     typeParams: stmt.typeParams,
     params: stmt.params,
@@ -393,6 +379,7 @@ export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
   };
   const functions = new Map(scope.functions).set(stmt.name, definition);
   if (struct !== undefined) functions.set(structEqKey(struct), definition);
+  if (dropped !== undefined) functions.set(structDropKey(dropped), definition);
 
   return { ...scope, functions };
 }
