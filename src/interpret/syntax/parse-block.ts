@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "./tokenize.ts";
-import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
+import { ExprKind, StatementKind, type Expr, type IfStatement, type Statement } from "./ast.ts";
 import {
   RESERVED,
   countStars,
@@ -9,9 +9,11 @@ import {
   fail,
   malformed,
   parseExpression,
+  parseOperand,
   parsed,
   continueExpression,
   type Context,
+  type Parsed,
   type Step,
 } from "./parse-expr.ts";
 
@@ -161,6 +163,88 @@ function parseAssign(ctx: Context, pos: number): Step<Statement> {
   );
 }
 
+/** True when a statement that starts at pos is an assignment: NAME = or *NAME =. */
+function isAssignmentStart(ctx: Context, pos: number): boolean {
+  const token = ctx.tokens[pos];
+  if (token?.kind === TokenKind.Identifier) {
+    return ctx.tokens[pos + 1]?.kind === TokenKind.Equals;
+  }
+
+  return (
+    token?.kind === TokenKind.Operator &&
+    token.op === Operator.Times &&
+    ctx.tokens[pos + countStars(ctx, pos) + 1]?.kind === TokenKind.Equals
+  );
+}
+
+/**
+ * Parses one branch of a statement if: a braced block with no final expression,
+ * or one assignment. Returns undefined when the branch is neither, so the if is
+ * parsed as an expression instead. The branch starts at pos.
+ */
+function parseStatementBranch(
+  ctx: Context,
+  pos: number,
+): Result<Parsed<readonly Statement[]> | undefined, InterpretTuffError> {
+  const token = ctx.tokens[pos];
+  if (token?.kind === TokenKind.OpenBrace) {
+    const body = parseBody(ctx, token, pos + 1, []);
+    if (!body.ok) return body;
+    if (body.value.node.result !== undefined) return ok(undefined);
+
+    return ok({ node: body.value.node.statements, next: body.value.next + 1 });
+  }
+  if (!isAssignmentStart(ctx, pos)) return ok(undefined);
+
+  const stmt =
+    token?.kind === TokenKind.Operator
+      ? parseAssignDeref(ctx, pos)
+      : parseAssign(ctx, pos);
+  if (!stmt.ok) return stmt;
+
+  return ok({ node: [stmt.value.node], next: stmt.value.next });
+}
+
+/**
+ * Parses the statement form of if: "if operand branch [else branch]". The "if"
+ * is at pos. Returns undefined when a branch has a value or is not a statement,
+ * so the caller parses the if as an expression.
+ */
+function parseIfStatement(ctx: Context, pos: number): Step<Statement> | undefined {
+  const condition = parseOperand(ctx, pos + 1);
+  if (!condition.ok) return condition;
+
+  const thenBranch = parseStatementBranch(ctx, condition.value.next);
+  if (!thenBranch.ok) return thenBranch;
+  if (thenBranch.value === undefined) return undefined;
+
+  const afterThen = thenBranch.value.next;
+  const elseWord = ctx.tokens[afterThen];
+  if (elseWord?.kind !== TokenKind.Identifier || elseWord.text !== "else") {
+    return parsed(
+      {
+        kind: StatementKind.If,
+        condition: condition.value.node,
+        thenBranch: thenBranch.value.node,
+        elseBranch: undefined,
+      },
+      afterThen,
+    );
+  }
+
+  const elseBranch = parseStatementBranch(ctx, afterThen + 1);
+  if (!elseBranch.ok) return elseBranch;
+  if (elseBranch.value === undefined) return undefined;
+
+  const ifStatement: IfStatement = {
+    kind: StatementKind.If,
+    condition: condition.value.node,
+    thenBranch: thenBranch.value.node,
+    elseBranch: elseBranch.value.node,
+  };
+  return parsed(ifStatement, elseBranch.value.next);
+}
+
 /** A sequence of statements and the final expression that ends it, if any. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the body lists are built once by the parser and never mutated
 export interface Body {
@@ -273,6 +357,17 @@ export function parseBody(
       ...statements,
       stmt.value.node,
     ]);
+  }
+  if (token.kind === TokenKind.Identifier && token.text === "if") {
+    const stmt = parseIfStatement(ctx, pos);
+    if (stmt !== undefined) {
+      if (!stmt.ok) return stmt;
+
+      return parseBody(ctx, opener, stmt.value.next, [
+        ...statements,
+        stmt.value.node,
+      ]);
+    }
   }
   if (token.kind === TokenKind.OpenBrace) {
     const braced = parseBody(ctx, token, pos + 1, []);

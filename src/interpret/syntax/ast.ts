@@ -8,6 +8,7 @@ export enum StatementKind {
   Block = "block",
   LetRef = "let-ref",
   AssignDeref = "assign-deref",
+  If = "if",
 }
 
 /** The kind of each expression. Each member's value is the kind's name. */
@@ -62,6 +63,17 @@ export interface AssignDerefStatement {
   readonly value: Expr;
 }
 
+/**
+ * if (condition) branch [else branch] as a statement. Each branch is a list of
+ * statements, which runs in its own scope. A statement if has no value.
+ */
+export interface IfStatement {
+  readonly kind: StatementKind.If;
+  readonly condition: Expr;
+  readonly thenBranch: readonly Statement[];
+  readonly elseBranch: readonly Statement[] | undefined;
+}
+
 // eslint-disable-next-line functional/type-declaration-immutability -- the statement lists are built once by the parser and never mutated
 export type Statement =
   | LetStatement
@@ -69,7 +81,8 @@ export type Statement =
   | ExpressionStatement
   | BlockStatement
   | LetRefStatement
-  | AssignDerefStatement;
+  | AssignDerefStatement
+  | IfStatement;
 
 /** *NAME reads the value that the reference NAME points to. **NAME follows two references. levels counts the * marks. */
 export interface DerefExpr {

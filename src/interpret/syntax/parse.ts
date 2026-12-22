@@ -12,7 +12,7 @@ export type { Expr, Statement } from "./ast.ts";
  *
  *   Program      = Body                      (must end in a final expression)
  *   Body         = Statement* Expression?    (Expression? absent only in a block)
- *   Statement    = Let | LetRef | Assign | AssignDeref | Expression ";" | BlockStatement
+ *   Statement    = Let | LetRef | Assign | AssignDeref | Expression ";" | BlockStatement | IfStatement
  *   BlockStatement = "{" Statement* "}"      (no final expression)
  *   Let          = "let" "mut"? NAME "=" Expression ";"
  *   LetRef       = "let" "mut"? NAME "=" "&" "mut"? NAME ";"   (the whole initializer)
@@ -27,6 +27,8 @@ export type { Expr, Statement } from "./ast.ts";
  *   Operand      = NUMBER | "true" | "false" | NAME | "*"+ NAME | "!" Operand
  *                | "(" Expression ")" | BlockExpression | IfExpression
  *   IfExpression = "if" Operand Operand "else" Operand
+ *   IfStatement  = "if" Operand Branch ("else" Branch)?   (no ";" after it)
+ *   Branch       = "{" Statement* "}" | Assign | AssignDeref   (no let in a bare branch)
  *   BlockExpression = "{" Statement* Expression "}"
  *
  * A block with a final expression is a block expression. It cannot start a

@@ -27,6 +27,7 @@ import {
   ExprKind,
   StatementKind,
   type AssignDerefStatement,
+  type IfStatement,
   type Expr,
   type LetRefStatement,
   type Statement,
@@ -142,6 +143,32 @@ function runAssignDeref(
   return ok(scope);
 }
 
+/** Runs the statement form of if. Only the branch the condition selects runs, in its own scope. */
+function runIfStatement(
+  source: string,
+  stmt: IfStatement,
+  scope: Scope,
+): Result<Scope, InterpretTuffError> {
+  const condition = evaluate(source, stmt.condition, scope);
+  if (!condition.ok) return condition;
+  if (condition.value.kind !== ValueKind.Boolean) {
+    return err(
+      typeMismatch(
+        source,
+        `the condition of "if" is a ${condition.value.kind}, but a boolean is required`,
+        `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
+      ),
+    );
+  }
+
+  const branch =
+    condition.value.value === 1n ? stmt.thenBranch : (stmt.elseBranch ?? []);
+  const ran = runStatements(source, branch, { parent: scope, bindings: new Map() });
+  if (!ran.ok) return ran;
+
+  return ok(scope);
+}
+
 /** Runs one statement and returns the scope the statements after it see. */
 function runStatement(
   source: string,
@@ -180,6 +207,9 @@ function runStatement(
   }
   if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope);
+  }
+  if (stmt.kind === StatementKind.If) {
+    return runIfStatement(source, stmt, scope);
   }
 
   const binding = lookup(scope, stmt.name);

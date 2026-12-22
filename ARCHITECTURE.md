@@ -18,6 +18,7 @@
 ### Conditionals
 
 - **If-expression:** `if (condition) thenBranch else elseBranch`. It is an operand, so it may appear anywhere an operand can. The condition and each branch are single operands, so `if (true) 2 else 3 + 1` is `(if (true) 2 else 3) + 1`. Only the branch the condition selects runs.
+- **If-statement:** `if (condition) branch [else branch]` with no value. Each branch is a braced block with no final expression, or a single assignment. The else part is optional. A statement if has no `;` after its last branch.
 
 ### Results and diagnostics
 
@@ -41,6 +42,7 @@
 
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A reference is created only as the whole initializer of a let, and it is never read as a value. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a typed value.
+- A statement if's condition is a boolean. Its branches run in their own scope, and it has no value.
 - Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
 - A write through a `*` chain is allowed only when the last reference the chain passes through is `&mut`. Shared references earlier in the chain do not block it: `let mut x = 1; let mut y = &mut x; let z = &y; **z = 2;` is valid.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
@@ -78,7 +80,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 
 ### Semantic modules
 
-- `check.ts`: walks the tree before anything runs. So far it checks if-expressions only: the condition's kind, and that both branches have the same kind, including the branch that would not run. Unknown names, reference misuse, and forbidden writes are not yet checked here.
+- `check.ts`: walks the tree before anything runs. So far it checks if-expressions and if-statements: each condition's kind, and for if-expressions that both branches have the same kind, including the branch that would not run. Unknown names, reference misuse, and forbidden writes are not yet checked here.
 - `evaluate.ts`: expression tree and scope to a value. Runs statements. Does no parsing.
 - `scope.ts`: bindings, lookup, and `*` chain resolution. Does not import the evaluator.
 - `operate.ts`: value types and the meaning of each operator on evaluated values. Adding an operator changes the token table, one precedence rule, and this module.
@@ -93,6 +95,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 
 ### Language and parsing
 
+- **Statement or expression if:** an if at the start of a statement is a statement only when its braced branches have no final expression and its bare branches are assignments. Otherwise it is parsed as an expression, so a `;` after it is rejected when it contains a block. A `let` in a bare branch is malformed.
 - **Leading-brace scan:** a brace at the start of a statement is a block statement or a block expression, depending on whether a final expression follows its `}`. The parser must scan to the closing brace to decide. Blocks with no statements are stored as bare expressions, so a `;` after a block is checked on tokens rather than on the tree. Any statement containing a block is rejected if it ends in `;`.
 - **Nesting depth:** the parser and evaluator recurse once per grouping level (parenthesis, brace, or `!`), and the evaluator once per operator in a left-leaning chain. Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
 

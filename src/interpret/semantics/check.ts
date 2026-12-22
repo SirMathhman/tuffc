@@ -12,6 +12,7 @@ import {
   StatementKind,
   type Expr,
   type IfExpr,
+  type IfStatement,
   type Statement,
 } from "../syntax/ast.ts";
 import { ValueKind } from "./operate.ts";
@@ -75,6 +76,12 @@ function checkStatement(
 
     return ok(kinds);
   }
+  if (stmt.kind === StatementKind.If) {
+    const branches = checkStatementIf(source, stmt, kinds);
+    if (!branches.ok) return branches;
+
+    return ok(kinds);
+  }
 
   const value = inferKind(source, stmt.value, kinds);
   if (!value.ok) return value;
@@ -117,6 +124,47 @@ function inferKind(
   return checkIf(source, expr, kinds);
 }
 
+/** Checks the condition of an if. It must be a boolean when its kind is known before running. */
+function checkCondition(
+  source: string,
+  condition: Expr,
+  kinds: Kinds,
+): Result<undefined, InterpretTuffError> {
+  const kind = inferKind(source, condition, kinds);
+  if (!kind.ok) return kind;
+  if (kind.value !== undefined && kind.value !== ValueKind.Boolean) {
+    return err(
+      typeMismatch(
+        source,
+        `the condition of "if" is a ${kind.value}, but a boolean is required`,
+        `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
+      ),
+    );
+  }
+
+  return ok(undefined);
+}
+
+/** Checks the statement form of if. Both branches are checked, since only one runs. */
+function checkStatementIf(
+  source: string,
+  stmt: IfStatement,
+  kinds: Kinds,
+): Result<undefined, InterpretTuffError> {
+  const condition = checkCondition(source, stmt.condition, kinds);
+  if (!condition.ok) return condition;
+
+  const thenPart = checkStatements(source, stmt.thenBranch, new Map(kinds));
+  if (!thenPart.ok) return thenPart;
+
+  if (stmt.elseBranch !== undefined) {
+    const elsePart = checkStatements(source, stmt.elseBranch, new Map(kinds));
+    if (!elsePart.ok) return elsePart;
+  }
+
+  return ok(undefined);
+}
+
 /**
  * Checks an if-expression without running it. Both branches are checked, since
  * only one of them runs. The branches must have the same kind when both are known.
@@ -126,17 +174,8 @@ function checkIf(
   expr: IfExpr,
   kinds: Kinds,
 ): Result<ValueKind | undefined, InterpretTuffError> {
-  const condition = inferKind(source, expr.condition, kinds);
+  const condition = checkCondition(source, expr.condition, kinds);
   if (!condition.ok) return condition;
-  if (condition.value !== undefined && condition.value !== ValueKind.Boolean) {
-    return err(
-      typeMismatch(
-        source,
-        `the condition of "if" is a ${condition.value}, but a boolean is required`,
-        `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
-      ),
-    );
-  }
 
   const thenKind = inferKind(source, expr.thenBranch, kinds);
   if (!thenKind.ok) return thenKind;
