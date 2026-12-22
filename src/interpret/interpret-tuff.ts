@@ -6,8 +6,9 @@ import {
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import { evaluate, rootScope } from "./evaluate.ts";
+import { evaluate } from "./evaluate.ts";
 import { parse } from "./parse.ts";
+import { rootScope } from "./scope.ts";
 import { tokenize } from "./tokenize.ts";
 
 /**

@@ -1,10 +1,9 @@
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import type { InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "./tokenize.ts";
+import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import {
-  ExprKind,
   RESERVED,
-  StatementKind,
   countStars,
   describe,
   fail,
@@ -13,8 +12,6 @@ import {
   parsed,
   continueExpression,
   type Context,
-  type Expr,
-  type Statement,
   type Step,
 } from "./parse-expr.ts";
 

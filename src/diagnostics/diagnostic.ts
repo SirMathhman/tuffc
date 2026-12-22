@@ -60,6 +60,7 @@ export interface StageFiles {
   readonly parse: string;
   readonly evaluate: string;
   readonly operate: string;
+  readonly scope: string;
 }
 
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
@@ -69,4 +70,5 @@ export const FILES: StageFiles = {
   parse: "src/interpret/parse.ts",
   evaluate: "src/interpret/evaluate.ts",
   operate: "src/interpret/operate.ts",
+  scope: "src/interpret/scope.ts",
 };
