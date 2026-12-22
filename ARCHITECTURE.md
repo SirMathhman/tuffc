@@ -124,6 +124,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 
 - **Nested loop budget:** the 10000-run limit applies to each loop separately, so nested loops can run up to the product of their limits, but the program's statement budget of 1000000 stops the total. Only statement runs are counted, so loop conditions and the operands of expressions are not budgeted; the source cap bounds those.
 - **Unchecked dereferences:** `check.ts` checks the operands of every operator in every branch, so `false && 1` and `if (false) { 1 + true } else 2` are rejected. A `*` operand has no kind until the program runs, so `if (false) { *r + true } else 2` is accepted. Only the untaken branch hides this, so the fix needs a pass that follows references.
+- **Suffix on every operand:** a sized integer combines only with a literal that carries the same suffix, so `let x = 1U8; x + 1` is a type mismatch. The fix text must say to suffix the literal, such as `x + 1U8`, not to remove the suffix from the typed name.
 - **Single-operand branches:** a condition or branch containing an operator must be parenthesized or braced. `if 1 < 2 2 else 3` and `if (true) 2 * 3 else 4` are rejected. `if (true) 1 else 2 == 2` is `(if (true) 1 else 2) == 2`, so it gives 0. The condition is not an expression because `if a *b` would be read as multiplication, not dereference. The fix text must say to parenthesize.
 - **Chained comparisons:** `1 < 2 < 3` parses and then fails as a type mismatch. A reader may expect a range test, so the fix text must say how to write one.
 - **Write rule through chains:** only the last reference of a `*` chain needs `&mut`, so a shared reference earlier in the chain does not block a write. A reader may expect the opposite, so the diagnostic must name the shared reference that blocks the write.
@@ -142,6 +143,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - Accept the full Tuff grammar: signed operands (unary `-`) and decimals, in the same expression grammar as the existing operators, grouping, and bindings.
 - Type-check the whole program before running it, so an ill-typed program is rejected even where the faulty code would not execute.
 - Let a loop stop early with break and continue.
+- Let an unsuffixed number take the sized type its context needs, so `let x = 1U8; x + 1` is accepted and `let x: U8 = 1` is possible.
 - Compound assignment to an array element, such as `a[i] += 1;`. Only plain `=` is supported for elements now.
 - Check element kinds through references, so `r[0] + true` is a static error when `r` borrows an array of numbers.
 - Report the line and column of the failing character in every diagnostic.

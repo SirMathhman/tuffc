@@ -175,6 +175,21 @@ function arrayProblem(op: Operator, kind: Kind): OperandProblem {
   };
 }
 
+/**
+ * The fix when two numeric operands differ in type. A plain number next to a sized integer
+ * takes that integer's suffix; two different sized integers need one of them changed.
+ */
+function sizedMixFix(op: Operator, left: ValueKind, right: ValueKind): string {
+  if (left === ValueKind.Number && isSizedKind(right)) {
+    return `give the plain number the suffix ${right.toUpperCase()}, such as 1${right.toUpperCase()} ${op} 2${right.toUpperCase()}.`;
+  }
+  if (isSizedKind(left) && right === ValueKind.Number) {
+    return `give the plain number the suffix ${left.toUpperCase()}, such as 1${left.toUpperCase()} ${op} 2${left.toUpperCase()}.`;
+  }
+
+  return `give both sides the same type, such as 1U8 ${op} 2U8, using one suffix for both.`;
+}
+
 /** The problem with applying op to operands of these kinds, or undefined when the kinds are allowed. */
 export function operandProblem(
   op: Operator,
@@ -188,7 +203,9 @@ export function operandProblem(
 
     return {
       cause: `${op} compares a ${left} with a ${right}, where both sides must have the same type`,
-      fix: `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
+      fix: isSizedKind(left) || isSizedKind(right)
+        ? `compare two values of the same type, such as 1U8 ${op} 2U8.`
+        : `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
     };
   }
   if (op === Operator.And || op === Operator.Or) {
@@ -204,7 +221,7 @@ export function operandProblem(
 
     return {
       cause: `${op} is used with a ${left} and a ${right}, where both sides must have the same type`,
-      fix: `give both sides the same type, such as 1U8 + 2U8, or write both numbers without a suffix.`,
+      fix: sizedMixFix(op, left, right),
     };
   }
   if (op === Operator.Plus || op === Operator.Minus || op === Operator.Times || op === Operator.Divide) {

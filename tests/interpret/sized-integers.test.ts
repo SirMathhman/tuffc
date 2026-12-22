@@ -26,3 +26,31 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+test("a plain number next to a sized integer gets the suffix in its fix (reviewer-provided)", () => {
+  const result = interpretTuff("let x = 1U8; x + 1");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(result.ok ? "" : result.error.fix).toContain("1U8");
+});
+
+test("the same sized type on both sides is allowed (reviewer-provided)", () => {
+  expect(interpretTuff("let x = 1U8; x + 1U8")).toEqual(ok(2));
+});
+
+test("two different sized types do not suggest removing a suffix (reviewer-provided)", () => {
+  const result = interpretTuff("1U8 + 1U16");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(result.ok ? "" : result.error.fix).not.toContain("without a suffix");
+});
+
+test("comparing a sized integer with a boolean names the sized type (reviewer-provided)", () => {
+  const result = interpretTuff("1U8 == true");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(result.ok ? "" : result.error.fix).toMatch(/U8/);
+});
+
+test("assigning a plain number to a sized name names the suffix (reviewer-provided)", () => {
+  const result = interpretTuff("let mut x = 1U8; x = 2; x");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(result.ok ? "" : result.error.fix).toContain("2U8");
+});

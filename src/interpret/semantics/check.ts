@@ -125,7 +125,7 @@ function checkStatement(
         typeMismatch(
           source,
           `${stmt.name} holds ${aKind(target)}, but the new value is ${aKind(value.value)}`,
-          `assign a value of type ${kindName(target)}, or declare a new name with let.`,
+          assignFix(stmt.name, target, value.value),
         ),
       );
     }
@@ -356,6 +356,15 @@ function sameLengths(a: Kind, b: Kind): boolean {
 /** The same kind with no lengths, for a value whose lengths differ between its positions or branches. */
 function withoutLengths(kind: Kind): Kind {
   return isScalarKind(kind) ? kind : { element: withoutLengths(kind.element) };
+}
+
+/** The fix for assigning a value of another type to a name. A plain number given to a sized name needs its suffix. */
+function assignFix(name: string, target: Kind, value: Kind): string {
+  if (!isScalarKind(target) || !isSizedKind(target) || value !== ValueKind.Number) {
+    return `assign a value of type ${kindName(target)}, or declare a new name with let.`;
+  }
+
+  return `write the number with its suffix, such as ${name} = 2${target.toUpperCase()}.`;
 }
 
 /** The kind of a value that is one of two branches. Its lengths are kept only when both branches have the same lengths. */
