@@ -1,6 +1,6 @@
 // The types of values, and the one relation that says which type fits where.
 import type { StructType } from "../../syntax/ast.ts";
-import { Suffix } from "../../syntax/ast-kinds.ts";
+import { FnMode, Suffix } from "../../syntax/ast-kinds.ts";
 import { sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 
@@ -123,8 +123,26 @@ export function isIntParam(kind: Kind | undefined): kind is ParamKind {
   return kind !== undefined && isParamKind(kind) && kind.bound === "Int";
 }
 
-/** The type of a value: a number or boolean, an array of one type, a struct, a reference, a union of numbers and booleans, or a type parameter. */
-export type Kind = ValueKind | ArrayKind | StructKind | RefKind | UnionKind | ParamKind;
+/**
+ * The type of a function value: the kinds of its parameters, the kind of its result, and its mode. The result is undefined when
+ * the body of a closure is not known before running.
+ */
+export interface FnKind {
+  readonly params: readonly Kind[];
+  readonly result: Kind | undefined;
+  readonly mode: FnMode;
+}
+
+/** The type of a value: a number or boolean, an array of one type, a struct, a reference, a union of numbers and booleans, a type parameter, or a function. */
+export type Kind = ValueKind | ArrayKind | StructKind | RefKind | UnionKind | ParamKind | FnKind;
+
+/** Whether a kind is a function type. */
+export function isFnKind(kind: Kind | undefined): kind is FnKind {
+  return kind !== undefined && typeof kind === "object" && "mode" in kind;
+}
+
+/** How much a function may do with what it sees, from the least to the most: Fn reads, FnMut writes, FnOnce is consumed. */
+const MODE_RANK: Readonly<Record<FnMode, number>> = { [FnMode.Fn]: 0, [FnMode.FnMut]: 1, [FnMode.FnOnce]: 2 };
 
 export function isParamKind(kind: Kind): kind is ParamKind {
   return !isScalarKind(kind) && "param" in kind;
@@ -188,6 +206,16 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
 
     const agree = lengthOf(target) === undefined || lengthOf(value) === undefined || lengthOf(target) === lengthOf(value);
     return (!rule.lengths || agree) && fits(target.element, value.element, rule);
+  }
+  if (isFnKind(target)) {
+    // A function that does less fits a place that allows more, so Fn fits FnMut and FnOnce. Only the same mode is the same type.
+    if (!isFnKind(value)) return false;
+
+    const modes = rule.invariant ? target.mode === value.mode : MODE_RANK[value.mode] <= MODE_RANK[target.mode];
+    if (!modes || target.params.length !== value.params.length) return false;
+    if (!target.params.every((param, index) => fits(param, value.params[index] ?? param, { widen: false, lengths: rule.lengths, invariant: true }))) return false;
+
+    return target.result === undefined || value.result === undefined || fits(target.result, value.result, rule);
   }
   if (isStructKind(target)) return isStructKind(value) && sameStruct(target.struct, value.struct);
   if (isUnionKind(target)) {
@@ -267,8 +295,17 @@ export function kindName(kind: Kind): string {
   if (isStructKind(kind)) return typeName(kind.struct);
   if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
   if (isUnionKind(kind)) return kind.members.map(kindName).join(" | ");
+  if (isFnKind(kind)) return fnName(kind);
 
   return `array of ${kindName(kind.element)}`;
+}
+
+/** A function type as a message shows it, such as &(I32, I32) => I32. */
+function fnName(kind: FnKind): string {
+  const prefix = kind.mode === FnMode.FnMut ? "&mut " : kind.mode === FnMode.Fn ? "&" : "";
+  const result = kind.result === undefined ? "unknown" : kindName(kind.result);
+
+  return `${prefix}(${kind.params.map(kindName).join(", ")}) => ${result}`;
 }
 
 /** The name of a type with its article, such as a number or an array of number. */
@@ -278,6 +315,7 @@ export function aKind(kind: Kind): string {
   if (isStructKind(kind)) return `a struct ${typeName(kind.struct)}`;
   if (isRefKind(kind)) return `a reference ${kindName(kind)}`;
   if (isUnionKind(kind)) return `a union of ${kindName(kind)}`;
+  if (isFnKind(kind)) return `a function ${kindName(kind)}`;
 
   return `an ${kindName(kind)}`;
 }

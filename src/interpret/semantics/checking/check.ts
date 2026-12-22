@@ -24,7 +24,8 @@ import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../matching/patterns.ts";
 import { bindName, checkFn, resolveName, writtenName } from "../functions.ts";
 import { variableKind } from "../calls/signature.ts";
-import { checkCall } from "../calls/check-call.ts";
+import { checkCall, fnValueKind } from "../calls/check-call.ts";
+import { checkLambda } from "./check-lambda.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import {
   annotationMismatch,
@@ -44,6 +45,7 @@ import {
   type ArrayType,
   type Expr,
   type TypeExpr,
+  type IdentifierExpr,
   type IndexExpr,
   type LetStatement,
   type MatchExpr,
@@ -168,6 +170,15 @@ function checkStatement(
   return ok(kinds);
 }
 
+/** The kind of a name used as a value. A declared fn used as a value has the kind of its signature. */
+function inferName(source: string, expr: IdentifierExpr, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
+  const declared = fnValueKind(kinds, expr.name);
+  if (declared !== undefined) return ok(declared);
+
+  const found = resolveName(source, kinds, expr.name);
+  return !found.ok && expr.alias ? err(aliasAsValue(FILES.check, source, expr.name)) : found;
+}
+
 /** The kind of the value an expression gives, or undefined when it is not known before running. */
 function inferKind(
   source: string,
@@ -187,10 +198,7 @@ function inferKind(
   if (expr.kind === ExprKind.Void) return ok(ValueKind.Void);
   if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds, expr.out === true));
   if (expr.kind === ExprKind.Identifier && expr.local === true) return localKind(source, kinds, expr.name);
-  if (expr.kind === ExprKind.Identifier) {
-    const found = resolveName(source, kinds, expr.name);
-    return !found.ok && expr.alias ? err(aliasAsValue(FILES.check, source, expr.name)) : found;
-  }
+  if (expr.kind === ExprKind.Identifier) return inferName(source, expr, kinds);
   if (expr.kind === ExprKind.Deref) return inferDeref(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Ref) return inferRef(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Not) {
@@ -263,6 +271,8 @@ function inferKind(
   if (expr.kind === ExprKind.Call) return checkValueCall(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
   if (expr.kind === ExprKind.IsPattern) return checkIsPattern(source, expr, kinds, inferKind, FILES.check);
+
+  if (expr.kind === ExprKind.Lambda) return checkLambda(source, expr, kinds, inferKind);
 
   return checkIf(source, expr, kinds, inferKind);
 }

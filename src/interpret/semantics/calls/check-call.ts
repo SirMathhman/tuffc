@@ -1,7 +1,8 @@
 import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
-import { compatibleKinds, isRefKind, isStructKind } from "../types/kinds.ts";
+import { compatibleKinds, isFnKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
+import { FnMode } from "../../syntax/ast-kinds.ts";
 import { mutableKey } from "../name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
@@ -54,7 +55,12 @@ export function checkCall(
   }
 
   const signature = expr.local === true ? localFunction(kinds, expr.name) : kinds.get(signatureKey(expr.name));
-  if (!isSignature(signature)) return err(unknownFunction(FILES.check, source, expr.name));
+  if (!isSignature(signature)) {
+    const held = expr.local === true ? undefined : variableKind(kinds, expr.name);
+    if (isFnKind(held)) return checkFnValueCall(source, expr, held, kinds, inferKind);
+
+    return err(unknownFunction(FILES.check, source, expr.name));
+  }
 
   return checkSignedCall(source, expr, signature, kinds, inferKind);
 }
@@ -147,4 +153,48 @@ function checkSignedCall(
   if (signature.result.kind === TypeKind.Inferred) return ok(signature.inferred);
 
   return ok(kindOfType(substitute(signature.result, typeArgs)));
+}
+
+/**
+ * The kind of a declared fn used as a value, such as add in let f = add;. Undefined when no such fn is in scope, or it is
+ * generic, since its type arguments are not known from the name, or it is a receiver.
+ */
+export function fnValueKind(kinds: NameKinds, name: string): FnKind | undefined {
+  if (kinds.has(name)) return undefined;
+
+  const signature = kinds.get(signatureKey(name));
+  if (!isSignature(signature) || signature.typeParams.length > 0 || signature.receiver) return undefined;
+
+  const result = signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(signature.result);
+  return { params: signature.params.map((param) => kindOfType(param)), result, mode: FnMode.Fn };
+}
+
+/** Checks a call of a function value held by a name, against the parameter kinds of its type. The result is the type's result. */
+function checkFnValueCall(
+  source: string,
+  expr: CallExpr,
+  held: FnKind,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
+  if (expr.args.length !== held.params.length) return err(arityMismatch(FILES.check, source, expr.name, held.params.length, expr.args.length));
+
+  for (const [index, argument] of expr.args.entries()) {
+    const kind = inferKind(source, argument, kinds);
+    if (!kind.ok) return kind;
+
+    const wanted = held.params[index];
+    if (wanted !== undefined && kind.value !== undefined && !compatibleKinds(wanted, kind.value)) {
+      return err(
+        typeMismatch(
+          source,
+          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
+          "an argument goes to a parameter of a fixed type, and this argument has another type.",
+          `pass ${aKind(wanted)} as argument ${index + 1}, or change the function's type.`,
+        ),
+      );
+    }
+  }
+
+  return ok(held.result);
 }

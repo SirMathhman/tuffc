@@ -10,8 +10,8 @@ import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "..
 import { resolveStruct } from "./this-result.ts";
 import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
-import { isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
-import { fitKind, isElements, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
+import { acceptsKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
+import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
 
 /**
  * Whether a value has the type named after "is". A suffixed value has only its own sized
@@ -25,6 +25,7 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
   if (type.kind === TypeKind.Union) return membersHolding(value, type).length === 1;
   if (type.kind === TypeKind.Bool) return isTyped(value) && value.kind === ValueKind.Boolean;
   if (type.kind === TypeKind.Void) return isTyped(value) && value.kind === ValueKind.Void;
+  if (type.kind === TypeKind.Fn) return isFnValue(value) && acceptsKind(kindOfType(type), value.kind);
   if (type.kind === TypeKind.Sized) {
     if (!isTyped(value)) return false;
 
@@ -91,6 +92,7 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
   if (type.kind === TypeKind.Void) return ValueKind.Void;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
+  if (type.kind === TypeKind.Fn) return { params: type.params.map(kindOfType), result: kindOfType(type.result), mode: type.mode };
   if (type.kind === TypeKind.Struct) return { struct: resolveStruct(type) };
   if (type.kind === TypeKind.Ref) return { referent: kindOfType(type.referent), writable: type.writable };
 

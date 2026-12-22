@@ -9,6 +9,7 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import {
   type ArrayKind,
+  type FnKind,
   type Kind,
   type ParamKind,
   type RefKind,
@@ -75,7 +76,22 @@ export interface RefCell {
  * The one mutable value in the evaluator. Assignment must update a binding
  * in place, and the binding is shared by every scope and reference that can see it.
  */
-export type MutableCell = ScalarCell | AggregateCell | RefCell;
+export type MutableCell = ScalarCell | AggregateCell | RefCell | FnCell;
+
+/** The call that runs a function value with its arguments, which are already evaluated. */
+export type FnCall = (source: string, args: readonly Value[]) => Result<Value, InterpretTuffError>;
+
+/** The storage of a function value: its type, and the call that runs it. A cell holds one function value, which assignment replaces. */
+export interface FnCell {
+  kind: FnKind;
+  call: FnCall;
+}
+
+/** A function value: a declared fn, or a closure that sees the names of the scope it was written in. */
+export interface FnValue {
+  readonly kind: FnKind;
+  readonly call: FnCall;
+}
 
 /** A reference and the cell it points to. */
 export interface RefValue {
@@ -84,7 +100,12 @@ export interface RefValue {
 }
 
 /** Any value that evaluate returns. */
-export type Value = Typed | ArrayValue | StructValue | RefValue;
+export type Value = Typed | ArrayValue | StructValue | RefValue | FnValue;
+
+/** Whether a value is a function value. */
+export function isFnValue(value: Value): value is FnValue {
+  return "call" in value;
+}
 
 /** Whether a value is an array or a struct, which holds its parts. */
 export function isElements(value: Value): value is ArrayValue | StructValue {

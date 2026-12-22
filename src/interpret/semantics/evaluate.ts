@@ -26,6 +26,7 @@ import {
   childScope,
   spendStep,
   declareFunction,
+  lookupFunction,
 } from "./scope.ts";
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./matching/match.ts";
@@ -35,7 +36,7 @@ import { adoptedKind } from "./adoption.ts";
 import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
-import { evaluateCall } from "./calls/evaluate-call.ts";
+import { evaluateCall, fnValueOf, lambdaValue } from "./calls/evaluate-call.ts";
 import { operatorExpansion } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
@@ -401,11 +402,16 @@ export function evaluate(
   if (expr.kind === ExprKind.Identifier) {
     const binding = lookup(scope, expr.name);
     if (binding === undefined) {
+      // A declared fn used as a value, such as add in let f = add;.
+      const declared = lookupFunction(scope, expr.name);
+      if (declared !== undefined) return ok(fnValueOf(declared, evaluate));
+
       return err(expr.alias ? aliasAsValue(FILES.evaluate, source, expr.name) : unknownName(FILES.evaluate, source, expr.name));
     }
 
     return ok(valueOf(binding.cell));
   }
+  if (expr.kind === ExprKind.Lambda) return ok(lambdaValue(expr, scope, evaluate));
   if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Ref) return evaluateRef(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Block) {

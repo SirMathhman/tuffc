@@ -62,7 +62,7 @@ test.each<[string, number]>([
 
 test.each<[string, InterpretTuffReason]>([
   ["fn f(a : I32) : I32 => zz; 1", InterpretTuffReason.UnknownIdentifier],
-  ["fn f() : I32 => 1; f", InterpretTuffReason.UnknownIdentifier],
+  ["fn f() : I32 => 1; f", InterpretTuffReason.TypeMismatch],
   ["fn f(a : [I32; 2]) : I32 => { let b = a; let c = a; c[0] }; f([1, 2])", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is an error with reason %p (reviewer-provided)", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });

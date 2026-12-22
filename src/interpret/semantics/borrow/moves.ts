@@ -125,6 +125,8 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.If) return walkIf(source, expr, flow, moving);
   if (expr.kind === ExprKind.Match) return walkMatch(source, expr, flow, moving);
   if (expr.kind === ExprKind.Call) return walkCall(source, expr, flow, walkExpr);
+  // A closure reads the names it sees by reference, and its body is checked where it is written, so it moves nothing here.
+  if (expr.kind === ExprKind.Lambda) return ok(flow);
 
   return walkElements(source, expr.elements, flow, walkExpr);
 }

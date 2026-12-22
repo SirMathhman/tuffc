@@ -45,7 +45,8 @@ import {
   outlives,
 } from "./borrow-conflicts.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
-import { isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { FnMode } from "../../syntax/ast-kinds.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
@@ -57,7 +58,7 @@ export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => 
  * the name holds.
  */
 export function useAfterMove(source: string, name: string, path: string, through: boolean, noun = "array"): InterpretTuffError {
-  const example = noun === "struct" ? "Name { ... }" : "[1]";
+  const example = noun === "struct" ? "Name { ... }" : noun === "function value" ? "<another function value>" : "[1]";
   if (through) {
     return interpretError(
       InterpretTuffReason.UseAfterMove,
@@ -97,6 +98,8 @@ export function firstPath(paths: ReadonlySet<string> | undefined): string {
 
 /** What a binding of this kind holds, for a message. */
 export function nounFor(kind: Kind | undefined): string {
+  if (isFnKind(kind)) return "function value";
+
   return kind !== undefined && isStructKind(kind) ? "struct" : "array";
 }
 
@@ -209,6 +212,16 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
 
   let current = parts.value.flow;
   const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
+  if (declared?.signature === undefined && expr.receiver === undefined) {
+    // Calling a FnOnce function value uses it up, as reading it does.
+    const value = current.scope.get(expr.name);
+    if (isFnKind(value?.kind) && value.kind.mode === FnMode.FnOnce) {
+      const moved = walk(source, { kind: ExprKind.Identifier, name: expr.name, alias: false }, current, true);
+      if (!moved.ok) return moved;
+
+      current = moved.value;
+    }
+  }
   if (declared?.signature === undefined || declared.summary === undefined) {
     return ok(withResult(current, unionLoans([...parts.value.loans, methodResultLoans(expr, current)])));
   }

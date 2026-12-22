@@ -38,6 +38,7 @@ export function substitute(type: TypeExpr, bindings: Bindings): TypeExpr {
   if (type.kind === TypeKind.Param) return bindings.get(type.name) ?? type;
   if (type.kind === TypeKind.Ref) return { ...type, referent: substitute(type.referent, bindings) };
   if (type.kind === TypeKind.Array) return substituteArray(type, bindings);
+  if (type.kind === TypeKind.Fn) return { ...type, params: type.params.map((param) => substitute(param, bindings)), result: substitute(type.result, bindings) };
   if (type.kind === TypeKind.Union) return { ...type, members: type.members.map((member) => substitute(member, bindings)) };
   if (type.kind === TypeKind.Struct) return substituteStruct(type, bindings);
 

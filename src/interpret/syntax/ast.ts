@@ -1,5 +1,5 @@
 import type { Operator } from "./tokenize.ts";
-import { StatementKind, ExprKind, TypeKind, type PatternKind, type PatternPart } from "./ast-kinds.ts";
+import { StatementKind, ExprKind, TypeKind, type FnMode, type PatternKind, type PatternPart } from "./ast-kinds.ts";
 import type { SizedType, BoolType, VoidType, TypeBound, LengthType, InferredType } from "./type-ast.ts";
 export { StatementKind, ExprKind, TypeKind, PatternKind, type PatternPart } from "./ast-kinds.ts";
 
@@ -275,7 +275,15 @@ export interface MethodDecl {
   readonly mutates?: boolean;
 }
 
-export type TypeExpr = SizedType | BoolType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType | LengthType;
+/** &(A, B) => R, &mut (A, B) => R, or (A, B) => R, for the modes Fn, FnMut and FnOnce. */
+export interface FnType {
+  readonly kind: TypeKind.Fn;
+  readonly mode: FnMode;
+  readonly params: readonly TypeExpr[];
+  readonly result: TypeExpr;
+}
+
+export type TypeExpr = SizedType | BoolType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType | LengthType | FnType;
 
 export type ReturnTypeExpr = TypeExpr | InferredType;
 
@@ -440,7 +448,15 @@ export type Expr =
   | CallExpr
   | StructExpr
   | FieldExpr
-  | ThisScopeExpr;
+  | ThisScopeExpr
+  | LambdaExpr;
+
+/** (x : T, ...) => body. The closure reads and writes the names it sees, by reference. */
+export interface LambdaExpr {
+  readonly kind: ExprKind.Lambda;
+  readonly params: readonly FnParam[];
+  readonly body: Expr;
+}
 
 /** A sequence of statements and the final expression that ends it, if any. */
 export interface Body {

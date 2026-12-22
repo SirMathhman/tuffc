@@ -186,6 +186,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `calls/receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
 - `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
 - `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
+- `calls/fn-mode.ts`: the mode of a closure (Fn, or FnMut when it writes a name outside it). `checking/check-lambda.ts` and `evaluate-call.ts` build function values from it.
 - `struct-equality.ts`: the record of which `==` and `!=` the checker read as another expression, read by every pass after the checker.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
 
@@ -297,6 +298,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a pattern take the parts of a reference, `let [a, b] = r;`, without moving the array. Until then, the fix text must name the index form.
 - Allow compound assignment to an element or field, `a[i] += 1;`.
 - Allow `&pt.x`, so a field can be borrowed like an element.
+- Make a closure that moves a captured array or struct a FnOnce value, and stop a closure from outliving the names it borrows, since it can be returned now.
 - Report the line and column of the failing character in every diagnostic.
 
 #### Copy types

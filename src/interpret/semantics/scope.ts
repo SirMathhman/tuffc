@@ -11,7 +11,7 @@ import { eqStructOf, structEqKey } from "./struct-equality.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, compatibleKinds, isArrayKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
-import { fitKind, isElements, isRefValue, isTyped, type AggregateCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
+import { fitKind, isElements, isFnValue, isRefValue, isTyped, type AggregateCell, type FnCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
 export type { MutableCell, ScalarCell, AggregateCell, RefCell };
 
@@ -21,6 +21,11 @@ export function isScalarCell(cell: MutableCell): cell is ScalarCell {
 
 export function isAggregateCell(cell: MutableCell): cell is AggregateCell {
   return "elements" in cell;
+}
+
+/** Whether a cell holds a function value. */
+export function isFnCell(cell: MutableCell): cell is FnCell {
+  return "call" in cell;
 }
 
 export function isRefCell(cell: MutableCell): cell is RefCell {
@@ -35,6 +40,7 @@ export function toCell(value: Value, declared?: Kind): MutableCell {
       : { kind: value.kind, value: value.value };
   }
   if (isRefValue(value)) return { kind: value.kind, target: value.target };
+  if (isFnValue(value)) return { kind: value.kind, call: value.call };
 
   return { kind: value.kind, elements: value.elements.map((element, index) => toCell(element, elementKind(value.kind, index))) };
 }
@@ -72,6 +78,7 @@ export function annotateArgument(source: string, type: TypeExpr, value: Value): 
 export function valueOf(cell: MutableCell): Value {
   if (isScalarCell(cell)) return { kind: cell.kind, value: cell.value };
   if (isRefCell(cell)) return { kind: cell.kind, target: cell.target };
+  if (isFnCell(cell)) return { kind: cell.kind, call: cell.call };
 
   return { kind: cell.kind, elements: cell.elements.map(valueOf) };
 }
@@ -97,6 +104,10 @@ export function storeInto(cell: MutableCell, value: Value): void {
   if (isRefCell(cell) && isRefValue(value)) {
     cell.target = value.target;
     return;
+  }
+  if (isFnCell(cell) && isFnValue(value)) {
+    cell.kind = value.kind;
+    cell.call = value.call;
   }
   if (isAggregateCell(cell) && isElements(value)) {
     cell.elements.splice(0, cell.elements.length, ...value.elements.map((element, index) => toCell(element, elementKind(cell.kind, index))));

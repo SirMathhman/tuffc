@@ -591,6 +591,18 @@ You can call a method on a result, as in `Counter().increment().increment().amou
 
 If a struct has no method called `f`, then `p.f()` calls the ordinary function `f(&p)`, provided its first parameter is a reference to that struct. `p` is still yours afterwards.
 
+### Function values
+
+A fn can be stored in a let and called through its name. A function type writes its parameter types and result. `&(A, B) => R` is a function that only reads what it sees, `&mut (A, B) => R` may write names outside it, and `(A, B) => R` is used up by a call or a read. A closure is written as `(x : I32) => body` and borrows the names it uses. A closure that writes one of them is an `&mut` function, and a let may leave the type out to take the type of its value.
+
+<!-- expect: 7 -->
+```tuff
+fn add(first : I32, second : I32) : I32 => first + second;
+
+let func : &(I32, I32) => I32 = add;
+func(3, 4)
+```
+
 ## 14. When something goes wrong
 
 Tuff stops at the first problem and tells you four things: what is wrong, where, why, and how to fix it. Common surprises:

@@ -1,7 +1,8 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
-import { TypeKind, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
+import { FnMode } from "../ast-kinds.ts";
+import { TypeKind, type FnType, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
 import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
 import { bindTypes, instantiate, substitute } from "./instantiate.ts";
 
@@ -212,6 +213,14 @@ function membersOf(type: TypeExpr): readonly TypeExpr[] {
 /** Parses one type that is not a union: a sized type, Bool, a reference, an array, an alias, or a struct. */
 function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   const token = ctx.tokens[pos];
+  // (A, B) => R is FnOnce, &(A, B) => R is Fn, and &mut (A, B) => R is FnMut.
+  if (token?.kind === TokenKind.OpenParen) return parseFnType(ctx, pos + 1, FnMode.FnOnce);
+  if (token?.kind === TokenKind.Ampersand && ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return parseFnType(ctx, pos + 2, FnMode.Fn);
+
+  const mut = ctx.tokens[pos + 1];
+  if (token?.kind === TokenKind.Ampersand && mut?.kind === TokenKind.Identifier && mut.text === "mut" && ctx.tokens[pos + 2]?.kind === TokenKind.OpenParen) {
+    return parseFnType(ctx, pos + 3, FnMode.FnMut);
+  }
   if (token?.kind === TokenKind.Ampersand) return parseRefType(ctx, pos + 1);
   // "&&" is one token, so &&T is read here as a reference to a reference.
   if (token?.kind === TokenKind.Operator && token.op === Operator.And) {
@@ -300,6 +309,38 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
 }
 
 /** Parses "[mut] T" after the "&" of a reference type. */
+/** Parses the parameter types of a function type from pos, after its "(", then => and the result type. */
+function parseFnType(ctx: Context, pos: number, mode: FnMode): Step<TypeExpr> {
+  const params = parseFnParams(ctx, pos, []);
+  if (!params.ok) return params;
+
+  const arrow = ctx.tokens[params.value.next];
+  if (arrow?.kind !== TokenKind.FatArrow) {
+    return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required in a function type`, "a function type is its parameter types, then => and the result type, such as (I32, I32) => I32.");
+  }
+
+  const result = parseType(ctx, params.value.next + 1);
+  if (!result.ok) return result;
+
+  const fnType: FnType = { kind: TypeKind.Fn, mode, params: params.value.node, result: result.value.node };
+  return parsed(fnType, result.value.next);
+}
+
+/** Parses the parameter types from pos through the ")" that closes them. */
+function parseFnParams(ctx: Context, pos: number, before: readonly TypeExpr[]): Step<readonly TypeExpr[]> {
+  if (ctx.tokens[pos]?.kind === TokenKind.CloseParen) return parsed(before, pos + 1);
+
+  const param = parseType(ctx, pos);
+  if (!param.ok) return param;
+
+  const params = [...before, param.value.node];
+  const next = ctx.tokens[param.value.next];
+  if (next?.kind === TokenKind.Comma) return parseFnParams(ctx, param.value.next + 1, params);
+  if (next?.kind === TokenKind.CloseParen) return parsed(params, param.value.next + 1);
+
+  return fail(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter type`, "the parameter types of a function type are separated by commas and end at a closing parenthesis.");
+}
+
 function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
   const word = ctx.tokens[pos];
   const writable = word?.kind === TokenKind.Identifier && word.text === "mut";

@@ -26,6 +26,7 @@ import {
 } from "./parse-base.ts";
 import { parseType } from "./types/parse-type.ts";
 import { parseRef } from "./forms/parse-ref.ts";
+import { opensLambda, parseLambda } from "./forms/parse-lambda.ts";
 import { opensPattern, parseIsPattern, withTestValue } from "./forms/parse-pattern.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
@@ -129,7 +130,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
 
     return parsed({ kind: ExprKind.Not, operand: operand.value.node }, operand.value.next);
   }
-  if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
+  if (token.kind === TokenKind.OpenParen) return opensLambda(ctx, pos) ? parseLambda(ctx, pos, parseExpression) : parseParenthesized(ctx, token, pos);
   if (token.kind === TokenKind.OpenBracket) return typeReceiverOperand(ctx, pos) ?? parseArray(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Path) return typeReceiverOperand(ctx, pos) ?? parsePathValue(ctx, token, pos, { elements: parseElements, expression: parseExpression });

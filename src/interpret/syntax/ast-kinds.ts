@@ -71,6 +71,8 @@ export enum ExprKind {
   Struct = "struct",
   Field = "field",
   ThisScope = "this-scope",
+  /** (x : T, ...) => body: a closure, whose result is the type of its body. */
+  Lambda = "lambda",
 }
 
 /** The type named after "is": a sized integer such as U8, Bool, or an array of a type with a length. */
@@ -87,6 +89,15 @@ export enum TypeKind {
   Inferred = "inferred",
   /** A length given as a type argument, such as 3 in computeSum<I32, 3>(). It is only ever the argument for a length parameter. */
   Length = "length",
+  /** A function type: (A, B) => R, with the mode its spelling gives. */
+  Fn = "fn",
+}
+
+/** How a function value may be called: Fn reads its captures, FnMut writes them, and FnOnce is consumed by its call. */
+export enum FnMode {
+  Fn = "fn",
+  FnMut = "fn-mut",
+  FnOnce = "fn-once",
 }
 
 /** The bounds a type parameter may have, such as T : Int or L : USize. Int is any sized integer type, and USize is a length. */

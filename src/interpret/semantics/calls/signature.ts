@@ -69,7 +69,7 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds, inferred?: Kind
  * property, so no statement or expression kind can be left out.
  */
 // A struct type can reach itself through its methods, so each object is visited once, which keeps the walk finite.
-function collectWrites(node: unknown, written: Set<string>, callees: Set<string>, seen: Set<object> = new Set()): void {
+export function collectWrites(node: unknown, written: Set<string>, callees: Set<string>, seen: Set<object> = new Set()): void {
   if (typeof node !== "object" || node === null || seen.has(node)) return;
 
   seen.add(node);
@@ -92,7 +92,8 @@ function collectWrites(node: unknown, written: Set<string>, callees: Set<string>
 }
 
 export function isSignature(entry: NameKind): entry is FnSignature {
-  return typeof entry === "object" && "params" in entry;
+  // A function value kind has params too, but its mode tells it apart from a signature.
+  return typeof entry === "object" && "params" in entry && !("mode" in entry);
 }
 
 /** Set in the names of a fn's scope, before its parameters. A bare this takes the names after the last one. */
