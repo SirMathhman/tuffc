@@ -3,6 +3,9 @@ import { NUMBER_SUFFIXES, TokenKind, type Token } from "./tokenize.ts";
 import { TypeKind, type TypeExpr } from "./ast.ts";
 import { describe, fail, malformed, parsed, type Context, type Step } from "./parse-base.ts";
 
+/** The fix for a malformed array type: the length goes after the element type. */
+const LENGTH_FIX = `write the length as a plain number after the element type, such as [I32; 2].`;
+
 /**
  * Parses a type after "is": a sized integer such as U8, or [T; N] for an array of N
  * elements of type T, where N is a plain number.
@@ -27,12 +30,33 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
 
   const semicolon = ctx.tokens[element.value.next];
   if (semicolon?.kind !== TokenKind.Semicolon) {
-    return fail(ctx, `${describe(ctx.source, semicolon)}, where ";" is required after the element type of an array type`);
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, semicolon)}, where ";" is required after the element type of an array type`,
+        LENGTH_FIX,
+      ),
+    );
   }
 
   const length = ctx.tokens[element.value.next + 1];
   if (length?.kind !== TokenKind.Number || !/^[0-9]+$/.test(length.text)) {
-    return fail(ctx, `${describe(ctx.source, length)}, where the length of an array type must be a plain number`);
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, length)}, where the length of an array type must be a plain number`,
+        LENGTH_FIX,
+      ),
+    );
+  }
+  if (BigInt(length.text) === 0n) {
+    return err(
+      malformed(
+        ctx.source,
+        "the length of an array type is 0, but an array always has at least one element, so no array can match this type",
+        `write a length of at least 1, such as [I32; 1].`,
+      ),
+    );
   }
 
   const close = ctx.tokens[element.value.next + 2];

@@ -28,3 +28,21 @@ test.each<string>(["1 is Number", "1 is U7", "1 is [U8; 2U8]", "1 is", "let is =
     });
   },
 );
+
+test("an array type of length 0 is malformed, with a fix that gives a length of at least 1 (reviewer-provided)", () => {
+  const result = interpretTuff("1 is [I32; 0]");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  expect(result.ok ? "" : result.error.fix).toContain("[I32; 1]");
+});
+
+test("an array type without a length says to write the length (reviewer-provided)", () => {
+  const result = interpretTuff("1 is [I32]");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  expect(result.ok ? "" : result.error.fix).toContain("[I32; 2]");
+});
+
+test("an array type whose length is not a plain number says so (reviewer-provided)", () => {
+  const result = interpretTuff("1 is [I32; x]");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  expect(result.ok ? "" : result.error.fix).toContain("plain number");
+});
