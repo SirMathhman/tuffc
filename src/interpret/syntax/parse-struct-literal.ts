@@ -1,8 +1,8 @@
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "./tokenize.ts";
-import { ExprKind, TypeKind, type Expr, type FieldValue, type StructType } from "./ast.ts";
-import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
-import { parseInstance } from "./types/parse-type.ts";
+import { ExprKind, TypeKind, type Expr, type FieldValue, type StructType, type TypeExpr } from "./ast.ts";
+import { describe, isAlias, malformed, parsed, plainType, type Context, type Step } from "./parse-base.ts";
+import { parseInstance, parseTypeArguments } from "./types/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
 type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;
@@ -26,12 +26,38 @@ export function opensStructLiteral(ctx: Context, pos: number): boolean {
  */
 export function opensGenericLiteral(ctx: Context, pos: number): boolean {
   const name = ctx.tokens[pos - 1];
-  const generic = name?.kind === TokenKind.Identifier ? ctx.types.get(name.text) : undefined;
+  if (name?.kind !== TokenKind.Identifier) return false;
+  if (ctx.aliasParams.has(name.text)) return argumentsThenBrace(ctx, pos);
+
+  const generic = plainType(ctx, name.text);
   if (generic?.kind !== TypeKind.Struct || generic.params.length === 0) return false;
 
   const instance = parseInstance(ctx, generic, pos);
 
   return instance.ok && ctx.tokens[instance.value.next]?.kind === TokenKind.OpenBrace;
+}
+
+/** Whether the "<" at pos starts a list of type arguments that is followed by "{". */
+function argumentsThenBrace(ctx: Context, pos: number): boolean {
+  const args = parseTypeArguments(ctx, pos);
+
+  return args.ok && ctx.tokens[args.value.next]?.kind === TokenKind.OpenBrace;
+}
+
+/** The error for a literal that names a type alias, which builds no struct. declared is the type of a plain alias. */
+function aliasLiteral<T>(ctx: Context, name: string, declared: TypeExpr | undefined): Step<T> {
+  const fix = declared === undefined
+    ? `write the struct's own name with its type arguments, such as Box<U8> { ... }`
+    : declared.kind === TypeKind.Struct
+      ? `write the struct's own name, such as ${example(declared)}`
+      : `write the name of a struct declared with struct, such as struct P { x : I32 } and P { x : 1 }.`;
+
+  return problem(
+    ctx,
+    `"${name}" is a type alias, and a struct literal needs the struct's own name`,
+    "a literal builds a struct value, and an alias names a type, not the struct's own name.",
+    fix,
+  );
 }
 
 function problem<T>(ctx: Context, cause: string, why: string, fix: string): Step<T> {
@@ -45,23 +71,15 @@ function example(type: StructType): string {
 
 /** Parses "NAME { field : expression, ... }", which gives every field of the struct once. The name is at pos. */
 export function parseStructLiteral(ctx: Context, name: string, pos: number, expression: ExpressionParser): Step<Expr> {
-  const declared = ctx.types.get(name);
-  if (declared === undefined) {
+  if (isAlias(ctx, name)) return aliasLiteral(ctx, name, plainType(ctx, name));
+
+  const declared = plainType(ctx, name);
+  if (declared?.kind !== TypeKind.Struct) {
     return problem(
       ctx,
       `no struct named "${name}" is declared before this literal`,
       "a literal builds a value of a struct, and no struct of that name is declared before this point.",
       `declare it first, such as struct ${name} { x : I32 }`,
-    );
-  }
-  if (declared.kind !== TypeKind.Struct || declared.name !== name) {
-    return problem(
-      ctx,
-      `"${name}" is a type alias, and a struct literal needs the struct's own name`,
-      "a literal builds a struct value, and an alias names a type, not the struct's own name.",
-      declared.kind === TypeKind.Struct
-        ? `write the struct's own name, such as ${example(declared)}`
-        : `write the name of a struct declared with struct, such as struct P { x : I32 } and P { x : 1 }.`,
     );
   }
 
@@ -82,7 +100,9 @@ export function parseStructLiteral(ctx: Context, name: string, pos: number, expr
  * the type arguments first. The name is at pos, and "<" follows it.
  */
 export function parseGenericLiteral(ctx: Context, name: string, pos: number, expression: ExpressionParser): Step<Expr> {
-  const generic = ctx.types.get(name);
+  if (isAlias(ctx, name)) return aliasLiteral(ctx, name, plainType(ctx, name));
+
+  const generic = plainType(ctx, name);
   if (generic?.kind !== TypeKind.Struct || generic.params.length === 0) {
     return problem(
       ctx,

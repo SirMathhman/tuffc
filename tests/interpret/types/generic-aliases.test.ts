@@ -31,3 +31,23 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
 });
+
+test.each<[string, number]>([
+  [`${BOX}type Q<U> = Box<U>; let x = Box<U8> { v : 1U8 }; x.v`, 1],
+  ["type P<T> = [T; 2]; type Q<U> = P<U>; let a: Q<U8> = [1U8, 2U8]; a[0]", 1],
+  ["type P<T> = &T; let x = 1U8; let r: P<U8> = &x; *r", 1],
+  ["type P<T> = [T; 2]; let a: P<U8> = [1U8, 2U8]; a is P<I8>", 0],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason, string]>([
+  [`${BOX}type Q<U> = Box<U>; let x = Q<U8> { v : 1U8 }; x.v`, InterpretTuffReason.MalformedExpression, "is a type alias, and a struct literal needs the struct's own name"],
+  [`${BOX}type Q<U> = Box<U>; let x = Q { v : 1U8 }; x.v`, InterpretTuffReason.MalformedExpression, "is a type alias, and a struct literal needs the struct's own name"],
+  ["type P<T> = [T; 2]; P", InterpretTuffReason.UnknownIdentifier, "is a type alias"],
+])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
+  const result = interpretTuff(input);
+
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  expect(result.ok ? "" : result.error.cause).toContain(cause);
+});

@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
-import { ExprKind, TypeKind, type Expr, type Statement } from "./ast.ts";
+import { ExprKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
 import { parseNamedCall } from "./parse-call.ts";
@@ -17,6 +17,7 @@ import {
   malformed,
   parsed,
   type Context,
+  isAlias,
   type Parsed,
   type Step,
 } from "./parse-base.ts";
@@ -164,9 +165,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     const call = parseNamedCall(ctx, token.text, pos, parseElements);
     if (call !== undefined) return call;
 
-    const alias = ctx.types.get(token.text);
-    const aliasOnly = alias !== undefined && !(alias.kind === TypeKind.Struct && alias.name === token.text);
-    return parsed({ kind: ExprKind.Identifier, name: token.text, alias: aliasOnly }, pos + 1);
+    return parsed({ kind: ExprKind.Identifier, name: token.text, alias: isAlias(ctx, token.text) }, pos + 1);
   }
   if (token.kind !== TokenKind.Number) {
     return fail(

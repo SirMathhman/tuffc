@@ -103,7 +103,7 @@ These are conservative checks made before the program runs.
 - A number literal may take a size suffix, such as `100U8` or `1I32`. A literal outside its range is an `overflow` diagnostic. A plain number does not mix with a sized integer.
 - `let x: T = value;` gives x the type T. A plain number takes a sized T when its value fits; any other value must already have type T.
 - `x is T` gives 1 when x has the type T and 0 otherwise, without error. A plain number matches a sized type whose range holds it, and a boolean matches only `Bool`. An array matches `[T; N]` by length and elements. A reference matches `&T` when its target is exactly `T`; a `&mut` reference also matches `&T`. `Number` is not a type.
-- A type alias is resolved while parsing, so the tree and every check see the aliased type itself, never the alias name. An alias name is not a value.
+- A type alias is resolved while parsing, so the tree and every check see the aliased type itself, never the alias name. An alias name is not a value. A generic alias is resolved the same way, with its arguments substituted, so a struct literal may not name an alias: a literal needs the struct's own name, with its arguments if it is generic.
 - A union holds a value of one member, and a union member that is itself a union is flattened to its members. A value fits a union when exactly one member holds it, so a plain number that fits two members is an error. In the then-branch of `if (x is T)` the name x has type T, and in the else-branch the members left over. A narrowed name cannot be assigned inside that branch, directly or by a call made there whose body assigns it, and a union name cannot be borrowed with `&mut`. An operator on a union value is an error until it is narrowed.
 
 ## Structure

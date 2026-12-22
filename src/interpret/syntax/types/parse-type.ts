@@ -66,10 +66,6 @@ const KIND_WORDS: ReadonlyMap<TypeKind, string> = new Map<TypeKind, string>([
 ]);
 
 /**
- * Parses the type arguments "<A, B, ...>" of a generic struct, with "<" at pos, and gives the
- * instance of the struct for them. A generic struct's name must be followed by its arguments.
- */
-/**
  * Parses the type arguments of a generic alias, from pos after its name, and gives the type the alias
  * stands for with each parameter replaced by its argument.
  */
@@ -105,6 +101,10 @@ function parseAliasUse(ctx: Context, name: string, alias: TypeExpr, params: read
   return parsed(substitute(alias, bindTypes(params, args.value.node)), args.value.next);
 }
 
+/**
+ * Parses the type arguments "<A, B, ...>" of a generic struct, with "<" at pos, and gives the
+ * instance of the struct for them. A generic struct's name must be followed by its arguments.
+ */
 export function parseInstance(ctx: Context, generic: StructType, pos: number): Step<StructType> {
   const open = ctx.tokens[pos];
   if (open?.kind !== TokenKind.Operator || open.op !== Operator.Less) {

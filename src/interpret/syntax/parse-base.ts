@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type Token } from "./tokenize.ts";
-import type { Expr, TypeExpr } from "./ast.ts";
+import { TypeKind, type Expr, type TypeExpr } from "./ast.ts";
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
@@ -67,4 +67,21 @@ export function parsed<T>(node: T, next: number): Step<T> {
 
 export function fail<T>(ctx: Context, cause: string, why: string): Step<T> {
   return err(malformed(ctx.source, cause, why));
+}
+
+/**
+ * The type a name stands for, for a name that takes no type arguments. A generic alias keeps its
+ * parameters in its body, so it gives undefined here and is read through aliasParams instead.
+ */
+export function plainType(ctx: Context, name: string): TypeExpr | undefined {
+  return ctx.aliasParams.has(name) ? undefined : ctx.types.get(name);
+}
+
+/** Whether a name in scope is a type alias, generic or not. A struct names itself, so it is not an alias. */
+export function isAlias(ctx: Context, name: string): boolean {
+  if (ctx.aliasParams.has(name)) return true;
+
+  const declared = ctx.types.get(name);
+
+  return declared !== undefined && !(declared.kind === TypeKind.Struct && declared.name === name);
 }
