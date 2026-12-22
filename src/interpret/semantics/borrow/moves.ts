@@ -12,6 +12,7 @@ import {
   escapeFrom,
   isAggregate,
   kindsOf,
+  withOutEntry,
   loansOf,
   withMoved,
   withEvent,
@@ -86,7 +87,7 @@ function close(source: string, outer: Flow, inner: Flow): Result<Flow, Interpret
  */
 function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean) return ok(withResult(flow, NO_LOANS));
-  if (expr.kind === ExprKind.ThisScope) return walkThis(source, flow);
+  if (expr.kind === ExprKind.ThisScope) return walkThis(source, flow, expr.out === true);
   if (expr.kind === ExprKind.Identifier) return walkName(source, expr.name, flow, moving);
   if (expr.kind === ExprKind.Ref) return walkRef(source, expr, flow, walkExpr);
   if (expr.kind === ExprKind.Deref) {
@@ -220,10 +221,10 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
  * Walks a bare this. It reads each name of the nearest fn, or of the root outside any fn, and moves each
  * aggregate among them, as a use of the whole struct does. Scalars are copied and stay usable.
  */
-function walkThis(source: string, flow: Flow): Result<Flow, InterpretTuffError> {
+function walkThis(source: string, flow: Flow, outOnly: boolean): Result<Flow, InterpretTuffError> {
   const start = flow.fnStart ?? 0;
   const names = [...flow.scope]
-    .filter(([, entry]) => entry.signature === undefined && entry.id >= start)
+    .filter(([, entry]) => entry.signature === undefined && entry.id >= start && (!outOnly || entry.out === true))
     .map(([name]) => name)
     .sort();
   let current = flow;
@@ -302,7 +303,8 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
     if (!value.ok) return value;
 
     const kind = stmt.annotation === undefined ? kindOf(source, stmt.value, kindsOf(flow)) : kindOfType(stmt.annotation);
-    return ok(declare(value.value, stmt.name, kind, loansOfKind(kind, value.value.result)));
+    const declared = declare(value.value, stmt.name, kind, loansOfKind(kind, value.value.result));
+    return ok(stmt.out === true ? withOutEntry(declared, stmt.name) : declared);
   }
   if (stmt.kind === StatementKind.LetPattern) return walkLetPattern(source, stmt, flow);
   if (stmt.kind === StatementKind.Assign) return walkAssign(source, stmt, flow);

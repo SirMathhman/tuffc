@@ -179,7 +179,7 @@ function inferKind(
     return ok(kind);
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
-  if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds));
+  if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds, expr.out === true));
   if (expr.kind === ExprKind.Identifier && expr.local === true) return localKind(source, kinds, expr.name);
   if (expr.kind === ExprKind.Identifier) {
     const found = resolveName(source, kinds, expr.name);
@@ -261,7 +261,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const kind = letValueKind(source, stmt.value, stmt.annotation, kinds);
   if (!kind.ok) return kind;
 
-  if (stmt.annotation === undefined) return ok(bindName(kinds, stmt.name, kind.value));
+  if (stmt.annotation === undefined) return ok(bindName(kinds, stmt.name, kind.value, stmt.out === true));
 
   const declared = kindOfType(stmt.annotation);
   const problem = annotationMismatch(source, declared, kind.value);
@@ -270,7 +270,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
   if (!fits.ok) return fits;
 
-  return ok(bindName(kinds, stmt.name, declared));
+  return ok(bindName(kinds, stmt.name, declared, stmt.out === true));
 }
 
 /** The kind of a let's value. An array literal under an array annotation is checked element by element. */

@@ -6,8 +6,9 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, StatementKind, type CallExpr, type Expr, type FnStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
-import { compatibleKinds } from "./types/kinds.ts";
+import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
+import { compatibleKinds, isStructKind } from "./types/kinds.ts";
+import { labelResult, setResult } from "./types/this-result.ts";
 import {
   typeMismatch,
 } from "./arrays/kind-lengths.ts";
@@ -42,11 +43,20 @@ export type InferKind = (source: string, expr: Expr, kinds: NameKinds) => Result
 export const SCOPE_MARK = " scope";
 
 /** The names with name bound to kind: a copy of kinds in which the name is the last one declared. */
-export function bindName(kinds: NameKinds, name: string, kind: NameKind): Map<string, NameKind> {
+export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = false): Map<string, NameKind> {
   const next = new Map(kinds);
   next.delete(name);
+  next.delete(outKey(name));
   next.set(name, kind);
+
+  if (out) next.set(outKey(name), undefined);
+
   return next;
+}
+
+/** The key that marks a name as an out let. It has a space, so no name equals it. */
+export function outKey(name: string): string {
+  return `out ${name}`;
 }
 
 /** A function signature is stored under this key, which no variable name can equal. */
@@ -181,6 +191,28 @@ function localFunction(kinds: NameKinds, name: string): NameKind {
 }
 
 /**
+ * Gives the placeholder of a fn without a return type the struct of its body's out names. The name then stands for
+ * that struct, in every later type.
+ */
+function setThisResult(source: string, stmt: FnStatement, body: Kind | undefined): InterpretTuffError | undefined {
+  const placeholder = stmt.returnType;
+  if (placeholder.kind !== TypeKind.Struct) return undefined;
+  if (body === undefined || !isStructKind(body)) {
+    return interpretError(
+      InterpretTuffReason.TypeMismatch,
+      FILES.check,
+      echoInput(source),
+      `the struct that "${echoInput(stmt.name)}" returns has a field whose type is not known before running`,
+      "a fn without a return type returns the struct of its out names, so each out name needs a type known before running.",
+      `give the out name a type, such as out let x : I32 = 100;, or declare the fn with a return type.`,
+    );
+  }
+
+  setResult(placeholder, { kind: TypeKind.Struct, name: stmt.name, id: placeholder.id, params: [], args: [], fields: body.struct.fields });
+  return undefined;
+}
+
+/**
  * Checks a call without running it: the function is declared, the count of arguments
  * matches, and each argument fits its parameter. The result is the declared return type.
  */
@@ -251,8 +283,14 @@ export function checkFn(
   const body = inferKind(source, stmt.body, inside);
   if (!body.ok) return body;
 
+  if (stmt.thisResult === true) {
+    const problem = setThisResult(source, stmt, body.value);
+    if (problem !== undefined) return err(problem);
+  }
+
   const wanted = kindOfType(stmt.returnType);
-  if (body.value !== undefined && !compatibleKinds(wanted, body.value)) {
+  // A fn whose body ends in this returns the struct built from that body, so the return type matches by construction.
+  if (stmt.thisResult !== true && body.value !== undefined && !compatibleKinds(wanted, body.value)) {
     return err(
       typeMismatch(
         source,
@@ -280,6 +318,7 @@ export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
     returnType: stmt.returnType,
     body: stmt.body,
     scope,
+    thisResult: stmt.thisResult === true,
   });
   return { ...scope, functions };
 }
@@ -323,5 +362,6 @@ export function evaluateCall(
   const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings, typeArgs, fnScope: true });
   if (!body.ok) return body;
 
-  return annotate(source, substitute(declared.returnType, typeArgs), body.value);
+  const result = declared.thisResult === true ? labelResult(body.value, declared.returnType) : body.value;
+  return annotate(source, substitute(declared.returnType, typeArgs), result);
 }

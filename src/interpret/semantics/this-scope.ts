@@ -2,7 +2,7 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FieldDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
-import { isSignature, SCOPE_MARK, type NameKinds } from "./functions.ts";
+import { isSignature, outKey, SCOPE_MARK, type NameKinds } from "./functions.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
@@ -82,12 +82,12 @@ export function lookupLocal(source: string, scope: Scope, name: string): Result<
 }
 
 /** The kind of a bare this at one point of the check: the names after the last fn marker, or all names at the top level. */
-export function thisKind(kinds: NameKinds): Kind | undefined {
+export function thisKind(kinds: NameKinds, outOnly: boolean): Kind | undefined {
   const entries = [...kinds];
   const start = entries.reduce((found, [name], index) => (name === SCOPE_MARK ? index : found), -1);
   const fields: (readonly [string, TypeExpr])[] = [];
   for (const [name, kind] of entries.slice(start + 1)) {
-    if (!IDENTIFIER.test(name) || isSignature(kind)) continue;
+    if (!IDENTIFIER.test(name) || isSignature(kind) || (outOnly && !kinds.has(outKey(name)))) continue;
 
     const type = typeOfKind(kind);
     if (type === undefined) return undefined;
@@ -136,7 +136,7 @@ function typeOfCell(cell: MutableCell): TypeExpr | undefined {
 }
 
 /** The value of a bare this at run time: a struct of the names visible in the nearest fn, or in the root outside any fn. */
-export function thisValue(source: string, scope: Scope): Result<Value, InterpretTuffError> {
+export function thisValue(source: string, scope: Scope, outOnly: boolean): Result<Value, InterpretTuffError> {
   const found = new Map<string, Binding>();
   for (let current: Scope | undefined = scope; current !== undefined; current = current.parent) {
     for (const [name, binding] of current.bindings) {
@@ -148,6 +148,8 @@ export function thisValue(source: string, scope: Scope): Result<Value, Interpret
   const fields: (readonly [string, TypeExpr])[] = [];
   const elements: Value[] = [];
   for (const [name, binding] of byName([...found])) {
+    if (outOnly && binding.out !== true) continue;
+
     const type = typeOfCell(binding.cell);
     if (type === undefined) {
       return err(

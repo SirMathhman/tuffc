@@ -211,8 +211,12 @@ export function parseBody(
   if (token.kind === TokenKind.Identifier && token.text === "type") {
     return parseAfterAlias(ctx, opener, pos, statements);
   }
-  if (token.kind === TokenKind.Identifier && (token.text === "let" || token.text === "fn")) {
-    const stmt = token.text === "fn" ? parseFn(ctx, pos) : parseLet(ctx, pos);
+  if (token.kind === TokenKind.Identifier && token.text === "fn") return parseAfterFn(ctx, opener, pos, statements);
+  if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) {
+    return parseOutLet(ctx, opener, pos, statements);
+  }
+  if (token.kind === TokenKind.Identifier && token.text === "let") {
+    const stmt = parseLet(ctx, pos);
     if (!stmt.ok) return stmt;
 
     return parseBody(ctx, opener, stmt.value.next, [
@@ -285,6 +289,46 @@ function parseAfterStruct(
   const types = new Map(ctx.types).set(declared.value.node.name, declared.value.node);
 
   return parseBody({ ...ctx, types }, opener, declared.value.next, statements);
+}
+
+/**
+ * Parses a fn and then the rest of the sequence. A fn without a return type names the struct it returns, so the
+ * rest of the sequence can use the name as a type.
+ */
+function parseAfterFn(
+  ctx: Context,
+  opener: Token | undefined,
+  pos: number,
+  statements: readonly Statement[],
+): Step<Body> {
+  const declared = parseFn(ctx, pos);
+  if (!declared.ok) return declared;
+
+  const stmt = declared.value.node;
+  if (stmt.kind !== StatementKind.Fn || stmt.thisResult !== true) {
+    return parseBody(ctx, opener, declared.value.next, [...statements, stmt]);
+  }
+
+  const types = new Map(ctx.types).set(stmt.name, stmt.returnType);
+  return parseBody({ ...ctx, types }, opener, declared.value.next, [...statements, stmt]);
+}
+
+/** Whether a token is the word let. */
+function isLetWord(token: Token | undefined): boolean {
+  return token?.kind === TokenKind.Identifier && token.text === "let";
+}
+
+/** Parses "out let ...": a let whose name is a field of the struct that the fn of its body returns. */
+function parseOutLet(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]): Step<Body> {
+  const stmt = parseLet(ctx, pos + 1);
+  if (!stmt.ok) return stmt;
+
+  const node = stmt.value.node;
+  if (node.kind !== StatementKind.Let) {
+    return fail(ctx, `"out" is written before a let of a pattern, and out takes one name`, "out marks one name as a field of the struct a fn returns, and a pattern binds several names.");
+  }
+
+  return parseBody(ctx, opener, stmt.value.next, [...statements, { ...node, out: true }]);
 }
 
 /**

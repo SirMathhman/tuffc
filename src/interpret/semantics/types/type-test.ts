@@ -7,6 +7,7 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "../../syntax/ast.ts";
+import { resolveStruct } from "./this-result.ts";
 import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
@@ -79,7 +80,7 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Union) return { members: type.members.map(kindOfType) };
   if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
-  if (type.kind === TypeKind.Struct) return { struct: type };
+  if (type.kind === TypeKind.Struct) return { struct: resolveStruct(type) };
   if (type.kind === TypeKind.Ref) return { referent: kindOfType(type.referent), writable: type.writable };
 
   // A type parameter is opaque while a generic body is checked. At run time, it is replaced first.
@@ -118,7 +119,8 @@ function retag(value: Value, type: TypeExpr): Value {
  * The value an annotated let stores. It must match the declared type, and a plain number
  * takes a sized type when its value fits. Otherwise the let is an error.
  */
-export function annotate(source: string, type: TypeExpr, value: Value): Result<Value, InterpretTuffError> {
+export function annotate(source: string, written: TypeExpr, value: Value): Result<Value, InterpretTuffError> {
+  const type = written.kind === TypeKind.Struct ? resolveStruct(written) : written;
   // The type tests answer false for a type parameter, so one that reaches here is reported, not matched.
   if (containsParam(type)) {
     return err(

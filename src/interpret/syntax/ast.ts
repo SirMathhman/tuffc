@@ -43,6 +43,8 @@ export interface LetStatement {
   readonly value: Expr;
   /** The type after ":", when the let names one. */
   readonly annotation?: TypeExpr;
+  /** True for out let: the name is a field of the struct that the fn whose body holds it returns. */
+  readonly out?: boolean;
 }
 
 /** The kind of a pattern: [a, b] takes the parts of an array, and { x, y } takes the fields of a struct. */
@@ -164,6 +166,8 @@ export interface FnStatement {
   readonly params: readonly FnParam[];
   readonly returnType: TypeExpr;
   readonly body: Expr;
+  /** True for a fn without a return type, whose body ends in this: returnType is then the struct the name stands for. */
+  readonly thisResult?: boolean;
 }
 
 export type Statement =
@@ -216,6 +220,8 @@ export interface LiteralExpr {
 /** A bare this: a struct of the names visible in the nearest fn, or in the root scope outside any fn. */
 export interface ThisScopeExpr {
   readonly kind: ExprKind.ThisScope;
+  /** True when this is the result of a fn: the struct it returns holds only the out names. */
+  readonly out?: boolean;
 }
 
 /** true or false. */

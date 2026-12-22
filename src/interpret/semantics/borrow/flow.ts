@@ -1,5 +1,5 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
-import { SCOPE_MARK, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
+import { outKey, SCOPE_MARK, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
 import { isRefKind, isScalarKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 
@@ -26,6 +26,8 @@ export interface Summary {
 export interface Entry {
   readonly id: number;
   readonly kind: Kind | undefined;
+  /** Set for an out let, whose name a bare this that ends a fn holds. */
+  readonly out?: boolean;
   /** Set for a declared function, stored under its signature key. */
   readonly signature?: FnSignature;
   /** Set for a declared function: what a call of it does to the names outside it. */
@@ -69,7 +71,10 @@ export function isAggregate(kind: Kind | undefined): boolean {
 
 /** The kinds of the names in scope. Inside a fn, the fn's own names follow the scope marker, as the check expects. */
 export function kindsOf(flow: Flow): NameKinds {
-  const named = (entries: [string, Entry][]): [string, NameKind][] => entries.map(([name, entry]): [string, NameKind] => [name, entry.signature ?? entry.kind]);
+  const named = (entries: [string, Entry][]): [string, NameKind][] => entries.flatMap(([name, entry]): [string, NameKind][] => {
+    const pair: [string, NameKind] = [name, entry.signature ?? entry.kind];
+    return entry.out === true ? [pair, [outKey(name), undefined]] : [pair];
+  });
   if (flow.fnStart === undefined) return new Map(named([...flow.scope]));
 
   const start = flow.fnStart;
@@ -106,6 +111,14 @@ export function withHolder(flow: Flow, id: number, name: string, loans: Loans): 
 }
 
 /** The flow after a new name is bound to a value that borrows these loans. */
+/** The flow with the entry of name marked as an out let. */
+export function withOutEntry(flow: Flow, name: string): Flow {
+  const entry = flow.scope.get(name);
+  if (entry === undefined) return flow;
+
+  return { ...flow, scope: new Map(flow.scope).set(name, { ...entry, out: true }) };
+}
+
 export function declare(flow: Flow, name: string, kind: Kind | undefined, loans: Loans): Flow {
   return declareEntry(flow, name, { id: flow.next, kind }, loans);
 }

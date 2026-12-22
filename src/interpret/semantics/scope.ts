@@ -84,6 +84,8 @@ export function storeInto(cell: MutableCell, value: Value): void {
 export interface Binding {
   readonly mutable: boolean;
   readonly cell: MutableCell;
+  /** True for out let: the name is a field of the struct that a fn's bare this returns. */
+  readonly out?: boolean;
 }
 
 /** The most statements one program may run. Every scope of the program draws on the same budget. */
@@ -101,6 +103,8 @@ export interface FunctionDef {
   readonly returnType: TypeExpr;
   readonly body: Expr;
   readonly scope: Scope;
+  /** True for a fn without a return type, whose returnType is the placeholder of the struct it returns. */
+  readonly thisResult?: boolean;
 }
 
 /**

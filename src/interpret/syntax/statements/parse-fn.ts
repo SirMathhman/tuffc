@@ -1,6 +1,7 @@
 import { err } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../tokenize.ts";
-import { StatementKind, TypeKind, type FnParam, type Statement } from "../ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType } from "../ast.ts";
+import type { Token } from "../tokenize.ts";
 import { parseType } from "../types/parse-type.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../parse-expr.ts";
 import { expectSemicolon } from "./parse-assign.ts";
@@ -41,6 +42,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   if (!params.ok) return params;
 
   const colon = ctx.tokens[params.value.next];
+  if (colon?.kind === TokenKind.FatArrow) return parseThisFn(inside, name, params.value.node, params.value.next);
   if (colon?.kind !== TokenKind.Colon) {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
   }
@@ -70,6 +72,42 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     },
     semi.value,
   );
+}
+
+/**
+ * Parses "fn NAME ( ... ) => body ;" whose body ends in this. The fn has no return type: the name stands for the
+ * struct it returns, which the checker gives the out names of the body. pos is the arrow.
+ */
+function parseThisFn(ctx: Context, name: Token, params: readonly FnParam[], pos: number): Step<Statement> {
+  if (name.kind !== TokenKind.Identifier) return problem(ctx, "the name of a function is not a name", "a function is declared by a plain name.");
+
+  const body = parseExpression(ctx, pos + 1);
+  if (!body.ok) return body;
+
+  const result = markOut(body.value.node);
+  if (result === undefined) {
+    return problem(ctx, `the body of "${name.text}" does not end in this, so it has no return type`, "a function without a return type returns the struct of its out names, and only a body that ends in this makes that struct.");
+  }
+
+  // A block body ends the fn without a semicolon, as a block ends an if.
+  let next = body.value.next;
+  if (body.value.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
+    const semi = expectSemicolon(ctx, next);
+    if (!semi.ok) return semi;
+
+    next = semi.value;
+  }
+
+  const placeholder: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: [], args: [], fields: [] };
+  return parsed({ kind: StatementKind.Fn, name: name.text, typeParams: [], params, returnType: placeholder, body: result, thisResult: true }, next);
+}
+
+/** The body with its result marked as the result of a fn, or undefined when the body does not end in this. */
+function markOut(body: Expr): Expr | undefined {
+  if (body.kind === ExprKind.ThisScope) return { kind: ExprKind.ThisScope, out: true };
+  if (body.kind === ExprKind.Block && body.result.kind === ExprKind.ThisScope) return { ...body, result: { kind: ExprKind.ThisScope, out: true } };
+
+  return undefined;
 }
 
 /** Parses the parameters after "(", through the ")". There may be none. */

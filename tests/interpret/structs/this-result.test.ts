@@ -1,0 +1,26 @@
+import { expect, test } from "bun:test";
+import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../src/diagnostics/result.ts";
+
+test.each<[string, number]>([
+  ["fn Wrapper() => { out let x = 100; this } let wrapper : Wrapper = Wrapper(); wrapper.x", 100],
+  ["fn W() => { out let a = [1, 2]; this } let w : W = W(); w.a[1]", 2],
+  ["fn W(a: U8) => { out let x = a; this } let w : W = W(3U8); w.x", 3],
+  ["fn W() => { let a = [1, 2]; let m = a; out let x = 1; this } let w : W = W(); w.x", 1],
+  ["fn W() => { out let x : U8 = 100U8; this } let w : W = W(); w.x", 100],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason, string]>([
+  ["fn W() => 100; 1", InterpretTuffReason.MalformedExpression, "does not end in this"],
+  ["fn W() => { out let x = 100; this } W()", InterpretTuffReason.TypeMismatch, "ends with a struct W"],
+  ["fn W() => { out let x = 100; this } let w : W = W(); w.y", InterpretTuffReason.TypeMismatch, "no field of that name"],
+  ["fn W() => { out let x = 1; let x = 2; this } let w : W = W(); w.x", InterpretTuffReason.TypeMismatch, "no field of that name"],
+  ["fn W() => { out let a = [1, 2]; this } let w : W = W(); let b = w; w.a[0]", InterpretTuffReason.UseAfterMove, "w was moved"],
+])("interpretTuff(%p) fails", (input, reason, cause) => {
+  const result = interpretTuff(input);
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  if (!result.ok) expect(result.error.cause).toContain(cause);
+});

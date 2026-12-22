@@ -154,6 +154,7 @@ function runStatement(
     const bindings = new Map(scope.bindings);
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
+      out: stmt.out === true,
       cell: toCell(given.value, annotation === undefined ? undefined : kindOfType(annotation)),
     });
     return ok({ ...scope, bindings });
@@ -320,7 +321,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Boolean) {
     return ok(booleanValue(expr.value));
   }
-  if (expr.kind === ExprKind.ThisScope) return thisValue(source, scope);
+  if (expr.kind === ExprKind.ThisScope) return thisValue(source, scope, expr.out === true);
   if (expr.kind === ExprKind.Identifier && expr.local === true) {
     const local = lookupLocal(source, scope, expr.name);
     return local.ok ? ok(valueOf(local.value.cell)) : local;
