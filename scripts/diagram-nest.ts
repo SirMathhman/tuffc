@@ -2,11 +2,13 @@
 // neighbors where the importer's path and the imported path first differ.
 import type { Graph } from "./diagram-graph.ts";
 import { layout, rowsOf, type BackEdge } from "./diagram-layout.ts";
-import { box, drawLevel, fileBox, page, PLAIN, withLegend, type Content, type Stroke } from "./diagram-svg.ts";
+import { box, colorOf, drawLevel, fileBox, page, PLAIN, withLegend, type Content, type Stroke } from "./diagram-svg.ts";
 
 const CYCLE: Stroke = { color: "#ff5f5f", dashed: false };
 const FOLDER: Stroke = { color: "#5fafd7", dashed: false };
 const LEGEND = [
+  { stroke: { ...PLAIN, color: colorOf(true) }, meaning: "green box: imports nothing outside itself", isBox: true },
+  { stroke: { ...PLAIN, color: colorOf(false) }, meaning: "purple box: imports something outside itself", isBox: true },
   { stroke: CYCLE, meaning: "part of a cycle" },
   { stroke: FOLDER, meaning: "into or out of a folder" },
   { stroke: PLAIN, meaning: "file to file" },

@@ -26,9 +26,11 @@ export const PLAIN: Stroke = { color: "#8a8a8a", dashed: false };
 const LEGEND_SPACING = 22;
 const LEGEND_LINE = 32;
 
+/** A line of the legend: the stroke of an arrow, or the color of a box. */
 export interface LegendEntry {
   readonly stroke: Stroke;
   readonly meaning: string;
+  readonly isBox?: boolean;
 }
 
 /** A drawing with its top left corner at 0,0. */
@@ -64,7 +66,8 @@ function labelWidth(name: string): number {
   return name.length * CHARACTER_WIDTH + LABEL_PADDING;
 }
 
-function colorOf(leaf: boolean): string {
+/** The color of a box. leaf is set when it imports nothing outside itself. */
+export function colorOf(leaf: boolean): string {
   return leaf ? "#cfffac" : "#c6c5fe";
 }
 
@@ -209,24 +212,30 @@ export function drawLevel(
   return { width, height, body: [...new Set(edges), ...nodes].join("\n") };
 }
 
-/** The drawing with a line below it for each stroke, saying what it means. */
-export function withLegend(content: Content, entries: Readonly<readonly LegendEntry[]>): Content {
-  const lines = entries.map(({ stroke, meaning }, index) => {
-    const y = content.height + LEGEND_SPACING * (index + 1);
-    const dashes = stroke.dashed ? ` stroke-dasharray="4 3"` : "";
+/** The sample beside a line of the legend: a small box, or a length of arrow. */
+function sample(entry: LegendEntry, y: number): string {
+  const { color, dashed } = entry.stroke;
+  if (entry.isBox) return `<rect y="${y - 7}" width="${LEGEND_LINE}" height="14" rx="4" fill="#111111" stroke="${color}"/>`;
 
-    return (
-      `<line x1="0" y1="${y}" x2="${LEGEND_LINE}" y2="${y}" stroke="${stroke.color}"${dashes}/>` +
-      `<text x="${LEGEND_LINE + 8}" y="${y + 5}" fill="${stroke.color}" text-anchor="start">${escape(meaning)}</text>`
-    );
+  const dashes = dashed ? ` stroke-dasharray="4 3"` : "";
+
+  return `<line x1="0" y1="${y}" x2="${LEGEND_LINE}" y2="${y}" stroke="${color}"${dashes}/>`;
+}
+
+/** The drawing with a legend above it that says what each color and line means. */
+export function withLegend(content: Content, entries: Readonly<readonly LegendEntry[]>): Content {
+  const lines = entries.map((entry, index) => {
+    const y = LEGEND_SPACING * index + LEGEND_SPACING / 2;
+    const text = `<text x="${LEGEND_LINE + 8}" y="${y + 5}" fill="${entry.stroke.color}" text-anchor="start">${escape(entry.meaning)}</text>`;
+
+    return sample(entry, y) + text;
   });
   const widths = entries.map(({ meaning }) => LEGEND_LINE + 8 + labelWidth(meaning));
+  const width = Math.max(content.width, ...widths);
+  const top = LEGEND_SPACING * (entries.length + 1);
+  const below = `<g transform="translate(${(width - content.width) / 2},${top})">${content.body}</g>`;
 
-  return {
-    width: Math.max(content.width, ...widths),
-    height: content.height + LEGEND_SPACING * (entries.length + 1),
-    body: [content.body, ...lines].join("\n"),
-  };
+  return { width, height: top + content.height, body: [...lines, below].join("\n") };
 }
 
 /** The SVG file that shows one drawing. */

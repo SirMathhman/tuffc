@@ -86,7 +86,7 @@ Dependencies run one way: diagnostics, then the syntax modules, then the semanti
 
 ![Module dependency graph](diagrams/modules.svg)
 
-Each folder in the graph is a box. An arrow joins two neighbors in one box: the parts of the importer's path and the imported path where they first differ. So `a.ts` importing `b/c/d.ts` draws `a.ts` to `b/`. Arrows into one box that look alike merge into one line. A red arrow is part of a cycle between folders, a blue one goes into or out of a folder, and a grey one goes from file to file. A dashed arrow imports only types.
+Each folder in the graph is a box. An arrow joins two neighbors in one box: the parts of the importer's path and the imported path where they first differ. So `a.ts` importing `b/c/d.ts` draws `a.ts` to `b/`. Arrows into one box that look alike merge into one line. A red arrow is part of a cycle between folders, a blue one goes into or out of a folder, and a grey one goes from file to file. A dashed arrow imports only types. A green box imports nothing outside itself, and a purple box does. The diagram's legend repeats this.
 
 Regenerate the graph with `bun run diagram`, or keep it current while editing with `bun run diagram:watch`.
 
