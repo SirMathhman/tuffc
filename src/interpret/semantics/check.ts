@@ -7,7 +7,9 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
+import { kindOfType } from "./types/type-test.ts";
 import {
+  annotationMismatch,
   assignFix,
   joinKinds,
   lengthMismatch,
@@ -76,7 +78,13 @@ function checkStatement(
     const kind = inferKind(source, stmt.value, kinds);
     if (!kind.ok) return kind;
 
-    return ok(new Map(kinds).set(stmt.name, kind.value));
+    if (stmt.annotation === undefined) return ok(new Map(kinds).set(stmt.name, kind.value));
+
+    const declared = kindOfType(stmt.annotation);
+    const problem = annotationMismatch(source, declared, kind.value);
+    if (problem !== undefined) return err(problem);
+
+    return ok(new Map(kinds).set(stmt.name, declared));
   }
   if (stmt.kind === StatementKind.LetRef) {
     const indexes = checkIndexKinds(source, stmt.indexes, kinds);

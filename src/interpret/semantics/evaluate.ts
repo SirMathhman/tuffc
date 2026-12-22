@@ -21,7 +21,7 @@ import {
   fitKind,
   literalKind,
 } from "./types/operate.ts";
-import { matchesType } from "./types/type-test.ts";
+import { annotate, matchesType } from "./types/type-test.ts";
 import {
   isScalarCell,
   MAX_PROGRAM_STEPS,
@@ -150,10 +150,13 @@ function runStatement(
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
+    const given = stmt.annotation === undefined ? ok(value.value) : annotate(source, stmt.annotation, value.value);
+    if (!given.ok) return given;
+
     const bindings = new Map(scope.bindings);
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
-      cell: toCell(value.value),
+      cell: toCell(given.value),
       reference: ReferenceKind.Value,
     });
     return ok({ parent: scope.parent, bindings, budget: scope.budget });

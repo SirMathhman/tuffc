@@ -33,6 +33,8 @@ export interface LetStatement {
   readonly name: string;
   readonly mutable: boolean;
   readonly value: Expr;
+  /** The type after ":", when the let names one. */
+  readonly annotation?: TypeExpr;
 }
 
 export interface AssignStatement {

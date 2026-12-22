@@ -1,7 +1,8 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../tokenize.ts";
-import { ExprKind, StatementKind, type Body, type Expr, type Statement } from "../ast.ts";
+import { ExprKind, StatementKind, type Body, type Expr, type Statement, type TypeExpr } from "../ast.ts";
+import { parseType } from "../types/parse-type.ts";
 import {
   RESERVED,
   blockNode,
@@ -28,7 +29,7 @@ import {
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
 
-/** Parses "let [mut] NAME = expression ;". The "let" is at pos. */
+/** Parses "let [mut] NAME [: TYPE] = expression ;". The "let" is at pos. */
 function parseLet(ctx: Context, pos: number): Step<Statement> {
   let p = pos + 1;
   let mutable = false;
@@ -50,23 +51,38 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
     );
   }
 
-  const eq = ctx.tokens[p + 1];
+  const annotated = ctx.tokens[p + 1]?.kind === TokenKind.Colon ? parseType(ctx, p + 2) : undefined;
+  if (annotated !== undefined && !annotated.ok) return annotated;
+
+  const annotation: TypeExpr | undefined = annotated?.ok ? annotated.value.node : undefined;
+  const eqPos = annotated?.ok ? annotated.value.next : p + 1;
+  const eq = ctx.tokens[eqPos];
   if (eq?.kind !== TokenKind.Equals) {
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`);
   }
 
-  if (ctx.tokens[p + 2]?.kind === TokenKind.Ampersand) {
-    return parseRefInitializer(ctx, p + 2, nameTok.text, mutable);
+  if (ctx.tokens[eqPos + 1]?.kind === TokenKind.Ampersand) {
+    if (annotation !== undefined) {
+      return err(
+        malformed(
+          ctx.source,
+          `a reference is written after "=" of a let with a type annotation, which is not allowed`,
+          `remove the annotation, such as let r = &a;, or give the value of the let the annotated type.`,
+        ),
+      );
+    }
+
+    return parseRefInitializer(ctx, eqPos + 1, nameTok.text, mutable);
   }
 
-  const value = parseExpression(ctx, p + 2);
+  const value = parseExpression(ctx, eqPos + 1);
   if (!value.ok) return value;
 
   const semi = expectSemicolon(ctx, value.value.next);
   if (!semi.ok) return semi;
 
   return parsed(
-    { kind: StatementKind.Let, name: nameTok.text, mutable, value: value.value.node },
+    { kind: StatementKind.Let, name: nameTok.text, mutable, value: value.value.node, annotation },
     semi.value,
   );
 }

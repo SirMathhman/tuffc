@@ -5,7 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
-import { isScalarKind, isSizedKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
+import { aKind, isScalarKind, isSizedKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
 
 export function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
   return interpretError(
@@ -69,4 +69,28 @@ export function assignFix(name: string, target: Kind, value: Kind): string {
   }
 
   return `write the number with its suffix, such as ${name} = 2${target.toUpperCase()}.`;
+}
+
+/**
+ * Whether a value of the value kind can be stored under the declared kind: the same type, or a
+ * plain number for a sized type, with the same length wherever both lengths are known.
+ */
+function compatibleKinds(declared: Kind, value: Kind): boolean {
+  if (isScalarKind(declared)) {
+    return isScalarKind(value) && (declared === value || (value === ValueKind.Number && isSizedKind(declared)));
+  }
+  if (isScalarKind(value)) return false;
+
+  return (value.length === undefined || value.length === declared.length) && compatibleKinds(declared.element, value.element);
+}
+
+/** The error for an annotated let whose value has another type, when both kinds are known before running. */
+export function annotationMismatch(source: string, declared: Kind, value: Kind | undefined): InterpretTuffError | undefined {
+  if (value === undefined || compatibleKinds(declared, value)) return undefined;
+
+  return typeMismatch(
+    source,
+    `the value is ${aKind(value)}, but the annotation says ${aKind(declared)}`,
+    `write a value of type ${kindName(declared)}, or change the annotation.`,
+  );
 }

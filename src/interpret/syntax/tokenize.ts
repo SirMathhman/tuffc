@@ -29,6 +29,7 @@ export enum TokenKind {
   Identifier = "identifier",
   Operator = "operator",
   Equals = "equals",
+  Colon = "colon",
   Semicolon = "semicolon",
   OpenParen = "open-paren",
   CloseParen = "close-paren",
@@ -63,6 +64,7 @@ export interface OperatorToken {
 export interface PunctuationToken {
   readonly kind:
     | TokenKind.Equals
+    | TokenKind.Colon
     | TokenKind.Semicolon
     | TokenKind.OpenParen
     | TokenKind.CloseParen
@@ -192,6 +194,9 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (c === ";") {
       tokens.push({ kind: TokenKind.Semicolon, index: i });
       i++;
+    } else if (c === ":") {
+      tokens.push({ kind: TokenKind.Colon, index: i });
+      i++;
     } else if (c === "(") {
       tokens.push({ kind: TokenKind.OpenParen, index: i });
       i++;
@@ -222,7 +227,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
           InterpretTuffReason.UnknownCharacter,
           FILES.tokenize,
           echoInput(source),
-          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "!", "=", ";", ",", "&", parenthesis, bracket, brace, or space`,
+          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "!", "=", ":", ";", ",", "&", parenthesis, bracket, brace, or space`,
           `use only digits 0-9, letters, the operators + - * / && || ! == != < > <= >=, "=", ";", ",", "&", parentheses, brackets, braces, and spaces.`,
         ),
       );

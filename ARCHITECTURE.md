@@ -64,6 +64,7 @@
 - `+ - * /` take two operands of the same numeric type and give that type. `< > <= >=` take two operands of the same numeric type and give a boolean. A result outside a sized type's range is an `overflow` diagnostic when the program runs.
 - A number literal may take a size suffix: `100U8`, `1U16`, `1U32`, `1I8`, `1I16`, or `1I32`. A literal outside its range is an `overflow` diagnostic. A plain number does not mix with a sized integer, so `1U8 + 1` is a type error.
 - `==` and `!=` take two values of the same type and give a boolean.
+- `let x: T = value;` gives x the type T, where T is any type that `is` accepts. A plain number takes a sized T when its value fits, and any other value must already have type T. Otherwise the let is an `overflow` or `type-mismatch` diagnostic, and the compile-time check catches the cases it can see. A reference cannot have an annotation.
 - `x is T` gives 1 when x has the type T and 0 otherwise, at the equality level. T is a sized type (`U8`, `U16`, `U32`, `I8`, `I16`, `I32`) or an array type `[T; N]`, where N is a plain number. A suffixed value matches only its own sized type, and a plain number matches a sized type whose range holds it. An array matches when its length is N and each element matches T. Any other value gives 0, with no error. `is` is a reserved word.
 - `&&`, `||`, and `!` take booleans only. There is no implicit conversion between numbers and booleans.
 - `&&` and `||` short-circuit: when the left side decides the result, the right side is not run.

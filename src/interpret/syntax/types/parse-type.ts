@@ -19,8 +19,8 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
     return err(
       malformed(
         ctx.source,
-        `${describe(ctx.source, token)}, where a type is required after "is"`,
-        `write a sized type such as U8, or an array type such as [U8; 2], after "is".`,
+        `${describe(ctx.source, token)}, where a type is required`,
+        `write a sized type such as U8, or an array type such as [U8; 2].`,
       ),
     );
   }
