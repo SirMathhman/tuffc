@@ -1,5 +1,6 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
-import { mutOutKey, outKey, SCOPE_MARK, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
+import type { NamespaceStatement } from "../../syntax/ast.ts";
+import { mutOutKey, outKey, SCOPE_MARK, signatureKey, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
 import { isRefKind, isScalarKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 
@@ -69,6 +70,20 @@ export const START: Flow = { scope: new Map(), holders: new Map(), moved: new Ma
 /** Whether a value of this kind is moved rather than copied: an array or a struct. */
 export function isAggregate(kind: Kind | undefined): boolean {
   return kind !== undefined && !isScalarKind(kind) && !isRefKind(kind);
+}
+
+/**
+ * The flow after a namespace: what its declarations did stays, and only the entry of each out function stays in scope, under
+ * its path. signature holds the key of a function's name.
+ */
+export function exportEntries(stmt: NamespaceStatement, outer: Flow, inner: Flow): Flow {
+  const scope = new Map(outer.scope);
+  for (const name of stmt.functions) {
+    const entry = inner.scope.get(signatureKey(name));
+    if (entry !== undefined) scope.set(signatureKey(`${stmt.name}::${name}`), entry);
+  }
+
+  return { ...inner, scope };
 }
 
 /** The kinds of the names in scope. Inside a fn, the fn's own names follow the scope marker, as the check expects. */

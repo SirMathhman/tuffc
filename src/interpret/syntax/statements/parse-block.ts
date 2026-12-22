@@ -28,6 +28,7 @@ import {
 import { parseFn, parseOutFn } from "./parse-fn.ts";
 import { parseAlias } from "./parse-alias.ts";
 import { parseStruct } from "./parse-struct.ts";
+import { opensNamespace, parseNamespace } from "./parse-namespace.ts";
 import { opensStructLiteral } from "../parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
@@ -207,9 +208,8 @@ export function parseBody(
       "the block is opened but not closed before the input ends.",
     );
   }
-  if (token.kind === TokenKind.Identifier && token.text === "struct") {
-    return parseAfterStruct(ctx, opener, pos, statements);
-  }
+  if (opensNamespace(ctx, pos)) return parseAfterNamespace(ctx, opener, pos, statements);
+  if (token.kind === TokenKind.Identifier && token.text === "struct") return parseAfterStruct(ctx, opener, pos, statements);
   if (token.kind === TokenKind.Identifier && token.text === "type") {
     return parseAfterAlias(ctx, opener, pos, statements);
   }
@@ -274,6 +274,15 @@ export function parseBody(
   }
 
   return finishBody(ctx, opener, statements, pos, parseExpression(ctx, pos));
+}
+
+/** Parses a namespace and then the rest of the sequence, which can reach its out members by path. */
+function parseAfterNamespace(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]): Step<Body> {
+  const declared = parseNamespace(ctx, pos);
+  if (!declared.ok) return declared;
+
+  const { statement, outer } = declared.value.node;
+  return parseBody(outer, opener, declared.value.next, [...statements, statement]);
 }
 
 /**

@@ -31,6 +31,7 @@ import { evaluateMatch } from "./match.ts";
 import { sizedValue } from "./joined.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
+import { exportFunctions } from "./namespace.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
@@ -163,6 +164,12 @@ function runStatement(
   if (stmt.kind === StatementKind.Fn) return ok(declareFunction(stmt, scope));
   // An out fn is a method of the struct its fn returns, so it is not a function of the scope.
   if (stmt.kind === StatementKind.OutFn) return ok(scope);
+  if (stmt.kind === StatementKind.Namespace) {
+    const inner = runStatements(source, stmt.statements, childScope(scope));
+    if (!inner.ok) return inner;
+
+    return ok(exportFunctions(stmt, scope, inner.value));
+  }
   if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope, evaluate);
   }

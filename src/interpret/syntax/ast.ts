@@ -1,4 +1,6 @@
 import type { Operator } from "./tokenize.ts";
+import type { PatternKind, PatternPart } from "./pattern-part.ts";
+export { PatternKind, type PatternPart } from "./pattern-part.ts";
 
 /** The kind of each statement. Each member's value is the kind's name. */
 export enum StatementKind {
@@ -13,6 +15,7 @@ export enum StatementKind {
   AssignElement = "assign-element",
   Fn = "fn",
   OutFn = "out-fn",
+  Namespace = "namespace",
 }
 
 /** The kind of each expression. Each member's value is the kind's name. */
@@ -47,19 +50,6 @@ export interface LetStatement {
   readonly annotation?: TypeExpr;
   /** True for out let: the name is a field of the struct that the fn whose body holds it returns. */
   readonly out?: boolean;
-}
-
-/** The kind of a pattern: [a, b] takes the parts of an array, and { x, y } takes the fields of a struct. */
-export enum PatternKind {
-  Array = "array",
-  Struct = "struct",
-}
-
-/** One part of a pattern: the name it binds, or undefined for _, and for a struct pattern the field it takes. */
-export interface PatternPart {
-  readonly name: string | undefined;
-  readonly mutable: boolean;
-  readonly field?: string;
 }
 
 /**
@@ -200,7 +190,19 @@ export type Statement =
   | WhileStatement
   | AssignElementStatement
   | FnStatement
-  | OutFnStatement;
+  | OutFnStatement
+  | NamespaceStatement;
+
+/**
+ * namespace NAME { declarations }. The statements are its fns and nested namespaces, and functions names the ones that
+ * NAME::function reaches from outside.
+ */
+export interface NamespaceStatement {
+  readonly kind: StatementKind.Namespace;
+  readonly name: string;
+  readonly statements: readonly Statement[];
+  readonly functions: readonly string[];
+}
 
 /** *operand reads the value that the reference operand points to. **operand follows two references. levels counts the * marks. */
 export interface DerefExpr {

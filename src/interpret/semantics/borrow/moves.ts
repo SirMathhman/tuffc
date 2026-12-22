@@ -13,6 +13,7 @@ import {
   isAggregate,
   kindsOf,
   withOutEntry,
+  exportEntries,
   loansOf,
   withMoved,
   withEvent,
@@ -300,6 +301,12 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
   if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
   if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.OutFn) return walkOutFn(source, stmt, flow, walkExpr);
+  if (stmt.kind === StatementKind.Namespace) {
+    const inner = walkStatements(source, stmt.statements, flow);
+    if (!inner.ok) return inner;
+
+    return ok(exportEntries(stmt, flow, inner.value));
+  }
   if (stmt.kind === StatementKind.Let) {
     const value = walkExpr(source, stmt.value, flow, true);
     if (!value.ok) return value;

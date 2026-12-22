@@ -27,6 +27,8 @@ export enum Operator {
 export enum TokenKind {
   Number = "number",
   Identifier = "identifier",
+  /** Names joined by "::", such as Foo::get. No declaration takes one. */
+  Path = "path",
   Operator = "operator",
   Equals = "equals",
   FatArrow = "fat-arrow",
@@ -54,6 +56,12 @@ export interface NumberToken {
 
 export interface IdentifierToken {
   readonly kind: TokenKind.Identifier;
+  readonly text: string;
+  readonly index: number;
+}
+
+export interface PathToken {
+  readonly kind: TokenKind.Path;
   readonly text: string;
   readonly index: number;
 }
@@ -92,7 +100,7 @@ export interface CompoundAssignToken {
 }
 
 export type Token =
-  NumberToken | IdentifierToken | OperatorToken | PunctuationToken | CompoundAssignToken;
+  NumberToken | IdentifierToken | PathToken | OperatorToken | PunctuationToken | CompoundAssignToken;
 
 function isDigit(c: string): boolean {
   return c >= "0" && c <= "9";
@@ -151,6 +159,14 @@ function operatorAt(source: string, index: number): Operator | undefined {
   return OPERATORS.find((op) => source.startsWith(op, index));
 }
 
+/** The index after the letters and digits that start at at. */
+function wordEnd(source: string, at: number): number {
+  let i = at;
+  while (i < source.length && (isLetter(source.charAt(i)) || isDigit(source.charAt(i)))) i++;
+
+  return i;
+}
+
 /** Splits source text into tokens. Spaces and tabs separate tokens and are dropped. */
 export function tokenize(source: string): Result<Token[], InterpretTuffError> {
   const tokens: Token[] = [];
@@ -174,17 +190,14 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       });
     } else if (isLetter(c)) {
       const start = i;
-      while (
-        i < source.length &&
-        (isLetter(source.charAt(i)) || isDigit(source.charAt(i)))
-      )
-        i++;
+      i = wordEnd(source, i);
+      let kind: TokenKind.Identifier | TokenKind.Path = TokenKind.Identifier;
+      while (source.startsWith("::", i) && isLetter(source.charAt(i + 2))) {
+        i = wordEnd(source, i + 2);
+        kind = TokenKind.Path;
+      }
 
-      tokens.push({
-        kind: TokenKind.Identifier,
-        text: source.slice(start, i),
-        index: start,
-      });
+      tokens.push({ kind, text: source.slice(start, i), index: start });
     } else if (compound !== undefined) {
       tokens.push({ kind: TokenKind.CompoundAssign, op: compound, index: i });
       i += compound.length + 1;

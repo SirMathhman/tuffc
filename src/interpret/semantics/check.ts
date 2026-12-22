@@ -15,6 +15,7 @@ import { checkArms, matchProblem } from "./match.ts";
 import { recordSized } from "./joined.ts";
 import { localKind, outProblem, thisKind } from "./this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
+import { checkScoped } from "./namespace.ts";
 import { checkIsPattern, checkLetPattern } from "./patterns.ts";
 import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type InferKind, type NameKinds } from "./functions.ts";
 import {
@@ -82,12 +83,7 @@ function checkStatement(
   if (found !== undefined && !found.ok) return found;
   if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.OutFn) return checkOutFn(source, stmt, kinds, inferKind);
-  if (stmt.kind === StatementKind.Block) {
-    const inner = checkStatements(source, stmt.statements, new Map(kinds));
-    if (!inner.ok) return inner;
-
-    return ok(kinds);
-  }
+  if (stmt.kind === StatementKind.Block || stmt.kind === StatementKind.Namespace) return checkScoped(source, stmt, kinds, checkStatements);
   if (stmt.kind === StatementKind.While) {
     const condition = checkCondition(source, stmt.condition, kinds, "while");
     if (!condition.ok) return condition;

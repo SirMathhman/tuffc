@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
 import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
-import { describe, fail, malformed, parsed, type Context, type Step } from "../parse-base.ts";
+import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
 import { bindTypes, instantiate, substitute } from "./instantiate.ts";
 
 /** The fix for a malformed array type: the length goes after the element type. */
@@ -189,7 +189,7 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
     return parsed({ kind: TypeKind.Bool }, pos + 1);
   }
 
-  const word = token?.kind === TokenKind.Identifier ? token.text : undefined;
+  const word = isNameToken(token) ? token.text : undefined;
   const named = word !== undefined ? ctx.types.get(word) : undefined;
   const aliasParams = word !== undefined ? ctx.aliasParams.get(word) : undefined;
   if (named?.kind === TypeKind.Struct && named.params.length > 0) return parseInstance(ctx, named, pos + 1);

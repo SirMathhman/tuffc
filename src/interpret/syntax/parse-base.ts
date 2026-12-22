@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { Operator, TokenKind, type Token } from "./tokenize.ts";
+import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "./tokenize.ts";
 import { ExprKind, TypeKind, type Expr, type Statement, type StructType, type TypeExpr } from "./ast.ts";
 
 /**
@@ -25,6 +25,10 @@ export interface Context {
   readonly types: ReadonlyMap<string, TypeExpr>;
   /** The type parameters of each generic alias in scope, by its name. An alias not listed here takes none. */
   readonly aliasParams: ReadonlyMap<string, readonly string[]>;
+  /** The paths, such as Foo::get, of the out members of the namespaces declared so far. */
+  readonly paths: ReadonlySet<string>;
+  /** The names of the namespaces declared so far. */
+  readonly namespaces: ReadonlySet<string>;
   /** The struct of the enclosing fn without a return type, while its body is read: its name is a type inside the body. */
   readonly enclosing?: StructType;
   /** The token index of the body's "{" of a fn that returns Void, whose block may end in no expression. */
@@ -87,7 +91,8 @@ export function isAlias(ctx: Context, name: string): boolean {
 
   const declared = ctx.types.get(name);
 
-  return declared !== undefined && !(declared.kind === TypeKind.Struct && declared.name === name);
+  // A struct reached by a path, such as Foo::Point, names itself by the last part of the path.
+  return declared !== undefined && !(declared.kind === TypeKind.Struct && declared.name === name.split("::").at(-1));
 }
 
 /** The words that are keywords or type names, which cannot be read as a value or bound as a name. */
@@ -114,6 +119,11 @@ export const RESERVED = new Set([
   "I16",
   "I32",
 ]);
+
+/** Whether a token can name a type or a function where one is used: a name, or a path into a namespace. */
+export function isNameToken(token: Token | undefined): token is IdentifierToken | PathToken {
+  return token?.kind === TokenKind.Identifier || token?.kind === TokenKind.Path;
+}
 
 /** Counts the consecutive * tokens that start at pos. */
 export function countStars(ctx: Context, pos: number): number {

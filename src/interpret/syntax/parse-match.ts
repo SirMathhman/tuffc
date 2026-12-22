@@ -1,7 +1,7 @@
 import { err } from "../../diagnostics/result.ts";
 import { Operator, TokenKind } from "./tokenize.ts";
 import { ExprKind, type Expr, type MatchArm, type Pattern } from "./ast.ts";
-import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
+import { describe, malformed, parsed, isNameToken, type Context, type Step } from "./parse-base.ts";
 import { namedPattern, parseAnyPattern } from "./parse-pattern.ts";
 
 /** The pattern or shape that starts a case, before the case's value. */
@@ -140,7 +140,7 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
   }
 
   const after = ctx.tokens[pos + 2];
-  if (first?.kind === TokenKind.Identifier && (after?.kind === TokenKind.OpenBrace || (after?.kind === TokenKind.Operator && after.op === Operator.Less))) {
+  if (isNameToken(first) && (after?.kind === TokenKind.OpenBrace || (after?.kind === TokenKind.Operator && after.op === Operator.Less))) {
     return err(
       malformed(
         ctx.source,

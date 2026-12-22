@@ -10,7 +10,7 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts"
 import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
-import { callOnValue, receiverOperand, parseMethodCall, parseNamedCall } from "./parse-call.ts";
+import { callOnValue, receiverOperand, parseMethodCall, parseNamedCall, parsePathValue } from "./parse-call.ts";
 import {
   describe,
   fail,
@@ -130,6 +130,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
   if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
   if (token.kind === TokenKind.OpenBracket) return parseArray(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
+  if (token.kind === TokenKind.Path) return parsePathValue(ctx, token, pos, { elements: parseElements, expression: parseExpression });
   if (token.kind === TokenKind.Identifier) {
     if (token.text === "if") return parseIf(ctx, pos);
     if (token.text === "match") return parseMatch(ctx, pos, { operand: parseOperand, expression: parseExpression });

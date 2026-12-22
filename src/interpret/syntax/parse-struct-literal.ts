@@ -1,7 +1,7 @@
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "./tokenize.ts";
 import { ExprKind, TypeKind, type Expr, type FieldValue, type StructType, type TypeExpr } from "./ast.ts";
-import { describe, isAlias, malformed, parsed, plainType, type Context, type Step } from "./parse-base.ts";
+import { describe, isAlias, isNameToken, malformed, parsed, plainType, type Context, type Step } from "./parse-base.ts";
 import { parseInstance, parseTypeArguments } from "./types/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
@@ -13,7 +13,7 @@ type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;
  */
 export function opensStructLiteral(ctx: Context, pos: number): boolean {
   const name = ctx.tokens[pos - 1];
-  if (name?.kind !== TokenKind.Identifier || ctx.tokens[pos]?.kind !== TokenKind.OpenBrace) return false;
+  if (!isNameToken(name) || ctx.tokens[pos]?.kind !== TokenKind.OpenBrace) return false;
   if (ctx.tokens[pos + 1]?.kind === TokenKind.CloseBrace) return ctx.types.has(name.text);
 
   return ctx.tokens[pos + 1]?.kind === TokenKind.Identifier && ctx.tokens[pos + 2]?.kind === TokenKind.Colon;
@@ -26,7 +26,7 @@ export function opensStructLiteral(ctx: Context, pos: number): boolean {
  */
 export function opensGenericLiteral(ctx: Context, pos: number): boolean {
   const name = ctx.tokens[pos - 1];
-  if (name?.kind !== TokenKind.Identifier) return false;
+  if (!isNameToken(name)) return false;
   if (ctx.aliasParams.has(name.text)) return argumentsThenBrace(ctx, pos);
 
   const generic = plainType(ctx, name.text);

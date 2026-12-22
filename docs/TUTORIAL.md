@@ -396,6 +396,23 @@ Use `out let mut` for a field you want to change. A later plain `let` of the sam
 
 On its own, `this` also works outside functions. It holds the names visible at that point, not those of closed blocks. Its fields are sorted by name, plain numbers become `I32` fields, numbers are copied, and arrays and structs move with it.
 
+### Namespaces
+
+A `namespace` groups declarations under a name. Members marked `out` are reached from outside with `::`:
+
+<!-- expect: 100 -->
+```tuff
+namespace Foo {
+  out fn get() => 100;
+}
+Foo::get()
+```
+
+- A namespace holds only `fn`, `struct`, `type`, and `namespace` declarations. A `let` or any statement that runs is rejected.
+- `out fn`, `out struct`, `out type`, and `out namespace` are reachable by path, such as `Foo::Point { x : 1 }` or `let id : Foo::Id = 1U8;`. Everything else is private.
+- As with other out functions, an `out fn` declares no return type unless it is `Void`, and marks each parameter `out`. It takes no receiver.
+- A namespace is not a value, so its path alone, such as `Foo::get`, is rejected.
+
 ## 13. Methods
 
 ### Out functions

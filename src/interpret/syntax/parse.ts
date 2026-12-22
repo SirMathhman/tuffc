@@ -28,6 +28,8 @@ export type { Expr, Statement } from "./ast.ts";
  *   Term         = Operand (("*" | "/") Operand)*
  *   TypeAlias    = "type" NAME "=" Type ";"   (no value; the name stands for exactly Type)
  *   Struct       = "struct" NAME "{" "mut"? NAME ":" Type ("," "mut"? NAME ":" Type)* "}"   (no ";" after it)
+ *   Namespace    = "namespace" NAME "{" ("out"? (Fn | OutFn | Struct | TypeAlias | Namespace))* "}"
+ *   Path         = NAME ("::" NAME)+   (reaches an out member: a call, a literal, or a type)
  *   Literal      = NAME "{" NAME ":" Expression ("," NAME ":" Expression)* "}"
  *   Suffix       = "[" Expression "]" | "." NAME   (after an Operand, and in an assignment target)
  *   Operand      = NUMBER | "true" | "false" | NAME | "*"+ NAME Suffix* | "!" Operand
@@ -54,7 +56,7 @@ export function parse(
   source: string,
   tokens: Token[],
 ): Result<Expr, InterpretTuffError> {
-  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map() };
+  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set() };
   const body = parseBody(ctx, undefined, 0, []);
   if (!body.ok) return err(body.error);
 

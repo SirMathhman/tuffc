@@ -2,7 +2,7 @@ import { err } from "../../diagnostics/result.ts";
 import { TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, PatternKind, StatementKind, TypeKind, type Expr, type Pattern, type PatternPart, type Statement } from "./ast.ts";
 import { parseType } from "./types/parse-type.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
+import { RESERVED, describe, isNameToken, malformed, parsed, type Context, type Step } from "./parse-base.ts";
 
 /** The fix for a pattern that is not written in full. */
 const PATTERN_FIX = `write a pattern as let [a, _, c] = array; or let { x, y: z } = value;, with one name for each part.`;
@@ -172,7 +172,7 @@ export function opensPattern(ctx: Context, pos: number): boolean {
   const open = ctx.tokens[pos];
   if (open?.kind === TokenKind.Ampersand) return opensPattern(ctx, pos + 1);
   if (open?.kind === TokenKind.OpenBrace) return true;
-  if (open?.kind === TokenKind.Identifier) return namedPattern(ctx, pos) !== undefined;
+  if (isNameToken(open)) return namedPattern(ctx, pos) !== undefined;
   if (open?.kind !== TokenKind.OpenBracket) return false;
 
   const first = ctx.tokens[pos + 1];

@@ -1,5 +1,8 @@
-import { RESERVED, fail, parsed, describe, type Context, type Step } from "./parse-base.ts";
-import { Operator, TokenKind, type Token } from "./tokenize.ts";
+import { err } from "../../diagnostics/result.ts";
+import { echoInput } from "../../diagnostics/diagnostic.ts";
+import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
+import { RESERVED, fail, malformed, parsed, describe, type Context, type Step } from "./parse-base.ts";
+import { Operator, TokenKind, type PathToken, type Token } from "./tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr } from "./ast.ts";
 import { parseTypeArguments } from "./types/parse-type.ts";
 
@@ -118,4 +121,32 @@ export function callOnValue(
   const temp = ` receiver ${pos}`;
   const hold: Statement = { kind: StatementKind.Let, name: temp, mutable: true, value: target };
   return parsed({ hold, call: { ...call.value.node, receiver: temp } }, call.value.next);
+}
+
+/** The parsers a path value is read with. Passed in so the two modules do not import each other. */
+interface PathParsers {
+  readonly elements: ElementsParser;
+  readonly expression: (ctx: Context, pos: number) => Step<Expr>;
+}
+
+/** Parses a path into a namespace, which calls a function or builds a struct. A path is not a value by itself. */
+export function parsePathValue(ctx: Context, token: PathToken, pos: number, parsers: PathParsers): Step<Expr> {
+  if (!ctx.paths.has(token.text)) {
+    return err(
+      malformed(
+        ctx.source,
+        `"${echoInput(token.text)}" at index ${token.index} is not an out member of a namespace`,
+        "a path reaches only the members marked out in a namespace declared before this point.",
+        `declare the namespace before this point and mark the member out, such as namespace Foo { out fn get() => 100; } Foo::get()`,
+      ),
+    );
+  }
+
+  if (opensGenericLiteral(ctx, pos + 1)) return parseGenericLiteral(ctx, token.text, pos, parsers.expression);
+  if (opensStructLiteral(ctx, pos + 1)) return parseStructLiteral(ctx, token.text, pos, parsers.expression);
+
+  const call = parseNamedCall(ctx, token.text, pos, parsers.elements);
+  if (call !== undefined) return call;
+
+  return fail(ctx, `"${echoInput(token.text)}" at index ${token.index} is used as a value, where a call or a struct literal is required`, "a namespace member is only called or built, so its path alone has no value.");
 }
