@@ -49,10 +49,18 @@ export function interpretError(
   };
 }
 
+/** The source file of each stage. */
+export interface StageFiles {
+  readonly interpretTuff: string;
+  readonly tokenize: string;
+  readonly parse: string;
+  readonly evaluate: string;
+}
+
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
-export const FILES = {
+export const FILES: StageFiles = {
   interpretTuff: "src/interpret/interpret-tuff.ts",
   tokenize: "src/interpret/tokenize.ts",
   parse: "src/interpret/parse.ts",
   evaluate: "src/interpret/evaluate.ts",
-} as const;
+};

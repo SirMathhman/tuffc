@@ -25,6 +25,11 @@ export default tseslint.config(
           message:
             "Object type literals are banned. Declare an interface instead, such as interface Point { readonly x: number }.",
         },
+        {
+          selector: "TSAsExpression",
+          message:
+            "Type assertions with 'as' are banned, because they bypass the type checker. Declare the type with an annotation, or narrow it with a type guard.",
+        },
       ],
     },
   },
