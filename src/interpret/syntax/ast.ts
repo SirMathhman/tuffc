@@ -470,10 +470,16 @@ export type Expr =
 /** (x : T, ...) => body. The closure reads and writes the names it sees, by reference. */
 export interface LambdaExpr {
   readonly kind: ExprKind.Lambda;
-  readonly params: readonly FnParam[];
+  readonly params: readonly LambdaParam[];
   /** The result type written after the parameters, such as I32 in (x : I32) : I32 => x. */
   readonly result?: TypeExpr;
   readonly body: Expr;
+}
+
+/** A closure parameter. Its type is absent when not written: the checker takes it from the parameter the closure is passed to. */
+export interface LambdaParam {
+  readonly name: string;
+  readonly type?: TypeExpr;
 }
 
 /** A sequence of statements and the final expression that ends it, if any. */

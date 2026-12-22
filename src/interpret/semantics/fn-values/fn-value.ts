@@ -7,6 +7,7 @@ import type { FnKind } from "../types/kinds.ts";
 import { type FnValue } from "../types/operate.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { modeOfWrites, writesThrough } from "../writes.ts";
+import { lambdaParams } from "../calls/lambda-params.ts";
 
 /** The names a declared fn writes, directly or through the fns it calls. visiting holds the fns already read, so a cycle ends. */
 function writesOfDef(def: FunctionDef, visiting: Set<FunctionDef>): Set<string> {
@@ -34,13 +35,15 @@ export function fnValueOf(def: FunctionDef, evaluateExpr: EvaluateExpr): FnValue
  * them, directly or through a fn it calls.
  */
 export function lambdaValue(expr: LambdaExpr, scope: Scope, evaluateExpr: EvaluateExpr): FnValue {
-  const def: FunctionDef = { typeParams: [], params: expr.params, returnType: expr.result ?? { kind: TypeKind.Inferred }, body: expr.body, scope };
+  // The checker rejects a closure whose parameters have no type, so every parameter here has one.
+  const params = lambdaParams(expr) ?? [];
+  const def: FunctionDef = { typeParams: [], params, returnType: expr.result ?? { kind: TypeKind.Inferred }, body: expr.body, scope };
   const writes = writesThrough(expr.body, (callee) => {
     const next = lookupFunction(scope, callee);
     return next === undefined ? undefined : writesOfDef(next, new Set());
   });
-  const mode = modeOfWrites(writes, expr.params.map((param) => param.name), (name) => lookup(scope, name) !== undefined);
-  const kind: FnKind = { params: expr.params.map((param) => kindOfType(param.type)), result: expr.result === undefined ? undefined : kindOfType(expr.result), mode };
+  const mode = modeOfWrites(writes, params.map((param) => param.name), (name) => lookup(scope, name) !== undefined);
+  const kind: FnKind = { params: params.map((param) => kindOfType(param.type)), result: expr.result === undefined ? undefined : kindOfType(expr.result), mode };
 
   return { kind, call: (source, args) => runFn(source, def, args, scope.typeArgs, evaluateExpr) };
 }

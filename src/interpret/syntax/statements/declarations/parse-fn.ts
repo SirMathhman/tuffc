@@ -147,7 +147,9 @@ function parseMethodFn(ctx: Context, name: string, typeParams: readonly string[]
   if (!body.ok) return body;
 
   let next = body.value.next;
-  if (body.value.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
+  // The braces are read from the tokens, since a braced body with no statements is kept as its bare expression.
+  const closed = braced && ctx.tokens[next - 1]?.kind === TokenKind.CloseBrace;
+  if (!closed || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
     const semi = expectSemicolon(ctx, next);
     if (!semi.ok) return semi;
 

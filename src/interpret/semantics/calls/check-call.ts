@@ -10,6 +10,7 @@ import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
 import { inferBindings, receiverParam, recordTypeArgs, typeArgsOf } from "./infer-type-args.ts";
+import { isUntypedClosure, typeClosure } from "./lambda-params.ts";
 import { unknownName } from "../scope.ts";
 import { aKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
@@ -112,12 +113,30 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
 function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds: NameKinds, inferKind: InferKind): Result<readonly (Kind | undefined)[] | undefined, InterpretTuffError> {
   if (expr.typeArgs.length > 0 || signature.typeParams.length === 0) return ok(undefined);
 
+  // A closure with unwritten parameter types is read after the other arguments, which may give the types it takes.
   const given: (Kind | undefined)[] = [];
   for (const argument of expr.args) {
+    if (isUntypedClosure(argument)) {
+      given.push(undefined);
+      continue;
+    }
+
     const kind = inferKind(source, argument, kinds);
     if (!kind.ok) return kind;
 
     given.push(kind.value);
+  }
+
+  for (const [index, argument] of expr.args.entries()) {
+    const parameter = signature.params[index];
+    if (parameter === undefined || !isUntypedClosure(argument)) continue;
+
+    const bound = inferBindings(signature.typeParams, signature.params, given);
+    typeClosure(argument, substitute(parameter, bound), new Set(signature.typeParams.filter((name) => !bound.has(name))));
+    const kind = inferKind(source, argument, kinds);
+    if (!kind.ok) return kind;
+
+    given[index] = kind.value;
   }
 
   const found = inferBindings(signature.typeParams, signature.params, given);
@@ -157,6 +176,8 @@ function checkSignedCall(
     if (argument === undefined) continue;
 
     const type = substitute(parameter, typeArgs);
+    if (inferred.value === undefined) typeClosure(argument, type, new Set());
+
     const kind = inferred.value === undefined ? inferKind(source, argument, kinds) : ok(inferred.value[index]);
     if (!kind.ok) return kind;
 

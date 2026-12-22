@@ -717,6 +717,15 @@ If a struct has no method called `f`, then `p.f()` calls the ordinary function `
 
 A fn can be stored in a let and called through its name. A function type writes its parameter types and result. `&(A, B) => R` is a function that only reads what it sees, `&mut (A, B) => R` may write names outside it, and `(A, B) => R` is used up by a call or a read. A closure is written as `(x : I32) => body` and borrows the names it uses. A closure that writes one of them is an `&mut` function, and a let may leave the type out to take the type of its value.
 
+A closure passed straight to a parameter of a function type may leave its own types out, since the parameter gives them: `(x) => x + 1`, or `x => x + 1` for one parameter. A call argument may also be written with `_` for each parameter, in order, so `_ + 1` is `x => x + 1` and `_ * _` takes two. Anywhere else, such as `let f = x => x;`, the type must be written.
+
+<!-- expect: 12 -->
+```tuff
+fn apply(f : (I32, I32) => I32) : I32 => f(2I32, 3I32);
+
+apply((a, b) => a * b) + apply(_ + _) + 1I32
+```
+
 <!-- expect: 7 -->
 ```tuff
 fn add(first : I32, second : I32) : I32 => first + second;

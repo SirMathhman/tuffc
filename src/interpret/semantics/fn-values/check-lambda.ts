@@ -1,5 +1,5 @@
 // A closure, checked without running it: its kind is its parameter kinds, its result, and its mode.
-import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { LambdaExpr } from "../../syntax/ast.ts";
 import { inFnBody } from "../check-return.ts";
@@ -9,11 +9,27 @@ import { kindOfType } from "../types/type-test.ts";
 import { aKind, compatibleKinds, type FnKind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
 import { modeOfWrites, writesThrough } from "../writes.ts";
+import { lambdaParams } from "../calls/lambda-params.ts";
+
+function untypedParameter(source: string, expr: LambdaExpr): InterpretTuffError {
+  const name = expr.params.find((param) => param.type === undefined)?.name ?? "";
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `the closure parameter "${echoInput(name)}" has no type, and nothing gives it one`,
+    "a parameter without a type takes it from the function type of the parameter the closure is passed to. This closure is not passed to one whose types are known here, or does not take as many parameters as that type, counting each _ as one.",
+    "write the type, such as (x : I32) => x + 1, or pass the closure to a parameter with a function type of as many parameters.",
+  );
+}
 
 /** Checks a closure: its parameters are in scope in its body, and the names it sees from outside are the names of kinds. */
 export function checkLambda(source: string, expr: LambdaExpr, kinds: NameKinds, inferKind: InferKind): Result<FnKind, InterpretTuffError> {
-  const params = expr.params.map((param) => kindOfType(param.type));
-  const named = expr.params.reduce<NameKinds>((names, param, index) => bindName(names, param.name, params[index]), kinds);
+  const typed = lambdaParams(expr);
+  if (typed === undefined) return err(untypedParameter(source, expr));
+
+  const params = typed.map((param) => kindOfType(param.type));
+  const named = typed.reduce<NameKinds>((names, param, index) => bindName(names, param.name, params[index]), kinds);
   // As in a fn body, a name that is not declared is unknown, rather than a name with no kind.
   const inner = new Map(named);
   inner.set(BODY_KEY, undefined);
