@@ -13,6 +13,7 @@ import type { Scope } from "./scope.ts";
 import {
   aKind,
   fitKind,
+  isRefKind,
   isScalarKind,
   isStructKind,
   isTyped,
@@ -85,6 +86,15 @@ export function matchProblem(
   scrutinee: Kind | undefined,
   arms: readonly MatchArm[],
 ): InterpretTuffError | undefined {
+  if (scrutinee !== undefined && isRefKind(scrutinee)) {
+    return interpretError(
+      InterpretTuffReason.ReferenceMisuse,
+      FILES.check,
+      echoInput(source),
+      `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
+      "match on the value it refers to, such as match (*r) { case _ => 1; }.",
+    );
+  }
   if (scrutinee !== undefined && !isScalarKind(scrutinee)) {
     return typeMismatch(
       source,

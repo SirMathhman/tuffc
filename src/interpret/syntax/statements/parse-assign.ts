@@ -1,12 +1,11 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { TokenKind, Operator, type Token } from "../tokenize.ts";
-import { ExprKind, StatementKind, type Expr, type Statement } from "../ast.ts";
+import { TokenKind, type Token } from "../tokenize.ts";
+import { ExprKind, StatementKind, type DerefExpr, type Expr, type Statement } from "../ast.ts";
 import { accessChain } from "../access.ts";
 import {
   RESERVED,
   type Context,
-  countStars,
   describe,
   fail,
   malformed,
@@ -49,20 +48,6 @@ export function isAssignOperator(token: Token | undefined): boolean {
   return token?.kind === TokenKind.Equals || token?.kind === TokenKind.CompoundAssign;
 }
 
-/** True when a statement that starts at pos is an assignment: NAME = or *NAME =, or either with a compound operator. */
-export function isAssignmentStart(ctx: Context, pos: number): boolean {
-  const token = ctx.tokens[pos];
-  if (token?.kind === TokenKind.Identifier) {
-    return isAssignOperator(ctx.tokens[pos + 1]);
-  }
-
-  return (
-    token?.kind === TokenKind.Operator &&
-    token.op === Operator.Times &&
-    isAssignOperator(ctx.tokens[pos + countStars(ctx, pos) + 1])
-  );
-}
-
 /**
  * The value an assignment stores. A compound assignment "x op= e" stores
  * "x op e", so the target is read first. A plain "=" stores e.
@@ -75,34 +60,40 @@ function storedValue(operator: Token | undefined, target: Expr, value: Expr): Ex
   return value;
 }
 
-/** Parses "* NAME = expression ;" or "** NAME = expression ;". The first "*" is at pos. */
+/**
+ * Parses the rest of "*TARGET = expression ;". The target was parsed up to the "=", so
+ * target.next is the position of that "=". A compound assignment needs a name after the
+ * "*", since it reads the target a second time.
+ */
 export function parseAssignDeref(
   ctx: Context,
-  pos: number,
+  target: Parsed<DerefExpr>,
   fix?: string,
 ): Step<Statement> {
-  const levels = countStars(ctx, pos);
-  const nameTok = ctx.tokens[pos + levels];
-  if (nameTok?.kind !== TokenKind.Identifier || RESERVED.has(nameTok.text)) {
-    return fail(
-      ctx,
-      `${describe(ctx.source, nameTok)}, where a name is required after "*"`,
+  const operator = ctx.tokens[target.next];
+  const { operand, levels } = target.node;
+  if (operator?.kind === TokenKind.CompoundAssign && operand.kind !== ExprKind.Identifier) {
+    return err(
+      malformed(
+        ctx.source,
+        `found a compound assignment operator at index ${operator.index}, where "=" is required after this target of "*"`,
+        "compound assignment through * works on a name only, so write a plain assignment, such as *p.r = *p.r + 1;",
+      ),
     );
   }
 
-  const value = parseExpression(ctx, pos + levels + 2);
+  const value = parseExpression(ctx, target.next + 1);
   if (!value.ok) return value;
 
   const semi = expectSemicolon(ctx, value.value.next, fix);
   if (!semi.ok) return semi;
 
-  const target: Expr = { kind: ExprKind.Deref, name: nameTok.text, levels };
   return parsed(
     {
       kind: StatementKind.AssignDeref,
-      name: nameTok.text,
+      target: operand,
       levels,
-      value: storedValue(ctx.tokens[pos + levels + 1], target, value.value.node),
+      value: storedValue(operator, target.node, value.value.node),
     },
     semi.value,
   );

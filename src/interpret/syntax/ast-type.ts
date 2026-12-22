@@ -4,6 +4,7 @@ export enum TypeKind {
   Bool = "bool",
   Array = "array",
   Struct = "struct",
+  Ref = "ref",
 }
 
 export interface SizedType {
@@ -20,6 +21,13 @@ export interface ArrayType {
   readonly kind: TypeKind.Array;
   readonly element: TypeExpr;
   readonly length: bigint;
+}
+
+/** &T, or &mut T when writable: a reference to a value of the referent type. */
+export interface RefType {
+  readonly kind: TypeKind.Ref;
+  readonly referent: TypeExpr;
+  readonly writable: boolean;
 }
 
 /** One field of a struct. Only a mut field can be assigned. */
@@ -39,4 +47,4 @@ export interface StructType {
 }
 
 // eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
-export type TypeExpr = SizedType | BoolType | ArrayType | StructType;
+export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType;

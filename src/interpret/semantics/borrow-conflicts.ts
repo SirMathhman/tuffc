@@ -40,9 +40,14 @@ export interface AccessEvent {
 // eslint-disable-next-line functional/type-declaration-immutability -- the union is only ever read, never mutated
 export type FlowEvent = UseEvent | AccessEvent;
 
+/** A name from the source, cut short for a message. A description such as "a temporary value" has a space and stays whole. */
+function shortName(name: string): string {
+  return name.includes(" ") ? name : echoInput(name);
+}
+
 function borrowError(source: string, event: AccessEvent, borrower: Borrower): InterpretTuffError {
   const owner = echoInput(event.name);
-  const reference = echoInput(borrower.name);
+  const reference = shortName(borrower.name);
   if (event.moving) {
     return interpretError(
       InterpretTuffReason.MoveRejected,
@@ -91,4 +96,15 @@ export function borrowConflicts(source: string, events: readonly FlowEvent[]): I
   }
 
   return undefined;
+}
+
+/** The error for a reference that would still point to a binding after the binding's scope has ended. */
+export function outlives(source: string, holder: string, owner: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ReferenceMisuse,
+    FILES.moves,
+    echoInput(source),
+    `${shortName(holder)} would refer to ${echoInput(owner)}, which goes out of scope first`,
+    `declare ${echoInput(owner)} in an outer scope, or use its value instead of a reference to it.`,
+  );
 }

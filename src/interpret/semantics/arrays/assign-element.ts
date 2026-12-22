@@ -11,12 +11,10 @@ import { annotate } from "../types/type-test.ts";
 import { fieldCell } from "./field-cell.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
 import {
+  isRefCell,
   lookup,
   lengthMismatchInto,
   mismatchInto,
-  ReferenceKind,
-  referenceDepth,
-  resolveDeref,
   storeInto,
   type Binding,
   type MutableCell,
@@ -34,53 +32,21 @@ function wordsFor(kind: Kind): Words {
   return isStructKind(kind) ? { whole: "struct", part: "field" } : { whole: "array", part: "element" };
 }
 
-/**
- * Checks that a part may be written through the name. A value must be mut.
- * A reference must reach its value through a mutable reference, the last one in
- * its chain, as a write through * does.
- */
-function checkWritable(source: string, name: string, binding: Binding): Result<undefined, InterpretTuffError> {
-  const { whole, part } = wordsFor(binding.cell.kind);
-  const depth = referenceDepth(binding);
-  if (depth === 0) {
-    if (binding.mutable) return ok(undefined);
-
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.evaluate,
-        echoInput(source),
-        `"${echoInput(name)}" was declared without mut, so its ${part}s cannot be assigned`,
-        `declare it as let mut ${echoInput(name)} = ...; to allow ${part} assignment.`,
-      ),
-    );
-  }
-
-  const resolved = resolveDeref(source, name, binding, depth);
-  if (!resolved.ok) return resolved;
-  if (resolved.value.holder.reference === ReferenceKind.Shared) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.evaluate,
-        echoInput(source),
-        `"${echoInput(name)}" reaches its ${whole} through a shared reference, which cannot be written through`,
-        `bind the shared reference in this chain with &mut instead of &, so the ${part} write is allowed.`,
-      ),
-    );
-  }
-
-  return ok(undefined);
-}
-
-/** The cell a path writes to, and its declaration when the last step is a field. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
+/** The cell a path writes to, its declaration when the last step is a field, and how it was reached. */
 interface Target {
   readonly cell: MutableCell;
   readonly field?: FieldDecl;
+  /** Whether the part may be written: the name is mut, or the last reference passed through is &mut. */
+  readonly writable: boolean;
+  readonly shared: boolean;
+  /** A field on the way that is not mut, since the last reference passed through. */
+  readonly frozen?: string;
 }
 
-/** Follows a path that is being written, so every field on it must be mut. */
+/**
+ * Follows a path that is being written. A reference on the way is passed through, so only
+ * the fields after the last one need to be mut.
+ */
 function targetOf(
   source: string,
   target: Target,
@@ -90,27 +56,56 @@ function targetOf(
 ): Result<Target, InterpretTuffError> {
   const [step, ...rest] = path;
   if (step === undefined) return ok(target);
+
+  const { cell } = target;
+  if (isRefCell(cell)) {
+    const writable = cell.kind.writable;
+    return targetOf(source, { cell: cell.target, writable, shared: !writable }, path, scope, evaluateExpr);
+  }
   if ("index" in step) {
-    const element = elementCell(source, target.cell, [step], scope, evaluateExpr);
+    const element = elementCell(source, cell, [step], scope, evaluateExpr);
 
-    return element.ok ? targetOf(source, { cell: element.value }, rest, scope, evaluateExpr) : element;
+    return element.ok
+      ? targetOf(source, { ...target, cell: element.value, field: undefined }, rest, scope, evaluateExpr)
+      : element;
   }
 
-  const found = fieldCell(source, target.cell, step.field);
+  const found = fieldCell(source, cell, step.field);
   if (!found.ok) return found;
-  if (!found.value.field.mutable) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.evaluate,
-        echoInput(source),
-        `the field "${echoInput(step.field)}" was declared without mut, so nothing in it can be assigned`,
-        `declare the field as mut ${echoInput(step.field)} in its struct to allow assignment.`,
-      ),
-    );
-  }
 
-  return targetOf(source, found.value, rest, scope, evaluateExpr);
+  const frozen = target.frozen ?? (found.value.field.mutable ? undefined : step.field);
+
+  return targetOf(source, { ...target, ...found.value, frozen }, rest, scope, evaluateExpr);
+}
+
+/** The error for writing a field that is not mut. */
+function frozenField(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.evaluate,
+    echoInput(source),
+    `the field "${echoInput(name)}" was declared without mut, so nothing in it can be assigned`,
+    `declare the field as mut ${echoInput(name)} in its struct to allow assignment.`,
+  );
+}
+
+/** The error for writing a part that cannot be written: the name is not mut, or a shared reference is in the way. */
+function notWritable(source: string, name: string, binding: Binding, shared: boolean): InterpretTuffError {
+  let root = binding.cell;
+  while (isRefCell(root)) root = root.target;
+
+  const { whole, part } = wordsFor(root.kind);
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.evaluate,
+    echoInput(source),
+    shared
+      ? `"${echoInput(name)}" reaches its ${whole} through a shared reference, which cannot be written through`
+      : `"${echoInput(name)}" was declared without mut, so its ${part}s cannot be assigned`,
+    shared
+      ? `bind the shared reference in this chain with &mut instead of &, so the ${part} write is allowed.`
+      : `declare it as let mut ${echoInput(name)} = ...; to allow ${part} assignment.`,
+  );
 }
 
 /** Stores a value into a field, where a plain number takes a sized field's type. */
@@ -150,11 +145,11 @@ export function runAssignElement(
     );
   }
 
-  const writable = checkWritable(source, stmt.name, binding);
-  if (!writable.ok) return writable;
-
-  const element = targetOf(source, { cell: binding.cell }, stmt.path, scope, evaluateExpr);
+  const start = { cell: binding.cell, writable: binding.mutable, shared: false };
+  const element = targetOf(source, start, stmt.path, scope, evaluateExpr);
   if (!element.ok) return element;
+  if (!element.value.writable) return err(notWritable(source, stmt.name, binding, element.value.shared));
+  if (element.value.frozen !== undefined) return err(frozenField(source, element.value.frozen));
 
   const value = evaluateExpr(source, stmt.value, scope);
   if (!value.ok) return value;

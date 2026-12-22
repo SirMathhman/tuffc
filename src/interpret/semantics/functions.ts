@@ -9,7 +9,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { StatementKind, type CallExpr, type Expr, type FnStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
 import { compatibleKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
-import { childScope, lookupFunction, ReferenceKind, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
+import { childScope, lookupFunction, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind, type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
 
@@ -59,10 +59,8 @@ export function resolveName(source: string, kinds: NameKinds, name: string): Res
 
 /** The existing name a statement writes to or borrows, if it has one. */
 export function writtenName(stmt: Statement): string | undefined {
-  if (stmt.kind === StatementKind.LetRef) return stmt.target;
   if (
     stmt.kind === StatementKind.Assign ||
-    stmt.kind === StatementKind.AssignDeref ||
     stmt.kind === StatementKind.AssignElement
   ) {
     return stmt.name;
@@ -217,7 +215,7 @@ export function evaluateCall(
     const given = annotate(source, param.type, value.value);
     if (!given.ok) return given;
 
-    bindings.set(param.name, { mutable: false, cell: toCell(given.value), reference: ReferenceKind.Value });
+    bindings.set(param.name, { mutable: false, cell: toCell(given.value) });
   }
 
   const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings });

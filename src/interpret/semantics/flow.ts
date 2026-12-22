@@ -1,19 +1,22 @@
 import type { FlowEvent } from "./borrow-conflicts.ts";
 import type { FnSignature, NameKind, NameKinds } from "./functions.ts";
-import { isScalarKind, type Kind } from "./types/operate.ts";
+import { isRefKind, isScalarKind, type Kind } from "./types/operate.ts";
+import { NO_LOANS, unionLoans, type Loans } from "./types/loans.ts";
 
-/**
- * A name in scope for the move check: the id of the binding it names, the kind
- * of its value, and, for a reference, the id of the array it borrows and
- * whether the borrow is &mut.
- */
+/** A name in scope for the move check: the id of the binding it names, and the kind of its value. */
+// eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
 export interface Entry {
   readonly id: number;
   readonly kind: Kind | undefined;
-  readonly borrows: number | undefined;
-  readonly writable: boolean;
   /** Set for a declared function, stored under its signature key. */
   readonly signature?: FnSignature;
+}
+
+/** A binding, or a temporary value, that may hold references: its name for messages, and what it borrows. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the loans are copied when they change, never mutated in place
+export interface Holder {
+  readonly name: string;
+  readonly loans: Loans;
 }
 
 /**
@@ -24,22 +27,25 @@ export interface Entry {
 export type Moved = ReadonlyMap<number, ReadonlySet<string>>;
 
 /**
- * What the move check knows at one point: the names in scope, which paths have
- * moved, the next binding id, and the events so far. Ids keep shadowed names apart.
+ * What the move check knows at one point: the names in scope, what each holder borrows,
+ * which paths have moved, the next binding id, the events so far, and what the value of
+ * the expression just walked borrows. Ids keep shadowed names apart.
  */
 // eslint-disable-next-line functional/type-declaration-immutability -- the flow is copied at each step, never mutated in place
 export interface Flow {
   readonly scope: ReadonlyMap<string, Entry>;
+  readonly holders: ReadonlyMap<number, Holder>;
   readonly moved: Moved;
   readonly next: number;
   readonly events: readonly FlowEvent[];
+  readonly result: Loans;
 }
 
-export const START: Flow = { scope: new Map(), moved: new Map(), next: 0, events: [] };
+export const START: Flow = { scope: new Map(), holders: new Map(), moved: new Map(), next: 0, events: [], result: NO_LOANS };
 
 /** Whether a value of this kind is moved rather than copied: an array or a struct. */
 export function isAggregate(kind: Kind | undefined): boolean {
-  return kind !== undefined && !isScalarKind(kind);
+  return kind !== undefined && !isScalarKind(kind) && !isRefKind(kind);
 }
 
 export function kindsOf(flow: Flow): NameKinds {
@@ -58,14 +64,75 @@ export function withEvent(flow: Flow, event: FlowEvent): Flow {
   return { ...flow, events: [...flow.events, event] };
 }
 
+export function withResult(flow: Flow, result: Loans): Flow {
+  return { ...flow, result };
+}
+
+export function loansOf(flow: Flow, id: number): Loans {
+  return flow.holders.get(id)?.loans ?? NO_LOANS;
+}
+
+/** The flow after the holder with this id takes a new value, which borrows these loans. */
+export function withHolder(flow: Flow, id: number, name: string, loans: Loans): Flow {
+  return { ...flow, holders: new Map(flow.holders).set(id, { name, loans }) };
+}
+
+/** The flow after a new name is bound to a value that borrows these loans. */
+export function declare(flow: Flow, name: string, kind: Kind | undefined, loans: Loans, signature?: FnSignature): Flow {
+  const id = flow.next;
+  const scope = new Map(flow.scope).set(name, { id, kind, signature });
+
+  return { ...withHolder(flow, id, name, loans), scope, next: id + 1 };
+}
+
+/**
+ * The flow after a value that borrows these loans is stored into part of the binding with
+ * this id, or through it: the binding, and everything it borrows with &mut, may now hold them.
+ */
+export function stored(flow: Flow, id: number, loans: Loans): Flow {
+  if (loans.size === 0) return flow;
+
+  const owners = [...loansOf(flow, id)].filter(([, writable]) => writable).map(([owner]) => owner);
+  return storedIn(flow, [id, ...owners], loans);
+}
+
+/** The flow after each of these holders may also hold the loans. */
+export function storedIn(flow: Flow, ids: readonly number[], loans: Loans): Flow {
+  const holders = new Map(flow.holders);
+  for (const id of ids) {
+    const holder = holders.get(id);
+    if (holder !== undefined) holders.set(id, { name: holder.name, loans: unionLoans([holder.loans, loans]) });
+  }
+
+  return { ...flow, holders };
+}
+
+/** A holder that borrows an owner declared after the mark, which is gone once the scope that began at the mark ends. */
+export interface Escape {
+  readonly holder: string;
+  readonly owner: string;
+}
+
+/** The first reference that would outlive the scope that began at the mark: in the value, or in an outer holder. */
+export function escapeFrom(flow: Flow, mark: number): Escape | undefined {
+  const outer = [...flow.holders].filter(([id]) => id < mark).map(([, holder]) => holder);
+  for (const holder of [{ name: "the value of a block", loans: flow.result }, ...outer]) {
+    const owner = [...holder.loans.keys()].find((id) => id >= mark);
+    if (owner !== undefined) return { holder: holder.name, owner: flow.holders.get(owner)?.name ?? "a local" };
+  }
+
+  return undefined;
+}
+
 /** The flow after a block or branch ends: its names go out of scope, but what it did stays. */
 export function leave(outer: Flow, inner: Flow): Flow {
-  return { scope: outer.scope, moved: inner.moved, next: inner.next, events: inner.events };
+  return { ...inner, scope: outer.scope };
 }
 
 /**
  * The flow after two alternative paths join. base is the flow where they split,
- * and b's events after base follow a's. A path moved on either side is possibly moved.
+ * and b's events after base follow a's. A path moved on either side is possibly moved,
+ * and a holder may borrow what it borrows on either side.
  */
 export function merge(base: Flow, a: Flow, b: Flow): Flow {
   const ids = new Set([...a.moved.keys(), ...b.moved.keys()]);
@@ -75,10 +142,17 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
       new Set([...(a.moved.get(id) ?? []), ...(b.moved.get(id) ?? [])]),
     ]),
   );
+  const holders = new Map(a.holders);
+  for (const [id, holder] of b.holders) {
+    holders.set(id, { name: holder.name, loans: unionLoans([holder.loans, holders.get(id)?.loans ?? NO_LOANS]) });
+  }
+
   return {
     scope: a.scope,
+    holders,
     moved,
     next: Math.max(a.next, b.next),
     events: [...a.events, ...b.events.slice(base.events.length)],
+    result: unionLoans([a.result, b.result]),
   };
 }

@@ -12,7 +12,7 @@ import {
   applyNot,
   booleanValue,
   checked,
-  isStructKind,
+  isRefValue,
   isTyped,
   kindName,
   scalarOperands,
@@ -24,17 +24,16 @@ import {
 } from "./types/operate.ts";
 import { annotate, matchesType } from "./types/type-test.ts";
 import {
-  isScalarCell,
+  isRefCell,
   lengthMismatchInto,
   mismatchInto,
-  ReferenceKind,
   lookup,
   misuse,
-  resolveDeref,
   storeInto,
   toCell,
   unknownName,
   valueOf,
+  type Binding,
   type Scope,
   childScope,
   spendStep,
@@ -44,7 +43,7 @@ import { evaluateMatch } from "./match.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
-import { runAssignDeref, runLetRef } from "./arrays/references.ts";
+import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
 import {
   ExprKind,
   StatementKind,
@@ -158,14 +157,10 @@ function runStatement(
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
       cell: toCell(given.value),
-      reference: ReferenceKind.Value,
     });
     return ok({ ...scope, bindings });
   }
   if (stmt.kind === StatementKind.Fn) return ok(declareFunction(stmt, scope));
-  if (stmt.kind === StatementKind.LetRef) {
-    return runLetRef(source, stmt, scope, evaluate);
-  }
   if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope, evaluate);
   }
@@ -180,6 +175,46 @@ function runStatement(
   }
 
   return runAssign(source, stmt, scope);
+}
+
+function immutableName(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.evaluate,
+    echoInput(source),
+    `"${echoInput(name)}" was declared without mut`,
+    `declare it as let mut ${echoInput(name)} = ...; to allow assignment.`,
+  );
+}
+
+/** Runs NAME = expression ; where NAME holds a reference, which only another reference can replace. */
+function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, scope: Scope): Result<Scope, InterpretTuffError> {
+  const value = evaluate(source, stmt.value, scope);
+  if (!value.ok) return value;
+  if (!isRefValue(value.value)) {
+    return err(
+      misuse(
+        FILES.evaluate,
+        source,
+        `"${echoInput(stmt.name)}" is a reference, so only another reference can be assigned to it`,
+        `write through it with *${echoInput(stmt.name)} = ...; instead, or assign a reference such as &x.`,
+      ),
+    );
+  }
+  if (!binding.mutable) return err(immutableName(source, stmt.name));
+
+  const mismatch = mismatchInto(
+    FILES.evaluate,
+    source,
+    echoInput(stmt.name),
+    binding.cell,
+    value.value,
+    `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
+  );
+  if (mismatch !== undefined) return err(mismatch);
+
+  storeInto(binding.cell, value.value);
+  return ok(scope);
 }
 
 /** Runs NAME = expression ; for a binding of its own, after checking that it is mutable and that the kinds and lengths match. */
@@ -200,27 +235,8 @@ function runAssign(
       ),
     );
   }
-  if (binding.reference !== ReferenceKind.Value) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `"${echoInput(stmt.name)}" is a reference, which cannot be assigned directly`,
-        `write through it with *${echoInput(stmt.name)} = ...; instead.`,
-      ),
-    );
-  }
-  if (!binding.mutable) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.evaluate,
-        echoInput(source),
-        `"${echoInput(stmt.name)}" was declared without mut`,
-        `declare it as let mut ${echoInput(stmt.name)} = ...; to allow assignment.`,
-      ),
-    );
-  }
+  if (isRefCell(binding.cell)) return runAssignRef(source, stmt, binding, scope);
+  if (!binding.mutable) return err(immutableName(source, stmt.name));
 
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
@@ -269,48 +285,6 @@ function runStatements(
   return ok(current);
 }
 
-/** Reads the number that a * chain on a name reaches. The chain must end at a number, not a reference or an array. */
-function evaluateDeref(
-  source: string,
-  name: string,
-  levels: number,
-  scope: Scope,
-): Result<Value, InterpretTuffError> {
-  const binding = lookup(scope, name);
-  if (binding === undefined) {
-    return err(unknownName(FILES.evaluate, source, name));
-  }
-
-  const resolved = resolveDeref(source, name, binding, levels);
-  if (!resolved.ok) return resolved;
-
-  const { place } = resolved.value;
-  if (place.reference !== ReferenceKind.Value) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `the * chain on "${echoInput(name)}" ends at a reference, not a number`,
-        `add one more * to reach the number, such as ${echoInput("*".repeat(levels + 1))}${echoInput(name)}.`,
-      ),
-    );
-  }
-  if (!isScalarCell(place.cell)) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `the * chain on "${echoInput(name)}" reaches ${isStructKind(place.cell.kind) ? "a struct" : "an array"}, which cannot be read as a whole with *`,
-        isStructKind(place.cell.kind)
-          ? `read one field instead, such as ${echoInput(name)}.x.`
-          : `read one element instead, such as ${echoInput(name)}[0].`,
-      ),
-    );
-  }
-
-  return ok(valueOf(place.cell));
-}
-
 /**
  * Computes the value of an expression tree in a scope. Each intermediate
  * result must stay in the safe integer range. A block gets its own scope.
@@ -336,20 +310,10 @@ export function evaluate(
       return err(unknownName(FILES.evaluate, source, expr.name));
     }
 
-    if (binding.reference !== ReferenceKind.Value) {
-      return err(
-        misuse(
-          FILES.evaluate,
-          source,
-          `"${echoInput(expr.name)}" is a reference, not a number`,
-          `read the value it refers to with *${echoInput(expr.name)}.`,
-        ),
-      );
-    }
-
     return ok(valueOf(binding.cell));
   }
-  if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr.name, expr.levels, scope);
+  if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr, scope, evaluate);
+  if (expr.kind === ExprKind.Ref) return evaluateRef(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Block) {
     const inner = runStatements(source, expr.statements, childScope(scope));
     if (!inner.ok) return inner;

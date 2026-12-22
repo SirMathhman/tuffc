@@ -2,7 +2,7 @@
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { FieldDecl } from "../../syntax/ast.ts";
-import { isScalarCell, type MutableCell } from "../scope.ts";
+import { isAggregateCell, type MutableCell } from "../scope.ts";
 import { aKind, isStructKind, type Kind } from "../types/operate.ts";
 
 /** A field of a struct: its declaration and its position among the fields. */
@@ -40,7 +40,7 @@ export function fieldCell(source: string, cell: MutableCell, name: string): Resu
   const found = findField(FILES.evaluate, source, cell.kind, name);
   if (!found.ok) return found;
 
-  const inner = isScalarCell(cell) ? undefined : cell.elements[found.value.position];
+  const inner = !isAggregateCell(cell) ? undefined : cell.elements[found.value.position];
   // A struct cell holds one cell for each declared field, so the field found has one.
   return ok({ field: found.value.field, cell: inner ?? cell });
 }

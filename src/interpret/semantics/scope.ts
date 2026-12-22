@@ -5,56 +5,39 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { Expr, FnParam, TypeExpr } from "../syntax/ast.ts";
 import {
+  acceptsKind,
   aKind,
+  isElements,
+  isRefValue,
   isScalarKind,
   isTyped,
-  sameKind,
-  type ArrayKind,
-  type StructKind,
+  type AggregateCell,
+  type MutableCell,
+  type RefCell,
+  type ScalarCell,
   type Value,
-  type ValueKind,
 } from "./types/operate.ts";
 
-/** How a binding is used. "value" holds its own number; "shared" and "mutable" are references. */
-export enum ReferenceKind {
-  Value = "value",
-  Shared = "shared",
-  Mutable = "mutable",
-}
-
-/**
- * The one mutable value in the evaluator. Assignment must update a binding
- * in place, and the binding is shared by every scope that can see it.
- */
-export type MutableCell = ScalarCell | AggregateCell;
-
-/** The storage of one number or boolean. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
-export interface ScalarCell {
-  kind: ValueKind;
-  value: bigint;
-}
-
-/**
- * The storage of an array or struct: one cell per element or field, so each one can be
- * assigned on its own.
- */
-// eslint-disable-next-line functional/type-declaration-immutability -- the element cells are updated in place by assignment
-export interface AggregateCell {
-  readonly kind: ArrayKind | StructKind;
-  elements: MutableCell[];
-}
+export type { MutableCell, ScalarCell, AggregateCell, RefCell };
 
 export function isScalarCell(cell: MutableCell): cell is ScalarCell {
   return isScalarKind(cell.kind);
 }
 
+export function isAggregateCell(cell: MutableCell): cell is AggregateCell {
+  return "elements" in cell;
+}
+
+export function isRefCell(cell: MutableCell): cell is RefCell {
+  return "target" in cell;
+}
+
 /** A new cell that holds a copy of value. */
 export function toCell(value: Value): MutableCell {
   if (isTyped(value)) return { kind: value.kind, value: value.value };
+  if (isRefValue(value)) return { kind: value.kind, target: value.target };
 
   return { kind: value.kind, elements: value.elements.map(toCell) };
 }
@@ -62,6 +45,7 @@ export function toCell(value: Value): MutableCell {
 /** A copy of the value that a cell holds, so later changes to the cell do not change it. */
 export function valueOf(cell: MutableCell): Value {
   if (isScalarCell(cell)) return { kind: cell.kind, value: cell.value };
+  if (isRefCell(cell)) return { kind: cell.kind, target: cell.target };
 
   return { kind: cell.kind, elements: cell.elements.map(valueOf) };
 }
@@ -75,39 +59,20 @@ export function storeInto(cell: MutableCell, value: Value): void {
     cell.value = value.value;
     return;
   }
-  if (!isScalarCell(cell) && !isTyped(value)) {
+  if (isRefCell(cell) && isRefValue(value)) {
+    cell.target = value.target;
+    return;
+  }
+  if (isAggregateCell(cell) && isElements(value)) {
     cell.elements.splice(0, cell.elements.length, ...value.elements.map(toCell));
   }
 }
 
-/** A named number. Only a mutable binding may be assigned after its let. */
+/** A name and its storage. Only a mutable binding may be assigned after its let. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
-export interface ValueBinding {
+export interface Binding {
   readonly mutable: boolean;
   readonly cell: MutableCell;
-  readonly reference: ReferenceKind.Value;
-}
-
-/**
- * A reference to target, which may itself be a reference. cell is the cell of
- * the number at the end of the chain, so reads and writes see later changes.
- */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
-export interface ReferenceBinding {
-  readonly mutable: boolean;
-  readonly cell: MutableCell;
-  readonly reference: ReferenceKind.Shared | ReferenceKind.Mutable;
-  readonly target: Binding;
-}
-
-// eslint-disable-next-line functional/type-declaration-immutability -- the bindings hold shared cells that assignment updates in place
-export type Binding = ValueBinding | ReferenceBinding;
-
-/** The reference that a * marks dereference, and the binding it points to. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the places hold shared cells that assignment updates in place
-export interface Resolved {
-  readonly holder: ReferenceBinding;
-  readonly place: Binding;
 }
 
 /** The most statements one program may run. Every scope of the program draws on the same budget. */
@@ -215,7 +180,7 @@ export function mismatchInto(
   value: Value,
   fix: string,
 ): InterpretTuffError | undefined {
-  if (sameKind(cell.kind, value.kind)) return undefined;
+  if (acceptsKind(cell.kind, value.kind)) return undefined;
 
   return interpretError(
     InterpretTuffReason.TypeMismatch,
@@ -232,7 +197,7 @@ export function mismatchInto(
  * difference found is returned as [length in the cell, length in the value].
  */
 function firstLengthMismatch(cell: MutableCell, value: Value): readonly [number, number] | undefined {
-  if (isScalarCell(cell) || isTyped(value)) return undefined;
+  if (!isAggregateCell(cell) || !isElements(value)) return undefined;
   if (cell.elements.length !== value.elements.length) return [cell.elements.length, value.elements.length];
 
   for (const [index, element] of cell.elements.entries()) {
@@ -270,13 +235,6 @@ export function lengthMismatchInto(
   );
 }
 
-/** The number of references a binding passes through before it reaches a value. */
-export function referenceDepth(binding: Binding): number {
-  if (binding.reference === ReferenceKind.Value) return 0;
-
-  return 1 + referenceDepth(binding.target);
-}
-
 /** Builds a reference-misuse error for a reference used where a number or a plain name is needed. */
 export function misuse(
   file: string,
@@ -291,29 +249,4 @@ export function misuse(
     cause,
     fix,
   );
-}
-
-/**
- * Follows levels of * from a binding. Each level must pass through a
- * reference. The result is the last reference and the binding it points to.
- */
-export function resolveDeref(
-  source: string,
-  name: string,
-  binding: Binding,
-  levels: number,
-): Result<Resolved, InterpretTuffError> {
-  if (binding.reference === ReferenceKind.Value) {
-    return err(
-      misuse(
-        FILES.scope,
-        source,
-        `the * chain on "${echoInput(name)}" reaches a value that is not a reference, so it cannot be dereferenced`,
-        `remove a * from the chain, or bind a reference with let ${echoInput(name)} = &x; first.`,
-      ),
-    );
-  }
-  if (levels === 1) return ok({ holder: binding, place: binding.target });
-
-  return resolveDeref(source, name, binding.target, levels - 1);
 }

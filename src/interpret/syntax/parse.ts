@@ -13,13 +13,14 @@ export type { Expr, Statement } from "./ast.ts";
  *
  *   Program      = Body                      (must end in a final expression)
  *   Body         = Statement* Expression?    (Expression? absent only in a block)
- *   Statement    = Let | LetRef | Assign | AssignDeref | Expression ";" | BlockStatement | IfStatement | WhileStatement
+ *   Statement    = Let | Assign | AssignDeref | Expression ";" | BlockStatement | IfStatement | WhileStatement
  *   BlockStatement = "{" Statement* "}"      (no final expression)
- *   Let          = "let" "mut"? NAME "=" Expression ";"
- *   LetRef       = "let" "mut"? NAME "=" "&" "mut"? NAME ";"   (the whole initializer)
+ *   Let          = "let" "mut"? NAME (":" Type)? "=" Expression ";"
  *   Assign       = NAME ("=" | OP "=") Expression ";"   (OP "=" means NAME = NAME OP Expression, OP one of + - * /)
- *   AssignDeref  = "*" NAME "=" Expression ";"   (NAME must be a mutable reference)
- *   Expression   = And ("||" And)*           (every level is left associative)
+ *   AssignDeref  = "*"+ NAME Suffix* "=" Expression ";"   (the last reference must be &mut)
+ *   Expression   = Ref | And ("||" And)*     (every level is left associative)
+ *   Ref          = "&" "mut"? NAME ("[" Expression "]")*   (no operator may follow it)
+ *   Type         = SizedType | "Bool" | "[" Type ";" NUMBER "]" | "&" "mut"? Type | NAME
  *   And          = Equality ("&&" Equality)*
  *   Equality     = Ordering (("==" | "!=") Ordering)*
  *   Ordering     = Sum (("<" | ">" | "<=" | ">=") Sum)*
@@ -28,9 +29,9 @@ export type { Expr, Statement } from "./ast.ts";
  *   Struct       = "struct" NAME "{" "mut"? NAME ":" Type ("," "mut"? NAME ":" Type)* "}"   (no ";" after it)
  *   Literal      = NAME "{" NAME ":" Expression ("," NAME ":" Expression)* "}"
  *   Suffix       = "[" Expression "]" | "." NAME   (after an Operand, and in an assignment target)
- *   Operand      = NUMBER | "true" | "false" | NAME | "*"+ NAME | "!" Operand
+ *   Operand      = NUMBER | "true" | "false" | NAME | "*"+ NAME Suffix* | "!" Operand
  *                | "(" Expression ")" | BlockExpression | IfExpression
- *   IfExpression = "if" Operand Operand "else" Operand
+ *   IfExpression = "if" Operand (Operand | Ref) "else" (Operand | Ref)
  *   IfStatement  = "if" Operand Branch ("else" Branch)?   (no ";" after it)
  *   WhileStatement = "while" Operand "{" Statement* "}"   (no final value; no ";" after it)
  *   Branch       = "{" Statement* "}" | Assign | AssignDeref   (no let in a bare branch)

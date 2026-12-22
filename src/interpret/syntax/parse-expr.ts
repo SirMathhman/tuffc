@@ -20,6 +20,7 @@ import {
   type Step,
 } from "./parse-base.ts";
 import { parseType } from "./types/parse-type.ts";
+import { parseRef } from "./parse-ref.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 
@@ -63,7 +64,7 @@ export function countStars(ctx: Context, pos: number): number {
  * suffixes. A ! before an operand applies to the whole operand, suffixes included.
  */
 export function parseOperand(ctx: Context, pos: number, suffixes = true): Step<Expr> {
-  const first = parsePrimary(ctx, pos);
+  const first = parsePrimary(ctx, pos, suffixes);
   if (!first.ok || !suffixes) return first;
 
   return continueAccess(ctx, first.value);
@@ -101,7 +102,7 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
 }
 
 /** Parses one primary value: a number, a boolean, a name, a parenthesized expression, a braced block, an array, or ! before an operand. */
-function parsePrimary(ctx: Context, pos: number): Step<Expr> {
+function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> {
   const token = ctx.tokens[pos];
   if (token === undefined) {
     return fail(
@@ -119,7 +120,11 @@ function parsePrimary(ctx: Context, pos: number): Step<Expr> {
       );
     }
 
-    return parsed({ kind: ExprKind.Deref, name: name.text, levels }, pos + levels + 1);
+    // * applies to the operand with its suffixes, so *p.r reads through the reference in the field r.
+    const operand = parseOperand(ctx, pos + levels, suffixes);
+    if (!operand.ok) return operand;
+
+    return parsed({ kind: ExprKind.Deref, operand: operand.value.node, levels }, operand.value.next);
   }
   if (token.kind === TokenKind.Not) {
     const operand = parseOperand(ctx, pos + 1);
@@ -161,6 +166,16 @@ function parsePrimary(ctx: Context, pos: number): Step<Expr> {
   const suffix = NUMBER_SUFFIXES.find((candidate) => token.text.endsWith(candidate)) ?? "";
   const digits = token.text.slice(0, token.text.length - suffix.length);
   return parsed({ kind: ExprKind.Literal, value: BigInt(digits), suffix }, pos + 1);
+}
+
+/**
+ * Parses an operand where a whole value is expected: a reference such as &x, or else an
+ * operand. No operator can follow a reference, so & is not allowed inside an expression.
+ */
+export function parseValueOperand(ctx: Context, pos: number): Step<Expr> {
+  if (ctx.tokens[pos]?.kind === TokenKind.Ampersand) return parseRef(ctx, pos, RESERVED, parseExpression);
+
+  return parseOperand(ctx, pos);
 }
 
 /** Parses "name(argument, ...)". The name is at pos and "(" follows it. */
@@ -248,7 +263,7 @@ function parseIf(ctx: Context, pos: number): Step<Expr> {
   const condition = parseOperand(ctx, pos + 1, false);
   if (!condition.ok) return condition;
 
-  const thenBranch = parseOperand(ctx, condition.value.next);
+  const thenBranch = parseValueOperand(ctx, condition.value.next);
   if (!thenBranch.ok) {
     if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return thenBranch;
 
@@ -272,7 +287,7 @@ function parseIf(ctx: Context, pos: number): Step<Expr> {
     );
   }
 
-  const elseBranch = parseOperand(ctx, thenBranch.value.next + 1);
+  const elseBranch = parseValueOperand(ctx, thenBranch.value.next + 1);
   if (!elseBranch.ok) return elseBranch;
 
   return parsed(
@@ -440,6 +455,8 @@ function parseAnd(ctx: Context, pos: number): Step<Expr> {
 
 /** Parses a whole expression. || binds loosest. */
 export function parseExpression(ctx: Context, pos: number): Step<Expr> {
+  if (ctx.tokens[pos]?.kind === TokenKind.Ampersand) return parseRef(ctx, pos, RESERVED, parseExpression);
+
   const first = parseOperand(ctx, pos);
   if (!first.ok) return first;
 

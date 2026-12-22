@@ -15,6 +15,7 @@ import {
   assignFix,
   joinKinds,
   lengthMismatch,
+  referentOf,
   sameLengths,
   typeMismatch,
   withoutLengths,
@@ -24,17 +25,23 @@ import { checkStructLiteral, fieldKind } from "./structs/check-struct.ts";
 import {
   ExprKind,
   StatementKind,
+  type DerefExpr,
   type Expr,
+  type RefExpr,
   type IfExpr,
   type IfStatement,
   type IndexExpr,
   type MatchExpr,
   type Statement,
 } from "../syntax/ast.ts";
+import { misuse } from "./scope.ts";
 import {
+  acceptsKind,
   aKind,
   fitKind,
   isArrayKind,
+  isRefKind,
+  isScalarKind,
   isSizedKind,
   literalKind,
   operandProblem,
@@ -97,12 +104,6 @@ function checkStatement(
   const found = written === undefined ? undefined : resolveName(source, kinds, written);
   if (found !== undefined && !found.ok) return found;
   if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind);
-  if (stmt.kind === StatementKind.LetRef) {
-    const indexes = checkIndexKinds(source, stmt.indexes, kinds, inferKind);
-    if (!indexes.ok) return indexes;
-
-    return ok(new Map(kinds).set(stmt.name, undefined));
-  }
   if (stmt.kind === StatementKind.Block) {
     const inner = checkStatements(source, stmt.statements, new Map(kinds));
     if (!inner.ok) return inner;
@@ -137,7 +138,17 @@ function checkStatement(
     if (!value.ok) return value;
 
     const target = variableKind(kinds, stmt.name);
-    if (target !== undefined && value.value !== undefined && !sameKind(value.value, target)) {
+    if (target !== undefined && isRefKind(target) && value.value !== undefined && !isRefKind(value.value)) {
+      return err(
+        misuse(
+          FILES.check,
+          source,
+          `"${echoInput(stmt.name)}" is a reference, so only another reference can be assigned to it`,
+          `write through it with *${echoInput(stmt.name)} = ...; instead, or assign a reference such as &x.`,
+        ),
+      );
+    }
+    if (target !== undefined && value.value !== undefined && !acceptsKind(target, value.value)) {
       return err(
         typeMismatch(
           source,
@@ -151,6 +162,11 @@ function checkStatement(
     if (lengths !== undefined) return err(lengths);
 
     return ok(kinds);
+  }
+
+  if (stmt.kind === StatementKind.AssignDeref) {
+    const target = inferKind(source, stmt.target, kinds);
+    if (!target.ok) return target;
   }
 
   const value = inferKind(source, stmt.value, kinds);
@@ -176,10 +192,8 @@ function inferKind(
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
   if (expr.kind === ExprKind.Identifier) return resolveName(source, kinds, expr.name);
-  if (expr.kind === ExprKind.Deref) {
-    const found = resolveName(source, kinds, expr.name);
-    return found.ok ? ok(undefined) : found;
-  }
+  if (expr.kind === ExprKind.Deref) return inferDeref(source, expr, kinds);
+  if (expr.kind === ExprKind.Ref) return inferRef(source, expr, kinds);
   if (expr.kind === ExprKind.Not) {
     const operand = inferKind(source, expr.operand, kinds);
     if (!operand.ok) return operand;
@@ -196,7 +210,7 @@ function inferKind(
     if (left.value !== undefined && right.value !== undefined) {
       const problem = operandProblem(expr.op, left.value, right.value);
       if (problem !== undefined) {
-        return err(typeMismatch(source, problem.cause, problem.fix));
+        return err(interpretError(problem.reason, FILES.check, echoInput(source), problem.cause, problem.fix));
       }
     }
 
@@ -225,12 +239,56 @@ function inferKind(
   if (expr.kind === ExprKind.Field) {
     const target = inferKind(source, expr.target, kinds);
 
-    return target.ok ? fieldKind(source, target.value, expr.name) : target;
+    return target.ok ? fieldKind(source, referentOf(target.value), expr.name) : target;
   }
   if (expr.kind === ExprKind.Call) return checkCall(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
 
   return checkIf(source, expr, kinds);
+}
+
+/** The kind a * chain reaches, when it is a number or boolean. Anything else is left to the run, which reports it. */
+function inferDeref(
+  source: string,
+  expr: DerefExpr,
+  kinds: Kinds,
+): Result<Kind | undefined, InterpretTuffError> {
+  const operand = inferKind(source, expr.operand, kinds);
+  if (!operand.ok) return operand;
+
+  let kind = operand.value;
+  for (let level = 0; level < expr.levels; level++) {
+    kind = kind !== undefined && isRefKind(kind) ? kind.referent : undefined;
+  }
+
+  return ok(kind !== undefined && isScalarKind(kind) ? kind : undefined);
+}
+
+/** The kind of &[mut] NAME[index]...: a reference to the name's kind, or to the element the indexes reach. */
+function inferRef(
+  source: string,
+  expr: RefExpr,
+  kinds: Kinds,
+): Result<Kind | undefined, InterpretTuffError> {
+  const found = resolveName(source, kinds, expr.name);
+  if (!found.ok) return found;
+
+  const indexes = checkIndexKinds(source, expr.indexes, kinds, inferKind);
+  if (!indexes.ok) return indexes;
+
+  let referent = found.value;
+  for (let step = 0; step < expr.indexes.length; step++) {
+    const indexed = referentOf(referent);
+    if (indexed !== undefined && !isArrayKind(indexed)) {
+      return err(
+        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(indexed)}`, "index an array, such as let a = [1, 2]; &a[0]."),
+      );
+    }
+
+    referent = indexed?.element;
+  }
+
+  return ok({ referent, writable: expr.writable });
 }
 
 /** The kind of an array literal, from its first element whose kind is known. Known kinds must agree. */
@@ -285,7 +343,7 @@ function inferIndex(
     );
   }
 
-  const indexed = target.value;
+  const indexed = referentOf(target.value);
   if (indexed === undefined) return ok(undefined);
   if (!isArrayKind(indexed)) {
     return err(

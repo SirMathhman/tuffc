@@ -9,9 +9,8 @@ import {
   type IfStatement,
   type Statement,
 } from "../ast.ts";
-import { blockNode, describe, malformed, parseOperand, parsed, type Context, type Step } from "../parse-expr.ts";
-import { countStars } from "../parse-expr.ts";
-import { isAssignmentStart, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
+import { blockNode, describe, malformed, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../parse-expr.ts";
+import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
 export type BlockParser = (
@@ -88,11 +87,8 @@ function parseBranch(
       next: body.value.next + 1,
     });
   }
-  if (isAssignmentStart(ctx, pos)) {
-    const stmt =
-      token?.kind === TokenKind.Operator
-        ? parseAssignDeref(ctx, pos, BRANCH_SEMICOLON_FIX)
-        : parseAssign(ctx, pos, BRANCH_SEMICOLON_FIX);
+  if (token?.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
+    const stmt = parseAssign(ctx, pos, BRANCH_SEMICOLON_FIX);
     if (!stmt.ok) return stmt;
 
     return ok({
@@ -103,8 +99,21 @@ function parseBranch(
     });
   }
 
-  const expr = parseOperand(ctx, pos);
+  const expr = parseValueOperand(ctx, pos);
   if (!expr.ok) return expr;
+
+  const node = expr.value.node;
+  if (node.kind === ExprKind.Deref && isAssignOperator(ctx.tokens[expr.value.next])) {
+    const stmt = parseAssignDeref(ctx, { node, next: expr.value.next }, BRANCH_SEMICOLON_FIX);
+    if (!stmt.ok) return stmt;
+
+    return ok({
+      kind: BranchKind.Assign,
+      index: token?.index ?? ctx.source.length,
+      stmt: stmt.value.node,
+      next: stmt.value.next,
+    });
+  }
 
   if ((expr.value.node.kind === ExprKind.Index || expr.value.node.kind === ExprKind.Field) && ctx.tokens[expr.value.next]?.kind === TokenKind.Equals) {
     const stmt = parseAssignElement(ctx, expr.value, BRANCH_SEMICOLON_FIX);

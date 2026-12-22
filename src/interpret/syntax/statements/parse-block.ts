@@ -6,11 +6,11 @@ import { parseType } from "../types/parse-type.ts";
 import {
   RESERVED,
   blockNode,
-  countStars,
   describe,
   fail,
   malformed,
   parseExpression,
+  parseOperand,
   parsed,
   continueExpression,
   type Context,
@@ -21,7 +21,6 @@ import {
   STATEMENT_SEMICOLON_FIX,
   expectSemicolon,
   isAssignOperator,
-  isAssignmentStart,
   parseAssign,
   parseAssignDeref,
   parseAssignElement,
@@ -64,20 +63,6 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`);
   }
 
-  if (ctx.tokens[eqPos + 1]?.kind === TokenKind.Ampersand) {
-    if (annotation !== undefined) {
-      return err(
-        malformed(
-          ctx.source,
-          `a reference is written after "=" of a let with a type annotation, which is not allowed`,
-          `remove the annotation, such as let r = &a;, or give the value of the let the annotated type.`,
-        ),
-      );
-    }
-
-    return parseRefInitializer(ctx, eqPos + 1, nameTok.text, mutable);
-  }
-
   const value = parseExpression(ctx, eqPos + 1);
   if (!value.ok) return value;
 
@@ -88,68 +73,6 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
     { kind: StatementKind.Let, name: nameTok.text, mutable, value: value.value.node, annotation },
     semi.value,
   );
-}
-
-/**
- * Parses "& [mut] TARGET ;" after the "=" of a let. The "&" is at amp, and the
- * reference is the whole initializer, so nothing else may follow it.
- */
-function parseRefInitializer(
-  ctx: Context,
-  amp: number,
-  name: string,
-  mutable: boolean,
-): Step<Statement> {
-  let p = amp + 1;
-  let writable = false;
-  const maybeMut = ctx.tokens[p];
-  if (maybeMut?.kind === TokenKind.Identifier && maybeMut.text === "mut") {
-    writable = true;
-    p++;
-  }
-
-  const target = ctx.tokens[p];
-  if (target?.kind !== TokenKind.Identifier || RESERVED.has(target.text)) {
-    return fail(
-      ctx,
-      `${describe(ctx.source, target)}, where a name is required after "&"`,
-    );
-  }
-
-  const indexes = parseRefIndexes(ctx, p + 1);
-  if (!indexes.ok) return indexes;
-
-  const semi = expectSemicolon(ctx, indexes.value.next);
-  if (!semi.ok) return semi;
-
-  return parsed(
-    {
-      kind: StatementKind.LetRef,
-      name,
-      mutable,
-      target: target.text,
-      indexes: indexes.value.node,
-      writable,
-    },
-    semi.value,
-  );
-}
-
-/** Parses the [index] suffixes of a reference target, such as [0][1] in &a[0][1]. */
-function parseRefIndexes(ctx: Context, pos: number): Step<readonly Expr[]> {
-  if (ctx.tokens[pos]?.kind !== TokenKind.OpenBracket) return parsed([], pos);
-
-  const index = parseExpression(ctx, pos + 1);
-  if (!index.ok) return index;
-
-  if (ctx.tokens[index.value.next]?.kind !== TokenKind.CloseBracket) {
-    return fail(ctx, `${describe(ctx.source, ctx.tokens[index.value.next])}, where "]" is required to close the index`);
-  }
-
-  const rest = parseRefIndexes(ctx, index.value.next + 1);
-  if (!rest.ok) return rest;
-
-  return parsed([index.value.node, ...rest.value.node], rest.value.next);
 }
 
 /**
@@ -270,18 +193,8 @@ export function parseBody(
   if (token.kind === TokenKind.Identifier && (after === TokenKind.OpenBracket || after === TokenKind.Dot)) {
     return parseIndexStart(ctx, opener, statements, pos);
   }
-  if (
-    token.kind === TokenKind.Operator &&
-    token.op === Operator.Times &&
-    isAssignmentStart(ctx, pos)
-  ) {
-    const stmt = parseAssignDeref(ctx, pos, STATEMENT_SEMICOLON_FIX);
-    if (!stmt.ok) return stmt;
-
-    return parseBody(ctx, opener, stmt.value.next, [
-      ...statements,
-      stmt.value.node,
-    ]);
+  if (token.kind === TokenKind.Operator && token.op === Operator.Times) {
+    return parseDerefStart(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.Identifier && token.text === "while") {
     const stmt = parseWhile(ctx, pos, parseBody);
@@ -331,6 +244,30 @@ function parseAfterStruct(
   const structs = new Map(ctx.structs).set(declared.value.node.name, declared.value.node);
 
   return parseBody({ ...ctx, structs }, opener, declared.value.next, statements);
+}
+
+/**
+ * Parses a statement that starts with "*": an assignment through a reference when "="
+ * follows the operand, otherwise an expression that reads through it.
+ */
+function parseDerefStart(
+  ctx: Context,
+  opener: Token | undefined,
+  statements: readonly Statement[],
+  pos: number,
+): Step<Body> {
+  const target = parseOperand(ctx, pos);
+  if (!target.ok) return target;
+
+  const node = target.value.node;
+  if (node.kind !== ExprKind.Deref || !isAssignOperator(ctx.tokens[target.value.next])) {
+    return finishBody(ctx, opener, statements, pos, continueExpression(ctx, target.value));
+  }
+
+  const stmt = parseAssignDeref(ctx, { node, next: target.value.next }, STATEMENT_SEMICOLON_FIX);
+  if (!stmt.ok) return stmt;
+
+  return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
 }
 
 /**

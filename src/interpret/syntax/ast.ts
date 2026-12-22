@@ -7,7 +7,6 @@ export enum StatementKind {
   Assign = "assign",
   Expression = "expression",
   Block = "block",
-  LetRef = "let-ref",
   AssignDeref = "assign-deref",
   If = "if",
   While = "while",
@@ -18,6 +17,7 @@ export enum StatementKind {
 /** The kind of each expression. Each member's value is the kind's name. */
 export enum ExprKind {
   Deref = "deref",
+  Ref = "ref",
   Literal = "literal",
   Boolean = "boolean",
   Identifier = "identifier",
@@ -59,23 +59,10 @@ export interface BlockStatement {
   readonly statements: readonly Statement[];
 }
 
-/**
- * let NAME = &[mut] TARGET[index]... ; binds NAME to a reference to TARGET, or to
- * one element of it when indexes are given.
- */
-export interface LetRefStatement {
-  readonly kind: StatementKind.LetRef;
-  readonly name: string;
-  readonly mutable: boolean;
-  readonly target: string;
-  readonly indexes: readonly Expr[];
-  readonly writable: boolean;
-}
-
-/** *NAME = expression ; writes through the reference NAME. levels counts the * marks. */
+/** *TARGET = expression ; writes through the reference TARGET. levels counts the * marks. */
 export interface AssignDerefStatement {
   readonly kind: StatementKind.AssignDeref;
-  readonly name: string;
+  readonly target: Expr;
   readonly levels: number;
   readonly value: Expr;
 }
@@ -140,22 +127,32 @@ export type Statement =
   | AssignStatement
   | ExpressionStatement
   | BlockStatement
-  | LetRefStatement
   | AssignDerefStatement
   | IfStatement
   | WhileStatement
   | AssignElementStatement
   | FnStatement;
 
-/** *NAME reads the value that the reference NAME points to. **NAME follows two references. levels counts the * marks. */
+/** *operand reads the value that the reference operand points to. **operand follows two references. levels counts the * marks. */
 export interface DerefExpr {
   readonly kind: ExprKind.Deref;
-  readonly name: string;
+  readonly operand: Expr;
   readonly levels: number;
 }
 
+/**
+ * &[mut] NAME[index]... : a reference to NAME, or to one element of it when indexes are
+ * given. writable is true for &mut.
+ */
+export interface RefExpr {
+  readonly kind: ExprKind.Ref;
+  readonly name: string;
+  readonly indexes: readonly Expr[];
+  readonly writable: boolean;
+}
+
 import type { StructType, TypeExpr } from "./ast-type.ts";
-export { TypeKind, type SizedType, type ArrayType, type StructType, type FieldDecl, type TypeExpr } from "./ast-type.ts";
+export { TypeKind, type SizedType, type ArrayType, type StructType, type RefType, type FieldDecl, type TypeExpr } from "./ast-type.ts";
 
 /** operand is type: true when the operand has the type. Its type is boolean. */
 export interface IsExpr {
@@ -271,6 +268,7 @@ export type Expr =
   | BooleanExpr
   | IdentifierExpr
   | DerefExpr
+  | RefExpr
   | BinaryExpr
   | NotExpr
   | BlockExpr

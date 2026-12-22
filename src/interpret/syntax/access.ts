@@ -21,3 +21,12 @@ export function accessChain(expr: Expr): AccessChain {
 export function indexesOf(path: readonly Accessor[]): readonly Expr[] {
   return path.flatMap((step) => ("index" in step ? [step.index] : []));
 }
+
+/** A chain as it is written, such as p.r or a[...], for a message. */
+export function placeText(expr: Expr): string {
+  if (expr.kind === ExprKind.Identifier) return expr.name;
+  if (expr.kind === ExprKind.Field) return `${placeText(expr.target)}.${expr.name}`;
+  if (expr.kind === ExprKind.Index) return `${placeText(expr.target)}[...]`;
+
+  return "value";
+}

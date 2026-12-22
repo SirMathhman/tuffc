@@ -8,7 +8,8 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { aKind, isArrayKind, isTyped, sameKind, ValueKind, type Value } from "../types/operate.ts";
 import {
-  isScalarCell,
+  isAggregateCell,
+  isRefCell,
   lookup,
   toCell,
   unknownName,
@@ -124,12 +125,14 @@ export function elementCell(
 ): Result<MutableCell, InterpretTuffError> {
   const [step, ...rest] = path;
   if (step === undefined) return ok(cell);
+  // A step into a reference applies to what it points to.
+  if (isRefCell(cell)) return elementCell(source, cell.target, path, scope, evaluateExpr);
   if (!("index" in step)) {
     const found = fieldCell(source, cell, step.field);
 
     return found.ok ? elementCell(source, found.value.cell, rest, scope, evaluateExpr) : found;
   }
-  if (isScalarCell(cell) || !isArrayKind(cell.kind)) {
+  if (!isAggregateCell(cell) || !isArrayKind(cell.kind)) {
     return err(
       typeMismatch(
         source,

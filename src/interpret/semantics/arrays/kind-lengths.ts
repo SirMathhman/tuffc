@@ -5,7 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
-import { aKind, isArrayKind, isScalarKind, isSizedKind, isStructKind, sameKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
+import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, sameKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
 
 export function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
   return interpretError(
@@ -71,6 +71,34 @@ export function assignFix(name: string, target: Kind, value: Kind): string {
   return `write the number with its suffix, such as ${name} = 2${target.toUpperCase()}.`;
 }
 
+/** The kind that field and index steps apply to: references are passed through. undefined when not known before running. */
+export function referentOf(kind: Kind | undefined): Kind | undefined {
+  return kind !== undefined && isRefKind(kind) ? referentOf(kind.referent) : kind;
+}
+
+/**
+ * Whether a reference to the value kind can be taken as a reference to the declared one. The
+ * types must match exactly, with no sized type for a plain number. A &mut inside may be taken
+ * as & only when no &mut is outside it.
+ */
+function referentFits(declared: Kind | undefined, value: Kind | undefined, invariant: boolean): boolean {
+  if (declared === undefined || value === undefined) return true;
+  if (isRefKind(declared)) {
+    if (!isRefKind(value)) return false;
+
+    const fits = invariant ? declared.writable === value.writable : !declared.writable || value.writable;
+    return fits && referentFits(declared.referent, value.referent, invariant || declared.writable);
+  }
+  if (isArrayKind(declared)) {
+    if (!isArrayKind(value)) return false;
+
+    const lengths = declared.length === undefined || value.length === undefined || declared.length === value.length;
+    return lengths && referentFits(declared.element, value.element, invariant);
+  }
+
+  return sameKind(declared, value);
+}
+
 /**
  * Whether a value of the value kind can be stored under the declared kind: the same type, or a
  * plain number for a sized type, with the same length wherever both lengths are known.
@@ -80,6 +108,13 @@ export function compatibleKinds(declared: Kind, value: Kind): boolean {
     return isScalarKind(value) && (declared === value || (value === ValueKind.Number && isSizedKind(declared)));
   }
   if (isStructKind(declared)) return sameKind(declared, value);
+  if (isRefKind(declared)) {
+    return (
+      isRefKind(value) &&
+      (!declared.writable || value.writable) &&
+      referentFits(declared.referent, value.referent, declared.writable)
+    );
+  }
   if (!isArrayKind(value)) return false;
 
   return (value.length === undefined || value.length === declared.length) && compatibleKinds(declared.element, value.element);

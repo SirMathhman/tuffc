@@ -69,9 +69,19 @@ export interface StructKind {
   readonly struct: StructType;
 }
 
-/** The type of a value: a number or boolean, an array of one type, or a struct. */
+/** The type of a reference. referent is absent when it is not known before running, and writable is true for &mut. */
+export interface RefKind {
+  readonly referent: Kind | undefined;
+  readonly writable: boolean;
+}
+
+/** The type of a value: a number or boolean, an array of one type, a struct, or a reference. */
 // eslint-disable-next-line functional/type-declaration-immutability -- a kind may hold a parsed struct declaration, which is never mutated
-export type Kind = ValueKind | ArrayKind | StructKind;
+export type Kind = ValueKind | ArrayKind | StructKind | RefKind;
+
+export function isRefKind(kind: Kind): kind is RefKind {
+  return !isScalarKind(kind) && "writable" in kind;
+}
 
 export function isArrayKind(kind: Kind): kind is ArrayKind {
   return !isScalarKind(kind) && "element" in kind;
@@ -89,14 +99,25 @@ export function isScalarKind(kind: Kind): kind is ValueKind {
 export function sameKind(a: Kind, b: Kind): boolean {
   if (isArrayKind(a) && isArrayKind(b)) return sameKind(a.element, b.element);
   if (isStructKind(a) && isStructKind(b)) return a.struct.id === b.struct.id;
+  if (isRefKind(a) && isRefKind(b)) {
+    return a.writable === b.writable && (a.referent === undefined || b.referent === undefined || sameKind(a.referent, b.referent));
+  }
 
   return a === b;
+}
+
+/** Whether a place of the target type can take a value of this type. A &mut reference can be taken as a & reference. */
+export function acceptsKind(target: Kind, value: Kind): boolean {
+  if (isRefKind(target) && isRefKind(value) && !target.writable) return sameKind(target, { ...value, writable: false });
+
+  return sameKind(target, value);
 }
 
 /** The name of a type without its article, such as number or array of number. */
 export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;
   if (isStructKind(kind)) return kind.struct.name;
+  if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
 
   return `array of ${kindName(kind.element)}`;
 }
@@ -105,6 +126,7 @@ export function kindName(kind: Kind): string {
 export function aKind(kind: Kind): string {
   if (isScalarKind(kind)) return `a ${kind}`;
   if (isStructKind(kind)) return `a struct ${kind.struct.name}`;
+  if (isRefKind(kind)) return `a reference ${kindName(kind)}`;
 
   return `an ${kindName(kind)}`;
 }
@@ -129,9 +151,55 @@ export interface StructValue {
   readonly elements: readonly Value[];
 }
 
+/** The storage of one number or boolean. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
+export interface ScalarCell {
+  kind: ValueKind;
+  value: bigint;
+}
+
+/**
+ * The storage of an array or struct: one cell per element or field, so each one can be
+ * assigned on its own.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- the element cells are updated in place by assignment
+export interface AggregateCell {
+  readonly kind: ArrayKind | StructKind;
+  elements: MutableCell[];
+}
+
+/** The storage of a reference: the cell it points to, which assignment can change. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
+export interface RefCell {
+  readonly kind: RefKind;
+  target: MutableCell;
+}
+
+/**
+ * The one mutable value in the evaluator. Assignment must update a binding
+ * in place, and the binding is shared by every scope and reference that can see it.
+ */
+export type MutableCell = ScalarCell | AggregateCell | RefCell;
+
+/** A reference and the cell it points to. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the target is the shared storage that assignment updates in place
+export interface RefValue {
+  readonly kind: RefKind;
+  readonly target: MutableCell;
+}
+
 /** Any value that evaluate returns. */
 // eslint-disable-next-line functional/type-declaration-immutability -- an array value holds a readonly element list that evaluate builds once and never mutates
-export type Value = Typed | ArrayValue | StructValue;
+export type Value = Typed | ArrayValue | StructValue | RefValue;
+
+/** Whether a value is an array or a struct, which holds its parts. */
+export function isElements(value: Value): value is ArrayValue | StructValue {
+  return "elements" in value;
+}
+
+export function isRefValue(value: Value): value is RefValue {
+  return "target" in value;
+}
 
 export function isTyped(value: Value): value is Typed {
   return isScalarKind(value.kind);
@@ -196,13 +264,23 @@ function typeMismatch(
 /** Computes + - * / on two numbers with compute. */
 /** What is wrong with applying op to operands of these kinds: the cause and the fix. Shared by the runtime and check.ts. */
 export interface OperandProblem {
+  readonly reason: InterpretTuffReason;
   readonly cause: string;
   readonly fix: string;
 }
 
-/** The problem with using an array or struct as an operand. Neither takes operators, so every operator reports it. */
+/** The problem with using an array, struct, or reference as an operand. None takes operators, so every operator reports it. */
 function arrayProblem(op: Operator, kind: Kind): OperandProblem {
+  if (isRefKind(kind)) {
+    return {
+      reason: InterpretTuffReason.ReferenceMisuse,
+      cause: `${op} is used with ${aKind(kind)}, where a number or boolean is required`,
+      fix: "read the value it refers to with *, such as *r.",
+    };
+  }
+
   return {
+    reason: InterpretTuffReason.TypeMismatch,
     cause: `${op} is used with ${aKind(kind)}, where a number or boolean is required`,
     fix: isStructKind(kind)
       ? "read one of its fields, such as p.x; operators do not apply to whole structs."
@@ -237,6 +315,7 @@ export function operandProblem(
     if (left === right) return undefined;
 
     return {
+      reason: InterpretTuffReason.TypeMismatch,
       cause: `${op} compares a ${left} with a ${right}, where both sides must have the same type`,
       fix: isSizedKind(left) || isSizedKind(right)
         ? `compare two values of the same type, such as 1U8 ${op} 2U8.`
@@ -247,6 +326,7 @@ export function operandProblem(
     if (left === ValueKind.Boolean && right === ValueKind.Boolean) return undefined;
 
     return {
+      reason: InterpretTuffReason.TypeMismatch,
       cause: `${op} is used with a ${left} and a ${right}, where two booleans are required`,
       fix: `use booleans on both sides of ${op}, such as true ${op} false, or compare the numbers first, such as 1 < 2.`,
     };
@@ -255,18 +335,21 @@ export function operandProblem(
     if (left === right) return undefined;
 
     return {
+      reason: InterpretTuffReason.TypeMismatch,
       cause: `${op} is used with a ${left} and a ${right}, where both sides must have the same type`,
       fix: sizedMixFix(op, left, right),
     };
   }
   if (op === Operator.Plus || op === Operator.Minus || op === Operator.Times || op === Operator.Divide) {
     return {
+      reason: InterpretTuffReason.TypeMismatch,
       cause: `a boolean is used with the arithmetic operator ${op}, where a number is required`,
       fix: "use numbers with + - * /, such as 1 + 1; combine booleans with && || or !.",
     };
   }
 
   return {
+    reason: InterpretTuffReason.TypeMismatch,
     cause: `${op} compares a ${left} with a ${right}, where two numbers are required`,
     fix: `use numbers on both sides of ${op}, such as 1 ${op} 2; booleans can only be compared with == or !=. To test a range, write 1 < x && x < 3.`,
   };
@@ -310,17 +393,7 @@ export function applyBinary(
   right: Typed,
 ): Result<Typed, InterpretTuffError> {
   const problem = operandProblem(op, left.kind, right.kind);
-  if (problem !== undefined) {
-    return err(
-      interpretError(
-        InterpretTuffReason.TypeMismatch,
-        FILES.operate,
-        echoInput(source),
-        problem.cause,
-        problem.fix,
-      ),
-    );
-  }
+  if (problem !== undefined) return err(problemError(source, problem));
 
   const a = left.value;
   const b = right.value;
@@ -364,16 +437,12 @@ export function scalarOperands(
 ): Result<[Typed, Typed], InterpretTuffError> {
   if (isTyped(left) && isTyped(right)) return ok([left, right]);
 
-  const problem = arrayProblem(op, isTyped(left) ? right.kind : left.kind);
-  return err(
-    interpretError(
-      InterpretTuffReason.TypeMismatch,
-      FILES.operate,
-      echoInput(source),
-      problem.cause,
-      problem.fix,
-    ),
-  );
+  return err(problemError(source, arrayProblem(op, isTyped(left) ? right.kind : left.kind)));
+}
+
+/** The diagnostic for an operand problem found while running. */
+function problemError(source: string, problem: OperandProblem): InterpretTuffError {
+  return interpretError(problem.reason, FILES.operate, echoInput(source), problem.cause, problem.fix);
 }
 
 /** Wraps an arithmetic result as a value of the operands' type. */
@@ -388,6 +457,17 @@ export function applyNot(
   source: string,
   operand: Value,
 ): Result<Typed, InterpretTuffError> {
+  if (isRefValue(operand)) {
+    return err(
+      interpretError(
+        InterpretTuffReason.ReferenceMisuse,
+        FILES.operate,
+        echoInput(source),
+        `! is used with ${aKind(operand.kind)}, where a boolean is required`,
+        "read the value it refers to with *, such as !*r.",
+      ),
+    );
+  }
   if (!isTyped(operand) || operand.kind !== ValueKind.Boolean) {
     return typeMismatch(
       source,

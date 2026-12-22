@@ -7,83 +7,152 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
-import { isStructKind, kindName } from "../types/operate.ts";
+import { isRefValue, isStructKind, kindName, type RefValue, type Value } from "../types/operate.ts";
 import {
+  isRefCell,
   isScalarCell,
   lookup,
   misuse,
   mismatchInto,
-  ReferenceKind,
-  resolveDeref,
   storeInto,
   unknownName,
-  type Binding,
+  valueOf,
+  type MutableCell,
   type Scope,
 } from "../scope.ts";
-import type { AssignDerefStatement, Expr, LetRefStatement } from "../../syntax/ast.ts";
+import type { AssignDerefStatement, DerefExpr, Expr, RefExpr } from "../../syntax/ast.ts";
+import { placeText } from "../../syntax/access.ts";
 
-/**
- * The binding of the place that a reference points to: the named binding itself,
- * or a value binding for one element of it when indexes are given.
- */
-function placeOf(
-  source: string,
-  target: Binding,
-  indexes: readonly Expr[],
-  scope: Scope,
-  evaluateExpr: EvaluateExpr,
-): Result<Binding, InterpretTuffError> {
-  if (indexes.length === 0) return ok(target);
-
-  const element = elementCell(source, target.cell, indexes.map((index) => ({ index })), scope, evaluateExpr);
-  if (!element.ok) return element;
-
-  return ok({ mutable: target.mutable, cell: element.value, reference: ReferenceKind.Value });
+/** A cell and whether it may be written through the way it was reached. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
+interface Place {
+  readonly cell: MutableCell;
+  readonly writable: boolean;
 }
 
 /**
- * Runs let NAME = &[mut] TARGET[index]... . The new name refers to the place,
- * which may be a reference or an element of an array.
+ * The place that NAME[index]... names. It is writable when the name is mut, or, once the
+ * path passes through references, when the last of them is &mut.
  */
-export function runLetRef(
+function placeOf(source: string, expr: RefExpr, scope: Scope, evaluateExpr: EvaluateExpr): Result<Place, InterpretTuffError> {
+  const binding = lookup(scope, expr.name);
+  if (binding === undefined) return err(unknownName(FILES.evaluate, source, expr.name));
+
+  let cell = binding.cell;
+  let writable = binding.mutable;
+  for (const index of expr.indexes) {
+    while (isRefCell(cell)) {
+      writable = cell.kind.writable;
+      cell = cell.target;
+    }
+
+    const element = elementCell(source, cell, [{ index }], scope, evaluateExpr);
+    if (!element.ok) return element;
+
+    cell = element.value;
+  }
+
+  return ok({ cell, writable });
+}
+
+/** Evaluates &[mut] NAME[index]... to a reference to that place. */
+export function evaluateRef(
   source: string,
-  stmt: LetRefStatement,
+  expr: RefExpr,
   scope: Scope,
   evaluateExpr: EvaluateExpr,
-): Result<Scope, InterpretTuffError> {
-  const target = lookup(scope, stmt.target);
-  if (target === undefined) {
-    return err(unknownName(FILES.evaluate, source, stmt.target));
-  }
-  if (stmt.writable && !target.mutable) {
+): Result<RefValue, InterpretTuffError> {
+  const place = placeOf(source, expr, scope, evaluateExpr);
+  if (!place.ok) return place;
+
+  const { cell, writable } = place.value;
+  if (expr.writable && !writable) {
     return err(
       interpretError(
         InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
-        `"${echoInput(stmt.target)}" was declared without mut, so it cannot be borrowed with &mut`,
-        `declare it as let mut ${echoInput(stmt.target)} = ...; to allow &mut ${echoInput(stmt.target)}.`,
+        `"${echoInput(expr.name)}" is not mut and does not reach this place through a &mut reference, so it cannot be borrowed with &mut`,
+        `declare it as let mut ${echoInput(expr.name)} = ...; to allow &mut ${echoInput(expr.name)}.`,
       ),
     );
   }
 
-  const place = placeOf(source, target, stmt.indexes, scope, evaluateExpr);
-  if (!place.ok) return place;
+  return ok({ kind: { referent: cell.kind, writable: expr.writable }, target: cell });
+}
 
-  const bindings = new Map(scope.bindings);
-  bindings.set(stmt.name, {
-    mutable: stmt.mutable,
-    cell: place.value.cell,
-    reference: stmt.writable ? ReferenceKind.Mutable : ReferenceKind.Shared,
-    target: place.value,
-  });
-  return ok({ ...scope, bindings });
+/** The cell that a * chain reaches, and whether the last reference it passed through is &mut. */
+function follow(
+  source: string,
+  operand: Expr,
+  levels: number,
+  scope: Scope,
+  evaluateExpr: EvaluateExpr,
+): Result<Place, InterpretTuffError> {
+  const value = evaluateExpr(source, operand, scope);
+  if (!value.ok) return value;
+
+  const name = echoInput(placeText(operand));
+  const notReference = misuse(
+    FILES.scope,
+    source,
+    `the * chain on "${name}" reaches a value that is not a reference, so it cannot be dereferenced`,
+    `remove a * from the chain, or bind a reference with let ${name} = &x; first.`,
+  );
+  if (!isRefValue(value.value)) return err(notReference);
+
+  let cell = value.value.target;
+  let writable = value.value.kind.writable;
+  for (let level = 1; level < levels; level++) {
+    if (!isRefCell(cell)) return err(notReference);
+
+    writable = cell.kind.writable;
+    cell = cell.target;
+  }
+
+  return ok({ cell, writable });
+}
+
+/** Reads the number that a * chain reaches. The chain must end at a number, not a reference, an array, or a struct. */
+export function evaluateDeref(
+  source: string,
+  expr: DerefExpr,
+  scope: Scope,
+  evaluateExpr: EvaluateExpr,
+): Result<Value, InterpretTuffError> {
+  const found = follow(source, expr.operand, expr.levels, scope, evaluateExpr);
+  if (!found.ok) return found;
+
+  const { cell } = found.value;
+  const name = echoInput(placeText(expr.operand));
+  if (isRefCell(cell)) {
+    return err(
+      misuse(
+        FILES.evaluate,
+        source,
+        `the * chain on "${name}" ends at a reference, not a number`,
+        `add one more * to reach the number, such as ${echoInput("*".repeat(expr.levels + 1))}${name}.`,
+      ),
+    );
+  }
+  if (!isScalarCell(cell)) {
+    return err(
+      misuse(
+        FILES.evaluate,
+        source,
+        `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"}, which cannot be read as a whole with *`,
+        isStructKind(cell.kind) ? `read one field instead, such as ${name}.x.` : `read one element instead, such as ${name}[0].`,
+      ),
+    );
+  }
+
+  return ok(valueOf(cell));
 }
 
 /**
- * Runs *NAME = expression or **NAME = expression. The reference that the last *
- * dereferences must be mutable, and the place it points to must be a number or
- * boolean, since a whole array is written one element at a time.
+ * Runs *TARGET = expression or **TARGET = expression. The reference that the last *
+ * dereferences must be mutable, and the place it points to must be a number, boolean, or
+ * reference, since a whole array or struct is written one part at a time.
  */
 export function runAssignDeref(
   source: string,
@@ -91,62 +160,57 @@ export function runAssignDeref(
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<Scope, InterpretTuffError> {
-  const binding = lookup(scope, stmt.name);
-  if (binding === undefined) {
-    return err(unknownName(FILES.evaluate, source, stmt.name));
-  }
+  const found = follow(source, stmt.target, stmt.levels, scope, evaluateExpr);
+  if (!found.ok) return found;
 
-  const resolved = resolveDeref(source, stmt.name, binding, stmt.levels);
-  if (!resolved.ok) return resolved;
-
-  const { holder, place } = resolved.value;
-  if (holder.reference === ReferenceKind.Shared) {
+  const { cell, writable } = found.value;
+  const name = echoInput(placeText(stmt.target));
+  const stars = echoInput("*".repeat(stmt.levels));
+  if (!writable) {
     return err(
       interpretError(
         InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
-        `the * chain on "${echoInput(stmt.name)}" reaches a shared reference, which cannot be written through`,
+        `the * chain on "${name}" reaches a shared reference, which cannot be written through`,
         `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
       ),
     );
   }
-  if (place.reference !== ReferenceKind.Value) {
+  if (!isScalarCell(cell) && !isRefCell(cell)) {
     return err(
       misuse(
         FILES.evaluate,
         source,
-        `the * chain on "${echoInput(stmt.name)}" ends at a reference, so a number cannot be written into it`,
-        `add one more * to reach the number, such as ${echoInput("*".repeat(stmt.levels + 1))}${echoInput(stmt.name)} = ...;`,
-      ),
-    );
-  }
-  if (!isScalarCell(place.cell)) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `the * chain on "${echoInput(stmt.name)}" reaches ${isStructKind(place.cell.kind) ? "a struct" : "an array"}, which cannot be written as a whole with *`,
-        isStructKind(place.cell.kind)
-          ? `write one field instead, such as ${echoInput(stmt.name)}.x = ...;`
-          : `write one element instead, such as ${echoInput(stmt.name)}[0] = ...;`,
+        `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"}, which cannot be written as a whole with *`,
+        isStructKind(cell.kind) ? `write one field instead, such as ${name}.x = ...;` : `write one element instead, such as ${name}[0] = ...;`,
       ),
     );
   }
 
   const value = evaluateExpr(source, stmt.value, scope);
   if (!value.ok) return value;
+  if (isRefCell(cell) && !isRefValue(value.value)) {
+    return err(
+      misuse(
+        FILES.evaluate,
+        source,
+        `the * chain on "${name}" ends at a reference, so a number cannot be written into it`,
+        `add one more * to reach the number, such as ${stars}*${name} = ...;`,
+      ),
+    );
+  }
 
   const mismatch = mismatchInto(
     FILES.evaluate,
     source,
-    `the value reached through ${echoInput("*".repeat(stmt.levels))}${echoInput(stmt.name)}`,
-    place.cell,
+    `the value reached through ${stars}${name}`,
+    cell,
     value.value,
-    `assign a value of type ${kindName(place.cell.kind)}, or declare a new name with let.`,
+    `assign a value of type ${kindName(cell.kind)}, or declare a new name with let.`,
   );
   if (mismatch !== undefined) return err(mismatch);
 
-  storeInto(place.cell, value.value);
+  storeInto(cell, value.value);
   return ok(scope);
 }

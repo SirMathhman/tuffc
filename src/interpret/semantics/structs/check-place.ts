@@ -5,7 +5,7 @@ import { indexesOf } from "../../syntax/access.ts";
 import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/ast.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { variableKind, type InferKind, type NameKinds } from "../functions.ts";
-import { aKind, isArrayKind, kindName, sameKind, ValueKind, type Kind } from "../types/operate.ts";
+import { acceptsKind, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue } from "./check-struct.ts";
 import { findField } from "../arrays/field-cell.ts";
@@ -42,9 +42,18 @@ interface Place {
 }
 
 /** Follows a path through a kind. Every field on the way must be mut, since the path is being written. */
-function placeAt(source: string, kind: Kind | undefined, path: readonly Accessor[]): Result<Place, InterpretTuffError> {
+function placeAt(
+  source: string,
+  kind: Kind | undefined,
+  path: readonly Accessor[],
+  frozen?: string,
+): Result<Place, InterpretTuffError> {
   const [step, ...rest] = path;
-  if (kind === undefined || step === undefined) return ok({ kind });
+  // Past a kind that is not known, the run checks the rest.
+  if (kind === undefined) return ok({ kind });
+  if (step === undefined) return frozen === undefined ? ok({ kind }) : err(frozenField(source, frozen));
+  // A step into a reference applies to what it points to.
+  if (isRefKind(kind)) return placeAt(source, kind.referent, path);
 
   if ("index" in step) {
     if (!isArrayKind(kind)) {
@@ -53,28 +62,29 @@ function placeAt(source: string, kind: Kind | undefined, path: readonly Accessor
       );
     }
 
-    return placeAt(source, kind.element, rest);
+    return placeAt(source, kind.element, rest, frozen);
   }
 
   const found = findField(FILES.check, source, kind, step.field);
   if (!found.ok) return found;
 
   const { field } = found.value;
-  if (!field.mutable) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.check,
-        echoInput(source),
-        `the field "${echoInput(field.name)}" was declared without mut, so nothing in it can be assigned`,
-        `declare the field as mut ${echoInput(field.name)} in its struct to allow assignment.`,
-      ),
-    );
-  }
-
+  const stuck = frozen ?? (field.mutable ? undefined : field.name);
   const inner = kindOfType(field.type);
+  if (rest.length > 0) return placeAt(source, inner, rest, stuck);
 
-  return rest.length === 0 ? ok({ kind: inner, field }) : placeAt(source, inner, rest);
+  return stuck === undefined ? ok({ kind: inner, field }) : err(frozenField(source, stuck));
+}
+
+/** The error for writing a field that is not mut. */
+function frozenField(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `the field "${echoInput(name)}" was declared without mut, so nothing in it can be assigned`,
+    `declare the field as mut ${echoInput(name)} in its struct to allow assignment.`,
+  );
 }
 
 /**
@@ -98,7 +108,7 @@ export function checkAssignElement(
   const value = inferKind(source, stmt.value, kinds);
   if (!value.ok) return value;
   if (field !== undefined) return checkFieldValue(source, field, stmt.value, value.value);
-  if (kind !== undefined && value.value !== undefined && !sameKind(kind, value.value)) {
+  if (kind !== undefined && value.value !== undefined && !acceptsKind(kind, value.value)) {
     return err(
       typeMismatch(
         source,

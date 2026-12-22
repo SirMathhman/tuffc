@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { NUMBER_SUFFIXES, TokenKind, type Token } from "../tokenize.ts";
+import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
 import { TypeKind, type TypeExpr } from "../ast.ts";
 import { describe, fail, malformed, parsed, type Context, type Step } from "../parse-base.ts";
 
@@ -8,10 +8,17 @@ const LENGTH_FIX = `write the length as a plain number after the element type, s
 
 /**
  * Parses a type after "is": a sized integer such as U8, Bool, or [T; N] for an array of N
- * elements of type T, where N is a plain number.
+ * elements of type T, where N is a plain number. &T and &mut T are references to a T.
  */
 export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
   const token = ctx.tokens[pos];
+  if (token?.kind === TokenKind.Ampersand) return parseRefType(ctx, pos + 1);
+  // "&&" is one token, so &&T is read here as a reference to a reference.
+  if (token?.kind === TokenKind.Operator && token.op === Operator.And) {
+    const inner = parseRefType(ctx, pos + 1);
+
+    return inner.ok ? parsed({ kind: TypeKind.Ref, referent: inner.value.node, writable: false }, inner.value.next) : inner;
+  }
   if (token?.kind === TokenKind.Identifier && NUMBER_SUFFIXES.includes(token.text)) {
     return parsed({ kind: TypeKind.Sized, suffix: token.text }, pos + 1);
   }
@@ -26,7 +33,7 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
       malformed(
         ctx.source,
         `${describe(ctx.source, token)}, where a type is required`,
-        `write a sized type such as U8, Bool, an array type such as [U8; 2], or a struct declared earlier.`,
+        `write a sized type such as U8, Bool, an array type such as [U8; 2], a reference type such as &U8, or a struct declared earlier.`,
       ),
     );
   }
@@ -74,4 +81,14 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
     { kind: TypeKind.Array, element: element.value.node, length: BigInt(length.text) },
     element.value.next + 3,
   );
+}
+
+/** Parses "[mut] T" after the "&" of a reference type. */
+function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
+  const word = ctx.tokens[pos];
+  const writable = word?.kind === TokenKind.Identifier && word.text === "mut";
+  const referent = parseType(ctx, writable ? pos + 1 : pos);
+  if (!referent.ok) return referent;
+
+  return parsed({ kind: TypeKind.Ref, referent: referent.value.node, writable }, referent.value.next);
 }

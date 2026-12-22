@@ -7,12 +7,28 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { ExprKind, TypeKind, type Expr, type TypeExpr } from "../../syntax/ast.ts";
-import { fitKind, isArrayKind, isStructKind, isTyped, literalKind, inRange, ValueKind, type Kind, type Value } from "./operate.ts";
+import {
+  fitKind,
+  isArrayKind,
+  isElements,
+  isRefKind,
+  isRefValue,
+  isStructKind,
+  isTyped,
+  literalKind,
+  inRange,
+  ValueKind,
+  type Kind,
+  type MutableCell,
+  type Value,
+} from "./operate.ts";
 
 /**
  * Whether a value has the type named after "is". A suffixed value has only its own sized
  * type. A plain number has a sized type whose range holds it. A boolean has Bool. An array has
- * an array type of the same length whose elements each have the element type. Anything else has no match.
+ * an array type of the same length whose elements each have the element type. A reference has a
+ * reference type when what it points to has exactly the referent type, and a &mut reference also
+ * has the & type. Anything else has no match.
  */
 export function matchesType(value: Value, type: TypeExpr): boolean {
   if (type.kind === TypeKind.Bool) return isTyped(value) && value.kind === ValueKind.Boolean;
@@ -24,12 +40,39 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
 
     return value.kind === ValueKind.Number && inRange(kind, value.value);
   }
-  if (type.kind === TypeKind.Struct) return !isTyped(value) && isStructKind(value.kind) && value.kind.struct.id === type.id;
-  if (isTyped(value) || !isArrayKind(value.kind)) return false;
+  if (type.kind === TypeKind.Struct) return isElements(value) && isStructKind(value.kind) && value.kind.struct.id === type.id;
+  if (type.kind === TypeKind.Ref) {
+    return isRefValue(value) && (!type.writable || value.kind.writable) && holdsType(value.target, type.referent, type.writable);
+  }
+  if (!isElements(value) || !isArrayKind(value.kind)) return false;
 
   return (
     BigInt(value.elements.length) === type.length &&
     value.elements.every((element) => matchesType(element, type.element))
+  );
+}
+
+/**
+ * Whether a cell that a reference points to has exactly the type: a plain number does not take a
+ * sized type, since a write through the reference would change the cell. Behind a &mut, the
+ * mutability of inner references must match too.
+ */
+function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boolean {
+  if (type.kind === TypeKind.Bool) return cell.kind === ValueKind.Boolean;
+  if (type.kind === TypeKind.Sized) return cell.kind === literalKind(type.suffix);
+  if (type.kind === TypeKind.Struct) return "elements" in cell && isStructKind(cell.kind) && cell.kind.struct.id === type.id;
+  if (type.kind === TypeKind.Ref) {
+    if (!("target" in cell)) return false;
+
+    const fits = invariant ? cell.kind.writable === type.writable : !type.writable || cell.kind.writable;
+    return fits && holdsType(cell.target, type.referent, invariant || type.writable);
+  }
+
+  return (
+    "elements" in cell &&
+    isArrayKind(cell.kind) &&
+    BigInt(cell.elements.length) === type.length &&
+    cell.elements.every((element) => holdsType(element, type.element, invariant))
   );
 }
 
@@ -38,6 +81,7 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
   if (type.kind === TypeKind.Struct) return { struct: type };
+  if (type.kind === TypeKind.Ref) return { referent: kindOfType(type.referent), writable: type.writable };
 
   return { element: kindOfType(type.element), length: Number(type.length) };
 }
@@ -47,6 +91,7 @@ export function typeName(type: TypeExpr): string {
   if (type.kind === TypeKind.Bool) return "Bool";
   if (type.kind === TypeKind.Sized) return type.suffix;
   if (type.kind === TypeKind.Struct) return type.name;
+  if (type.kind === TypeKind.Ref) return `${type.writable ? "&mut " : "&"}${typeName(type.referent)}`;
 
   return `[${typeName(type.element)}; ${type.length}]`;
 }
@@ -56,8 +101,14 @@ function retag(value: Value, type: TypeExpr): Value {
   if (type.kind === TypeKind.Sized) {
     return isTyped(value) ? { kind: literalKind(type.suffix), value: value.value } : value;
   }
+  // A &mut reference taken as & cannot be written through.
+  if (type.kind === TypeKind.Ref) {
+    return isRefValue(value) && isRefKind(value.kind)
+      ? { kind: { referent: value.kind.referent, writable: type.writable }, target: value.target }
+      : value;
+  }
   // A struct's fields took their declared types when it was built.
-  if (type.kind === TypeKind.Bool || type.kind === TypeKind.Struct || isTyped(value)) return value;
+  if (type.kind === TypeKind.Bool || type.kind === TypeKind.Struct || !isElements(value)) return value;
 
   return {
     kind: { element: kindOfType(type.element) },
@@ -73,7 +124,7 @@ export function annotate(source: string, type: TypeExpr, value: Value): Result<V
   if (matchesType(value, type)) return ok(retag(value, type));
 
   // An array of the right length reports its first element that does not fit.
-  if (!isTyped(value) && isArrayKind(value.kind) && type.kind === TypeKind.Array && BigInt(value.elements.length) === type.length) {
+  if (isElements(value) && isArrayKind(value.kind) && type.kind === TypeKind.Array && BigInt(value.elements.length) === type.length) {
     const failure = value.elements.map((element) => annotate(source, type.element, element)).find((part) => !part.ok);
     if (failure !== undefined) return failure;
   }
