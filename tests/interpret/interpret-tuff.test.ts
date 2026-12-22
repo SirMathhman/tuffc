@@ -70,7 +70,7 @@ test("interpretTuff returns the largest safe integer exactly", () => {
   );
 });
 
-test.each(["1.5", "1\n", "#"])(
+test.each(["1.5", "1 \u0001", "#"])(
   "interpretTuff rejects %p as an unknown character",
   (input) => {
     expectInterpretError(input, InterpretTuffReason.UnknownCharacter);

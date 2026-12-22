@@ -174,6 +174,8 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
   const params = parseParams(ctx, pos + 3, true);
   if (!params.ok) return params;
 
+  if (ctx.tokens[params.value.next]?.kind === TokenKind.Colon) return parseVoidOutFn(ctx, name.text, params.value.node, params.value.next + 1);
+
   const arrow = ctx.tokens[params.value.next];
   if (arrow?.kind !== TokenKind.FatArrow) {
     return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
@@ -188,6 +190,40 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
   const receiver = isReceiver(params.value.node) ? params.value.node[0] : undefined;
   const rest = receiver === undefined ? params.value.node : params.value.node.slice(1);
   return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node }, semi.value);
+}
+
+/**
+ * Parses "fn NAME ( out PARAM : TYPE, ... ) : Void => body ;" as an out fn that changes the out lets of its struct. pos is
+ * the token after the colon, which must be Void.
+ */
+function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], pos: number): Step<Statement> {
+  const voidName = ctx.tokens[pos];
+  if (voidName?.kind !== TokenKind.Identifier || voidName.text !== "Void") {
+    return problem(ctx, `${describe(ctx.source, ctx.tokens[pos - 1])}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
+  }
+
+  const arrow = ctx.tokens[pos + 1];
+  if (arrow?.kind !== TokenKind.FatArrow) {
+    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
+  }
+
+  const opener = ctx.tokens[pos + 2];
+  const inside: Context = opener?.kind === TokenKind.OpenBrace ? { ...ctx, voidBody: pos + 2 } : ctx;
+  const body = parseExpression(inside, pos + 2);
+  if (!body.ok) return body;
+
+  // A braced body ends the fn without a semicolon, as a block ends an if.
+  let next = body.value.next;
+  if (body.value.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
+    const semi = expectSemicolon(ctx, next);
+    if (!semi.ok) return semi;
+
+    next = semi.value;
+  }
+
+  const receiver = isReceiver(params) ? params[0] : undefined;
+  const rest = receiver === undefined ? params : params.slice(1);
+  return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: body.value.node, mutates: true }, next);
 }
 
 /** Parses the parameters after "(", through the ")". There may be none. Each one of an out fn is written with out. */

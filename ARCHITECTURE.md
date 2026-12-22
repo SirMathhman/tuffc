@@ -114,11 +114,11 @@ These are conservative checks made before the program runs.
 
 ### Invariants: void
 
-- `Void` is the return type of a fn that gives no value, and it is only written there. A call to a Void fn is a statement, such as `g();`, and any other use of its value is refused: a let, an argument, an operand, the final value of a block, or the program. A let of a block whose result is Void is refused the same way. A body may not end in a Void call, such as `{ g() }`, which is refused, since its value is used. A Void body may assign outer mut names, and a body that gives a value, such as `{ 5I32 }`, is refused against the Void return type.
+- `Void` is the return type of a fn that gives no value, and it is only written there. A call to a Void fn is a statement, such as `g();`, and any other use of its value is refused: a let, an argument, an operand, the final value of a block, or the program. A let of a block whose result is Void is refused the same way. A Void out fn, `out fn NAME() : Void => { ... };`, changes the out lets of its struct: the name it is called through must be mut, checked when the call runs, and each out let it assigns must be declared `out let mut`. A body may not end in a Void call, such as `{ g() }`, which is refused, since its value is used. A Void body may assign outer mut names, and a body that gives a value, such as `{ 5I32 }`, is refused against the Void return type.
 
 ### Invariants: literals and types
 
-- A number literal may take a size suffix, such as `100U8` or `1I32`. A literal outside its range is an `overflow` diagnostic. A plain number does not mix with a sized integer.
+- A number literal may take a size suffix, such as `100U8` or `1I32`. A literal outside its range is an `overflow` diagnostic. A plain number does not mix with a sized integer, except in arithmetic: + - * / give a plain number the sized type of the other operand, and its value must fit, so `1 + 2U8` is U8. Comparisons and == still refuse the mix.
 - `let x: T = value;` gives x the type T. A plain number takes a sized T when its value fits; any other value must already have type T.
 - `x is T` gives 1 when x has the type T and 0 otherwise, without error. A plain number matches a sized type whose range holds it, and a boolean matches only `Bool`. An array matches `[T; N]` by length and elements. A reference matches `&T` when its target is exactly `T`; a `&mut` reference also matches `&T`. `Number` is not a type.
 - A type alias is resolved while parsing, so the tree and every check see the aliased type itself, never the alias name. An alias name is not a value. A generic alias is resolved the same way, with its arguments substituted, so a struct literal may not name an alias: a literal needs the struct's own name, with its arguments if it is generic.
@@ -282,7 +282,6 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Accept a Void body that ends in a Void call, `fn k() : Void => { g() };`, since it gives no value. Today it is refused.
 - Let an out fn return a reference. Loans are not tracked through a method call yet, so a reference result is refused.
 - Let a receiver method return a reference, which is refused for the same reason as an out fn's.
-- Let a plain-number out let join an `out` param of a sized type, so `out let x = 2; out fn f(out n : I32) => x + n` checks. Today the plain number is a Number kind inside a method body and the sum is a type mismatch.
 
 ### Nonfunctional Requirements
 

@@ -6,6 +6,7 @@ import { ok } from "../../../src/diagnostics/result.ts";
 test.each<[string, number]>([
   ["let x = 100U8; x", 100],
   ["200U8 + 55U8", 255],
+  ["1U8 + 1", 2],
   ["10U8 / 3U8", 3],
   ["3I8 - 5I8", -2],
   ["65535U16 - 65534U16", 1],
@@ -17,8 +18,8 @@ test.each<[string, number]>([
 test.each<[string, InterpretTuffReason]>([
   ["256U8", InterpretTuffReason.Overflow],
   ["200U8 + 100U8", InterpretTuffReason.Overflow],
+  ["200U8 + 100", InterpretTuffReason.Overflow],
   ["1U8 - 2U8", InterpretTuffReason.Overflow],
-  ["1U8 + 1", InterpretTuffReason.TypeMismatch],
   ["1U8 + 1U16", InterpretTuffReason.TypeMismatch],
   ["1U8 < 2", InterpretTuffReason.TypeMismatch],
   ["let mut x = 0U8; x = 1; x", InterpretTuffReason.TypeMismatch],
@@ -28,7 +29,7 @@ test.each<[string, InterpretTuffReason]>([
 });
 
 test("a plain number next to a sized integer gets the suffix in its fix (reviewer-provided)", () => {
-  const result = interpretTuff("let x = 1U8; x + 1");
+  const result = interpretTuff("let x = 1U8; x == 1");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
   expect(result.ok ? "" : result.error.fix).toContain("1U8");
 });

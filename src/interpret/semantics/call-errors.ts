@@ -111,6 +111,18 @@ export function declaredOutFn(source: string, name: string): InterpretTuffError 
   );
 }
 
+/** A Void out fn changes the fields of the struct its caller's name holds, so that name must be declared mut. */
+export function mutatingWithoutMut(source: string, name: string, method: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.evaluate,
+    echoInput(source),
+    `"${echoInput(name)}" was declared without mut, but "${echoInput(method)}" changes the fields of the struct it holds`,
+    "a Void out fn writes the out lets of the struct its caller's name holds, so that name must be declared mut to allow the call.",
+    `declare it as let mut ${echoInput(name)} = ...; to allow the call.`,
+  );
+}
+
 /** A Void value used where a value is required: a Void call or block gives nothing to bind, pass, or operate on. */
 export function voidValue(source: string, use: string): InterpretTuffError {
   return interpretError(

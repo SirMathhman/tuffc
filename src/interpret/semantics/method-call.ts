@@ -2,8 +2,8 @@ import { FILES, echoInput, type InterpretTuffError } from "../../diagnostics/dia
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../syntax/ast.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
-import { unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "./scope.ts";
-import { arityMismatch, unknownFunction } from "./call-errors.ts";
+import { isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "./scope.ts";
+import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-errors.ts";
 import { receiverArg } from "./receiver-call.ts";
 import { isStructKind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -32,14 +32,19 @@ export function evaluateMethodCall(
 
   const method = held.kind.struct.methods?.find((candidate) => candidate.name === expr.name);
   if (method === undefined) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
+  if (method.mutates === true && !binding.mutable) return err(mutatingWithoutMut(source, receiver, expr.name));
   if (expr.args.length !== method.params.length) {
     return err(arityMismatch(FILES.evaluate, source, expr.name, method.params.length, expr.args.length));
   }
 
   const bindings = new Map<string, Binding>();
+  // A Void method changes the caller's fields, so each field is bound to the caller's cell, mut only where declared mut.
+  const cells = method.mutates === true && isAggregateCell(binding.cell) ? binding.cell.elements : undefined;
   for (const [index, field] of held.kind.struct.fields.entries()) {
+    const cell = cells?.[index];
     const element = held.elements[index];
-    if (element !== undefined) bindings.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
+    if (cell !== undefined) bindings.set(field.name, { mutable: field.mutable, cell });
+    else if (element !== undefined) bindings.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
   }
   // The receiver is bound as the call passes it: a reference to the caller's name, or the struct value itself.
   if (method.receiver !== undefined) {

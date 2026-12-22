@@ -183,6 +183,8 @@ export interface OutFnStatement {
   readonly receiver?: FnParam;
   readonly params: readonly FnParam[];
   readonly body: Expr;
+  /** Declared with the return type Void: the body changes the out lets of its struct, through the caller's mut name. */
+  readonly mutates?: boolean;
 }
 
 export type Statement =
@@ -309,6 +311,8 @@ export interface MethodDecl {
   readonly params: readonly FnParam[];
   readonly returnType: TypeExpr;
   readonly body: Expr;
+  /** Whether the method changes the fields of the struct it is called on. */
+  readonly mutates?: boolean;
 }
 
 export type TypeExpr = SizedType | BoolType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType;

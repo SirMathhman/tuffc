@@ -159,7 +159,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     const c = source.charAt(i);
     const op = operatorAt(source, i);
     const compound = compoundAt(source, i);
-    if (c === " " || c === "\t") {
+    if (c === " " || c === "\t" || c === "\n" || c === "\r") {
       i++;
     } else if (isDigit(c)) {
       const start = i;

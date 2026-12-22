@@ -299,9 +299,14 @@ export function shortCircuits(op: Operator, left: Value): boolean {
 export function applyBinary(
   source: string,
   op: Operator,
-  left: Typed,
-  right: Typed,
+  plainLeft: Typed,
+  plainRight: Typed,
 ): Result<Typed, InterpretTuffError> {
+  const sides = adoptSides(source, op, plainLeft, plainRight);
+  if (!sides.ok) return sides;
+
+  const [left, right] = sides.value;
+
   const problem = operandProblem(op, left.kind, right.kind);
   if (problem !== undefined) return err(problemError(source, problem));
 
@@ -353,6 +358,43 @@ export function scalarOperands(
 /** The diagnostic for an operand problem found while running. */
 function problemError(source: string, problem: OperandProblem): InterpretTuffError {
   return interpretError(problem.reason, FILES.operate, echoInput(source), problem.cause, problem.why, problem.fix);
+}
+
+/** The operators that add, subtract, multiply, and divide. A plain number next to a sized integer takes its type in these. */
+export const ARITHMETIC: ReadonlySet<Operator> = new Set([Operator.Plus, Operator.Minus, Operator.Times, Operator.Divide]);
+
+/**
+ * The sized type that an arithmetic operator gives its operands, when one is a plain number and the other a sized integer:
+ * 1 + 2U8 is U8. Undefined otherwise, so the operands keep their own kinds.
+ */
+export function arithmeticKind(op: Operator, left: Kind | undefined, right: Kind | undefined): ValueKind | undefined {
+  if (!ARITHMETIC.has(op)) return undefined;
+  if (left === ValueKind.Number && typeof right === "string" && isSizedKind(right)) return right;
+  if (right === ValueKind.Number && typeof left === "string" && isSizedKind(left)) return left;
+
+  return undefined;
+}
+
+/** The two operands of op, with a plain number taking the sized kind of the other operand in arithmetic. */
+function adoptSides(source: string, op: Operator, left: Typed, right: Typed): Result<[Typed, Typed], InterpretTuffError> {
+  const adopted = arithmeticKind(op, left.kind, right.kind);
+  if (adopted === undefined) return ok([left, right]);
+
+  const a = retype(source, left, adopted);
+  if (!a.ok) return a;
+
+  const b = retype(source, right, adopted);
+  if (!b.ok) return b;
+
+  return ok([a.value, b.value]);
+}
+
+/** The value of a plain number as the sized kind, which its value must fit. Other values are kept as they are. */
+function retype(source: string, value: Typed, kind: ValueKind): Result<Typed, InterpretTuffError> {
+  if (value.kind !== ValueKind.Number) return ok(value);
+
+  const fit = fitKind(kind, value.value, source);
+  return fit.ok ? ok({ kind, value: fit.value }) : fit;
 }
 
 /** Wraps an arithmetic result as a value of the operands' type. */

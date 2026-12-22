@@ -46,17 +46,10 @@ import {
 import { aliasAsValue, misuse } from "./scope.ts";
 import { checkAssignDeref, inferDeref, inferRef } from "./check-ref.ts";
 import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "./types/kinds.ts";
-import { fitKind, operandProblem } from "./types/operate.ts";
+import { ARITHMETIC, arithmeticKind, fitKind, operandProblem } from "./types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 type Kinds = NameKinds;
-
-const ARITHMETIC: ReadonlySet<Operator> = new Set([
-  Operator.Plus,
-  Operator.Minus,
-  Operator.Times,
-  Operator.Divide,
-]);
 
 /** Walks statements in order. Each let adds its name for the statements after it. */
 function checkStatements(
@@ -214,6 +207,10 @@ function inferKind(
 
     const right = inferKind(source, expr.right, kinds);
     if (!right.ok) return right;
+
+    // In arithmetic a plain number takes the sized type of the other operand, as the run gives it too.
+    const adopted = arithmeticKind(expr.op, left.value, right.value);
+    if (adopted !== undefined) return ok(adopted);
 
     if (left.value !== undefined && right.value !== undefined) {
       const problem = operandProblem(expr.op, left.value, right.value);
