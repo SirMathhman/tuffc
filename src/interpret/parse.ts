@@ -16,18 +16,19 @@ function malformed(source: string, cause: string): InterpretTuffError {
     FILE,
     echoInput(source),
     cause,
-    `write numbers separated by + - * /, with a number on each side of every operator.`,
+    `write numbers separated by + - * /, with a number on each side of every operator, and balance any parentheses.`,
   );
 }
 
 /**
  * Builds an expression tree from tokens. * and / bind tighter than + and -,
- * and operators associate to the left. Every token must be consumed.
+ * operators associate to the left, and parentheses group a sub-expression
+ * into one operand. Every token must be consumed.
  */
 export function parse(source: string, tokens: Token[]): Expr {
   let pos = 0;
 
-  const parseOperand = (): Expr => {
+  function parseOperand(): Expr {
     const token = tokens[pos];
     if (token === undefined) {
       throw malformed(
@@ -35,7 +36,26 @@ export function parse(source: string, tokens: Token[]): Expr {
         `input ends at index ${source.length}, where a number is required`,
       );
     }
-    if (token.kind === "operator") {
+    if (token.kind === "open-paren") {
+      pos++;
+      const inner = parseExpression();
+      const close = tokens[pos];
+      if (close === undefined) {
+        throw malformed(
+          source,
+          `input ends at index ${source.length}, where ")" is required`,
+        );
+      }
+      if (close.kind !== "close-paren") {
+        throw malformed(
+          source,
+          `found ${JSON.stringify(source.charAt(close.index))} at index ${close.index}, where ")" is required`,
+        );
+      }
+      pos++;
+      return inner;
+    }
+    if (token.kind !== "number") {
       throw malformed(
         source,
         `found ${JSON.stringify(source.charAt(token.index))} at index ${token.index}, where a number is required`,
@@ -43,9 +63,9 @@ export function parse(source: string, tokens: Token[]): Expr {
     }
     pos++;
     return { kind: "literal", value: BigInt(token.text) };
-  };
+  }
 
-  const parseTerm = (): Expr => {
+  function parseTerm(): Expr {
     let left = parseOperand();
     let token = tokens[pos];
     while (
@@ -57,16 +77,23 @@ export function parse(source: string, tokens: Token[]): Expr {
       token = tokens[pos];
     }
     return left;
-  };
-
-  let left = parseTerm();
-  let token = tokens[pos];
-  while (token?.kind === "operator" && (token.op === "+" || token.op === "-")) {
-    pos++;
-    left = { kind: "binary", op: token.op, left, right: parseTerm() };
-    token = tokens[pos];
   }
 
+  function parseExpression(): Expr {
+    let left = parseTerm();
+    let token = tokens[pos];
+    while (
+      token?.kind === "operator" &&
+      (token.op === "+" || token.op === "-")
+    ) {
+      pos++;
+      left = { kind: "binary", op: token.op, left, right: parseTerm() };
+      token = tokens[pos];
+    }
+    return left;
+  }
+
+  const tree = parseExpression();
   const leftover = tokens[pos];
   if (leftover !== undefined) {
     throw malformed(
@@ -74,5 +101,5 @@ export function parse(source: string, tokens: Token[]): Expr {
       `found ${JSON.stringify(source.charAt(leftover.index))} at index ${leftover.index}, where an operator or end of input is required`,
     );
   }
-  return left;
+  return tree;
 }

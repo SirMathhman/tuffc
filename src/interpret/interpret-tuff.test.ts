@@ -159,3 +159,28 @@ test("interpretTuff rejects whitespace-only input as a malformed expression", ()
 test("interpretTuff accepts a leading tab", () => {
   expect(interpretTuff("\t1")).toBe(1);
 });
+
+test.each([
+  ["(1 + 2) * 3", 9],
+  ["1 + (2 * 3)", 7],
+  ["2 * (3 + 4)", 14],
+  ["((1))", 1],
+])("interpretTuff(%p) evaluates parentheses", (input, expected) => {
+  expect(interpretTuff(input)).toBe(expected);
+});
+
+test.each(["(1", "1)", "()", ")("])(
+  "interpretTuff rejects malformed parentheses in %p",
+  (input) => {
+    try {
+      interpretTuff(input);
+      expect.unreachable("expected an error");
+    } catch (error) {
+      expect((error as InterpretTuffError).reason).toBe("malformed-expression");
+    }
+  },
+);
+
+test("interpretTuff accepts deeply nested parentheses", () => {
+  expect(interpretTuff("(".repeat(500) + "1" + ")".repeat(500))).toBe(1);
+});
