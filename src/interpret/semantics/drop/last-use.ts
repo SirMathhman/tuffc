@@ -24,7 +24,7 @@ export function lastUse(name: string, statements: readonly Statement[], index: n
  * Whether a tree refers to a name, by reading it or by writing it. A bare this reads every name in scope, so it refers to
  * each of them.
  */
-function refers(node: unknown, name: string): boolean {
+export function refers(node: unknown, name: string): boolean {
   const names = new Set<string>();
   collectNames(node, names);
   const written = new Set<string>();

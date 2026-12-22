@@ -155,6 +155,12 @@ export interface FunctionDef {
  * Bindings and functions visible at one nesting level, plus the scope they are nested in. typeArgs
  * gives each type parameter in force here its argument, so a body sees the types of its own call.
  */
+/** Where a yield leaves. The block that holds the yield reads it: it is done once a value is set. */
+export interface YieldExit {
+  value: Value | undefined;
+  source: Expr | undefined;
+}
+
 export interface Scope {
   readonly parent: Scope | undefined;
   readonly bindings: ReadonlyMap<string, Binding>;
@@ -163,6 +169,8 @@ export interface Scope {
   readonly budget: StepBudget;
   /** Set on the scope of a fn call, which holds its parameters. A bare this stops there. */
   readonly fnScope?: boolean;
+  /** The exit of the braced block that holds this scope, which a yield in it sets. */
+  readonly exit?: YieldExit;
 }
 
 export function rootScope(): Scope {
@@ -177,7 +185,12 @@ export function rootScope(): Scope {
 
 /** A new scope nested in parent, with no names of its own. It draws on the same step budget and type arguments. */
 export function childScope(parent: Scope): Scope {
-  return { parent, bindings: new Map(), functions: new Map(), typeArgs: parent.typeArgs, budget: parent.budget };
+  return { parent, bindings: new Map(), functions: new Map(), typeArgs: parent.typeArgs, budget: parent.budget, exit: parent.exit };
+}
+
+/** Whether a yield has left the block that holds this scope, so the statements after it do not run. */
+export function hasYielded(scope: Scope): boolean {
+  return scope.exit?.value !== undefined;
 }
 
 /** The nearest function of this name in the nearest fn's scope, or in the root outside any fn. */

@@ -6,7 +6,7 @@ import { StatementKind, type Expr, type Statement } from "../../syntax/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { spendStep, type Binding, type Scope } from "../scope.ts";
 import type { Value } from "../types/operate.ts";
-import { lastUse } from "./last-use.ts";
+import { lastUse, refers } from "./last-use.ts";
 import { invokeDrop, type RunFunction } from "./owner.ts";
 
 /** Runs one statement in a scope, which evaluate.ts gives. */
@@ -21,6 +21,7 @@ export interface BlockRunner {
 
 /** A binding that owns a struct value, and the position of the statement after which it is dropped. */
 interface PendingDrop {
+  readonly name: string;
   readonly binding: Binding;
   readonly last: number;
 }
@@ -37,8 +38,11 @@ export function runBlock(source: string, statements: readonly Statement[], resul
     if (!next.ok) return next;
 
     current = next.value;
+    const exit = current.exit;
+    if (exit?.value !== undefined) return yieldOut(source, pending, exit.source, exit.value, runner);
+
     const binding = stmt.kind === StatementKind.Let ? current.bindings.get(stmt.name) : undefined;
-    if (stmt.kind === StatementKind.Let && binding?.owner !== undefined) pending.push({ binding, last: lastUse(stmt.name, statements, index, result) });
+    if (stmt.kind === StatementKind.Let && binding?.owner !== undefined) pending.push({ name: stmt.name, binding, last: lastUse(stmt.name, statements, index, result) });
 
     const dropped = dropDue(source, pending, index, runner);
     if (!dropped.ok) return dropped;
@@ -51,6 +55,23 @@ export function runBlock(source: string, statements: readonly Statement[], resul
   if (!dropped.ok) return dropped;
 
   return value;
+}
+
+/**
+ * Leaves a block at a yield, with the value the yield set. The values the block holds are dropped, last declared first, except
+ * those that the yielded value refers to, which the caller still reads.
+ */
+function yieldOut(source: string, pending: PendingDrop[], from: Expr | undefined, value: Value, runner: BlockRunner): Result<Value, InterpretTuffError> {
+  for (let index = pending.length - 1; index >= 0; index -= 1) {
+    const due = pending[index];
+    if (due === undefined || (from !== undefined && refers(from, due.name))) continue;
+
+    pending.splice(index, 1);
+    const dropped = invokeDrop(source, due.binding, runner.evaluate, runner.call);
+    if (!dropped.ok) return dropped;
+  }
+
+  return ok(value);
 }
 
 /** Drops, last declared first, each value whose last use is at this position. */

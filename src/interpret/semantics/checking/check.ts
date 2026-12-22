@@ -17,6 +17,7 @@ import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../adoption.ts";
 import { asQuery } from "../query.ts";
+import { blockKind, checkYield, inBlock } from "./yield.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
@@ -86,6 +87,8 @@ function checkStatement(
 ): Result<Kinds, InterpretTuffError> {
   if (stmt.kind === StatementKind.Let) return checkLet(source, stmt, kinds);
   if (stmt.kind === StatementKind.LetPattern) return checkLetPattern(source, stmt, kinds, inferKind, FILES.check);
+
+  if (stmt.kind === StatementKind.Yield) return checkYield(source, stmt, kinds, inferKind);
 
   const written = writtenName(stmt);
   const found = written === undefined ? undefined : resolveName(source, kinds, written);
@@ -252,10 +255,13 @@ function inferKind(
     return ok(left.value ?? right.value);
   }
   if (expr.kind === ExprKind.Block) {
-    const inner = checkStatements(source, expr.statements, new Map(kinds));
-    if (!inner.ok) return inner;
+    const body = inBlock(() => checkStatements(source, expr.statements, new Map(kinds)));
+    if (!body.value.ok) return body.value;
 
-    return inferKind(source, expr.result, inner.value);
+    const result = inferKind(source, expr.result, body.value.value);
+    if (!result.ok) return result;
+
+    return blockKind(source, expr, body.yields, result.value);
   }
 
   if (expr.kind === ExprKind.Array) return inferArray(source, expr.elements, kinds);

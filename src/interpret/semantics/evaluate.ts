@@ -25,6 +25,7 @@ import {
   type Scope,
   childScope,
   spendStep,
+  hasYielded,
   declareFunction,
   lookupFunction,
 } from "./scope.ts";
@@ -37,6 +38,7 @@ import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
+import { runYield } from "./yield-run.ts";
 import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
 import { movedReads } from "./drop/move-reads.ts";
 import { exportMembers } from "./export-members.ts";
@@ -118,6 +120,7 @@ function runWhile(
     runs++;
     const ran = runBlock(source, stmt.body, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
     if (!ran.ok) return ran;
+    if (hasYielded(scope)) return ok(scope);
   }
 }
 
@@ -144,6 +147,7 @@ function runFor(source: string, stmt: ForStatement, scope: Scope): Result<Scope,
     const binding: Binding = { mutable: false, cell: toCell(value, element) };
     const ran = runBlock(source, stmt.body, VOID_RESULT, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, BLOCK_RUNNER);
     if (!ran.ok) return ran;
+    if (hasYielded(scope)) return ok(scope);
   }
 
   return ok(scope);
@@ -206,6 +210,7 @@ function runStatement(
 
     return ok(scope);
   }
+  if (stmt.kind === StatementKind.Yield) return runYield(source, stmt, scope, evaluate);
   if (stmt.kind === StatementKind.Block) {
     const inner = runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
     if (!inner.ok) return inner;
@@ -388,6 +393,7 @@ function runStatements(
     if (!next.ok) return next;
 
     current = next.value;
+    if (hasYielded(current)) break;
   }
 
   return ok(current);
@@ -435,7 +441,10 @@ export function evaluate(
   if (expr.kind === ExprKind.Lambda) return ok(lambdaValue(expr, scope, evaluate));
   if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Ref) return evaluateRef(source, expr, scope, evaluate);
-  if (expr.kind === ExprKind.Block) return runBlock(source, expr.statements, expr.result, childScope(scope), BLOCK_RUNNER);
+  if (expr.kind === ExprKind.Block) {
+    const exit = { value: undefined, source: undefined };
+    return sizedValue(source, expr, runBlock(source, expr.statements, expr.result, { ...childScope(scope), exit }, BLOCK_RUNNER));
+  }
 
   if (expr.kind === ExprKind.If) {
     const condition = evaluate(source, expr.condition, scope);

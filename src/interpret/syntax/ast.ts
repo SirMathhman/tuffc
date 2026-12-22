@@ -167,12 +167,19 @@ export type Statement =
   | AssignElementStatement
   | FnStatement
   | OutFnStatement
-  | NamespaceStatement;
+  | NamespaceStatement
+  | YieldStatement;
 
 /**
  * namespace NAME { declarations }. The statements are its fns and nested namespaces, and functions names the ones that
  * NAME::function reaches from outside.
  */
+/** "yield EXPR;": leaves the braced block that holds it with the value of EXPR. */
+export interface YieldStatement {
+  readonly kind: StatementKind.Yield;
+  readonly value: Expr;
+}
+
 export interface NamespaceStatement {
   readonly kind: StatementKind.Namespace;
   readonly name: string;

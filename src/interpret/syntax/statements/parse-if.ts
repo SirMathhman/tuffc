@@ -11,6 +11,7 @@ import {
 } from "../ast.ts";
 import { blockNode, describe, malformed, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../parse-expr.ts";
 import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
+import { parseYield } from "./parse-yield.ts";
 import { withTestBinding, withTestValue } from "../forms/parse-pattern.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
@@ -39,7 +40,7 @@ interface BlockBranch {
   readonly next: number;
 }
 
-/** A bare branch that is one assignment. */
+/** A bare branch that is one statement: an assignment, or a yield. */
 interface AssignBranch {
   readonly kind: BranchKind.Assign;
   readonly index: number;
@@ -83,6 +84,12 @@ function parseBranch(
       body: body.value.node,
       next: body.value.next + 1,
     });
+  }
+  if (token?.kind === TokenKind.Identifier && token.text === "yield") {
+    const stmt = parseYield(ctx, pos);
+    if (!stmt.ok) return stmt;
+
+    return ok({ kind: BranchKind.Assign, index: token.index, stmt: stmt.value.node, next: stmt.value.next });
   }
   if (token?.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
     const stmt = parseAssign(ctx, pos, BRANCH_SEMICOLON_FIX);
