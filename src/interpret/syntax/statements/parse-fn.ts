@@ -171,7 +171,7 @@ function parseParams(ctx: Context, pos: number, outFn = false): Step<readonly Fn
 
 /** Parses one "[out] NAME : TYPE" at pos, then the rest. before holds the parameters already parsed. */
 function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], outFn: boolean): Step<readonly FnParam[]> {
-  if (!outFn && before.length === 0 && ctx.tokens[pos]?.kind === TokenKind.Ampersand) return parseReceiver(ctx, pos);
+  if (!outFn && before.length === 0 && isReceiverStart(ctx, pos)) return parseReceiver(ctx, pos);
 
   const first = ctx.tokens[pos];
   const marked = first?.kind === TokenKind.Identifier && first.text === "out" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier;
@@ -206,27 +206,39 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter`, "the parameter list has no comma or closing parenthesis after this parameter.");
 }
 
+/** Whether the tokens at pos start a receiver: a reference, &NAME.this or &mut NAME.this, or a struct value, NAME.this. */
+function isReceiverStart(ctx: Context, pos: number): boolean {
+  if (ctx.tokens[pos]?.kind === TokenKind.Ampersand) return true;
+
+  return ctx.tokens[pos]?.kind === TokenKind.Identifier && ctx.tokens[pos + 1]?.kind === TokenKind.Dot;
+}
+
 /**
- * Parses the receiver "&STRUCT.this" at pos, the "&", then the rest of the parameters. The receiver is a shared
- * reference to a value of the struct, and it is named STRUCT.this, which no plain name can be.
+ * Parses the receiver at pos, then the rest of the parameters. The receiver is written &NAME.this for a shared reference,
+ * &mut NAME.this for a mutable reference, or NAME.this for the struct value itself. It is named NAME.this, which no plain name can be.
  */
 function parseReceiver(ctx: Context, pos: number): Step<readonly FnParam[]> {
-  const struct = ctx.tokens[pos + 1];
-  const dot = ctx.tokens[pos + 2];
-  const word = ctx.tokens[pos + 3];
-  if (struct?.kind !== TokenKind.Identifier || dot?.kind !== TokenKind.Dot || word?.kind !== TokenKind.Identifier || word.text !== "this") {
-    return problem(ctx, `${describe(ctx.source, struct)}, where "&NAME.this" is required for the receiver`, "a method's first parameter is the receiver, written &STRUCT.this, and the tokens here are not that.");
+  const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
+  const word = ctx.tokens[pos + 1];
+  const writable = amp && word?.kind === TokenKind.Identifier && word.text === "mut";
+  const at = amp ? pos + (writable ? 2 : 1) : pos;
+  const struct = ctx.tokens[at];
+  const dot = ctx.tokens[at + 1];
+  const this_ = ctx.tokens[at + 2];
+  if (struct?.kind !== TokenKind.Identifier || dot?.kind !== TokenKind.Dot || this_?.kind !== TokenKind.Identifier || this_.text !== "this") {
+    return problem(ctx, `${describe(ctx.source, struct)}, where "NAME.this" is required for the receiver`, "a method's first parameter is the receiver, written &STRUCT.this, &mut STRUCT.this, or STRUCT.this, and the tokens here are not that.");
   }
 
-  const type: TypeExpr | undefined = ctx.types.get(struct.text);
-  if (type?.kind !== TypeKind.Struct || type.params.length > 0) {
-    return problem(ctx, `"${struct.text}" is not a struct declared without type parameters`, "a receiver is a reference to a struct, and the name before .this is not one.");
+  const declared: TypeExpr | undefined = ctx.types.get(struct.text);
+  if (declared?.kind !== TypeKind.Struct || declared.params.length > 0) {
+    return problem(ctx, `"${struct.text}" is not a struct declared without type parameters`, "a receiver is a struct or a reference to one, and the name before .this is not a struct.");
   }
 
-  const params: readonly FnParam[] = [{ name: `${struct.text}.this`, type: { kind: TypeKind.Ref, referent: type, writable: false } }];
-  const next = ctx.tokens[pos + 4];
-  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, pos + 5, params, false);
-  if (next?.kind === TokenKind.CloseParen) return parsed(params, pos + 5);
+  const type: TypeExpr = amp ? { kind: TypeKind.Ref, referent: declared, writable } : declared;
+  const params: readonly FnParam[] = [{ name: `${struct.text}.this`, type }];
+  const next = ctx.tokens[at + 3];
+  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, at + 4, params, false);
+  if (next?.kind === TokenKind.CloseParen) return parsed(params, at + 4);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after the receiver`, "the receiver is the only parameter before the rest of the list, so a comma or closing parenthesis must follow it.");
 }

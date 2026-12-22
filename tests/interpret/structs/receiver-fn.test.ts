@@ -36,3 +36,23 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
+
+const MUT_POINT = "struct Point { mut x : I32, y : I32 } ";
+
+test.each<[string, number]>([
+  [`${POINT}fn f(Point.this) => Point.this.x + Point.this.y; let p = Point { x : 3, y : 4 }; p.f()`, 7],
+  [`${MUT_POINT}fn set(&mut Point.this) => { Point.this.x = 5; 1 }; let mut p = Point { x : 3, y : 4 }; p.set(); p.x`, 5],
+  [`${MUT_POINT}fn set(&mut Point.this) => { Point.this.x = 5; 1 }; let mut p = Point { x : 3, y : 4 }; set(&mut p); p.x`, 5],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason, string]>([
+  [`${POINT}fn f(Point.this) => Point.this.x; let p = Point { x : 3, y : 4 }; p.f(); p.x`, InterpretTuffReason.UseAfterMove, "p was moved"],
+  [`${MUT_POINT}fn set(&mut Point.this) => { Point.this.x = 5; 1 }; let p = Point { x : 3, y : 4 }; p.set()`, InterpretTuffReason.ImmutableAssignment, "is not mut and does not reach"],
+  [`${MUT_POINT}fn set(Point.this) => { Point.this.x = 5; 1 }; 1`, InterpretTuffReason.ImmutableAssignment, "which is the struct value itself, so its fields cannot be assigned"],
+])("interpretTuff(%p) fails", (input, reason, cause) => {
+  const result = interpretTuff(input);
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  if (!result.ok) expect(result.error.cause).toContain(cause);
+});

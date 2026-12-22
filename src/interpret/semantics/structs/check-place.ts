@@ -100,7 +100,10 @@ export function checkAssignElement(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<undefined, InterpretTuffError> {
-  if (stmt.name.endsWith(".this")) return err(receiverWrite(source, stmt.name));
+  const held = variableKind(kinds, stmt.name);
+  if (stmt.name.endsWith(".this") && !(held !== undefined && isRefKind(held) && held.writable)) {
+    return err(receiverWrite(source, stmt.name, held !== undefined && isRefKind(held)));
+  }
 
   const indexes = checkIndexKinds(source, indexesOf(stmt.path), kinds, inferKind);
   if (!indexes.ok) return indexes;

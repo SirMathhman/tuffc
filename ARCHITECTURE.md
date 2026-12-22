@@ -65,7 +65,7 @@
 
 ### Invariants: receivers
 
-- `fn f(&NAME.this, ...) => body;` declares a method of the struct NAME, and it must be the first parameter. The receiver is a shared reference to a value of NAME, named `NAME.this`, and `NAME.this.field` reads a field through it. A receiver fn may declare a return type, which its body is checked against. Without one, its type is the type of its body, which must not be a reference. A receiver must be a struct value, so a reference name such as `r` with `let r = &p` cannot call a method. A receiver fn cannot share a name with a method of its struct, and its receiver is read-only, so its body cannot assign a field. Its body sees the names visible where the fn is declared, plus the receiver and its params.
+- `fn f(RECEIVER, ...) => body;` declares a method of the struct NAME, and the receiver must be the first parameter. RECEIVER is one of three forms, all named `NAME.this`, and `NAME.this.field` reads a field of it: `&NAME.this` is a shared reference, which the method cannot write; `&mut NAME.this` is a mutable reference, so the method may assign its fields, and the caller's name must be mut; `NAME.this` is the struct value itself, which the call moves into the method, and which the method cannot write. A receiver fn may declare a return type, which its body is checked against. Without one, its type is the type of its body, which must not be a reference. A receiver must be a struct value, so a reference name such as `r` with `let r = &p` cannot call a method. A receiver fn cannot share a name with a method of its struct, and only a &mut receiver can have its fields assigned. Its body sees the names visible where the fn is declared, plus the receiver and its params.
 - `NAME.f(...)` calls the out fn f of the struct that NAME holds when it has one. Otherwise it calls the plain fn f, whose first parameter is a reference to that struct, with `&NAME` as the first argument. The name is still shared after the call.
 
 ### Invariants: assignment and programs
@@ -275,7 +275,6 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Accept a nested block with statements whose last expression is bare `this` as the last value of a fn body, such as `fn Pt() => { out let x = 1U8; { let y = 2U8; this } }`. Today only a braced `{ this }` is accepted.
 - Let an out fn return a reference. Loans are not tracked through a method call yet, so a reference result is refused.
 - Let a receiver method return a reference, which is refused for the same reason as an out fn's.
-- Track loans through a receiver call to a plain fn. The move checker reads the receiver as a shared use and replays no summary for it.
 - Let a plain-number out let join an `out` param of a sized type, so `out let x = 2; out fn f(out n : I32) => x + n` checks. Today the plain number is a Number kind inside a method body and the sum is a type mismatch.
 
 ### Nonfunctional Requirements

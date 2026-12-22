@@ -16,7 +16,7 @@ import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
 import { arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
-import { plainCall, plainCallOnValue, receiverRef, takesReceiver } from "./receiver-call.ts";
+import { plainCall, plainCallOnValue, takesReceiver } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind } from "./types/kinds.ts";
@@ -228,20 +228,15 @@ export function checkCall(
  * NAME.f(...) as the plain call f(&NAME, ...), when the struct that NAME holds has no method f and a fn f takes a
  * reference to that struct first. Undefined when the call is a method, or when the kind of NAME is not known.
  */
-function plainCallOnHeld(expr: CallExpr, kinds: NameKinds): CallExpr | undefined {
+export function plainCallOnHeld(expr: CallExpr, kinds: NameKinds): CallExpr | undefined {
   const receiver = expr.receiver;
   const held = receiver === undefined ? undefined : variableKind(kinds, receiver);
   if (receiver === undefined || held === undefined || !isStructKind(held)) return undefined;
   if (held.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
 
   const signature = kinds.get(signatureKey(expr.name));
-  return isSignature(signature) && takesReceiver(signatureParam(signature), held.struct.name) ? plainCall(expr, receiver) : undefined;
-}
-
-/** The first parameter type of a signature, as a param for takesReceiver. */
-function signatureParam(signature: FnSignature): FnParam | undefined {
-  const type = signature.params[0];
-  return type === undefined ? undefined : { name: "", type };
+  const first = isSignature(signature) ? signature.params[0] : undefined;
+  return first !== undefined && takesReceiver(first, held.struct.name) ? plainCall(expr, receiver, first) : undefined;
 }
 
 /** The method NAME.f of the struct that NAME holds, as a signature. Undefined when the kind of NAME is not known before running. */
@@ -324,8 +319,9 @@ export function checkFn(
   inferKind: InferKind,
 ): Result<NameKinds, InterpretTuffError> {
   const receiver = stmt.params[0];
-  if (receiver?.type.kind === TypeKind.Ref && receiver.type.referent.kind === TypeKind.Struct && receiver.name.endsWith(".this")) {
-    const struct = resolveStruct(receiver.type.referent);
+  const receiverType = receiver?.type.kind === TypeKind.Ref ? receiver.type.referent : receiver?.type;
+  if (receiver?.name.endsWith(".this") && receiverType?.kind === TypeKind.Struct) {
+    const struct = resolveStruct(receiverType);
     if (struct.methods?.some((method) => method.name === stmt.name) === true) return err(methodShadowed(source, stmt.name, struct.name));
   }
 

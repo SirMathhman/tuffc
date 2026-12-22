@@ -9,7 +9,7 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../check.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { signatureKey, signatureOf } from "../functions.ts";
+import { plainCallOnHeld, signatureKey, signatureOf } from "../functions.ts";
 import {
   type Entry,
   type Flow,
@@ -194,7 +194,11 @@ function writableOwners(loans: Loans): readonly number[] {
  * reference anywhere in an argument may receive any of them.
  */
 export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
-  // NAME.f(...) reads NAME. A method body reads only the fields of the struct, so it has no summary to replay.
+  // NAME.f(...) to a plain fn is walked as the plain call it stands for, so a struct receiver moves into it.
+  const plain = expr.receiver === undefined ? undefined : plainCallOnHeld(expr, kindsOf(flow));
+  if (plain !== undefined) return walkCall(source, plain, flow, walk);
+
+  // NAME.f(...) to an out fn reads NAME. A method body reads only the fields of the struct, so it has no summary to replay.
   const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, flow, false);
   if (!receiver.ok) return receiver;
 
