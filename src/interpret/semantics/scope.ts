@@ -178,6 +178,31 @@ export function mismatchInto(
   );
 }
 
+/**
+ * The error for assigning an array of another number of elements to an array name, or
+ * undefined when the lengths match. The static check catches the cases where both lengths
+ * are known before running; this one catches the rest, such as a value read through a reference.
+ */
+export function lengthMismatchInto(
+  file: string,
+  source: string,
+  target: string,
+  cell: MutableCell,
+  value: Value,
+  fix: string,
+): InterpretTuffError | undefined {
+  if (isScalarCell(cell) || isTyped(value)) return undefined;
+  if (cell.elements.length === value.elements.length) return undefined;
+
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    file,
+    echoInput(source),
+    `${target} has ${cell.elements.length} elements, but the new value has ${value.elements.length}`,
+    fix,
+  );
+}
+
 /** The number of references a binding passes through before it reaches a value. */
 export function referenceDepth(binding: Binding): number {
   if (binding.reference === ReferenceKind.Value) return 0;

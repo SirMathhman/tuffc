@@ -127,6 +127,9 @@ function checkStatement(
       );
     }
 
+    const lengths = lengthMismatch(source, stmt.name, target, value.value);
+    if (lengths !== undefined) return err(lengths);
+
     return ok(kinds);
   }
 
@@ -284,7 +287,7 @@ function inferArray(
     }
   }
 
-  return ok(element === undefined ? undefined : { element });
+  return ok(element === undefined ? undefined : { element, length: elements.length });
 }
 
 /** The kind of target[index]: the element kind of an array, when the array's kind is known. */
@@ -320,7 +323,45 @@ function inferIndex(
     );
   }
 
-  return ok(indexed.element);
+  return ok(withoutLength(indexed.element));
+}
+
+/** An element read: its length may change when the element is reassigned, so it is not known before running. */
+function withoutLength(kind: Kind): Kind {
+  return isScalarKind(kind) ? kind : { element: kind.element };
+}
+
+/** The kind of a value that is one of two branches. Its length is known only when both branches have that length. */
+function joinKinds(thenKind: Kind | undefined, elseKind: Kind | undefined): Kind | undefined {
+  const kind = thenKind ?? elseKind;
+  if (kind === undefined || isScalarKind(kind)) return kind;
+
+  const same =
+    thenKind !== undefined &&
+    elseKind !== undefined &&
+    !isScalarKind(thenKind) &&
+    !isScalarKind(elseKind) &&
+    thenKind.length === elseKind.length;
+  return same ? kind : { element: kind.element };
+}
+
+/** The error for assigning an array of another length to a name, when both lengths are known before running. */
+function lengthMismatch(
+  source: string,
+  name: string,
+  target: Kind | undefined,
+  value: Kind | undefined,
+): InterpretTuffError | undefined {
+  if (target === undefined || value === undefined) return undefined;
+  if (isScalarKind(target) || isScalarKind(value)) return undefined;
+  if (target.length === undefined || value.length === undefined) return undefined;
+  if (target.length === value.length) return undefined;
+
+  return typeMismatch(
+    source,
+    `${name} has ${target.length} elements, but the new value has ${value.length}`,
+    `assign an array of ${target.length} elements, or declare a new name with let.`,
+  );
 }
 
 /** Checks the condition of an if. It must be a boolean when its kind is known before running. */
@@ -395,7 +436,7 @@ function checkIf(
     );
   }
 
-  return ok(thenType ?? elseType);
+  return ok(joinKinds(thenType, elseType));
 }
 
 /** The kind of an expression, or undefined when it is not known before running. The move check uses it. */

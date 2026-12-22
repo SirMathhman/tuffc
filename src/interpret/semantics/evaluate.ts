@@ -22,6 +22,7 @@ import {
 import {
   isScalarCell,
   MAX_PROGRAM_STEPS,
+  lengthMismatchInto,
   mismatchInto,
   ReferenceKind,
   lookup,
@@ -39,6 +40,7 @@ import { runAssignDeref, runLetRef } from "./references.ts";
 import {
   ExprKind,
   StatementKind,
+  type AssignStatement,
   type IfStatement,
   type WhileStatement,
   type Expr,
@@ -169,6 +171,15 @@ function runStatement(
     return runWhile(source, stmt, scope);
   }
 
+  return runAssign(source, stmt, scope);
+}
+
+/** Runs NAME = expression ; for a binding of its own, after checking that it is mutable and that the kinds and lengths match. */
+function runAssign(
+  source: string,
+  stmt: AssignStatement,
+  scope: Scope,
+): Result<Scope, InterpretTuffError> {
   const binding = lookup(scope, stmt.name);
   if (binding === undefined) {
     return err(
@@ -215,6 +226,16 @@ function runStatement(
     `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
   );
   if (mismatch !== undefined) return err(mismatch);
+
+  const lengths = lengthMismatchInto(
+    FILES.evaluate,
+    source,
+    echoInput(stmt.name),
+    binding.cell,
+    value.value,
+    "assign an array with the same number of elements, or declare a new name with let.",
+  );
+  if (lengths !== undefined) return err(lengths);
 
   storeInto(binding.cell, value.value);
   return ok(scope);

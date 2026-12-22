@@ -16,9 +16,14 @@ export enum ValueKind {
   Boolean = "boolean",
 }
 
-/** The type of an array: every element has the element type, which may itself be an array type. */
+/**
+ * The type of an array: every element has the element type, which may itself be an array type.
+ * The length is the number of elements, when it is known before running. It is absent for an
+ * element read and for an if whose branches have different lengths.
+ */
 export interface ArrayKind {
   readonly element: Kind;
+  readonly length?: number;
 }
 
 /** The type of a value: a number or boolean, or an array of one type. */
@@ -28,7 +33,7 @@ export function isScalarKind(kind: Kind): kind is ValueKind {
   return typeof kind === "string";
 }
 
-/** Whether two types are the same. Array lengths are not part of a type. */
+/** Whether two types are the same. Lengths are not compared here; assignment checks them separately. */
 export function sameKind(a: Kind, b: Kind): boolean {
   if (isScalarKind(a) || isScalarKind(b)) return a === b;
 
