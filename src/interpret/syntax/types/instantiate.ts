@@ -1,18 +1,25 @@
 import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
 
 /** The type that each type parameter stands for, by its name. */
-type Bindings = ReadonlyMap<string, TypeExpr>;
+export type Bindings = ReadonlyMap<string, TypeExpr>;
+
+/** Pairs each type parameter name with the argument given for it, in order. */
+export function bindTypes(names: readonly string[], args: readonly TypeExpr[]): Bindings {
+  const bindings = new Map<string, TypeExpr>();
+  names.forEach((name, index) => {
+    const arg = args[index];
+    if (arg !== undefined) bindings.set(name, arg);
+  });
+
+  return bindings;
+}
 
 /**
  * The instance of a generic struct for the given type arguments: each field has each parameter
  * replaced by its argument. The arguments are given in the order of the parameters.
  */
 export function instantiate(template: StructType, args: readonly TypeExpr[]): StructType {
-  const bindings = new Map<string, TypeExpr>();
-  template.params.forEach((name, index) => {
-    const arg = args[index];
-    if (arg !== undefined) bindings.set(name, arg);
-  });
+  const bindings = bindTypes(template.params, args);
 
   return {
     kind: TypeKind.Struct,
@@ -31,10 +38,17 @@ export function substitute(type: TypeExpr, bindings: Bindings): TypeExpr {
   if (type.kind === TypeKind.Ref) return { ...type, referent: substitute(type.referent, bindings) };
   if (type.kind === TypeKind.Array) return { ...type, element: substitute(type.element, bindings) };
   if (type.kind === TypeKind.Union) return { ...type, members: type.members.map((member) => substitute(member, bindings)) };
-  // An instance inside a generic declaration is rebuilt from its template with the new arguments.
-  if (type.kind === TypeKind.Struct && type.template !== undefined) {
-    return instantiate(type.template, type.args.map((arg) => substitute(arg, bindings)));
-  }
+  if (type.kind === TypeKind.Struct) return substituteStruct(type, bindings);
 
   return type;
+}
+
+/**
+ * A struct type with its parameters replaced. An instance inside a generic declaration is rebuilt from
+ * its template with the new arguments, and any other struct is returned as it is.
+ */
+export function substituteStruct(type: StructType, bindings: Bindings): StructType {
+  if (type.template === undefined) return type;
+
+  return instantiate(type.template, type.args.map((arg) => substitute(arg, bindings)));
 }

@@ -2,6 +2,7 @@
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
 import type { StructExpr } from "../../syntax/ast.ts";
+import { substituteStruct } from "../../syntax/types/instantiate.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import type { Scope } from "../scope.ts";
 import type { Value } from "../types/operate.ts";
@@ -14,19 +15,21 @@ export function evaluateStruct(
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
+  // The literal's type may name the type parameters of the scope it runs in, so they are put in place first.
+  const type = substituteStruct(expr.type, scope.typeArgs);
   const values = new Map<string, Value>();
   for (const { name, value } of expr.fields) {
     const found = evaluateExpr(source, value, scope);
     if (!found.ok) return found;
 
-    const field = expr.type.fields.find((declared) => declared.name === name);
+    const field = type.fields.find((declared) => declared.name === name);
     const given = field === undefined ? found : annotate(source, field.type, found.value);
     if (!given.ok) return given;
 
     values.set(name, given.value);
   }
 
-  const elements = expr.type.fields.flatMap((field) => values.get(field.name) ?? []);
+  const elements = type.fields.flatMap((field) => values.get(field.name) ?? []);
 
-  return ok({ kind: { struct: expr.type }, elements });
+  return ok({ kind: { struct: type }, elements });
 }

@@ -1,5 +1,5 @@
 // Which owners a value borrows, and which kinds of value can borrow at all.
-import { isArrayKind, isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { isArrayKind, isParamKind, isRefKind, isScalarKind, isStructKind, type Kind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 
 /** The owners a value borrows: each owner's binding id, and whether it is borrowed with &mut. */
@@ -26,7 +26,7 @@ function partKinds(kind: Kind): readonly Kind[] {
 
 /** Whether a value of this kind can hold a reference. An unknown kind is taken to hold one. */
 export function holdsRef(kind: Kind | undefined): boolean {
-  if (kind === undefined) return true;
+  if (kind === undefined || isParamKind(kind)) return true;
   if (isScalarKind(kind)) return false;
 
   return isRefKind(kind) || partKinds(kind).some(holdsRef);
@@ -34,7 +34,7 @@ export function holdsRef(kind: Kind | undefined): boolean {
 
 /** Whether a value of this kind can hold a &mut reference. An unknown kind is taken to hold one. */
 export function holdsMutRef(kind: Kind | undefined): boolean {
-  if (kind === undefined) return true;
+  if (kind === undefined || isParamKind(kind)) return true;
   if (isScalarKind(kind)) return false;
   if (isRefKind(kind)) return kind.writable || holdsMutRef(kind.referent);
 

@@ -10,6 +10,7 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts"
 import { ExprKind, TypeKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
+import { parseNamedCall } from "./parse-call.ts";
 import {
   describe,
   fail,
@@ -159,7 +160,9 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
 
     if (opensGenericLiteral(ctx, pos + 1)) return parseGenericLiteral(ctx, token.text, pos, parseExpression);
     if (opensStructLiteral(ctx, pos + 1)) return parseStructLiteral(ctx, token.text, pos, parseExpression);
-    if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return parseCall(ctx, token.text, pos);
+
+    const call = parseNamedCall(ctx, token.text, pos, parseElements);
+    if (call !== undefined) return call;
 
     const alias = ctx.types.get(token.text);
     const aliasOnly = alias !== undefined && !(alias.kind === TypeKind.Struct && alias.name === token.text);
@@ -186,23 +189,6 @@ export function parseValueOperand(ctx: Context, pos: number): Step<Expr> {
   if (ctx.tokens[pos]?.kind === TokenKind.Ampersand) return parseRef(ctx, pos, RESERVED, parseExpression);
 
   return parseOperand(ctx, pos);
-}
-
-/** Parses "name(argument, ...)". The name is at pos and "(" follows it. */
-function parseCall(ctx: Context, name: string, pos: number): Step<Expr> {
-  if (ctx.tokens[pos + 2]?.kind === TokenKind.CloseParen) {
-    return parsed({ kind: ExprKind.Call, name, args: [] }, pos + 3);
-  }
-
-  const args = parseElements(ctx, pos + 2);
-  if (!args.ok) return args;
-
-  const close = ctx.tokens[args.value.next];
-  if (close?.kind !== TokenKind.CloseParen) {
-    return fail(ctx, `${describe(ctx.source, close)}, where "," or ")" is required after an argument`, "the argument list has no comma or closing parenthesis after this argument.");
-  }
-
-  return parsed({ kind: ExprKind.Call, name, args: args.value.node }, args.value.next + 1);
 }
 
 /** Parses "[ element, ... ]". The opening bracket is at pos. */

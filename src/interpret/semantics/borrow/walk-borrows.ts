@@ -8,6 +8,7 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../check.ts";
+import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { signatureKey, signatureOf } from "../functions.ts";
 import {
   type Entry,
@@ -207,13 +208,15 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   const captured = loansOf(current, declared.id);
   const reached = [...captured.keys(), ...summary.uses].map((id) => loansOf(current, id));
   const all = unionLoans([...parts.value.loans, captured, ...reached]);
+  // The parameters and the result are seen with the call's type arguments in place of the type parameters.
+  const typeArgs = bindTypes(declared.signature.typeParams, expr.typeArgs);
   for (const [index, type] of declared.signature.params.entries()) {
     const owners = writableOwners(parts.value.loans[index] ?? NO_LOANS);
     current = storedIn(current, owners, summary.params[index] ?? NO_LOANS);
-    if (holdsMutRef(kindOfType(type))) current = storedIn(current, owners, all);
+    if (holdsMutRef(kindOfType(substitute(type, typeArgs)))) current = storedIn(current, owners, all);
   }
 
-  return ok(withResult(current, loansOfKind(kindOfType(declared.signature.result), all)));
+  return ok(withResult(current, loansOfKind(kindOfType(substitute(declared.signature.result, typeArgs)), all)));
 }
 
 /** The flow inside a function, and the holder that each parameter's references point to, if it has any. */

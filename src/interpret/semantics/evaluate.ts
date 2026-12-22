@@ -9,6 +9,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { aKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
 import { applyBinary, applyNot, booleanValue, checked, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
 import { annotate, kindOfType, matchesType } from "./types/type-test.ts";
+import { substitute } from "../syntax/types/instantiate.ts";
 import {
   isRefCell,
   lengthMismatchInto,
@@ -137,18 +138,20 @@ function runStatement(
     return ok(scope);
   }
   if (stmt.kind === StatementKind.Let) {
-    const value = stmt.annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array
-      ? evaluateAnnotatedArray(source, stmt.value.elements, stmt.annotation, scope, evaluate)
+    // The annotation names the type arguments of the scope it runs in, so they are put in place first.
+    const annotation = stmt.annotation === undefined ? undefined : substitute(stmt.annotation, scope.typeArgs);
+    const value = annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array
+      ? evaluateAnnotatedArray(source, stmt.value.elements, annotation, scope, evaluate)
       : evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
-    const given = stmt.annotation === undefined ? ok(value.value) : annotate(source, stmt.annotation, value.value);
+    const given = annotation === undefined ? ok(value.value) : annotate(source, annotation, value.value);
     if (!given.ok) return given;
 
     const bindings = new Map(scope.bindings);
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
-      cell: toCell(given.value, stmt.annotation === undefined ? undefined : kindOfType(stmt.annotation)),
+      cell: toCell(given.value, annotation === undefined ? undefined : kindOfType(annotation)),
     });
     return ok({ ...scope, bindings });
   }
@@ -350,7 +353,7 @@ export function evaluate(
     const operand = evaluate(source, expr.operand, scope);
     if (!operand.ok) return operand;
 
-    return ok(booleanValue(matchesType(operand.value, expr.type)));
+    return ok(booleanValue(matchesType(operand.value, substitute(expr.type, scope.typeArgs))));
   }
 
   if (expr.kind === ExprKind.Not) {

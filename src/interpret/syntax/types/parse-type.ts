@@ -101,6 +101,19 @@ export function parseInstance(ctx: Context, generic: StructType, pos: number): S
   return parsed(instantiate(generic, args.value.node), args.value.next);
 }
 
+/**
+ * Parses the type arguments "<A, B, ...>" of a generic call, with "<" at pos, in the order given.
+ * Only a list that is followed by "(" is a call, so the caller reads it as a lookahead.
+ */
+export function parseTypeArguments(ctx: Context, pos: number): Step<readonly TypeExpr[]> {
+  const open = ctx.tokens[pos];
+  if (open?.kind !== TokenKind.Operator || open.op !== Operator.Less) {
+    return fail(ctx, `${describe(ctx.source, open)}, where "<" is required before type arguments`, "type arguments are listed in angle brackets after the name of a function.");
+  }
+
+  return parseArguments(ctx, pos + 1, []);
+}
+
 /** Parses the type arguments from pos through the ">", after the ones already parsed in before. */
 function parseArguments(ctx: Context, pos: number, before: readonly TypeExpr[]): Step<readonly TypeExpr[]> {
   const arg = parseType(ctx, pos);

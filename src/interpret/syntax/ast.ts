@@ -116,6 +116,8 @@ export interface FnParam {
 export interface FnStatement {
   readonly kind: StatementKind.Fn;
   readonly name: string;
+  /** The type parameters, such as T in fn id<T>(x: T) : T. Empty for an ordinary function. */
+  readonly typeParams: readonly string[];
   readonly params: readonly FnParam[];
   readonly returnType: TypeExpr;
   readonly body: Expr;
@@ -229,10 +231,14 @@ export interface MatchArm {
   readonly value: Expr;
 }
 
-/** name(args). The arguments are passed in order, and each one must fit its parameter. */
+/**
+ * name(args), or name<T, ...>(args) for a generic function. The arguments are passed in order, and
+ * each one must fit its parameter. The type arguments give the type parameters in order.
+ */
 export interface CallExpr {
   readonly kind: ExprKind.Call;
   readonly name: string;
+  readonly typeArgs: readonly TypeExpr[];
   readonly args: readonly Expr[];
 }
 

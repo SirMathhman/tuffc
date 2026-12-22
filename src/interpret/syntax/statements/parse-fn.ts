@@ -1,9 +1,10 @@
 import { err } from "../../../diagnostics/result.ts";
-import { TokenKind } from "../tokenize.ts";
-import { StatementKind, type FnParam, type Statement } from "../ast.ts";
+import { Operator, TokenKind } from "../tokenize.ts";
+import { StatementKind, TypeKind, type FnParam, type Statement } from "../ast.ts";
 import { parseType } from "../types/parse-type.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../parse-expr.ts";
 import { expectSemicolon } from "./parse-assign.ts";
+import { parseTypeParams } from "./parse-type-params.ts";
 
 /** The fix for a function declaration that is not written in full. */
 const FN_FIX = `write a function as fn name(x: I32) : I32 => x;`;
@@ -12,17 +13,31 @@ function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
   return err(malformed(ctx.source, cause, why, FN_FIX));
 }
 
-/** Parses "fn NAME ( [NAME : TYPE, ...] ) : TYPE => expression ;". The "fn" is at pos. */
+/**
+ * Parses "fn NAME [<T, ...>] ( [NAME : TYPE, ...] ) : TYPE => expression ;". The "fn" is at pos. Each
+ * type parameter is opaque inside the signature and the body: the body is checked once, for every argument.
+ */
 export function parseFn(ctx: Context, pos: number): Step<Statement> {
   const name = ctx.tokens[pos + 1];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "fn"`, "a function is declared by a plain name, and the token after fn is not one.");
   }
-  if (ctx.tokens[pos + 2]?.kind !== TokenKind.OpenParen) {
-    return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 2])}, where "(" is required after the name of a function`, "a function's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.");
+
+  const angle = ctx.tokens[pos + 2];
+  const typeParams = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeParams(ctx, pos + 3, []) : parsed([], pos + 2);
+  if (!typeParams.ok) return typeParams;
+
+  const open = ctx.tokens[typeParams.value.next];
+  if (open?.kind !== TokenKind.OpenParen) {
+    return problem(ctx, `${describe(ctx.source, open)}, where "(" is required after the name of a function`, "a function's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.");
   }
 
-  const params = parseParams(ctx, pos + 3);
+  const types = new Map(ctx.types);
+  for (const param of typeParams.value.node) types.set(param, { kind: TypeKind.Param, name: param });
+
+  const inside: Context = { ...ctx, types };
+
+  const params = parseParams(inside, typeParams.value.next + 1);
   if (!params.ok) return params;
 
   const colon = ctx.tokens[params.value.next];
@@ -30,7 +45,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
   }
 
-  const returnType = parseType(ctx, params.value.next + 1);
+  const returnType = parseType(inside, params.value.next + 1);
   if (!returnType.ok) return returnType;
 
   const arrow = ctx.tokens[returnType.value.next];
@@ -38,7 +53,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
   }
 
-  const body = parseExpression(ctx, returnType.value.next + 1);
+  const body = parseExpression(inside, returnType.value.next + 1);
   if (!body.ok) return body;
 
   const semi = expectSemicolon(ctx, body.value.next);
@@ -48,6 +63,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     {
       kind: StatementKind.Fn,
       name: name.text,
+      typeParams: typeParams.value.node,
       params: params.value.node,
       returnType: returnType.value.node,
       body: body.value.node,

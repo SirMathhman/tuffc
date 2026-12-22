@@ -12,6 +12,7 @@ import {
   typeMismatch,
 } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
+import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { childScope, lookupFunction, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -19,6 +20,8 @@ import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
 
 /** What the checker knows about a declared function before the program runs. */
 export interface FnSignature {
+  /** The type parameters, such as T; a call gives one type argument for each, in order. */
+  readonly typeParams: readonly string[];
   readonly params: readonly TypeExpr[];
   readonly result: TypeExpr;
   /** A superset of the names the body writes, directly or through the functions it calls. */
@@ -54,7 +57,7 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds): FnSignature {
     }
   }
 
-  return { params: stmt.params.map((param) => param.type), result: stmt.returnType, assigns: written };
+  return { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), result: stmt.returnType, assigns: written };
 }
 
 /**
@@ -123,6 +126,19 @@ function unknownFunction(file: string, source: string, name: string): InterpretT
   );
 }
 
+function typeArityMismatch(file: string, source: string, name: string, wanted: number, given: number): InterpretTuffError {
+  const word = (count: number): string => `${count} type argument${count === 1 ? "" : "s"}`;
+
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    file,
+    echoInput(source),
+    `"${echoInput(name)}" takes ${word(wanted)}, but the call gives ${given}`,
+    "a generic function's type parameters fix how many type arguments a call gives, and this call gives another number.",
+    `give exactly ${word(wanted)} in angle brackets after "${echoInput(name)}", or remove them when the function has no type parameters.`,
+  );
+}
+
 function arityMismatch(file: string, source: string, name: string, wanted: number, given: number): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.TypeMismatch,
@@ -146,14 +162,20 @@ export function checkCall(
 ): Result<Kind | undefined, InterpretTuffError> {
   const signature = kinds.get(signatureKey(expr.name));
   if (!isSignature(signature)) return err(unknownFunction(FILES.check, source, expr.name));
+  if (expr.typeArgs.length !== signature.typeParams.length) {
+    return err(typeArityMismatch(FILES.check, source, expr.name, signature.typeParams.length, expr.typeArgs.length));
+  }
   if (expr.args.length !== signature.params.length) {
     return err(arityMismatch(FILES.check, source, expr.name, signature.params.length, expr.args.length));
   }
 
-  for (const [index, type] of signature.params.entries()) {
+  // Each parameter and the result are seen with the call's type arguments in place of the type parameters.
+  const typeArgs = bindTypes(signature.typeParams, expr.typeArgs);
+  for (const [index, parameter] of signature.params.entries()) {
     const argument = expr.args[index];
     if (argument === undefined) continue;
 
+    const type = substitute(parameter, typeArgs);
     const kind = inferKind(source, argument, kinds);
     if (!kind.ok) return kind;
 
@@ -173,7 +195,7 @@ export function checkCall(
     if (!fits.ok) return fits;
   }
 
-  return ok(kindOfType(signature.result));
+  return ok(kindOfType(substitute(signature.result, typeArgs)));
 }
 
 /**
@@ -218,6 +240,7 @@ export function checkFn(
  */
 export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
   const functions = new Map(scope.functions).set(stmt.name, {
+    typeParams: stmt.typeParams,
     params: stmt.params,
     returnType: stmt.returnType,
     body: stmt.body,
@@ -245,6 +268,8 @@ export function evaluateCall(
     return err(arityMismatch(FILES.evaluate, source, expr.name, declared.params.length, expr.args.length));
   }
 
+  // The type arguments are resolved in the caller's scope, since they may name its own type parameters.
+  const typeArgs = bindTypes(declared.typeParams, expr.typeArgs.map((arg) => substitute(arg, scope.typeArgs)));
   const bindings = new Map<string, Binding>();
   for (const [index, param] of declared.params.entries()) {
     const argument = expr.args[index];
@@ -253,14 +278,15 @@ export function evaluateCall(
     const value = evaluateExpr(source, argument, scope);
     if (!value.ok) return value;
 
-    const given = annotate(source, param.type, value.value);
+    const type = substitute(param.type, typeArgs);
+    const given = annotate(source, type, value.value);
     if (!given.ok) return given;
 
-    bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });
+    bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(type)) });
   }
 
-  const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings });
+  const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings, typeArgs });
   if (!body.ok) return body;
 
-  return annotate(source, declared.returnType, body.value);
+  return annotate(source, substitute(declared.returnType, typeArgs), body.value);
 }

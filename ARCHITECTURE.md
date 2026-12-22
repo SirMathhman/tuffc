@@ -29,7 +29,8 @@
 ### Functions
 
 - **Function declaration:** `fn NAME(param: T, ...) : R => expression;` is a statement, allowed wherever a `let` is. The parameter list may be empty, the return type is required, and the body is one expression.
-- **Call:** `NAME(argument, ...)`, an operand. Functions and bindings are separate namespaces.
+- **Generic function:** `fn NAME<T, ...>(param: T, ...) : R => expression;` declares type parameters that the parameter types, return type, and body may use.
+- **Call:** `NAME(argument, ...)`, an operand. A generic function is called with explicit type arguments, `NAME<U8>(argument, ...)`, one for each parameter. Functions and bindings are separate namespaces.
 
 ### Results and diagnostics
 
@@ -54,6 +55,7 @@
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one. Every name in a body must be declared, even if the function is never called.
 - A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let` for the declared type. An array or struct argument moves into its parameter.
+- A generic function's body is checked once, with each type parameter opaque: it is a kind of its own, equal only to itself, so the body may move, store, and return a `T` but may not use it as a number. Each call substitutes its type arguments into the parameter and result types, and the run binds them for the body, so no check sees an unresolved parameter from a call.
 
 ### Invariants: assignment and programs
 
@@ -138,7 +140,9 @@ Modules that need a function from a module that imports them receive it as a par
 ### Syntax: forms
 
 - `parse-match.ts` and `parse-struct-literal.ts`: match and struct literals.
+- `parse-call.ts`: a name followed by `(` or `<...>(`, a call with optional explicit type arguments.
 - `statements/`: blocks, assignments, if, while, `fn`, `struct`, and `type` alias declarations.
+- `statements/parse-type-params.ts`: the `<T, ...>` list after a `fn` or `struct` name.
 - `types/parse-type.ts`: every type form, including `&T` and `&mut T`.
 - `types/instantiate.ts`: replaces a generic struct's parameters with type arguments. `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages.
 
@@ -210,7 +214,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - **Unknown kinds:** a value whose kind or length is not known before running is checked when it runs. The borrow checker must treat an unknown kind as holding references.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **Unreachable no-case diagnostic:** exhaustiveness makes the runtime match failure a backstop only.
-- **Parameter sentinel:** a type parameter has no kind. Its kind is an empty union, which fits no union, and the type tests return false for it. Both rely on no parameter reaching a check, which holds only because every use substitutes first. A let annotation that still holds a parameter is reported as a malformed expression. A parameter reaching a type test or a kind elsewhere would still be answered false, not reported.
+- **Parameter kind:** a type parameter has its own kind, `ParamKind`, which fits only the same parameter. Uses substitute type arguments before checks, so the kind appears only in a generic body. A let annotation that still holds a parameter is reported as a malformed expression. A function declared inside a generic body does not inherit the outer type arguments, so a parameter it names is reported the same way rather than resolved.
 
 ### Runtime and tooling
 
@@ -231,7 +235,6 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Accept an array literal with mixed member types as a call argument or a return value, not only under a let annotation.
 - Allow `&mut` of a union name, with a check of writes made while the name is narrowed.
 - Accept the full Tuff grammar: unary `-` and decimals.
-- Allow type parameters on functions, such as `fn id<T>(x: T) : T`, which the struct form does not cover.
 - Let a loop stop early with break and continue.
 - Let an unsuffixed number take the sized type its context needs.
 - Compound assignment to an element or field, such as `a[i] += 1;`.

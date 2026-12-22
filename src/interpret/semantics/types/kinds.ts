@@ -73,8 +73,20 @@ export interface UnionKind {
   readonly members: readonly ValueKind[];
 }
 
-/** The type of a value: a number or boolean, an array of one type, a struct, a reference, or a union of numbers and booleans. */
-export type Kind = ValueKind | ArrayKind | StructKind | RefKind | UnionKind;
+/**
+ * A type parameter of a generic function, such as T, while its body is checked: the argument is not
+ * known yet. It fits only the same parameter, and it may hold a reference, since any type may be the argument.
+ */
+export interface ParamKind {
+  readonly param: string;
+}
+
+/** The type of a value: a number or boolean, an array of one type, a struct, a reference, a union of numbers and booleans, or a type parameter. */
+export type Kind = ValueKind | ArrayKind | StructKind | RefKind | UnionKind | ParamKind;
+
+export function isParamKind(kind: Kind): kind is ParamKind {
+  return !isScalarKind(kind) && "param" in kind;
+}
 
 export function isUnionKind(kind: Kind): kind is UnionKind {
   return !isScalarKind(kind) && "members" in kind;
@@ -111,6 +123,8 @@ interface FitRule {
  * value type. Behind a &mut every inner type must match exactly.
  */
 function fits(target: Kind, value: Kind, rule: FitRule): boolean {
+  // A type parameter fits only itself, since its argument is not known while the body is checked.
+  if (isParamKind(target) || isParamKind(value)) return isParamKind(target) && isParamKind(value) && target.param === value.param;
   if (isRefKind(target)) {
     if (!isRefKind(value)) return false;
     if (rule.invariant ? target.writable !== value.writable : target.writable && !value.writable) return false;
@@ -190,6 +204,7 @@ export function joinKind(a: Kind, b: Kind): Kind | undefined {
 /** The name of a type without its article, such as number or array of number. */
 export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;
+  if (isParamKind(kind)) return kind.param;
   if (isStructKind(kind)) return typeName(kind.struct);
   if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
   if (isUnionKind(kind)) return kind.members.join(" | ");
@@ -200,6 +215,7 @@ export function kindName(kind: Kind): string {
 /** The name of a type with its article, such as a number or an array of number. */
 export function aKind(kind: Kind): string {
   if (isScalarKind(kind)) return `a ${kind}`;
+  if (isParamKind(kind)) return `the type parameter ${kind.param}`;
   if (isStructKind(kind)) return `a struct ${typeName(kind.struct)}`;
   if (isRefKind(kind)) return `a reference ${kindName(kind)}`;
   if (isUnionKind(kind)) return `a union of ${kindName(kind)}`;

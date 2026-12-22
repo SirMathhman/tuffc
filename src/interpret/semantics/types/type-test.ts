@@ -82,9 +82,8 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Struct) return { struct: type };
   if (type.kind === TypeKind.Ref) return { referent: kindOfType(type.referent), writable: type.writable };
 
-  // A type parameter is replaced before any kind is read. An empty union fits no value, so a use
-  // that reached this line would be rejected rather than run.
-  if (type.kind !== TypeKind.Array) return { members: [] };
+  // A type parameter is opaque while a generic body is checked. At run time, it is replaced first.
+  if (type.kind === TypeKind.Param) return { param: type.name };
 
   return { element: kindOfType(type.element), length: Number(type.length) };
 }
@@ -128,8 +127,8 @@ export function annotate(source: string, type: TypeExpr, value: Value): Result<V
         FILES.evaluate,
         echoInput(source),
         `a type parameter reached a check, in the annotation of the let, which names the type ${typeName(type)}`,
-        "every use of a generic struct replaces its parameters before any check, so a parameter reaching one means the substitution missed a field.",
-        "report this program, since the substitution missed a field of a generic struct.",
+        "every use of a generic struct or function replaces its parameters before a check, but a function declared inside a generic body does not receive the outer type arguments, so its annotation still names the parameter.",
+        "declare the function outside the generic body, or pass the type it needs as a parameter.",
       ),
     );
   }

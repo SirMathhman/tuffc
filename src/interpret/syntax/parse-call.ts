@@ -1,0 +1,45 @@
+import { fail, parsed, describe, type Context, type Step } from "./parse-base.ts";
+import { Operator, TokenKind, type Token } from "./tokenize.ts";
+import { ExprKind, type Expr, type TypeExpr } from "./ast.ts";
+import { parseTypeArguments } from "./types/parse-type.ts";
+
+/** Parses a list of expressions after "(", through the ")". Passed in so the two modules do not import each other. */
+type ElementsParser = (ctx: Context, pos: number) => Step<readonly Expr[]>;
+
+/**
+ * Parses "name(argument, ...)" or "name<T, ...>(argument, ...)" when the name at pos is followed by
+ * one of them. Otherwise it gives undefined, and the name is read as a variable, so "a < b" stays a comparison.
+ */
+export function parseNamedCall(ctx: Context, name: string, pos: number, elements: ElementsParser): Step<Expr> | undefined {
+  const after: Token | undefined = ctx.tokens[pos + 1];
+  if (after?.kind === TokenKind.OpenParen) return parseArgs(ctx, name, [], pos + 1, elements);
+  if (after?.kind !== TokenKind.Operator || after.op !== Operator.Less) return undefined;
+
+  const typeArgs = parseTypeArguments(ctx, pos + 1);
+  if (!typeArgs.ok || ctx.tokens[typeArgs.value.next]?.kind !== TokenKind.OpenParen) return undefined;
+
+  return parseArgs(ctx, name, typeArgs.value.node, typeArgs.value.next, elements);
+}
+
+/** Parses the arguments of a call, with the "(" at open. The name and its type arguments are already read. */
+function parseArgs(
+  ctx: Context,
+  name: string,
+  typeArgs: readonly TypeExpr[],
+  open: number,
+  elements: ElementsParser,
+): Step<Expr> {
+  if (ctx.tokens[open + 1]?.kind === TokenKind.CloseParen) {
+    return parsed({ kind: ExprKind.Call, name, typeArgs, args: [] }, open + 2);
+  }
+
+  const args = elements(ctx, open + 1);
+  if (!args.ok) return args;
+
+  const close = ctx.tokens[args.value.next];
+  if (close?.kind !== TokenKind.CloseParen) {
+    return fail(ctx, `${describe(ctx.source, close)}, where "," or ")" is required after an argument`, "the argument list has no comma or closing parenthesis after this argument.");
+  }
+
+  return parsed({ kind: ExprKind.Call, name, typeArgs, args: args.value.node }, args.value.next + 1);
+}

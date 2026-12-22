@@ -23,11 +23,13 @@ export function sameStruct(a: StructType, b: StructType): boolean {
 }
 
 /**
- * Whether two declared types are the same type, comparing the parts of each. A type parameter is
- * never the same as another type, including another parameter, so comparing the fields of a
- * generic declaration is not supported. Callers compare instances, whose parameters are substituted.
+ * Whether two declared types are the same type, comparing the parts of each. A type parameter is the
+ * same only as a parameter of the same name, which is how a generic body refers to its own argument.
  */
 export function sameType(a: TypeExpr, b: TypeExpr): boolean {
+  if (a.kind === TypeKind.Param || b.kind === TypeKind.Param) {
+    return a.kind === TypeKind.Param && b.kind === TypeKind.Param && a.name === b.name;
+  }
   if (a.kind === TypeKind.Struct || b.kind === TypeKind.Struct) {
     return a.kind === TypeKind.Struct && b.kind === TypeKind.Struct && sameStruct(a, b);
   }

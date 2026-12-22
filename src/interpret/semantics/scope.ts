@@ -6,6 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import type { Expr, FnParam, TypeExpr } from "../syntax/ast.ts";
+import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, isArrayKind, isScalarKind, isStructKind, isUnionKind, type Kind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
 import { isElements, isRefValue, isTyped, type AggregateCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
@@ -95,17 +96,22 @@ export interface StepBudget {
 
 /** A declared fn: what a call needs to run its body. scope is the scope the fn was declared in. */
 export interface FunctionDef {
+  readonly typeParams: readonly string[];
   readonly params: readonly FnParam[];
   readonly returnType: TypeExpr;
   readonly body: Expr;
   readonly scope: Scope;
 }
 
-/** Bindings and functions visible at one nesting level, plus the scope they are nested in. */
+/**
+ * Bindings and functions visible at one nesting level, plus the scope they are nested in. typeArgs
+ * gives each type parameter in force here its argument, so a body sees the types of its own call.
+ */
 export interface Scope {
   readonly parent: Scope | undefined;
   readonly bindings: ReadonlyMap<string, Binding>;
   readonly functions: ReadonlyMap<string, FunctionDef>;
+  readonly typeArgs: Bindings;
   readonly budget: StepBudget;
 }
 
@@ -114,13 +120,14 @@ export function rootScope(): Scope {
     parent: undefined,
     bindings: new Map(),
     functions: new Map(),
+    typeArgs: new Map(),
     budget: { remaining: MAX_PROGRAM_STEPS },
   };
 }
 
-/** A new scope nested in parent, with no names of its own. It draws on the same step budget. */
+/** A new scope nested in parent, with no names of its own. It draws on the same step budget and type arguments. */
 export function childScope(parent: Scope): Scope {
-  return { parent, bindings: new Map(), functions: new Map(), budget: parent.budget };
+  return { parent, bindings: new Map(), functions: new Map(), typeArgs: parent.typeArgs, budget: parent.budget };
 }
 
 /** The nearest function of this name, looking outward from scope. */
