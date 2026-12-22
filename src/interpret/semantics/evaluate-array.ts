@@ -90,29 +90,38 @@ export function evaluateIndex(
 
   const index = evaluateExpr(source, expr.index, scope);
   if (!index.ok) return index;
-  if (!isTyped(index.value) || index.value.kind !== ValueKind.Number) {
+
+  const position = indexValue(source, index.value);
+  if (!position.ok) return position;
+
+  const element = array.elements[Number(position.value)];
+  if (element === undefined) return err(outOfRange(source, position.value, array.elements.length));
+
+  return ok(element);
+}
+
+/** The position an index value selects. The index must be a number. */
+export function indexValue(source: string, value: Value): Result<bigint, InterpretTuffError> {
+  if (!isTyped(value) || value.kind !== ValueKind.Number) {
     return err(
       typeMismatch(
         source,
-        `the index is ${aKind(index.value.kind)}, but a number is required`,
+        `the index is ${aKind(value.kind)}, but a number is required`,
         "use a number as the index, such as a[0] or a[i + 1].",
       ),
     );
   }
 
-  const position = index.value.value;
-  const element = array.elements[Number(position)];
-  if (element === undefined) {
-    return err(
-      interpretError(
-        InterpretTuffReason.IndexOutOfRange,
-        FILES.evaluate,
-        echoInput(source),
-        `index ${position} is outside the array, which has ${array.elements.length} elements`,
-        `use an index from 0 to ${array.elements.length - 1}, such as a[0].`,
-      ),
-    );
-  }
+  return ok(value.value);
+}
 
-  return ok(element);
+/** The error for an index outside the array. The positions run from 0 to one less than the length. */
+export function outOfRange(source: string, position: bigint, length: number): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.IndexOutOfRange,
+    FILES.evaluate,
+    echoInput(source),
+    `index ${position} is outside the array, which has ${length} elements`,
+    `use an index from 0 to ${length - 1}, such as a[0].`,
+  );
 }

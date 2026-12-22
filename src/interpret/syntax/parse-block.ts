@@ -23,6 +23,7 @@ import {
   isAssignmentStart,
   parseAssign,
   parseAssignDeref,
+  parseAssignElement,
 } from "./parse-assign.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
@@ -215,6 +216,9 @@ export function parseBody(
       stmt.value.node,
     ]);
   }
+  if (token.kind === TokenKind.Identifier && ctx.tokens[pos + 1]?.kind === TokenKind.OpenBracket) {
+    return parseIndexStart(ctx, opener, statements, pos);
+  }
   if (
     token.kind === TokenKind.Operator &&
     token.op === Operator.Times &&
@@ -258,6 +262,37 @@ export function parseBody(
   }
 
   return finishBody(ctx, opener, statements, pos, parseExpression(ctx, pos));
+}
+
+/**
+ * Parses a statement that starts with NAME[: an element assignment when "="
+ * follows the indexed name, otherwise an expression that reads an element.
+ */
+function parseIndexStart(
+  ctx: Context,
+  opener: Token | undefined,
+  statements: readonly Statement[],
+  pos: number,
+): Step<Body> {
+  const target = parseExpression(ctx, pos);
+  if (!target.ok) return target;
+  if (ctx.tokens[target.value.next]?.kind === TokenKind.CompoundAssign) {
+    return err(
+      malformed(
+        ctx.source,
+        `found a compound assignment operator at index ${target.value.next}, where "=" is required after an array element`,
+        "compound assignment works on names only, so write the element as a plain assignment, such as a[0] = a[0] + 1;",
+      ),
+    );
+  }
+  if (ctx.tokens[target.value.next]?.kind !== TokenKind.Equals) {
+    return finishBody(ctx, opener, statements, pos, target);
+  }
+
+  const stmt = parseAssignElement(ctx, target.value, STATEMENT_SEMICOLON_FIX);
+  if (!stmt.ok) return stmt;
+
+  return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
 }
 
 /**

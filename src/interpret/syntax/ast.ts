@@ -10,6 +10,7 @@ export enum StatementKind {
   AssignDeref = "assign-deref",
   If = "if",
   While = "while",
+  AssignElement = "assign-element",
 }
 
 /** The kind of each expression. Each member's value is the kind's name. */
@@ -82,6 +83,15 @@ export interface IfStatement {
   readonly elseBranch: readonly Statement[] | undefined;
 }
 
+/** NAME[index]... = expression ; writes one element of the array NAME. The indexes apply from the outside in. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once by the parser and never mutated
+export interface AssignElementStatement {
+  readonly kind: StatementKind.AssignElement;
+  readonly name: string;
+  readonly indexes: readonly Expr[];
+  readonly value: Expr;
+}
+
 /** while (condition) { statements }. The body runs in its own scope each time, and a while has no value. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface WhileStatement {
@@ -99,7 +109,8 @@ export type Statement =
   | LetRefStatement
   | AssignDerefStatement
   | IfStatement
-  | WhileStatement;
+  | WhileStatement
+  | AssignElementStatement;
 
 /** *NAME reads the value that the reference NAME points to. **NAME follows two references. levels counts the * marks. */
 export interface DerefExpr {

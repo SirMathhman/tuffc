@@ -10,6 +10,7 @@ import { Operator } from "../syntax/tokenize.ts";
 import {
   ExprKind,
   StatementKind,
+  type AssignElementStatement,
   type Expr,
   type IfExpr,
   type IfStatement,
@@ -19,6 +20,7 @@ import {
 import {
   aKind,
   isScalarKind,
+  kindName,
   operandProblem,
   sameKind,
   ValueKind,
@@ -100,6 +102,13 @@ function checkStatement(
     return ok(kinds);
   }
 
+  if (stmt.kind === StatementKind.AssignElement) {
+    const checked = checkAssignElement(source, stmt, kinds);
+    if (!checked.ok) return checked;
+
+    return ok(kinds);
+  }
+
   if (stmt.kind === StatementKind.Assign) {
     const value = inferKind(source, stmt.value, kinds);
     if (!value.ok) return value;
@@ -110,7 +119,7 @@ function checkStatement(
         typeMismatch(
           source,
           `${stmt.name} holds ${aKind(target)}, but the new value is ${aKind(value.value)}`,
-          `assign a value of type ${target}, or declare a new name with let.`,
+          `assign a value of type ${kindName(target)}, or declare a new name with let.`,
         ),
       );
     }
@@ -122,6 +131,59 @@ function checkStatement(
   if (!value.ok) return value;
 
   return ok(kinds);
+}
+
+/**
+ * Checks NAME[index]... = value without running it. Each index must be a
+ * number, the name must be an array to that depth, and the value must have the
+ * element's kind. Each part is checked only when its kind is known.
+ */
+function checkAssignElement(
+  source: string,
+  stmt: AssignElementStatement,
+  kinds: Kinds,
+): Result<undefined, InterpretTuffError> {
+  let kind: Kind | undefined = kinds.get(stmt.name);
+  for (const index of stmt.indexes) {
+    const indexKind = inferKind(source, index, kinds);
+    if (!indexKind.ok) return indexKind;
+    if (indexKind.value !== undefined && indexKind.value !== ValueKind.Number) {
+      return err(
+        typeMismatch(
+          source,
+          `the index is ${aKind(indexKind.value)}, but a number is required`,
+          "use a number as the index, such as a[0] or a[i + 1].",
+        ),
+      );
+    }
+    if (kind !== undefined) {
+      if (isScalarKind(kind)) {
+        return err(
+          typeMismatch(
+            source,
+            `[] needs an array, but the value indexed is ${aKind(kind)}`,
+            "index an array, such as let mut a = [1, 2]; a[0] = 3;.",
+          ),
+        );
+      }
+
+      kind = kind.element;
+    }
+  }
+
+  const value = inferKind(source, stmt.value, kinds);
+  if (!value.ok) return value;
+  if (kind !== undefined && value.value !== undefined && !sameKind(kind, value.value)) {
+    return err(
+      typeMismatch(
+        source,
+        `an element of ${stmt.name} holds ${aKind(kind)}, but the new value is ${aKind(value.value)}`,
+        `assign a value of type ${kindName(kind)}, so the element keeps its type.`,
+      ),
+    );
+  }
+
+  return ok(undefined);
 }
 
 /** The kind of the value an expression gives, or undefined when it is not known before running. */

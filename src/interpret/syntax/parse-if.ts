@@ -11,7 +11,7 @@ import {
 } from "./ast.ts";
 import { blockNode, describe, malformed, parseOperand, parsed, type Context, type Step } from "./parse-expr.ts";
 import { countStars } from "./parse-expr.ts";
-import { isAssignmentStart, parseAssign, parseAssignDeref } from "./parse-assign.ts";
+import { isAssignmentStart, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
 export type BlockParser = (
@@ -105,6 +105,18 @@ function parseBranch(
 
   const expr = parseOperand(ctx, pos);
   if (!expr.ok) return expr;
+
+  if (expr.value.node.kind === ExprKind.Index && ctx.tokens[expr.value.next]?.kind === TokenKind.Equals) {
+    const stmt = parseAssignElement(ctx, expr.value, BRANCH_SEMICOLON_FIX);
+    if (!stmt.ok) return stmt;
+
+    return ok({
+      kind: BranchKind.Assign,
+      index: token?.index ?? ctx.source.length,
+      stmt: stmt.value.node,
+      next: stmt.value.next,
+    });
+  }
 
   return ok({
     kind: BranchKind.Value,

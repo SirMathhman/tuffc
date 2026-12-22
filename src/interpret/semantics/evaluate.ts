@@ -33,6 +33,7 @@ import {
   type Scope,
 } from "./scope.ts";
 import { evaluateArray, evaluateIndex } from "./evaluate-array.ts";
+import { runAssignElement } from "./assign-element.ts";
 import {
   ExprKind,
   StatementKind,
@@ -263,6 +264,9 @@ function runStatement(
   }
   if (stmt.kind === StatementKind.AssignDeref) {
     return runAssignDeref(source, stmt, scope);
+  }
+  if (stmt.kind === StatementKind.AssignElement) {
+    return runAssignElement(source, stmt, scope, evaluate);
   }
   if (stmt.kind === StatementKind.If) {
     return runIfStatement(source, stmt, scope);

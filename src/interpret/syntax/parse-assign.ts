@@ -11,6 +11,7 @@ import {
   malformed,
   parseExpression,
   parsed,
+  type Parsed,
   type Step,
 } from "./parse-expr.ts";
 
@@ -137,3 +138,55 @@ export function parseAssign(
   );
 }
 
+
+/** An indexed target: the name at its root, and the indexes applied to it from the outermost array inward. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the index list is built once by the parser and never mutated
+interface ElementPath {
+  readonly name: string;
+  readonly indexes: readonly Expr[];
+}
+
+/** The name at the root of an indexed target, and the indexes applied to it. */
+function elementPath(node: Expr): ElementPath | undefined {
+  if (node.kind === ExprKind.Identifier) return { name: node.name, indexes: [] };
+  if (node.kind !== ExprKind.Index) return undefined;
+
+  const inner = elementPath(node.target);
+  if (inner === undefined) return undefined;
+
+  return { name: inner.name, indexes: [...inner.indexes, node.index] };
+}
+
+/**
+ * Parses the rest of NAME[index]... = value ;. The target was parsed up to the
+ * "=", so target.next is the position of that "=".
+ */
+export function parseAssignElement(
+  ctx: Context,
+  target: Parsed<Expr>,
+  fix?: string,
+): Step<Statement> {
+  const path = elementPath(target.node);
+  if (path === undefined) {
+    return fail(
+      ctx,
+      `the target before "=" is not a name followed by [index], where an element of an array is required`,
+    );
+  }
+
+  const value = parseExpression(ctx, target.next + 1);
+  if (!value.ok) return value;
+
+  const semi = expectSemicolon(ctx, value.value.next, fix);
+  if (!semi.ok) return semi;
+
+  return parsed(
+    {
+      kind: StatementKind.AssignElement,
+      name: path.name,
+      indexes: path.indexes,
+      value: value.value.node,
+    },
+    semi.value,
+  );
+}

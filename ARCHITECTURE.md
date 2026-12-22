@@ -48,6 +48,7 @@
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A reference is created only as the whole initializer of a let, and it is never read as a value. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a typed value.
 - A statement if's condition is a boolean. Its branches run in their own scope, and it has no value.
+- `NAME[index]... = expression;` writes one element. The name must be `mut`, each index is a number, and the value has the element's type. Whole-array assignment `NAME = [...]` follows the same rules as a scalar assignment.
 - An array's elements all have the same type. A program whose final value is an array is rejected, since the result is a number. An index outside the array is an `index-out-of-range` diagnostic when the program runs, because the index is an expression that is only known then.
 - A compound assignment `NAME op= expression;` (with op one of `+ - * /`) stores `NAME op expression`. It reads the target first, and it follows the same rules as `=`: the target must be mutable and the kinds must match. The same holds for `*NAME op= expression;`.
 - Booleans are valid expression values and binding initializers. `true` maps to public result 1 and `false` to 0, but arithmetic accepts numbers only; mutable assignment preserves the binding's original value kind.
@@ -96,6 +97,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `evaluate.ts`: expression tree and scope to a value. Runs statements. Does no parsing.
 - `scope.ts`: bindings, lookup, `*` chain resolution, and the program's statement budget. Does not import the evaluator.
 - `evaluate-array.ts`: array literals and indexing. It receives `evaluate` as a parameter, so the two files do not import each other.
+- `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It receives `evaluate` as a parameter, like `evaluate-array.ts`.
 - `operate.ts`: value and type models, and the meaning of each operator on evaluated values. A type is a scalar kind or an array of a type. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
 
 ### Folders and tests
@@ -130,6 +132,7 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - Accept the full Tuff grammar: signed operands (unary `-`) and decimals, in the same expression grammar as the existing operators, grouping, and bindings.
 - Type-check the whole program before running it, so an ill-typed program is rejected even where the faulty code would not execute.
 - Let a loop stop early with break and continue.
+- Compound assignment to an array element, such as `a[i] += 1;`. Only plain `=` is supported for elements now.
 - Report the line and column of the failing character in every diagnostic.
 
 ### Nonfunctional Requirements
