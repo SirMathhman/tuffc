@@ -85,8 +85,10 @@ Lint enforces the last three.
 
 ### Receivers
 
-- A receiver may have any type but a union, written `T.this`, `&T.this`, or `&mut T.this`. One parser reads that form in a declaration, an expression, a reference, and an assignment target.
+- A receiver may have any type but a union, written `T.this`, `&T.this`, or `&mut T.this`. Every place that reads that form builds the same name. An `out fn` and a type share one scanner of its tokens.
 - A receiver is named by its type as its declaration writes it, and its body uses the same spelling.
+- In the parameter list of an `out fn`, `this`, `&this`, and `&mut this` stand for the receiver of the enclosing struct-fn. They are the long forms in every later pass.
+- Inside its own body a struct-fn's name is a type, also written as a receiver after `is`. A bare `this` in a method is the method's scope, never the receiver.
 
 ### Generic fns
 
@@ -106,8 +108,8 @@ Lint enforces the last three.
 
 ### Method values
 
-- A method sees only its own parameters and the fields of its struct. A parameter of the struct-fn that a method reads, in any way, is a field of the struct.
-- The path of a method is a function value that takes the receiver first. It can be called directly, stored, or passed, wherever the struct-fn is declared, a namespace included.
+- A method sees only its own parameters and the fields of its struct. A parameter of the struct-fn that a method reads, in any way, the receiver included, is a field of the struct.
+- The path of a method is a function value that takes the receiver first, by reference, or by value when the method takes its struct by value, whether or not the method writes its receiver out. It can be called directly, stored, or passed, wherever the struct-fn is declared, a namespace included.
 - A method value runs the method itself on the referenced struct. It copies and drops none of its fields, so calling by value or by name gives one result and one set of effects.
 - Its receiver is read only for the call. Its result keeps the loans of its arguments until its result type is known, see Borrow checker limits.
 - A method that changes its struct has no path, so reading it as a value is an error. It is called on a value, such as `p.inc()`.
@@ -173,6 +175,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `statements/declarations/`: `fn`, `struct` and `copy struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn with a braced body, and an out fn of a module with a braced body, takes an optional `;`. Every other fn needs one.
 - `statements/declarations/method-values.ts`: the parameters a struct-fn's out fns read, which become fields, and the function value each method has under its path. That value calls the method on its receiver.
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
+- `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.
+- `statements/declarations/parse-out-receiver.ts`: the receiver of an `out fn`.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
@@ -282,6 +286,10 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Nesting depth:** the parser and evaluator recurse per level, bounded only by `MAX_SOURCE_LENGTH`. Raising it needs a depth limit first, or a `RangeError` escapes as a non-diagnostic.
 
+### Methods
+
+- **Two meanings of `this`:** `this` in a receiver position names the struct, and `this` as a value names the method's scope. `this is Wrapper` is false where `Wrapper.this is Wrapper` is true.
+
 ### Namespaces
 
 - **Synthetic names:** a method value's receiver and a module's builder are names no source can spell, and a diagnostic must never show one.
@@ -359,6 +367,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Use a generic or receiver fn as a value, with its type arguments or receiver given.
 - Give a mutating method a value that takes `&mut` of the receiver first.
 - Let a generic struct-fn have methods, and give each instance's methods their paths.
+- Accept a struct-fn's name as a type anywhere in its own body, as after `is` today.
 - Report the line and column of the failing character in every diagnostic.
 
 #### Copy types

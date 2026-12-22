@@ -20,3 +20,15 @@ export function collectNames(node: unknown, names: Set<string>, seen: Set<object
   if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") names.add(node.receiver);
   for (const child of Object.values(node)) collectNames(child, names, seen);
 }
+
+/** Finds the fields that a tree reads from the receiver named, such as x in P.this.x, at any depth. */
+export function collectFieldReads(node: unknown, receiver: string, names: Set<string>, seen: Set<object> = new Set()): void {
+  if (typeof node !== "object" || node === null || seen.has(node)) return;
+
+  seen.add(node);
+  if ("kind" in node && node.kind === ExprKind.Field && "name" in node && typeof node.name === "string" && "target" in node) {
+    const target = node.target;
+    if (typeof target === "object" && target !== null && "name" in target && target.name === receiver) names.add(node.name);
+  }
+  for (const child of Object.values(node)) collectFieldReads(child, receiver, names, seen);
+}

@@ -10,6 +10,7 @@ import { RESERVED, describe, malformed, parseExpression, parsed, type Context, t
 import { expectSemicolon } from "../parse-assign.ts";
 import { parseBoundedTypeParams } from "./parse-type-params.ts";
 import { capturedLets } from "./method-values.ts";
+import { parseOutReceiver } from "./parse-out-receiver.ts";
 
 /** The fix for a function declaration that is not written in full. */
 const FN_FIX = `write a function as fn name(x: I32) : I32 => x;`;
@@ -390,7 +391,7 @@ function isThisWord(ctx: Context, pos: number): boolean {
  * shared reference, or &mut T.this for a mutable one. It is named T.this, which no plain name can be. An out fn keeps the struct rules.
  */
 function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly FnParam[]> {
-  if (outFn) return parseOutReceiver(ctx, pos);
+  if (outFn) return parseOutReceiverList(ctx, pos);
 
   const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
   const word = ctx.tokens[pos + 1];
@@ -419,58 +420,15 @@ function parseReceiver(ctx: Context, pos: number, outFn: boolean): Step<readonly
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after the receiver`, "the receiver is the only parameter before the rest of the list, so a comma or closing parenthesis must follow it.");
 }
 
-/**
- * Parses the receiver of an out fn at pos: &NAME.this for a shared reference, &mut NAME.this for a mutable reference, or NAME.this
- * for the struct value itself. NAME must be the struct of the enclosing fn, or a struct without type parameters. NAME. may be
- * left out, so &this, &mut this, and this name the struct of the enclosing fn.
- */
-function parseOutReceiver(ctx: Context, pos: number): Step<readonly FnParam[]> {
-  const amp = ctx.tokens[pos]?.kind === TokenKind.Ampersand;
-  const word = ctx.tokens[pos + 1];
-  const writable = amp && word?.kind === TokenKind.Identifier && word.text === "mut";
-  const at = amp ? pos + (writable ? 2 : 1) : pos;
-  const short = isThisWord(ctx, at) && ctx.tokens[at + 1]?.kind !== TokenKind.Dot;
-  if (short) return parseShortReceiver(ctx, at, amp, writable);
+/** Parses the receiver of an out fn at pos, then the rest of its parameter list. */
+function parseOutReceiverList(ctx: Context, pos: number): Step<readonly FnParam[]> {
+  const receiver = parseOutReceiver(ctx, pos);
+  if (!receiver.ok) return receiver;
 
-  const struct = ctx.tokens[at];
-  const dot = ctx.tokens[at + 1];
-  const this_ = ctx.tokens[at + 2];
-  if (struct?.kind !== TokenKind.Identifier || dot?.kind !== TokenKind.Dot || this_?.kind !== TokenKind.Identifier || this_.text !== "this") {
-    return problem(ctx, `${describe(ctx.source, struct)}, where "NAME.this" is required for the receiver`, "a method's first parameter is the receiver, written &STRUCT.this, &mut STRUCT.this, or STRUCT.this, and the tokens here are not that.");
-  }
-
-  const declared: TypeExpr | undefined = struct.text === ctx.enclosing?.name ? ctx.enclosing : ctx.types.get(struct.text);
-  if (declared === undefined && ctx.enclosing !== undefined) {
-    return problem(ctx, `"${struct.text}" is not the fn "${ctx.enclosing.name}" whose body holds this out fn, so its receiver must name that fn`, "a receiver of an out fn names the struct of the nearest enclosing fn without a return type, and this name is neither that fn nor a struct in scope.");
-  }
-  if (declared?.kind !== TypeKind.Struct || declared.params.length > 0) {
-    return problem(ctx, `"${struct.text}" is not a struct declared without type parameters`, "a receiver is a struct or a reference to one, and the name before .this is not a struct.");
-  }
-
-  const type: TypeExpr = amp ? { kind: TypeKind.Ref, referent: declared, writable } : declared;
-  return parseAfterOutReceiver(ctx, at + 3, { name: `${struct.text}.this`, type });
-}
-
-/** Parses the receiver written as this alone, at pos, which names the struct of the enclosing fn. */
-function parseShortReceiver(ctx: Context, pos: number, amp: boolean, writable: boolean): Step<readonly FnParam[]> {
-  const enclosing = ctx.enclosing;
-  if (enclosing === undefined) {
-    return problem(
-      ctx,
-      `the receiver "this" at index ${ctx.tokens[pos]?.index ?? ctx.source.length} has no enclosing struct`,
-      "this, &this, and &mut this name the struct of the nearest enclosing fn without a return type, and this out fn is in none.",
-    );
-  }
-
-  const type: TypeExpr = amp ? { kind: TypeKind.Ref, referent: enclosing, writable } : enclosing;
-  return parseAfterOutReceiver(ctx, pos + 1, { name: `${enclosing.name}.this`, type });
-}
-
-/** Parses the rest of an out fn's parameter list after its receiver, from the token at pos. */
-function parseAfterOutReceiver(ctx: Context, pos: number, receiver: FnParam): Step<readonly FnParam[]> {
-  const next = ctx.tokens[pos];
-  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, pos + 1, [receiver], true);
-  if (next?.kind === TokenKind.CloseParen) return parsed([receiver], pos + 1);
+  const at = receiver.value.next;
+  const next = ctx.tokens[at];
+  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, at + 1, [receiver.value.node], true);
+  if (next?.kind === TokenKind.CloseParen) return parsed([receiver.value.node], at + 1);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after the receiver`, "the receiver is the only parameter before the rest of the list, so a comma or closing parenthesis must follow it.");
 }

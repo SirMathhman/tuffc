@@ -40,3 +40,16 @@ test("a moved name that an out fn reads says that it is a field", () => {
   const result = interpretTuff("fn P(a : [I32; 2]) => { out fn g() => a[0]; let b = a; this } 1");
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("field") } });
 });
+
+test.each<[string, number]>([
+  // A struct-fn nested in another fn, whose method values are checked once its struct is known.
+  ["fn A() => { fn B() => { out fn g() => 1I32; this } this } 1", 1],
+  ["fn A() => { fn B() => { out fn g() => 2I32; this }; let b = B(); let f = B::g; out let v = f(&b) + 0I32; this } A().v", 2],
+])("interpretTuff(%p) returns %p (a method value of a nested struct fn)", (input, value) => {
+  expect(interpretTuff(input)).toEqual(ok(value));
+});
+
+test("a nested struct fn keeps a method that has the name of an outer one", () => {
+  const source = "fn A() => { out let x = 1I32; out fn g(&this) => A.this.x; fn B() => { out let x = 2I32; out fn g(&this) => B.this.x; this }; let b = B(); out let y = b.g() + 0I32; this }; let a = A(); a.y + a.g()";
+  expect(interpretTuff(source)).toEqual(ok(3));
+});

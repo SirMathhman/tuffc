@@ -84,7 +84,10 @@ export function checkOutFn(
   const method: MethodDecl = { name: stmt.name, receiver: stmt.receiver, params: stmt.params, returnType: result, body: stmt.body, mutates: stmt.mutates };
   const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), receiver: false, result, assigns: new Set<string>(), method };
 
-  return ok(new Map(kinds).set(outFnKey(stmt.name), signature));
+  // Deleted first, so an out fn of the same name in an outer body does not keep its place, which is before this body's mark.
+  const next = new Map(kinds);
+  next.delete(outFnKey(stmt.name));
+  return ok(next.set(outFnKey(stmt.name), signature));
 }
 
 /**

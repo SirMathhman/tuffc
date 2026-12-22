@@ -27,3 +27,23 @@ test("a receiver shorthand outside a struct fn is rejected", () => {
   const result = interpretTuff("namespace N { out fn get(&this) => 100; } N::get()");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("no enclosing struct") } });
 });
+
+test.each<[string, number]>([
+  // A method has a path whether or not its receiver is written.
+  ["fn W() => { out let mut a = 1I32; out fn g(&this) => W.this.a; this } let w = W(); W::g(&w)", 1],
+  ["fn W() => { out let a = 1I32; out fn g(this) => W.this.a; this } let w = W(); W::g(w)", 1],
+  // A parameter read through the receiver is a field of the struct.
+  ["fn P(x : I32) => { out fn g(&this) => P.this.x; this } let p = P(3); p.g()", 3],
+])("interpretTuff(%p) returns %p (a method with a written receiver)", (input, value) => {
+  expect(interpretTuff(input)).toEqual(ok(value));
+});
+
+test("the path of a method that takes &mut this says that it changes the struct", () => {
+  const result = interpretTuff("fn W() => { out let mut a = 1I32; out fn g(&mut this) : Void => { W.this.a = 2I32; }; this } let f = W::g; 1");
+  expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("changes the struct") } });
+});
+
+test("a shorthand with no enclosing struct says where to declare the out fn", () => {
+  const result = interpretTuff("namespace N { out fn get(&this) => 100; } 1");
+  expect(result).toMatchObject({ ok: false, error: { fix: expect.stringContaining("ends in this") } });
+});

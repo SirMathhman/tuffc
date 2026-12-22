@@ -6,6 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { PATH_SEPARATOR } from "../syntax/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../syntax/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
@@ -136,7 +137,8 @@ export function checkFn(
 ): Result<NameKinds, InterpretTuffError> {
   // In the first check of an enclosing body, a nested fn without a return type is not checked: it gets an unknown result,
   // as before its second check. Checking it there as well would double the work at each level of nesting.
-  if (stmt.thisResult === true && kinds.has(FIRST_PASS_KEY)) {
+  // Its method values, whose names are paths, are not checked then either, since they call methods the struct does not yet have.
+  if ((stmt.thisResult === true || stmt.name.includes(PATH_SEPARATOR)) && kinds.has(FIRST_PASS_KEY)) {
     const unknown: FnSignature = { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), receiver: false, result: { kind: TypeKind.Inferred }, assigns: new Set<string>() };
     return ok(bindName(kinds, signatureKey(stmt.name), unknown));
   }
