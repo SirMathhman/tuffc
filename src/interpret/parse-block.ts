@@ -89,7 +89,7 @@ function parseRefInitializer(
   let p = amp + 1;
   let writable = false;
   const maybeMut = ctx.tokens[p];
-  if (maybeMut?.kind === "identifier" && maybeMut.text === "mut") {
+  if (maybeMut?.kind === TokenKind.Identifier && maybeMut.text === "mut") {
     writable = true;
     p++;
   }
@@ -200,7 +200,7 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
   if (result === undefined) {
     return fail(
       ctx,
-      `block at index ${opener.index} has no final expression, where a number or name is required`,
+      `block at index ${opener.index} has no final expression, where a value is required`,
     );
   }
 
@@ -232,7 +232,7 @@ export function parseBody(
         );
       }
 
-      return fail(ctx, `input has no expression, where a number is required`);
+      return fail(ctx, `input has no expression, where a value is required`);
     }
 
     return parsed({ statements, result: undefined }, pos);
@@ -264,7 +264,7 @@ export function parseBody(
   if (
     token.kind === TokenKind.Operator &&
     token.op === Operator.Times &&
-    ctx.tokens[pos + countStars(ctx, pos) + 1]?.kind === "equals"
+    ctx.tokens[pos + countStars(ctx, pos) + 1]?.kind === TokenKind.Equals
   ) {
     const stmt = parseAssignDeref(ctx, pos);
     if (!stmt.ok) return stmt;

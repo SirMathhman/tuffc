@@ -40,7 +40,7 @@ export function interpretTuff(
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         "input is empty",
-        `write numbers separated by + - * /, such as "1 + 2".`,
+        `write an expression, such as "1 + 2" or "true && false".`,
       ),
     );
   }

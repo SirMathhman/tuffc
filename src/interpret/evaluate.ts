@@ -11,6 +11,7 @@ import {
   applyNot,
   booleanValue,
   checked,
+  shortCircuits,
   ValueKind,
   type Typed,
 } from "./operate.ts";
@@ -49,8 +50,8 @@ function unknownName(source: string, name: string): InterpretTuffError {
     InterpretTuffReason.UnknownIdentifier,
     FILES.evaluate,
     echoInput(source),
-    `no binding named "${name}" is in scope`,
-    `declare "${name}" with let before using it, such as let ${name} = 1;`,
+    `no binding named "${echoInput(name)}" is in scope`,
+    `declare "${echoInput(name)}" with let before using it, such as let ${echoInput(name)} = 1;`,
   );
 }
 
@@ -70,8 +71,8 @@ function runLetRef(
         InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
-        `"${stmt.target}" was declared without mut, so it cannot be borrowed with &mut`,
-        `declare it as let mut ${stmt.target} = ...; to allow &mut ${stmt.target}.`,
+        `"${echoInput(stmt.target)}" was declared without mut, so it cannot be borrowed with &mut`,
+        `declare it as let mut ${echoInput(stmt.target)} = ...; to allow &mut ${echoInput(stmt.target)}.`,
       ),
     );
   }
@@ -110,7 +111,7 @@ function runAssignDeref(
         InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
-        `the * chain on "${stmt.name}" reaches a shared reference, which cannot be written through`,
+        `the * chain on "${echoInput(stmt.name)}" reaches a shared reference, which cannot be written through`,
         `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
       ),
     );
@@ -120,8 +121,8 @@ function runAssignDeref(
       misuse(
         FILES.evaluate,
         source,
-        `the * chain on "${stmt.name}" ends at a reference, so a number cannot be written into it`,
-        `add one more * to reach the number, such as ${"*".repeat(stmt.levels + 1)}${stmt.name} = ...;`,
+        `the * chain on "${echoInput(stmt.name)}" ends at a reference, so a number cannot be written into it`,
+        `add one more * to reach the number, such as ${echoInput("*".repeat(stmt.levels + 1))}${echoInput(stmt.name)} = ...;`,
       ),
     );
   }
@@ -131,7 +132,7 @@ function runAssignDeref(
 
   const mismatch = checkSameType(
     source,
-    `the value reached through ${"*".repeat(stmt.levels)}${stmt.name}`,
+    `the value reached through ${echoInput("*".repeat(stmt.levels))}${echoInput(stmt.name)}`,
     place.cell,
     value.value,
   );
@@ -188,8 +189,8 @@ function runStatement(
         InterpretTuffReason.UnknownIdentifier,
         FILES.evaluate,
         echoInput(source),
-        `no binding named "${stmt.name}" is in scope`,
-        `declare "${stmt.name}" with let before assigning to it.`,
+        `no binding named "${echoInput(stmt.name)}" is in scope`,
+        `declare "${echoInput(stmt.name)}" with let before assigning to it.`,
       ),
     );
   }
@@ -198,8 +199,8 @@ function runStatement(
       misuse(
         FILES.evaluate,
         source,
-        `"${stmt.name}" is a reference, which cannot be assigned directly`,
-        `write through it with *${stmt.name} = ...; instead.`,
+        `"${echoInput(stmt.name)}" is a reference, which cannot be assigned directly`,
+        `write through it with *${echoInput(stmt.name)} = ...; instead.`,
       ),
     );
   }
@@ -209,8 +210,8 @@ function runStatement(
         InterpretTuffReason.ImmutableAssignment,
         FILES.evaluate,
         echoInput(source),
-        `"${stmt.name}" was declared without mut`,
-        `declare it as let mut ${stmt.name} = ...; to allow assignment.`,
+        `"${echoInput(stmt.name)}" was declared without mut`,
+        `declare it as let mut ${echoInput(stmt.name)} = ...; to allow assignment.`,
       ),
     );
   }
@@ -218,7 +219,7 @@ function runStatement(
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
 
-  const mismatch = checkSameType(source, stmt.name, binding.cell, value.value);
+  const mismatch = checkSameType(source, echoInput(stmt.name), binding.cell, value.value);
   if (mismatch !== undefined) return err(mismatch);
 
   binding.cell.value = value.value.value;
@@ -271,8 +272,8 @@ export function evaluate(
         misuse(
           FILES.evaluate,
           source,
-          `"${expr.name}" is a reference, not a number`,
-          `read the value it refers to with *${expr.name}.`,
+          `"${echoInput(expr.name)}" is a reference, not a number`,
+          `read the value it refers to with *${echoInput(expr.name)}.`,
         ),
       );
     }
@@ -294,8 +295,8 @@ export function evaluate(
         misuse(
           FILES.evaluate,
           source,
-          `the * chain on "${expr.name}" ends at a reference, not a number`,
-          `add one more * to reach the number, such as ${"*".repeat(expr.levels + 1)}${expr.name}.`,
+          `the * chain on "${echoInput(expr.name)}" ends at a reference, not a number`,
+          `add one more * to reach the number, such as ${echoInput("*".repeat(expr.levels + 1))}${echoInput(expr.name)}.`,
         ),
       );
     }
@@ -321,6 +322,7 @@ export function evaluate(
 
   const left = evaluate(source, expr.left, scope);
   if (!left.ok) return left;
+  if (shortCircuits(expr.op, left.value)) return left;
 
   const right = evaluate(source, expr.right, scope);
   if (!right.ok) return right;

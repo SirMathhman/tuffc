@@ -108,8 +108,8 @@ export function resolveDeref(
       misuse(
         FILES.scope,
         source,
-        `the * chain on "${name}" reaches a value that is not a reference, so it cannot be dereferenced`,
-        `remove a * from the chain, or bind a reference with let ${name} = &x; first.`,
+        `the * chain on "${echoInput(name)}" reaches a value that is not a reference, so it cannot be dereferenced`,
+        `remove a * from the chain, or bind a reference with let ${echoInput(name)} = &x; first.`,
       ),
     );
   }

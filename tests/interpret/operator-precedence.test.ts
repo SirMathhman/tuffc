@@ -1,0 +1,29 @@
+import { expect, test } from "bun:test";
+import { interpretTuff } from "../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../src/diagnostics/result.ts";
+
+test.each<[string, number]>([
+  ["1 < 2 == 2 < 3", 1],
+  ["true == 1 < 2", 1],
+  ["3 > 2 != 1 > 2", 1],
+  ["1 < 2 == true", 1],
+  ["!true == false", 1],
+  ["let mut b = true; b = 1 < 2; b", 1],
+  ["!".repeat(1019) + "true", 0],
+  ["let mut x = 0; let y = false && { x = 1; true }; x", 0],
+  ["let mut x = 0; let y = true || { x = 1; true }; x", 0],
+  ["let mut x = 0; let y = true && { x = 1; true }; x", 1],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretTuff(input)).toEqual(ok(expected));
+});
+
+test.each(["let mut b = true; b = 1; b", "1 && true"])(
+  "interpretTuff(%p) is a type mismatch",
+  (input) => {
+    expect(interpretTuff(input)).toMatchObject({
+      ok: false,
+      error: { reason: InterpretTuffReason.TypeMismatch },
+    });
+  },
+);

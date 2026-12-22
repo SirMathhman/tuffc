@@ -33,7 +33,7 @@ export function checked(
         InterpretTuffReason.TooLarge,
         FILES.operate,
         echoInput(source),
-        `result ${value} is outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`,
+        `result ${echoInput(value.toString())} is outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`,
         `keep every intermediate result within ±${Number.MAX_SAFE_INTEGER}.`,
       ),
     );
@@ -59,6 +59,7 @@ function typeMismatch(
 /** Computes + - * / on two numbers with compute. */
 function numeric(
   source: string,
+  op: Operator,
   left: Typed,
   right: Typed,
   compute: () => Result<bigint, InterpretTuffError>,
@@ -66,7 +67,7 @@ function numeric(
   if (left.kind === ValueKind.Boolean || right.kind === ValueKind.Boolean) {
     return typeMismatch(
       source,
-      "a boolean is used with an arithmetic operator, where a number is required",
+      `a boolean is used with the arithmetic operator ${op}, where a number is required`,
       "use numbers with + - * /, such as 1 + 1; combine booleans with && || or !.",
     );
   }
@@ -110,7 +111,7 @@ function ordering(
     return typeMismatch(
       source,
       `${op} compares a ${left.kind} with a ${right.kind}, where two numbers are required`,
-      `use numbers on both sides of ${op}, such as 1 ${op} 2; booleans can only be compared with == or !=.`,
+      `use numbers on both sides of ${op}, such as 1 ${op} 2; booleans can only be compared with == or !=. To test a range, write 1 < x && x < 3.`,
     );
   }
 
@@ -155,6 +156,14 @@ function logical(
   return ok(booleanValue(result));
 }
 
+/** Whether left alone decides && or ||, so the right operand must not run. */
+export function shortCircuits(op: Operator, left: Typed): boolean {
+  if (left.kind !== ValueKind.Boolean) return false;
+  if (op === Operator.And) return left.value === 0n;
+
+  return op === Operator.Or && left.value !== 0n;
+}
+
 /** Applies a binary operator to two values that have already been evaluated. */
 export function applyBinary(
   source: string,
@@ -166,13 +175,13 @@ export function applyBinary(
   const b = right.value;
   switch (op) {
     case Operator.Plus:
-      return numeric(source, left, right, () => checked(a + b, source));
+      return numeric(source, op, left, right, () => checked(a + b, source));
     case Operator.Minus:
-      return numeric(source, left, right, () => checked(a - b, source));
+      return numeric(source, op, left, right, () => checked(a - b, source));
     case Operator.Times:
-      return numeric(source, left, right, () => checked(a * b, source));
+      return numeric(source, op, left, right, () => checked(a * b, source));
     case Operator.Divide:
-      return numeric(source, left, right, () => divide(source, a, b));
+      return numeric(source, op, left, right, () => divide(source, a, b));
     case Operator.Equal:
       return equality(source, op, left, right, a === b);
     case Operator.NotEqual:

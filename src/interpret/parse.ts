@@ -19,8 +19,9 @@ export type { Expr, Statement } from "./ast.ts";
  *   Assign       = NAME "=" Expression ";"
  *   AssignDeref  = "*" NAME "=" Expression ";"   (NAME must be a mutable reference)
  *   Expression   = And ("||" And)*           (every level is left associative)
- *   And          = Comparison ("&&" Comparison)*
- *   Comparison   = Sum (("==" | "!=" | "<" | ">" | "<=" | ">=") Sum)*
+ *   And          = Equality ("&&" Equality)*
+ *   Equality     = Ordering (("==" | "!=") Ordering)*
+ *   Ordering     = Sum (("<" | ">" | "<=" | ">=") Sum)*
  *   Sum          = Term (("+" | "-") Term)*
  *   Term         = Operand (("*" | "/") Operand)*
  *   Operand      = NUMBER | "true" | "false" | NAME | "*"+ NAME | "!" Operand
@@ -33,7 +34,7 @@ export type { Expr, Statement } from "./ast.ts";
 
 /**
  * Builds an expression tree from tokens. Binding from tightest: !, then * /,
- * + -, comparisons, &&, ||. Binary operators associate to the left, and
+ * + -, ordering, equality, &&, ||. Binary operators associate to the left, and
  * parentheses group one expression.
  * The top level and braces hold statements followed by an optional final
  * expression. The top level must end in an expression. Every token must be

@@ -41,43 +41,67 @@
 - A write through a `*` chain is allowed only when the last reference the chain passes through is `&mut`. Shared references earlier in the chain do not block it: `let mut x = 1; let mut y = &mut x; let z = &y; **z = 2;` is valid.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
 
+### Invariants: operators
+
+- Precedence, loosest first: `||`, `&&`, equality (`==` `!=`), ordering (`<` `>` `<=` `>=`), `+` `-`, `*` `/`, then prefix `!`. Binary operators associate to the left, so `1 < 2 == true` is valid and `1 < 2 == 2 < 3` compares two booleans.
+- `+ - * /` take two numbers and give a number. `< > <= >=` take two numbers and give a boolean.
+- `==` and `!=` take two values of the same type and give a boolean.
+- `&&`, `||`, and `!` take booleans only. There is no implicit conversion between numbers and booleans.
+- `&&` and `||` short-circuit: when the left side decides the result, the right side is not run.
+
 ## Structure
 
 ![Dependency direction between layers](diagrams/architecture-layers.svg)
 
-Target module layout:
+Dependencies run one way: diagnostics, then the syntax modules, then the semantic modules, then `interpret-tuff.ts`. A module imports only from modules earlier in that order.
 
 - `index.ts`: public entry. Re-exports only.
-- `src/interpret/tokenize.ts`: source text to tokens. Knows characters, not grammar.
-- `src/interpret/parse.ts`: entry point. Wires the parser together and re-exports the statement and expression types.
-- `src/interpret/parse-expr.ts`: tokens to an expression tree. One grammar rule per function, precedence encoded in the rules. Parentheses take one expression. Owns the parser context, which receives the block parser as a parameter so the two files do not import each other.
-- `src/interpret/parse-block.ts`: statements and braces. Statements are `let`, assignment, expression statements ending in `;`, and block statements. Braces hold statements followed by an optional final expression: without one, the braces are a block statement; with one, a block expression.
-- `src/interpret/evaluate.ts`: expression tree and scope to a value. Runs let and assignment statements against scopes, and follows `*` chains through reference bindings. Does no parsing.
-- `src/interpret/interpret-tuff.ts`: wires the three stages together.
-- `src/diagnostics/`: the diagnostic type and its formatting. Shared by all layers.
-- Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never sit beside their tests and never import from `tests/`. Tests of configuration files, such as the lint rules, live in `tests/config/`.
+- `src/interpret/interpret-tuff.ts`: wires the stages together: tokenize, parse, evaluate. A check stage, once written, runs before evaluate.
+- `src/diagnostics/`: the diagnostic type, its formatting, and input truncation. Shared by all layers.
 
-Folders hold at most 10 direct files and 10 direct subdirectories. Split by responsibility when a folder reaches that count. The root holds configuration and the public entry only; diagrams live in `diagrams/`.
+### Syntax modules
+
+- `tokenize.ts`: source text to tokens, each with its position. Knows characters, not grammar.
+- `ast.ts`: the statement and expression types, shared by the parser and every later stage. Holds no logic.
+- `parse.ts`: parser entry point. Wires the parser together.
+- `parse-expr.ts`: tokens to an expression tree. One grammar rule per function, precedence encoded in the rules. Owns the parser context, which receives the block parser as a parameter so the two files do not import each other.
+- `parse-block.ts`: statements and braces.
+
+### Semantic modules
+
+- `check.ts` (not yet written): walks the tree before anything runs and reports unknown names, reference misuse, forbidden writes, and type mismatches, including those on paths that would not execute.
+- `evaluate.ts`: expression tree and scope to a value. Runs statements. Does no parsing.
+- `scope.ts`: bindings, lookup, and `*` chain resolution. Does not import the evaluator.
+- `operate.ts`: value types and the meaning of each operator on evaluated values. Adding an operator changes the token table, one precedence rule, and this module.
+
+### Folders and tests
+
+Syntax and semantic modules live in `src/interpret/`. Folders hold at most 10 direct files and 10 direct subdirectories; past that, group into `src/interpret/syntax/` and `src/interpret/semantics/`. The root holds configuration and the public entry only; diagrams live in `diagrams/`.
+
+Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never sit beside their tests and never import from `tests/`. Tests of configuration files, such as the lint rules, live in `tests/config/`.
 
 ## Potential Problems
 
 ### Language and parsing
 
 - **Leading-brace scan:** a brace at the start of a statement is a block statement or a block expression, depending on whether a final expression follows its `}`. The parser must scan to the closing brace to decide. Blocks with no statements are stored as bare expressions, so a `;` after a block is checked on tokens rather than on the tree. Any statement containing a block is rejected if it ends in `;`.
-- **Nesting depth:** the parser and evaluator recurse once per grouping level (parenthesis or brace). Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
+- **Nesting depth:** the parser and evaluator recurse once per grouping level (parenthesis, brace, or `!`), and the evaluator once per operator in a left-leaning chain. Nesting depth is bounded only by `MAX_SOURCE_LENGTH`. If that cap is raised, deep input can exhaust the stack, and the resulting `RangeError` is not a diagnostic. Any increase of the cap needs a depth limit first.
 
 ### Evaluation and tooling
 
+- **Unchecked skipped operands:** `&&` and `||` short-circuit, so `false && 1` is accepted: the type error on the right is never reached. `check.ts` is needed to report it.
+- **Chained comparisons:** `1 < 2 < 3` parses and then fails as a type mismatch. A reader may expect a range test, so the fix text must say how to write one.
 - **Write rule through chains:** only the last reference of a `*` chain needs `&mut`, so a shared reference earlier in the chain does not block a write. A reader may expect the opposite, so the diagnostic must name the shared reference that blocks the write.
 - **Hardcoded location:** every stage names its file through one `FILES` table in `src/diagnostics/diagnostic.ts`. Moving a stage still requires updating that table by hand, and a test checks each stage's file.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
-- **Dead lint configuration:** `bunfig.toml` still holds a `[lint]` plugin list that no script reads. A rule written there looks enabled and never fires.
 
 ## Future Work
 
 ### Functional Requirements
 
-- Accept the full Tuff grammar: signed operands, decimals, and unary operators, in the same expression grammar as the existing operators, grouping, and bindings.
+- Accept the full Tuff grammar: signed operands (unary `-`) and decimals, in the same expression grammar as the existing operators, grouping, and bindings.
+- Type-check the whole program before running it, so an ill-typed program is rejected even where the faulty code would not execute.
+- Add control flow (conditionals and loops) driven by boolean conditions, which needs an evaluation budget so a program always terminates.
 - Report the line and column of the failing character in every diagnostic.
 
 ### Nonfunctional Requirements
@@ -89,7 +113,7 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 - Run every lint check through the one `lint` script: ESLint with the functional rules (no thrown statements, immutable types) set as errors, and the madge circular-dependency check. Immutable types are the basis for the Result type.
 - Keep the immutability rule on for every file. Where a recursive type needs an exception, suppress that one declaration with a reason, not the rule for a whole file.
 - Ban string literal types, including template literal types, in every TypeScript file, with each banned form tested in `tests/config/`.
-- Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit, so the grammar is split across the three parser files.
+- Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit, so the grammar is split across the parser files.
 - Add a test for each grammar rule in the comment at the top of `parse.ts`, so each rule cites a test rather than being reverse-engineered from test cases.
 
 #### Performance
@@ -99,6 +123,6 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 #### Security Concerns
 
-- **Untrusted input:** source text can come from files and network clients. The interpreter must never execute it. It is capped at 1024 characters and echoes at most 16 characters into diagnostics.
-- **Data exposure:** diagnostics may be logged. The echoed prefix is still raw input, so a log can carry user text. No redaction is in place.
+- **Untrusted input:** source text can come from files and network clients. The interpreter must never execute it. It is capped at 1024 characters. Every piece of source a diagnostic repeats (input, names, numbers) must be cut to 16 characters.
+- **Data exposure:** diagnostics may be logged. Echoed fragments are still raw input, so a log can carry user text. No redaction is in place.
 - **Missing controls:** no fuzz or property tests for the tokenizer, parser, and evaluator. Arbitrary input must either evaluate correctly or return a diagnostic.

@@ -82,7 +82,7 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
   if (token === undefined) {
     return fail(
       ctx,
-      `input ends at index ${ctx.source.length}, where a number is required`,
+      `input ends at index ${ctx.source.length}, where a value is required`,
     );
   }
   if (token.kind === TokenKind.Operator && token.op === Operator.Times) {
@@ -124,7 +124,7 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
   if (token.kind !== TokenKind.Number) {
     return fail(
       ctx,
-      `found ${JSON.stringify(ctx.source.charAt(token.index))} at index ${token.index}, where a number is required`,
+      `found ${JSON.stringify(ctx.source.charAt(token.index))} at index ${token.index}, where a value is required`,
     );
   }
 
@@ -141,7 +141,7 @@ function parseParenthesized(
   if (ctx.tokens[start]?.kind === TokenKind.CloseParen) {
     return fail(
       ctx,
-      `empty parentheses starting at index ${opener.index}, where a number is required inside "()"`,
+      `empty parentheses starting at index ${opener.index}, where a value is required inside "()"`,
     );
   }
 
@@ -159,14 +159,13 @@ function parseParenthesized(
 /* The operators of each precedence level, from the tightest to the loosest. */
 const TERM_OPERATORS = [Operator.Times, Operator.Divide];
 const SUM_OPERATORS = [Operator.Plus, Operator.Minus];
-const COMPARISON_OPERATORS = [
-  Operator.Equal,
-  Operator.NotEqual,
+const ORDERING_OPERATORS = [
   Operator.Less,
   Operator.Greater,
   Operator.LessEqual,
   Operator.GreaterEqual,
 ];
+const EQUALITY_OPERATORS = [Operator.Equal, Operator.NotEqual];
 const AND_OPERATORS = [Operator.And];
 const OR_OPERATORS = [Operator.Or];
 
@@ -229,31 +228,47 @@ function parseSum(ctx: Context, pos: number): Step<Expr> {
   return continueSum(ctx, first.value);
 }
 
-/** Continues == != < > <= >= after an operand that has already been parsed. */
-function continueComparison(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+/** Continues < > <= >= after an operand that has already been parsed. */
+function continueOrdering(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   const left = continueSum(ctx, first);
   if (!left.ok) return left;
 
-  return continueLevel(ctx, left.value, COMPARISON_OPERATORS, parseSum);
+  return continueLevel(ctx, left.value, ORDERING_OPERATORS, parseSum);
 }
 
-/** Parses comparisons over sums. */
-function parseComparison(ctx: Context, pos: number): Step<Expr> {
+/** Parses < > <= >= over sums. */
+function parseOrdering(ctx: Context, pos: number): Step<Expr> {
   const first = parseOperand(ctx, pos);
   if (!first.ok) return first;
 
-  return continueComparison(ctx, first.value);
+  return continueOrdering(ctx, first.value);
+}
+
+/** Continues == and != after an operand that has already been parsed. */
+function continueEquality(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  const left = continueOrdering(ctx, first);
+  if (!left.ok) return left;
+
+  return continueLevel(ctx, left.value, EQUALITY_OPERATORS, parseOrdering);
+}
+
+/** Parses == and != over orderings. */
+function parseEquality(ctx: Context, pos: number): Step<Expr> {
+  const first = parseOperand(ctx, pos);
+  if (!first.ok) return first;
+
+  return continueEquality(ctx, first.value);
 }
 
 /** Continues && after an operand that has already been parsed. */
 function continueAnd(ctx: Context, first: Parsed<Expr>): Step<Expr> {
-  const left = continueComparison(ctx, first);
+  const left = continueEquality(ctx, first);
   if (!left.ok) return left;
 
-  return continueLevel(ctx, left.value, AND_OPERATORS, parseComparison);
+  return continueLevel(ctx, left.value, AND_OPERATORS, parseEquality);
 }
 
-/** Parses && over comparisons. */
+/** Parses && over equalities. */
 function parseAnd(ctx: Context, pos: number): Step<Expr> {
   const first = parseOperand(ctx, pos);
   if (!first.ok) return first;

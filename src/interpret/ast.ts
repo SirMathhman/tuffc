@@ -101,7 +101,6 @@ export interface BinaryExpr {
 }
 
 /** !operand. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
 export interface NotExpr {
   readonly kind: ExprKind.Not;
   readonly operand: Expr;
