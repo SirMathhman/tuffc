@@ -14,7 +14,8 @@ export function typeName(type: TypeExpr): string {
     return type.args.length === 0 ? shown : `${shown}<${type.args.map(typeName).join(", ")}>`;
   }
   if (type.kind === TypeKind.Ref) return `${type.writable ? "&mut " : "&"}${typeName(type.referent)}`;
+  if (type.kind === TypeKind.Length) return type.length.toString();
   if (type.kind !== TypeKind.Array) return type.name;
 
-  return `[${typeName(type.element)}; ${type.length}]`;
+  return `[${typeName(type.element)}; ${type.lengthParam ?? type.length}]`;
 }

@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
-import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
+import { TypeKind, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
 import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
 import { bindTypes, instantiate, substitute } from "./instantiate.ts";
 
@@ -150,9 +150,18 @@ export function parseTypeArguments(ctx: Context, pos: number): Step<readonly Typ
   return parseArguments(ctx, pos + 1, []);
 }
 
+/** Parses one type argument, or a length, which is a plain number such as 3 in computeSum<I32, 3>(). */
+function parseArgument(ctx: Context, pos: number): Step<TypeExpr> {
+  const number = ctx.tokens[pos];
+  if (number?.kind !== TokenKind.Number || !/^[0-9]+$/.test(number.text)) return parseType(ctx, pos);
+
+  const length: LengthType = { kind: TypeKind.Length, length: BigInt(number.text) };
+  return parsed(length, pos + 1);
+}
+
 /** Parses the type arguments from pos through the ">", after the ones already parsed in before. */
 function parseArguments(ctx: Context, pos: number, before: readonly TypeExpr[]): Step<readonly TypeExpr[]> {
-  const arg = parseType(ctx, pos);
+  const arg = parseArgument(ctx, pos);
   if (!arg.ok) return arg;
 
   const args = [...before, arg.value.node];
@@ -221,8 +230,10 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
     );
   }
 
+  const lengthName = ctx.tokens[element.value.next + 1];
+  const lengthParam = lengthName?.kind === TokenKind.Identifier && ctx.types.get(lengthName.text)?.kind === TypeKind.Param ? lengthName.text : undefined;
   const length = ctx.tokens[element.value.next + 1];
-  if (length?.kind !== TokenKind.Number || !/^[0-9]+$/.test(length.text)) {
+  if (lengthParam === undefined && (length?.kind !== TokenKind.Number || !/^[0-9]+$/.test(length.text))) {
     return err(
       malformed(
         ctx.source,
@@ -232,7 +243,7 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
       ),
     );
   }
-  if (BigInt(length.text) === 0n) {
+  if (length?.kind === TokenKind.Number && BigInt(length.text) === 0n) {
     return err(
       malformed(
         ctx.source,
@@ -248,10 +259,8 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
     return fail(ctx, `${describe(ctx.source, close)}, where "]" is required to close an array type`, "the bracket opened for this array type has no matching closing bracket.");
   }
 
-  return parsed(
-    { kind: TypeKind.Array, element: element.value.node, length: BigInt(length.text) },
-    element.value.next + 3,
-  );
+  const value = length?.kind === TokenKind.Number ? BigInt(length.text) : 0n;
+  return parsed({ kind: TypeKind.Array, element: element.value.node, length: value, lengthParam }, element.value.next + 3);
 }
 
 /** Parses "[mut] T" after the "&" of a reference type. */

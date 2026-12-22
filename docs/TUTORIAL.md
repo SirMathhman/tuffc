@@ -551,6 +551,21 @@ let array = [1, 2, 3];
 array.computeSum()
 ```
 
+A type parameter can have a bound. `T : Int` takes any sized integer type, and `L : USize` takes a length, which the call gives as a type argument. Here `L` is the length of the receiver, so `array.computeSum<I32, 3>()` passes `I32` for `T` and `3` for `L`:
+
+<!-- expect: 6 -->
+```tuff
+fn computeSum<T : Int, L : USize>(&[T; L].this) : T => {
+  let mut sum = 0;
+  for (element in [T; L].this) {
+    sum += element;
+  }
+  sum
+};
+let array = [1, 2, 3];
+array.computeSum<I32, 3>()
+```
+
 ### Comparing structs
 
 `a == b` on two structs calls `eq` when the program declares one. Otherwise it compares each field with `==`, and `a != b` is `!(a == b)`:

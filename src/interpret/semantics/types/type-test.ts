@@ -95,7 +95,12 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Ref) return { referent: kindOfType(type.referent), writable: type.writable };
 
   // A type parameter is opaque while a generic body is checked. At run time, it is replaced first.
-  if (type.kind === TypeKind.Param) return { param: type.name };
+  if (type.kind === TypeKind.Param) return { param: type.name, bound: type.bound };
+  // A length is an argument for a length parameter, never the type of a value. The checker rejects it where a type is needed.
+  if (type.kind === TypeKind.Length) return ValueKind.Number;
+
+  // A length parameter is not known until its type argument is given, so the kind has no length.
+  if (type.lengthParam !== undefined) return { element: kindOfType(type.element) };
 
   return { element: kindOfType(type.element), length: Number(type.length) };
 }

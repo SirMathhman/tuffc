@@ -15,7 +15,7 @@ import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../matching/match.ts";
 import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
-import { adoptionCount } from "../adoption.ts";
+import { adoptionConflicts, adoptionCount } from "../adoption.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
@@ -49,7 +49,7 @@ import {
 import { aliasAsValue, misuse } from "../scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "../types/kinds.ts";
-import { ARITHMETIC, arithmeticKind, fitKind, operandProblem } from "../types/operate.ts";
+import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 type Kinds = NameKinds;
@@ -219,6 +219,9 @@ function inferKind(
     // In arithmetic a plain number takes the sized type of the other operand, as the run gives it too.
     const adopted = arithmeticKind(expr.op, left.value, right.value);
     if (adopted !== undefined) return ok(adopted);
+
+    const parameter = intParamArithmetic(expr.op, left.value, right.value);
+    if (parameter !== undefined) return ok(parameter);
 
     if (left.value !== undefined && right.value !== undefined) {
       const problem = operandProblem(expr.op, left.value, right.value);
@@ -420,12 +423,15 @@ export function check(
   expr: Expr,
 ): Result<undefined, InterpretTuffError> {
   // A let learns its sized type from the assignments that come after it, in any branch or body. Each pass may record more
-  // lets, so the program is checked again until a pass records none, and then every let has its final kind.
+  // lets, so the program is checked again until a pass records none, and then every let has its final kind. A pass that fails
+  // after recording a let may fail only because the let had no type yet, so its error is reported only when nothing was recorded.
+  // A conflict between two sized types is an error in every pass, so it is reported at once.
   let seen = -1;
   while (seen !== adoptionCount()) {
     seen = adoptionCount();
+    const conflictsBefore = adoptionConflicts();
     const result = inferKind(source, expr, new Map());
-    if (!result.ok) return result;
+    if (!result.ok && (seen === adoptionCount() || adoptionConflicts() !== conflictsBefore)) return result;
   }
 
   return ok(undefined);

@@ -3,7 +3,7 @@
 import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { LetStatement } from "../../syntax/ast.ts";
-import { adoptedKind, recordAdoption, sizedKindOf } from "../adoption.ts";
+import { adoptableKind, adoptedKind, recordAdoption, type Adopted } from "../adoption.ts";
 import { bindName, isPlainLet, variableKind, type NameKind, type NameKinds } from "../functions.ts";
 import { plainKey } from "../name-keys.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
@@ -26,8 +26,8 @@ export function bindInferred(kinds: Kinds, stmt: LetStatement, kind: Kind | unde
  * The sized kind a plain-number name takes from the sized value assigned to it, recorded on its let. Undefined when the assignment
  * adopts nothing: the name is not a plain number, or the value is not sized. A let that already took another sized type is an error.
  */
-export function adoptAssigned(source: string, name: string, kinds: Kinds, value: Kind | undefined): Result<ValueKind | undefined, InterpretTuffError> {
-  const sized = sizedKindOf(value);
+export function adoptAssigned(source: string, name: string, kinds: Kinds, value: Kind | undefined): Result<Adopted | undefined, InterpretTuffError> {
+  const sized = adoptableKind(value);
   const declared = kinds.get(plainKey(name));
   if (sized === undefined || variableKind(kinds, name) !== ValueKind.Number || !isPlainLet(declared)) return ok(undefined);
 

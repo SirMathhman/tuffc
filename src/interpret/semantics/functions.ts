@@ -6,8 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr } from "../syntax/ast.ts";
-import type { LetStatement } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../syntax/ast.ts";
 import { compatibleKinds, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
 import { mutableKey, outFieldKey, plainKey } from "./name-keys.ts";
@@ -17,8 +16,9 @@ import {
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
-import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, noMethod, receiverMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, noMethod, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { plainCall, plainCallOnValue, takesReceiver } from "./receiver-call.ts";
+import { boundProblem, firstParam, receiverProblem } from "./type-bounds.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { eqStructOf, operatorExpansion, structEqKey } from "./struct-equality.ts";
 import { annotateArgument, childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
@@ -30,6 +30,7 @@ import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
 export interface FnSignature {
   /** The type parameters, such as T; a call gives one type argument for each, in order. */
   readonly typeParams: readonly string[];
+  readonly typeBounds?: readonly TypeBound[]; // The bounds of the type parameters that have one, which each call checks.
   readonly params: readonly TypeExpr[];
   /** True when the first parameter is a receiver, such as &NAME.this. */
   readonly receiver: boolean;
@@ -120,7 +121,7 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds, inferred?: Kind
     }
   }
 
-  return { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), receiver: stmt.params[0]?.name.endsWith(".this") === true, result: stmt.returnType, assigns: written, inferred };
+  return { typeParams: stmt.typeParams, typeBounds: stmt.typeBounds, params: stmt.params.map((param) => param.type), receiver: stmt.params[0]?.name.endsWith(".this") === true, result: stmt.returnType, assigns: written, inferred };
 }
 
 /**
@@ -248,7 +249,7 @@ export function checkCall(
       return checkCall(source, plain, kinds, inferKind);
     }
 
-    const method = receiverMethod(source, expr.receiver, expr.name, kinds);
+    const method = receiverMethod(source, expr.receiver, expr.name, kinds, expr);
     if (!method.ok) return method;
     if (method.value === undefined) return ok(undefined);
 
@@ -276,12 +277,12 @@ export function plainCallOnHeld(expr: CallExpr, kinds: NameKinds): CallExpr | un
   if (isStructKind(held) && held.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
 
   const signature = kinds.get(signatureKey(expr.name));
-  const first = isSignature(signature) ? signature.params[0] : undefined;
+  const first = isSignature(signature) ? firstParam(signature.typeParams, signature.params, expr.typeArgs) : undefined;
   return first !== undefined && takesReceiver(first, held) ? plainCall(expr, receiver, first) : undefined;
 }
 
 /** The method NAME.f of the struct that NAME holds, as a signature. Undefined when the kind of NAME is not known before running. */
-function receiverMethod(source: string, receiver: string, name: string, kinds: NameKinds): Result<FnSignature | undefined, InterpretTuffError> {
+function receiverMethod(source: string, receiver: string, name: string, kinds: NameKinds, call: CallExpr): Result<FnSignature | undefined, InterpretTuffError> {
   if (!kinds.has(receiver)) return err(unknownName(FILES.check, source, receiver));
 
   const held = variableKind(kinds, receiver);
@@ -292,7 +293,7 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
   if (struct === undefined || !isStructKind(struct)) {
     const signature = kinds.get(signatureKey(name));
     const wanted = isSignature(signature) && signature.receiver ? signature.params[0] : undefined;
-    if (wanted !== undefined) return err(receiverMismatch(source, receiver, name, held, wanted));
+    if (wanted !== undefined && isSignature(signature)) return err(receiverProblem(source, call, signature, held, wanted));
 
     return err(noMethod(source, receiver, name, held));
   }
@@ -317,6 +318,9 @@ function checkSignedCall(
   if (expr.args.length !== signature.params.length) {
     return err(arityMismatch(FILES.check, source, expr.name, signature.params.length, expr.args.length));
   }
+
+  const bounds = boundProblem(source, expr.name, signature.typeBounds ?? [], signature.typeParams, expr.typeArgs, signature.params);
+  if (bounds !== undefined) return err(bounds);
 
   // Each parameter and the result are seen with the call's type arguments in place of the type parameters.
   const typeArgs = bindTypes(signature.typeParams, expr.typeArgs);

@@ -3,6 +3,7 @@ import { isRefValue } from "./types/operate.ts";
 import { lookup, lookupFunction, valueOf, type Scope } from "./scope.ts";
 import { compatibleKinds, isStructKind, type Kind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
+import { firstParam } from "./type-bounds.ts";
 
 /** The helpers that turn a method call NAME.f(...) into the plain call f(...) with the receiver as its first argument. */
 
@@ -38,6 +39,7 @@ export function plainCallOnValue(expr: CallExpr, receiver: string, scope: Scope)
   if (isRefValue(held)) return undefined;
   if (isStructKind(held.kind) && held.kind.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
 
-  const first = lookupFunction(scope, expr.name)?.params[0]?.type;
+  const declared = lookupFunction(scope, expr.name);
+  const first = declared === undefined ? undefined : firstParam(declared.typeParams, declared.params.map((param) => param.type), expr.typeArgs);
   return first !== undefined && takesReceiver(first, held.kind) ? plainCall(expr, receiver, first) : undefined;
 }

@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { aKind, isArrayKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
+import { aKind, isArrayKind, isParamKind, isSizedKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
 import { applyBinary, applyNot, booleanValue, checked, isElements, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
 import { annotate, kindOfType, matchesType, typedLiteralKind } from "./types/type-test.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
@@ -158,10 +158,23 @@ function runIfStatement(
 
 /** Runs one statement and returns the scope the statements after it see. */
 /**
+ * The sized type an unannotated let takes at run time. A type parameter it adopted is given the sized type of its argument in this
+ * call, so each call of a generic fn runs with the type its argument gives.
+ */
+function sizedLet(stmt: LetStatement, scope: Scope): ValueKind | undefined {
+  const adopted = adoptedKind(stmt);
+  if (adopted === undefined || !isParamKind(adopted)) return adopted;
+
+  const argument = scope.typeArgs.get(adopted.param);
+  const kind = argument === undefined ? undefined : kindOfType(argument);
+  return typeof kind === "string" && isSizedKind(kind) ? kind : undefined;
+}
+
+/**
  * The value an unannotated let binds. A plain number takes the sized type its let adopted, as the checker found, and must fit it.
  */
-function adoptLet(source: string, stmt: LetStatement, value: Value): Result<Value, InterpretTuffError> {
-  const sized = adoptedKind(stmt);
+function adoptLet(source: string, stmt: LetStatement, value: Value, scope: Scope): Result<Value, InterpretTuffError> {
+  const sized = sizedLet(stmt, scope);
   if (sized === undefined || !isTyped(value) || value.kind !== ValueKind.Number) return ok(value);
 
   const fit = fitKind(sized, value.value, source);
@@ -195,7 +208,7 @@ function runStatement(
       : evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
-    const given = annotation === undefined ? adoptLet(source, stmt, value.value) : annotate(source, annotation, value.value);
+    const given = annotation === undefined ? adoptLet(source, stmt, value.value, scope) : annotate(source, annotation, value.value);
     if (!given.ok) return given;
 
     const bindings = new Map(scope.bindings);

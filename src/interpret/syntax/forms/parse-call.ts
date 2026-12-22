@@ -35,7 +35,9 @@ export function parseNamedCall(ctx: Context, name: string, pos: number, elements
 export function parseMethodCall(ctx: Context, receiver: string, pos: number, elements: ElementsParser): Step<Expr> | undefined {
   const dotted = ctx.tokens[pos + 1];
   const method = ctx.tokens[pos + 2];
-  if (dotted?.kind !== TokenKind.Dot || method?.kind !== TokenKind.Identifier || ctx.tokens[pos + 3]?.kind !== TokenKind.OpenParen) {
+  const angle = ctx.tokens[pos + 3];
+  const generic = angle?.kind === TokenKind.Operator && angle.op === Operator.Less;
+  if (dotted?.kind !== TokenKind.Dot || method?.kind !== TokenKind.Identifier || (ctx.tokens[pos + 3]?.kind !== TokenKind.OpenParen && !generic)) {
     return undefined;
   }
 

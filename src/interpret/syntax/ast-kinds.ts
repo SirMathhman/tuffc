@@ -85,7 +85,12 @@ export enum TypeKind {
   Param = "param",
   /** The return type of a method, which is the type of its body. Known only once the body is checked. */
   Inferred = "inferred",
+  /** A length given as a type argument, such as 3 in computeSum<I32, 3>(). It is only ever the argument for a length parameter. */
+  Length = "length",
 }
+
+/** The bounds a type parameter may have, such as T : Int or L : USize. Int is any sized integer type, and USize is a length. */
+export const TYPE_BOUNDS: readonly string[] = ["Int", "USize"];
 
 /** The kind of a pattern: [a, b] takes the parts of an array, and { x, y } takes the fields of a struct. */
 export enum PatternKind {

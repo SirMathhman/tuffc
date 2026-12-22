@@ -1,4 +1,4 @@
-import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
+import { TypeKind, type ArrayType, type StructType, type TypeExpr } from "../ast.ts";
 
 /** The type that each type parameter stands for, by its name. */
 export type Bindings = ReadonlyMap<string, TypeExpr>;
@@ -37,11 +37,23 @@ export function instantiate(template: StructType, args: readonly TypeExpr[]): St
 export function substitute(type: TypeExpr, bindings: Bindings): TypeExpr {
   if (type.kind === TypeKind.Param) return bindings.get(type.name) ?? type;
   if (type.kind === TypeKind.Ref) return { ...type, referent: substitute(type.referent, bindings) };
-  if (type.kind === TypeKind.Array) return { ...type, element: substitute(type.element, bindings) };
+  if (type.kind === TypeKind.Array) return substituteArray(type, bindings);
   if (type.kind === TypeKind.Union) return { ...type, members: type.members.map((member) => substitute(member, bindings)) };
   if (type.kind === TypeKind.Struct) return substituteStruct(type, bindings);
 
   return type;
+}
+
+/**
+ * An array type with its element replaced, and its length parameter replaced by the length it is given. A length parameter given
+ * anything other than a length stays a parameter, so the bound check reports it.
+ */
+function substituteArray(type: ArrayType, bindings: Bindings): ArrayType {
+  const element = substitute(type.element, bindings);
+  const given = type.lengthParam === undefined ? undefined : bindings.get(type.lengthParam);
+  if (given?.kind === TypeKind.Length) return { kind: TypeKind.Array, element, length: given.length };
+
+  return { ...type, element };
 }
 
 /**

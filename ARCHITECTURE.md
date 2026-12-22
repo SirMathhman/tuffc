@@ -77,6 +77,8 @@ Lint enforces the last three.
 
 - A receiver may have any type but a union, written `T.this`, `&T.this`, or `&mut T.this`. One parser reads that form in a declaration, an expression, a reference, and an assignment target.
 - A receiver is named by its type as its declaration writes it, and its body uses the same spelling.
+- A type parameter may be bounded: `T : Int` takes any sized integer type, and `L : USize` takes a length, which a call gives as a type argument, as in `array.computeSum<I32, 3>()`. Each call checks its type arguments against the bounds.
+- Inside a body, a parameter bounded by `Int` takes part in arithmetic, and a plain number assigned to it adopts it. The run resolves the parameter through the type arguments of the call.
 
 ### Operators that stand for calls
 
@@ -172,6 +174,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `functions.ts`: static and run-time rules for declarations and calls.
 - `method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
 - `receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
+- `type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
 - `struct-equality.ts`: the record of which `==` and `!=` the checker read as another expression, read by every pass after the checker.
 - `call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
@@ -300,7 +303,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Receivers
 
 - Choose a method by its receiver's type, so two types can each have a method of one name.
-- Allow generic receivers, `fn get<T>(&Box<T>.this)`.
+- Allow generic receivers on structs, `fn get<T>(&Box<T>.this)`. Arrays of a bounded type parameter already work.
 
 #### Operators
 

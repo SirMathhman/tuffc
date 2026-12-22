@@ -112,6 +112,13 @@ export interface UnionKind {
  */
 export interface ParamKind {
   readonly param: string;
+  /** The bound of the parameter, such as Int. Undefined when it has none. */
+  readonly bound?: string;
+}
+
+/** A type parameter bounded by Int, which every sized integer type satisfies: an arithmetic operator works on it. */
+export function isIntParam(kind: Kind | undefined): kind is ParamKind {
+  return kind !== undefined && isParamKind(kind) && kind.bound === "Int";
 }
 
 /** The type of a value: a number or boolean, an array of one type, a struct, a reference, a union of numbers and booleans, or a type parameter. */

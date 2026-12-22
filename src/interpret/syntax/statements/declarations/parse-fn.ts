@@ -2,13 +2,13 @@ import { echoInput } from "../../../../diagnostics/diagnostic.ts";
 import { moduleName } from "../../parse-base.ts";
 import { err, ok } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType, type TypeExpr } from "../../ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../ast.ts";
 import type { Token } from "../../tokenize.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { receiverNameOf } from "../../forms/receiver-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { expectSemicolon } from "../parse-assign.ts";
-import { parseTypeParams } from "./parse-type-params.ts";
+import { parseBoundedTypeParams } from "./parse-type-params.ts";
 
 /** The fix for a function declaration that is not written in full. */
 const FN_FIX = `write a function as fn name(x: I32) : I32 => x;`;
@@ -31,7 +31,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   }
 
   const angle = ctx.tokens[pos + 2];
-  const typeParams = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeParams(ctx, pos + 3, []) : parsed([], pos + 2);
+  const typeParams = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseBoundedTypeParams(ctx, pos + 3, { names: [], bounds: [] }) : parsed({ names: [], bounds: [] }, pos + 2);
   if (!typeParams.ok) return typeParams;
 
   const open = ctx.tokens[typeParams.value.next];
@@ -40,7 +40,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   }
 
   const types = new Map(ctx.types);
-  for (const param of typeParams.value.node) types.set(param, { kind: TypeKind.Param, name: param });
+  for (const param of typeParams.value.node.names) types.set(param, { kind: TypeKind.Param, name: param, bound: typeParams.value.node.bounds.find((bound) => bound.name === param)?.bound });
 
   const inside: Context = { ...ctx, types };
 
@@ -48,7 +48,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   if (!params.ok) return params;
 
   const colon = ctx.tokens[params.value.next];
-  if (colon?.kind === TokenKind.FatArrow && isReceiver(params.value.node)) return parseMethodFn(inside, name.text, typeParams.value.node, params.value.node, params.value.next);
+  if (colon?.kind === TokenKind.FatArrow && isReceiver(params.value.node)) return withBounds(ctx, parseMethodFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next), typeParams.value.node.bounds);
   if (colon?.kind === TokenKind.FatArrow) return parseThisFn(inside, name, params.value.node, params.value.next);
   if (colon?.kind !== TokenKind.Colon) {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
@@ -56,7 +56,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
 
   const voidName = ctx.tokens[params.value.next + 1];
   if (voidName?.kind === TokenKind.Identifier && voidName.text === "Void") {
-    return parseVoidFn(inside, name.text, typeParams.value.node, params.value.node, params.value.next + 2);
+    return withBounds(ctx, parseVoidFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next + 2), typeParams.value.node.bounds);
   }
 
   const returnType = parseType(inside, params.value.next + 1);
@@ -77,7 +77,8 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     {
       kind: StatementKind.Fn,
       name: name.text,
-      typeParams: typeParams.value.node,
+      typeParams: typeParams.value.node.names,
+      typeBounds: typeParams.value.node.bounds,
       params: params.value.node,
       returnType: returnType.value.node,
       body: body.value.node,
@@ -90,6 +91,16 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
  * Parses "fn NAME ( ... ) : Void => body ;". A braced body may end in no expression, and then it gives the Void value.
  * pos is the arrow.
  */
+/** The statement with the bounds of its type parameters. Only a fn takes bounds, so any other statement with one is an error. */
+function withBounds(ctx: Context, step: Step<Statement>, bounds: readonly TypeBound[]): Step<Statement> {
+  if (!step.ok || bounds.length === 0) return step;
+  if (step.value.node.kind !== StatementKind.Fn) {
+    return problem(ctx, `the type parameter "${bounds[0]?.name ?? ""}" has a bound on a fn that is not a method with a return type`, "a bound is checked at each call of a fn, and only a method or a fn with a return type is called that way here.");
+  }
+
+  return parsed({ ...step.value.node, typeBounds: bounds }, step.value.next);
+}
+
 function parseVoidFn(ctx: Context, name: string, typeParams: readonly string[], params: readonly FnParam[], pos: number): Step<Statement> {
   const arrow = ctx.tokens[pos];
   if (arrow?.kind !== TokenKind.FatArrow) {

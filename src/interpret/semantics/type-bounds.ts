@@ -1,0 +1,109 @@
+// The bounds of a fn's type parameters, which each call checks: Int takes a sized integer type, and USize takes a length.
+// A length, such as 3 in computeSum<I32, 3>(), is a type argument for a length parameter, such as L in [T; L].
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { TypeKind, type CallExpr, type TypeBound, type TypeExpr } from "../syntax/ast.ts";
+import { bindTypes, substitute, type Bindings } from "../syntax/types/instantiate.ts";
+import { typeName } from "../syntax/types/type-name.ts";
+import { receiverMismatch } from "./call-errors.ts";
+import type { Kind } from "./types/kinds.ts";
+
+/** The largest length, which is the largest USize value. */
+const MAX_LENGTH = 18446744073709551615n;
+
+/** The problem with the type arguments of a call to the fn named name, or undefined when they meet every bound. */
+export function boundProblem(
+  source: string,
+  name: string,
+  bounds: readonly TypeBound[],
+  typeParams: readonly string[],
+  typeArgs: readonly TypeExpr[],
+  params: readonly TypeExpr[],
+): InterpretTuffError | undefined {
+  const given = bindTypes(typeParams, typeArgs);
+  for (const bound of bounds) {
+    const arg = given.get(bound.name);
+    if (arg !== undefined && !satisfies(bound.bound, arg)) {
+      return problem(
+        source,
+        `the type argument for "${bound.name}" in the call to "${echoInput(name)}" is ${typeName(arg)}, which is not ${describe(bound.bound)}`,
+        `a bound says what a type argument may be, and ${bound.name} has the bound ${bound.bound}.`,
+        `give "${bound.name}" a type argument that is ${describe(bound.bound)}, such as ${example(bound.bound)}.`,
+      );
+    }
+  }
+
+  for (const [param, arg] of given) {
+    if (arg.kind === TypeKind.Length && !bounds.some((bound) => bound.name === param && bound.bound === "USize")) {
+      return problem(
+        source,
+        `the type argument for "${param}" in the call to "${echoInput(name)}" is the length ${typeName(arg)}, but "${param}" has no USize bound`,
+        "a length is given only to a type parameter with the bound USize, since a type parameter with no bound takes a type.",
+        `declare the type parameter with the bound USize, such as <${param} : USize>, or give it a type.`,
+      );
+    }
+  }
+
+  if (params.some((param) => hasOpenLength(substitute(param, given)))) {
+    return problem(
+      source,
+      `a length parameter of "${echoInput(name)}" has no length argument in the call`,
+      "a length parameter, such as L in [T; L], stands for a length that the call gives, and this call gives none for it.",
+      `give each length parameter a length, such as ${echoInput(name)}<I32, 3>(...), in the order the parameters are declared.`,
+    );
+  }
+
+  return undefined;
+}
+
+/** Whether a type argument meets the bound. */
+function satisfies(bound: string, arg: TypeExpr): boolean {
+  if (bound === "Int") return arg.kind === TypeKind.Sized;
+
+  return arg.kind === TypeKind.Length && arg.length <= MAX_LENGTH;
+}
+
+function describe(bound: string): string {
+  return bound === "Int" ? "a sized integer type" : "a length within USize";
+}
+
+function example(bound: string): string {
+  return bound === "Int" ? "I32" : "3";
+}
+
+/** Whether a type still has a length parameter, which no argument has given a length. */
+function hasOpenLength(type: TypeExpr): boolean {
+  if (type.kind === TypeKind.Array) return type.lengthParam !== undefined || hasOpenLength(type.element);
+  if (type.kind === TypeKind.Ref) return hasOpenLength(type.referent);
+
+  return false;
+}
+
+function problem(source: string, cause: string, why: string, fix: string): InterpretTuffError {
+  return interpretError(InterpretTuffReason.TypeMismatch, FILES.check, echoInput(source), cause, why, fix);
+}
+
+/** The first parameter of a fn with the type arguments of a call in place of its type parameters. */
+export function firstParam(typeParams: readonly string[], params: readonly TypeExpr[], typeArgs: readonly TypeExpr[]): TypeExpr | undefined {
+  const first = params[0];
+  const bindings: Bindings = bindTypes(typeParams, typeArgs);
+  return first === undefined ? undefined : substitute(first, bindings);
+}
+
+/** The type parameters, bounds and parameters of a fn, which a receiver mismatch needs to report. */
+export interface GenericFn {
+  readonly typeParams: readonly string[];
+  readonly typeBounds?: readonly TypeBound[];
+  readonly params: readonly TypeExpr[];
+}
+
+/**
+ * The error for a receiver that the method call does not match. A bound problem in the type arguments comes first,
+ * and the receiver's type is then given with those type arguments, such as &array of I32 for computeSum<I32, 3>().
+ */
+export function receiverProblem(source: string, call: CallExpr, fn: GenericFn, held: Kind, wanted: TypeExpr): InterpretTuffError {
+  const bound = fn.typeBounds === undefined ? undefined : boundProblem(source, call.name, fn.typeBounds, fn.typeParams, call.typeArgs, fn.params);
+  if (bound !== undefined) return bound;
+
+  const given = bindTypes(fn.typeParams, call.typeArgs);
+  return receiverMismatch(source, call.receiver ?? "", call.name, held, substitute(wanted, given));
+}

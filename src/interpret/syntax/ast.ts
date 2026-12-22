@@ -127,6 +127,8 @@ export interface FnStatement {
   readonly name: string;
   /** The type parameters, such as T in fn id<T>(x: T) : T. Empty for an ordinary function. */
   readonly typeParams: readonly string[];
+  /** The bounds of the type parameters that have one, such as T : Int. */
+  readonly typeBounds?: readonly TypeBound[];
   readonly params: readonly FnParam[];
   readonly returnType: ReturnTypeExpr;
   readonly body: Expr;
@@ -213,6 +215,21 @@ export interface VoidType {
 export interface ArrayType {
   readonly kind: TypeKind.Array;
   readonly element: TypeExpr;
+  /** The length, when it is a number. Undefined when lengthParam names the length instead. */
+  readonly length: bigint;
+  /** The length parameter, such as L in [T; L], which a type argument gives. Undefined when the length is a number. */
+  readonly lengthParam?: string;
+}
+
+/** A type parameter with a bound, such as L : USize. */
+export interface TypeBound {
+  readonly name: string;
+  readonly bound: string;
+}
+
+/** A length given as a type argument, such as 3 in computeSum<I32, 3>(). */
+export interface LengthType {
+  readonly kind: TypeKind.Length;
   readonly length: bigint;
 }
 
@@ -246,6 +263,8 @@ export interface FieldDecl {
 export interface ParamType {
   readonly kind: TypeKind.Param;
   readonly name: string;
+  /** The bound of the parameter, such as Int in T : Int. Undefined when it has none. */
+  readonly bound?: string;
 }
 
 /**
@@ -282,7 +301,7 @@ export interface MethodDecl {
   readonly mutates?: boolean;
 }
 
-export type TypeExpr = SizedType | BoolType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType;
+export type TypeExpr = SizedType | BoolType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType | LengthType;
 
 /** The return type of a method, which is written as the type of its body: it has no TypeExpr until the body is checked. */
 export interface InferredType {

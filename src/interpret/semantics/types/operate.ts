@@ -10,17 +10,20 @@ import { Operator } from "../../syntax/tokenize.ts";
 import {
   type ArrayKind,
   type Kind,
+  type ParamKind,
   type RefKind,
   type StructKind,
   type UnionKind,
   ValueKind,
   aKind,
+  isIntParam,
   isUnionKind,
   isRefKind,
   isScalarKind,
   isSizedKind,
   isStructKind,
   RANGES,
+  sameKind,
   suffixOf,
 } from "./kinds.ts";
 
@@ -374,6 +377,20 @@ export function arithmeticKind(op: Operator, left: Kind | undefined, right: Kind
   if (right === ValueKind.Number && typeof left === "string" && isSizedKind(left)) return left;
 
   return undefined;
+}
+
+/**
+ * The type parameter that arithmetic on these operands gives, when one operand is a parameter bounded by Int and the other is a
+ * plain number or the same parameter. Undefined otherwise, so the operands are checked as they are.
+ */
+export function intParamArithmetic(op: Operator, left: Kind | undefined, right: Kind | undefined): ParamKind | undefined {
+  if (!ARITHMETIC.has(op)) return undefined;
+
+  const param = isIntParam(left) ? left : isIntParam(right) ? right : undefined;
+  if (param === undefined) return undefined;
+
+  const other = param === left ? right : left;
+  return other === undefined || other === ValueKind.Number || sameKind(other, param) ? param : undefined;
 }
 
 /** The two operands of op, with a plain number taking the sized kind of the other operand in arithmetic. */
