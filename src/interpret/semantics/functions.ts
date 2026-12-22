@@ -19,6 +19,7 @@ import { paramNames } from "../syntax/types/same-type.ts";
 import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { plainCall, plainCallOnValue, takesReceiver } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
+import { operatorCall } from "./struct-equality.ts";
 import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
@@ -29,6 +30,8 @@ export interface FnSignature {
   /** The type parameters, such as T; a call gives one type argument for each, in order. */
   readonly typeParams: readonly string[];
   readonly params: readonly TypeExpr[];
+  /** True when the first parameter is a receiver, such as &NAME.this. */
+  readonly receiver: boolean;
   readonly result: ReturnTypeExpr;
   /** A superset of the names the body writes, directly or through the functions it calls. */
   readonly assigns: ReadonlySet<string>;
@@ -105,7 +108,7 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds, inferred?: Kind
     }
   }
 
-  return { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), result: stmt.returnType, assigns: written, inferred };
+  return { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), receiver: stmt.params[0]?.name.endsWith(".this") === true, result: stmt.returnType, assigns: written, inferred };
 }
 
 /**
@@ -117,6 +120,9 @@ function collectWrites(node: unknown, written: Set<string>, callees: Set<string>
   if (typeof node !== "object" || node === null || seen.has(node)) return;
 
   seen.add(node);
+  // An operator the checker read as a call writes what that call writes.
+  const operator = operatorCall(node);
+  if (operator !== undefined) callees.add(operator.name);
 
   if (Array.isArray(node)) {
     for (const child of node) collectWrites(child, written, callees, seen);
@@ -285,7 +291,7 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
   const method = struct.struct.methods?.find((candidate) => candidate.name === name);
   if (method === undefined) return err(unknownFunction(FILES.check, source, `${receiver}.${name}`));
 
-  return ok({ typeParams: [], params: method.params.map((param) => param.type), result: method.returnType, assigns: new Set<string>(), method });
+  return ok({ typeParams: [], params: method.params.map((param) => param.type), receiver: false, result: method.returnType, assigns: new Set<string>(), method });
 }
 
 /** Checks the arguments of a call against its signature, and gives the call's result kind. */
@@ -347,7 +353,7 @@ export function checkFn(
   // In the first check of an enclosing body, a nested fn without a return type is not checked: it gets an unknown result,
   // as before its second check. Checking it there as well would double the work at each level of nesting.
   if (stmt.thisResult === true && kinds.has(FIRST_PASS_KEY)) {
-    const unknown: FnSignature = { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), result: { kind: TypeKind.Inferred }, assigns: new Set<string>() };
+    const unknown: FnSignature = { typeParams: stmt.typeParams, params: stmt.params.map((param) => param.type), receiver: false, result: { kind: TypeKind.Inferred }, assigns: new Set<string>() };
     return ok(bindName(kinds, signatureKey(stmt.name), unknown));
   }
 

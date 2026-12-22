@@ -9,10 +9,11 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { checkEquality } from "./check-equality.ts";
-import { narrowBranch, narrowedAssignment } from "./narrow.ts";
+import { narrowedAssignment } from "./narrow.ts";
 import { voidValue } from "../call-errors.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../matching/match.ts";
+import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
 import { recordSized } from "../matching/joined.ts";
 import { localKind, outProblem, thisKind } from "../this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
@@ -22,7 +23,6 @@ import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, t
 import {
   annotationMismatch,
   assignFix,
-  joinKinds,
   lengthMismatch,
   referentOf,
   sameLengths,
@@ -38,8 +38,6 @@ import {
   type ArrayType,
   type Expr,
   type TypeExpr,
-  type IfExpr,
-  type IfStatement,
   type IndexExpr,
   type LetStatement,
   type MatchExpr,
@@ -86,7 +84,7 @@ function checkStatement(
   if (stmt.kind === StatementKind.OutFn) return checkOutFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.Block || stmt.kind === StatementKind.Namespace) return checkScoped(source, stmt, kinds, checkStatements);
   if (stmt.kind === StatementKind.While) {
-    const condition = checkCondition(source, stmt.condition, kinds, "while");
+    const condition = checkCondition(source, stmt.condition, kinds, "while", inferKind);
     if (!condition.ok) return condition;
 
     const body = checkStatements(source, stmt.body, new Map(kinds));
@@ -95,7 +93,7 @@ function checkStatement(
     return ok(kinds);
   }
   if (stmt.kind === StatementKind.If) {
-    const branches = checkStatementIf(source, stmt, kinds);
+    const branches = checkStatementIf(source, stmt, kinds, inferKind, checkStatements);
     if (!branches.ok) return branches;
 
     return ok(kinds);
@@ -253,7 +251,7 @@ function inferKind(
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
   if (expr.kind === ExprKind.IsPattern) return checkIsPattern(source, expr, kinds, inferKind, FILES.check);
 
-  return checkIf(source, expr, kinds);
+  return checkIf(source, expr, kinds, inferKind);
 }
 
 /** Checks a let: its value must have the annotated type, and the name takes that type. */
@@ -374,85 +372,6 @@ function inferIndex(
   }
 
   return ok(indexed.element);
-}
-
-/** Checks the condition of an if. It must be a boolean when its kind is known before running. */
-function checkCondition(
-  source: string,
-  condition: Expr,
-  kinds: Kinds,
-  keyword: string,
-): Result<undefined, InterpretTuffError> {
-  const kind = inferKind(source, condition, kinds);
-  if (!kind.ok) return kind;
-  if (kind.value !== undefined && kind.value !== ValueKind.Boolean) {
-    return err(
-      typeMismatch(
-        source,
-        `the condition of "${keyword}" is ${aKind(kind.value)}, but a boolean is required`,
-        "if and while branch on a boolean, and this condition is not one.",
-        `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
-      ),
-    );
-  }
-
-  return ok(undefined);
-}
-
-/** Checks the statement form of if. Both branches are checked, since only one runs. */
-function checkStatementIf(
-  source: string,
-  stmt: IfStatement,
-  kinds: Kinds,
-): Result<undefined, InterpretTuffError> {
-  const condition = checkCondition(source, stmt.condition, kinds, "if");
-  if (!condition.ok) return condition;
-
-  const thenPart = checkStatements(source, stmt.thenBranch, narrowBranch(kinds, stmt.condition, true));
-  if (!thenPart.ok) return thenPart;
-
-  if (stmt.elseBranch !== undefined) {
-    const elsePart = checkStatements(source, stmt.elseBranch, narrowBranch(kinds, stmt.condition, false));
-    if (!elsePart.ok) return elsePart;
-  }
-
-  return ok(undefined);
-}
-
-/**
- * Checks an if-expression without running it. Both branches are checked, since
- * only one of them runs. The branches must have the same kind when both are known.
- */
-function checkIf(
-  source: string,
-  expr: IfExpr,
-  kinds: Kinds,
-): Result<Kind | undefined, InterpretTuffError> {
-  const condition = checkCondition(source, expr.condition, kinds, "if");
-  if (!condition.ok) return condition;
-
-  const thenKind = inferKind(source, expr.thenBranch, narrowBranch(kinds, expr.condition, true));
-  if (!thenKind.ok) return thenKind;
-
-  const elseKind = inferKind(source, expr.elseBranch, narrowBranch(kinds, expr.condition, false));
-  if (!elseKind.ok) return elseKind;
-
-  const thenType = thenKind.value;
-  const elseType = elseKind.value;
-  if (thenType !== undefined && elseType !== undefined && joinKind(thenType, elseType) === undefined) {
-    return err(
-      typeMismatch(
-        source,
-        `the branches of "if" must have the same type, but the then branch is ${aKind(thenType)} and the else branch is ${aKind(elseType)}`,
-        "an if yields one value, so both of its branches must have one type.",
-        `make both branches the same type, such as 2 and 3, or true and false.`,
-      ),
-    );
-  }
-
-  const joined = joinKinds(thenType, elseType);
-  const problem = recordSized(expr, joined, [expr.thenBranch, expr.elseBranch], source);
-  return problem === undefined ? ok(joined) : err(problem);
 }
 
 /**

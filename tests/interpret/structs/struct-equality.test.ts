@@ -27,3 +27,34 @@ test.each<[string, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
+
+const WRITES_N = "fn eq(&Point.this, other : &Point) => { n = n + 1; true }; ";
+const WRITES_U = "fn eq(&Point.this, other : &Point) => { u = true; true }; ";
+
+test.each<[string, InterpretTuffReason]>([
+  [`${POINT}let mut n = 0; let r = &n; ${WRITES_N}${PAIR}let q = first == second; *r`, InterpretTuffReason.ReferenceMisuse],
+  [`${POINT}let mut u : I32 | Bool = 1; ${WRITES_U}${PAIR}fn g() : Bool => first == second; if (u is I32) { let q = g(); u + 1 } else 0`, InterpretTuffReason.ImmutableAssignment],
+])("interpretTuff(%p) treats == as its call", (input, reason) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test.each([
+  `${POINT}fn eq(l : &Point, r : &Point) : Bool => true; ${PAIR}first == second`,
+  `${POINT}fn eq<T>(&Point.this, other : &Point) => true; ${PAIR}first == second`,
+])("interpretTuff(%p) does not use that eq", (input) => {
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, cause: expect.stringContaining("== is used with a struct Point") } });
+});
+
+test("a non-name operand is told to use a name", () => {
+  const result = interpretTuff(`${POINT}${EQ}${PAIR}first == Point { x : 3, y : 4 }`);
+  expect(result).toMatchObject({ ok: false, error: { fix: expect.stringContaining("bind each side to a name") } });
+});
+
+test("a replaced eq is told there is one fn per name", () => {
+  const input = "struct A { v : I32 } struct B { v : I32 } fn eq(&A.this, other : &A) => true; fn eq(&B.this, other : &B) => true; let a = A { v : 1 }; a == a";
+  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { fix: expect.stringContaining("only one fn named eq") } });
+});
+
+test("a field is read through two references", () => {
+  expect(interpretTuff(`${POINT}let p = Point { x : 3, y : 4 }; let r = &p; let rr = &r; (**rr).x`)).toEqual(ok(3));
+});

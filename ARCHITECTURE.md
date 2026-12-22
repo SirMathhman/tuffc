@@ -43,6 +43,15 @@ Lint enforces the last three.
 - The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
 - Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
 
+### Operators that stand for calls
+
+`==` and `!=` on two struct variables stand for the calls `eq(&a, &b)` and `neq(&a, &b)`.
+
+- The checker alone decides that an operator is a call, and records it on the expression, as it records sized results.
+- The borrow checker, the narrowing rules, and the evaluator read that record and treat the expression as the call. None of them decides again, so an operator can do nothing a written call cannot.
+- Only `fn eq(&T.this, other : &T)`, or `neq` of that form, with no type parameters, counts.
+- A struct operand the operator cannot use gets a diagnostic that says why: no such fn, a fn of another form, or an operand that is not a variable name.
+
 ## Structure
 
 ![Dependency direction between layers](diagrams/architecture-layers.svg)
@@ -100,6 +109,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 `semantics/checking/` holds what runs only before the program does.
 
 - `check.ts`: infers types in every branch.
+- `check-if.ts`: conditions and both forms of `if`.
+- `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `is` test, and assignment to narrowed names.
 - `out-fn.ts`: checks an out fn.
@@ -117,7 +128,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `functions.ts`: static and run-time rules for declarations and calls.
 - `method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
 - `receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
-- `struct-equality.ts`: the plain call `eq(&a, &b)` or `neq(&a, &b)` that `a == b` or `a != b` stands for on structs, shared by checking and running. `checking/check-equality.ts` checks it.
+- `struct-equality.ts`: the plain call `eq(&a, &b)` or `neq(&a, &b)` that `a == b` or `a != b` stands for on structs, and the record of which operators stand for one, read by every pass after the checker.
 - `call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
 
@@ -174,6 +185,11 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Isolated methods:** like every out fn, a module's method sees only fields and params. It cannot call a sibling, a fn, or another module.
 - **Whole-value borrows:** a method takes `&mut` of the whole module, so a reference to one field blocks every method call.
 
+### Struct operators
+
+- **One fn per name:** a later `eq` for another struct replaces an earlier one, so only one struct in a scope can be compared.
+- **Name operands:** `&` takes only a name, so fields, literals, and call results cannot be compared.
+
 ### Borrow checker limits
 
 Cells are garbage collected, so a hole in the checker would give a silently wrong answer, not a crash.
@@ -219,6 +235,11 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Allow `&pt.x`, so a field can be borrowed like an element.
 - Report the line and column of the failing character in every diagnostic.
 
+#### Operators
+
+- Let each struct in a scope have its own `eq` and `neq`, chosen by the receiver's type.
+- Compare any two struct expressions, holding each in a hidden temporary as a method chain does.
+
 #### Namespaces
 
 - Allow generic out fns in a namespace, `out fn id<T>(out x : T)`.
@@ -246,6 +267,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Maintainability
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
+- Group the call modules under `semantics/calls/` before `semantics/` reaches 10 files.
+- Resolve every decision the checker makes into one typed tree, so later passes need no side tables.
 - Fail to type-check when a semantic pass does not handle a statement kind.
 - Enforce folder-size and nesting-depth limits by lint.
 - Run every lint check through the one `lint` script.

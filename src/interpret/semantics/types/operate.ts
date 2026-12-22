@@ -162,16 +162,6 @@ export interface OperandProblem {
   readonly fix: string;
 }
 
-/** The fix for a struct operand. Only == and != can take one, through a fn the program declares. */
-function structFix(op: Operator, name: string): string {
-  if (op === Operator.Equal || op === Operator.NotEqual) {
-    const fn = op === Operator.Equal ? "eq" : "neq";
-    return `declare fn ${fn}(&${name}.this, other : &${name}) and compare two variables with ${op}, or compare fields, such as a.x ${op} b.x.`;
-  }
-
-  return "read one of its fields, such as p.x; operators do not apply to whole structs.";
-}
-
 /** The problem with using an array, struct, or reference as an operand. None takes operators, so every operator reports it. */
 function arrayProblem(op: Operator, kind: Kind): OperandProblem {
   if (isRefKind(kind)) {
@@ -188,7 +178,7 @@ function arrayProblem(op: Operator, kind: Kind): OperandProblem {
     cause: `${op} is used with ${aKind(kind)}, where a number or boolean is required`,
     why: "an operator reads a number or a boolean, and a struct or an array is neither.",
     fix: isStructKind(kind)
-      ? structFix(op, kind.struct.name)
+      ? "read one of its fields, such as p.x; operators do not apply to whole structs."
       : "index the array to use one of its elements, such as a[0]; operators do not apply to whole arrays.",
   };
 }

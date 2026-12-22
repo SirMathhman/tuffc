@@ -121,10 +121,14 @@ function rootCell(
     return ok(binding.cell);
   }
   // (*r).x starts from the struct r points to, which is not read as a whole. Any other * is evaluated, and reports itself.
-  if (root.kind === ExprKind.Deref && root.levels === 1) {
+  if (root.kind === ExprKind.Deref) {
     const reference = evaluateExpr(source, root.operand, scope);
     if (!reference.ok) return reference;
-    if (isRefValue(reference.value)) return ok(reference.value.target);
+
+    let cell = isRefValue(reference.value) ? reference.value.target : undefined;
+    for (let level = 1; level < root.levels; level++) cell = cell !== undefined && isRefCell(cell) ? cell.target : undefined;
+
+    if (cell !== undefined) return ok(cell);
   }
 
   const value = evaluateExpr(source, root, scope);

@@ -80,7 +80,7 @@ export function checkOutFn(
   }
 
   const method: MethodDecl = { name: stmt.name, receiver: stmt.receiver, params: stmt.params, returnType: result, body: stmt.body, mutates: stmt.mutates };
-  const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), result, assigns: new Set<string>(), method };
+  const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), receiver: false, result, assigns: new Set<string>(), method };
 
   return ok(new Map(kinds).set(outFnKey(stmt.name), signature));
 }

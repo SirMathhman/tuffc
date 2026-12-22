@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { aKind, isStructKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
+import { aKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
 import { applyBinary, applyNot, booleanValue, checked, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
 import { annotate, kindOfType, matchesType } from "./types/type-test.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
@@ -25,7 +25,6 @@ import {
   type Scope,
   childScope,
   spendStep,
-  lookupFunction,
 } from "./scope.ts";
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./matching/match.ts";
@@ -35,7 +34,7 @@ import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
-import { comparesStruct, equalityCall } from "./struct-equality.ts";
+import { operatorCall } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
 import { runIsPattern, runLetPattern } from "./matching/patterns.ts";
@@ -48,7 +47,6 @@ import {
   type Expr,
   type Statement,
   TypeKind,
-  type CallExpr,
 } from "../syntax/ast.ts";
 
 function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
@@ -388,8 +386,8 @@ export function evaluate(
     return applyNot(source, operand.value);
   }
 
-  const call = equalityCall(expr);
-  if (call !== undefined && comparedByFn(call, scope)) return evaluate(source, call, scope);
+  const call = operatorCall(expr);
+  if (call !== undefined) return evaluate(source, call, scope);
 
   const left = evaluate(source, expr.left, scope);
   if (!left.ok) return left;
@@ -402,17 +400,6 @@ export function evaluate(
   if (!operands.ok) return operands;
 
   return applyBinary(source, expr.op, operands.value[0], operands.value[1]);
-}
-
-/** Whether the first side of a comparison holds a struct that the eq or neq fn in scope takes. */
-function comparedByFn(call: CallExpr, scope: Scope): boolean {
-  const first = call.args[0];
-  const binding = first?.kind === ExprKind.Ref ? lookup(scope, first.name) : undefined;
-  if (binding === undefined) return false;
-
-  const held = valueOf(binding.cell);
-  const params = lookupFunction(scope, call.name)?.params.map((param) => param.type);
-  return isStructKind(held.kind) && params !== undefined && comparesStruct(params, held.kind.struct.name);
 }
 
 /** The scope after a namespace: outer, with each out function of the scope inside it. */

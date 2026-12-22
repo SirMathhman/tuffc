@@ -1,8 +1,19 @@
 import { Operator } from "../syntax/tokenize.ts";
-import { ExprKind, TypeKind, type BinaryExpr, type CallExpr, type TypeExpr } from "../syntax/ast.ts";
-import { takesReceiver } from "./receiver-call.ts";
+import { ExprKind, type BinaryExpr, type CallExpr } from "../syntax/ast.ts";
 
 /** The helpers that turn == and != between two struct variables into the calls eq(&a, &b) and neq(&a, &b). */
+
+const operatorCalls = new WeakMap<object, CallExpr>();
+
+/** Records that the checker read the operator expr as call, so every later pass treats it as that call. */
+export function recordOperatorCall(expr: BinaryExpr, call: CallExpr): void {
+  operatorCalls.set(expr, call);
+}
+
+/** The call that node stands for, when node is an operator the checker read as one. */
+export function operatorCall(node: object): CallExpr | undefined {
+  return operatorCalls.get(node);
+}
 
 /** The call that a == b or a != b stands for on structs, or undefined unless both sides are variable names. */
 export function equalityCall(expr: BinaryExpr): CallExpr | undefined {
@@ -15,9 +26,4 @@ export function equalityCall(expr: BinaryExpr): CallExpr | undefined {
     typeArgs: [],
     args: [expr.left, expr.right].map((side) => ({ kind: ExprKind.Ref, name: side.name, indexes: [], writable: false })),
   };
-}
-
-/** Whether a fn has exactly the form (&T.this, other : &T) for the struct T: two shared references to it. */
-export function comparesStruct(params: readonly TypeExpr[], struct: string): boolean {
-  return params.length === 2 && params.every((type) => type.kind === TypeKind.Ref && !type.writable && takesReceiver(type, struct));
 }
