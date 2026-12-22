@@ -2,7 +2,8 @@ import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
-import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type Scope } from "../scope.ts";
+import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type ReturnSlot, type Scope } from "../scope.ts";
+import { bodyValue } from "../drop/returns.ts";
 import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-errors.ts";
 import { receiverArg } from "./receiver-call.ts";
 import { isStructKind } from "../types/kinds.ts";
@@ -80,8 +81,9 @@ export function evaluateMethodCall(
   }
 
   // The body has no parent scope, so it reads only the receiver's fields and its params, never the caller's names.
-  const methodScope: Scope = { parent: undefined, bindings, functions: new Map(), typeArgs: scope.typeArgs, budget: scope.budget, fnScope: true };
-  const body = evaluateExpr(source, method.body, methodScope);
+  const slot: ReturnSlot = { value: undefined };
+  const methodScope: Scope = { parent: undefined, bindings, functions: new Map(), typeArgs: scope.typeArgs, budget: scope.budget, fnScope: true, returns: slot };
+  const body = bodyValue(evaluateExpr(source, method.body, methodScope), slot);
   if (!body.ok) return body;
 
   return annotate(source, method.returnType, body.value);

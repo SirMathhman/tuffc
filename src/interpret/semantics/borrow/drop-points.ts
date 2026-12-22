@@ -27,6 +27,26 @@ export function pendingDrop(flow: Flow, stmt: LetStatement, statements: readonly
 }
 
 /**
+ * A yield or a return in the statement at position drops every value the block still owns as it leaves. Those drops are
+ * replayed on each exit the statement added: the ones after that had not.
+ */
+export function replayOnExits(source: string, pending: readonly PendingDrop[], position: number, before: Flow, after: Flow): Result<Flow, InterpretTuffError> {
+  const owned = pending.filter((drop) => drop.at >= position).map((drop) => ({ ...drop, at: position }));
+  if (owned.length === 0 || after.exits === undefined) return ok(after);
+
+  const earlier = new Set(before.exits);
+  const exits: Flow[] = [];
+  for (const exit of after.exits) {
+    const replayed = earlier.has(exit) ? ok(exit) : replayDrops(source, owned, position, exit);
+    if (!replayed.ok) return replayed;
+
+    exits.push(replayed.value);
+  }
+
+  return ok({ ...after, exits });
+}
+
+/**
  * Replays the drops due after the statement at position, last declared first. A drop of a value that a move has taken is
  * not run, as at run time. The accesses the drop makes to outer names are checked where the drop runs.
  */

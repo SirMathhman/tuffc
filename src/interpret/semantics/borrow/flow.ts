@@ -1,5 +1,5 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
-import type { NamespaceStatement } from "../../syntax/ast.ts";
+import type { NamespaceStatement, ReturnStatement, YieldStatement } from "../../syntax/ast.ts";
 import { FnMode } from "../../syntax/ast-kinds.ts";
 import { exportedMembers } from "../export-members.ts";
 import { mutOutKey, outKey } from "../functions.ts";
@@ -70,6 +70,8 @@ export interface Flow {
   readonly fnStart?: number;
   /** The flows of the paths that yields left their blocks by, from each yield on: the block's end joins them, so what they did reaches it. */
   readonly exits?: readonly Flow[];
+  /** Set on the flow of an exit: the yield or return statement that made it. A return leaves the fn body, not only the braced block. */
+  readonly origin?: YieldStatement | ReturnStatement;
   /** Set when a yield has run on every path here, so the statements after it are not on this path. */
   readonly unreachable?: boolean;
 }
@@ -276,6 +278,14 @@ export function leave(outer: Flow, inner: Flow): Flow {
  * and b's events after base follow a's. A path moved on either side is possibly moved,
  * and a holder may borrow what it borrows on either side.
  */
+/**
+ * The exits of two flows, one for each statement that left. b is the later flow: a loop walks its body again from a flow that
+ * holds all the earlier walk did, so the later exit of a statement replaces the earlier one.
+ */
+export function unionExits(a: Flow, b: Flow): readonly Flow[] {
+  return [...new Map([...(a.exits ?? []), ...(b.exits ?? [])].map((exit) => [exit.origin, exit])).values()];
+}
+
 export function merge(base: Flow, a: Flow, b: Flow): Flow {
   const ids = new Set([...a.moved.keys(), ...b.moved.keys()]);
   const moved = new Map(
@@ -298,6 +308,6 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
     next: Math.max(a.next, b.next),
     events: [...a.events, ...b.events.slice(base.events.length)],
     result: unionLoans([a.result, b.result]),
-    exits: [...(a.exits ?? []), ...(b.exits ?? [])],
+    exits: unionExits(a, b),
   };
 }

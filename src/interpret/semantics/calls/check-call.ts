@@ -2,7 +2,7 @@ import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
 import { compatibleKinds, isFnKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
-import { mutableKey } from "../name-keys.ts";
+import { mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { mutatingWithoutMut, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";

@@ -90,7 +90,8 @@ Lint enforces the last three.
 
 ### Return
 
-- `return` leaves the named fn body that holds it, from inside any blocks and operands, so the rest of the body does not run. It is refused at the top level, in a closure, and in a fn that ends in `this`.
+- `return` leaves the named fn body that holds it, an out fn included, from inside any blocks and operands, so the rest of the body does not run. It is refused at the top level, in a closure, and in a fn that ends in `this`.
+- The borrow checker keeps a returning path as an exit until the end of the fn body, where its moves, loans, and accesses join. A yield's exit ends at its braced block. Each statement that leaves has one exit, so checking does not grow with the number of branches or loop walks, and each exit holds the drops it runs.
 - The value is kept in a slot of the fn call, and the return gives a shared error value that unwinds through the evaluator. Each block on the way drops what it owns, last declared first, as a yield does. Only the call takes the value, so no other pass sees the signal.
 - The checker gathers the returns of each body with the body's final value. A declared result checks each return against it, and an inferred one is the join of all of them, which must have one type.
 
@@ -112,6 +113,7 @@ Lint enforces the last three.
 
 - A type parameter may be bounded: `T : Int` takes any sized integer type, and `L : USize` takes a length, which a call gives as a type argument, as in `array.computeSum<I32, 3>()`. `copy T` takes any copy type, including a parameter bounded by `Int`, and its values are copied in the body.
 - Each call checks its type arguments against the bounds. A generic body may pass its own bounded parameter to a parameter with the same bound.
+- A generic fn writes its return type, unless it has a receiver or ends in `this`.
 - A generic body is checked once, with each parameter opaque. A parameter bounded by `Int` takes part in arithmetic, and a plain number assigned to it adopts it.
 - A length parameter is a `USize` parameter, written only where a fn's array type has a length. Any other use of it is rejected at the declaration, and two length parameters are different lengths.
 - The run resolves each parameter through the type arguments of the call.
@@ -204,9 +206,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Semantics: core
 
 - `evaluate.ts`: tree and scope to a value. Does no parsing.
-- `returns.ts`: the slot a fn call reads a return's value from, and the error value that unwinds to the call.
 - `check-return.ts`: the returns of each fn body, checked against its declared result or joined into an inferred one. It sits at the root because `functions.ts` uses it, and a folder import back would close a cycle.
-- `run-control.ts`: runs `if`, `while`, and `for`. The evaluator and the block runner are passed in, so the module does not import `evaluate.ts`.
 - `export-members.ts`: the members a namespace exports under their paths, shared by checking, running, and the borrow checker.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
 - `writes.ts`: the names a tree writes or refers to, and the mode of a fn that writes them. Shared by checking, running, and the borrow checker. Imports nothing from the checker.
@@ -241,7 +241,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `check-yield.ts`: gathers the yields of each block and joins their kinds.
 - `run-yield.ts`: runs a `yield`, which completes the statement as a yield of its block.
-- `run-return.ts`: runs a `return`, which stores its value for the fn call and leaves the fn. It sits here with `run-yield.ts`, which it resembles.
+- `run-return.ts`: runs a `return`, which stores its value for the fn call and leaves the fn.
 
 ### Semantics: calls
 
@@ -255,7 +255,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
 - `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `struct-equality.ts`: the record of which `==` and `!=` the checker read as another expression, read by every pass after the checker.
-- `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
+- `calls/name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
 
 ### Semantics: drop
 
@@ -264,6 +264,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `owner.ts`: which struct values have a drop, and running it.
 - `last-use.ts`: the statement after which a name's value is dropped, and the statements that keep a name alive.
 - `run-block.ts`: runs a block and its due drops, on every way out.
+- `returns.ts`: the slot a fn call reads a return's value from, and the error value that unwinds to the call.
+- `run-control.ts`: runs `if`, `while`, and `for`. The evaluator and the block runner are passed in, so the module does not import `evaluate.ts`.
 - `completion.ts`: how a statement completed, carried on or yielded. The blocks and statements that run another statement read it, and so does `yield`.
 - `move-reads.ts`: the reads the borrow checker found to move, which the run consults.
 - `check-drop.ts`: the rules a drop declaration keeps, checked with the fn.
@@ -299,7 +301,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `walk-borrows.ts`: references, containers, and calls.
 - `walk-loops.ts`: `while` and `for`, over one shared fixed point.
 - `walk-branches.ts`: `if` and `match`, with the walks of the move check passed in, as loops receive them.
-- `walk-yield.ts`: a `yield` on the move check's paths, and the join of paths that a yield may leave.
+- `walk-yield.ts`: a `yield` or `return` on the move check's paths, and the join of paths that one may leave.
 - `flow.ts`: the state at one point, with pure copy and join helpers.
 - `summaries.ts`: what a function does to outer names and parameters, replayed at each call.
 - `loans.ts`: loan sets and which kinds can hold a reference.

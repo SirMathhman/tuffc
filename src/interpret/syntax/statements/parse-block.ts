@@ -236,6 +236,9 @@ export function parseBody(
   if (token.kind === TokenKind.Identifier && token.text === "type") {
     return parseAfterAlias(ctx, opener, pos, statements, parseBody);
   }
+  if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield" || token.text === "return")) {
+    return parseLeadingKeyword(ctx, opener, statements, pos);
+  }
   if (token.kind === TokenKind.Identifier && token.text === "fn") return parseAfterFn(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isFnWord(ctx.tokens[pos + 1])) return parseAfterOutFn(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) {
@@ -269,9 +272,6 @@ export function parseBody(
   }
   if (token.kind === TokenKind.Operator && token.op === Operator.Times) {
     return parseDerefStart(ctx, opener, statements, pos);
-  }
-  if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield" || token.text === "return")) {
-    return parseLeadingKeyword(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.Identifier && token.text === "if") {
     return parseLeadingIf(ctx, opener, statements, pos);

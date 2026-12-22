@@ -29,7 +29,7 @@ import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { pendingDrop, replayDrops, type PendingDrop } from "./drop-points.ts";
+import { pendingDrop, replayDrops, replayOnExits, type PendingDrop } from "./drop-points.ts";
 import {
   accessProblem,
   firstPath,
@@ -236,7 +236,10 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
     const next = walkStatement(source, stmt, current);
     if (!next.ok) return next;
 
-    current = next.value;
+    const left = replayOnExits(source, pending, index, current, next.value);
+    if (!left.ok) return left;
+
+    current = left.value;
     // A yield on every path leaves the block, so the statements after it are not on this path.
     if (current.unreachable === true) return ok(current);
 

@@ -5,7 +5,7 @@ import { ok, type Result } from "../../../diagnostics/result.ts";
 import { StatementKind, type BlockStatement, type NamespaceStatement, type Statement } from "../../syntax/ast.ts";
 import { bindName } from "../functions.ts";
 import { signatureKey, type NameKinds } from "../calls/signature.ts";
-import { mutableKey } from "../name-keys.ts";
+import { mutableKey } from "../calls/name-keys.ts";
 import { exportedMembers } from "../export-members.ts";
 import type { Scope } from "../scope.ts";
 

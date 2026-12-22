@@ -11,7 +11,7 @@ import { PATH_SEPARATOR } from "../syntax/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../syntax/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
-import { mutableKey, outFieldKey, plainKey } from "./name-keys.ts";
+import { mutableKey, outFieldKey, plainKey } from "./calls/name-keys.ts";
 import {
   argumentLengthMismatch,
   typeMismatch,

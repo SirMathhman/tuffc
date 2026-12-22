@@ -7,9 +7,9 @@ import { armKind } from "../matching/match.ts";
 import { type Flow, declare, merge, withResult } from "./flow.ts";
 import { NO_LOANS, loansOfKind } from "./loans.ts";
 import { walkRef } from "./walk-borrows.ts";
-import { joinPaths } from "./walk-yield.ts";
+import { joinExits, joinPaths } from "./walk-yield.ts";
 import type { LoopWalk } from "./walk-loops.ts";
-import { ExprKind, type Expr, type IfExpr, type IfStatement, type MatchArm, type MatchExpr } from "../../syntax/ast.ts";
+import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type MatchArm, type MatchExpr } from "../../syntax/ast.ts";
 import type { Kind } from "../types/kinds.ts";
 
 /** The walks a branch needs. They are passed in, so this module does not import the move check. */
@@ -21,15 +21,16 @@ export function sibling(split: Flow, earlier: Flow | undefined): Flow {
 }
 
 /**
- * Ends a block: the loans of the paths that yield out of it are merged in, then the block closes. Its statements have ended, so its flow
- * is reachable again after it.
+ * Ends a block: the paths that yield out of it are merged in, then the block closes. Its statements have ended, so its flow is
+ * reachable again after it. A path that returns leaves the whole fn body, so its exit passes on to the body's end.
  */
 export function endBlock(walk: BranchWalk, source: string, outer: Flow, inner: Flow): Result<Flow, InterpretTuffError> {
-  const joined = (inner.exits ?? []).reduce((flow, exit) => merge(outer, flow, exit), inner);
-  const closed = walk.close(source, outer, joined);
+  const yields = (inner.exits ?? []).filter((exit) => exit.origin?.kind !== StatementKind.Return);
+  const returns = (inner.exits ?? []).filter((exit) => exit.origin?.kind === StatementKind.Return);
+  const closed = walk.close(source, outer, joinExits(outer, inner, yields));
   if (!closed.ok) return closed;
 
-  return ok({ ...closed.value, exits: [], unreachable: false });
+  return ok({ ...closed.value, exits: returns, unreachable: false });
 }
 
 /** Walks an if-expression: the condition, then both branches, whose effects join. */

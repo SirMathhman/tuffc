@@ -10,7 +10,7 @@ import type { BlockEnd, Completion } from "./completion.ts";
 import type { Value } from "../types/operate.ts";
 import { lastUse } from "./last-use.ts";
 import { invokeDrop, type RunFunction } from "./owner.ts";
-import { RETURNING } from "../returns.ts";
+import { RETURNING } from "./returns.ts";
 
 /** Runs one statement in a scope, which evaluate.ts gives: it carries on in a scope, or yields. */
 export type RunStatement = (source: string, stmt: Statement, scope: Scope) => Result<Completion, InterpretTuffError>;

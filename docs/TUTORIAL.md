@@ -125,7 +125,7 @@ let x = {
 x
 ```
 
-A **return** leaves the whole function with a value, from inside any blocks and operands around it, so the rest of the function does not run. Its value must have the function's return type. A return cannot leave a closure, and a function that ends in `this` cannot return:
+A **return** leaves the whole function with a value, from inside any blocks and operands around it, so the rest of the function does not run. Its value must have the function's return type. An `out fn` returns in the same way. A return cannot leave a closure, and a function that ends in `this` cannot return:
 
 <!-- expect: 100 -->
 ```tuff
@@ -195,7 +195,7 @@ Functions obey these rules:
 - Every name in the body must exist, even if you never call the function.
 - Function names and variable names are separate.
 - A call passes exactly the declared number of arguments, and each one is checked like an annotated `let`.
-- A function with no return type has the type of its body: `fn double(x : I32) => x + x;` returns an `I32`.
+- A function with no return type has the type of its body: `fn double(x : I32) => x + x;` returns an `I32`. A generic function writes its return type.
 
 A function that returns nothing is declared `Void`. Call it as a statement:
 

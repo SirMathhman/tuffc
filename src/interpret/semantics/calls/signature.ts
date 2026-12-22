@@ -1,7 +1,7 @@
 import { type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { type Result } from "../../../diagnostics/result.ts";
 import { type Expr, type FnStatement, type MethodDecl, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/ast.ts";
-import { plainKey } from "../name-keys.ts";
+import { plainKey } from "./name-keys.ts";
 import { collectWrites } from "../writes.ts";
 import { type Kind } from "../types/kinds.ts";
 

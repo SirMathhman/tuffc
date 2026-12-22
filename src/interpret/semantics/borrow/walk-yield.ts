@@ -1,18 +1,20 @@
-// The move check's walk of a yield. A yield leaves the block that holds it: the statements after it do not run on its path,
-// and the flow of the path at the yield is one of the ways out of the block, which the block's end joins.
+// The move check's walk of a yield or a return. Each leaves before the statements after it: the flow of the path at that point
+// is an exit, which the end of the braced block joins for a yield, and the end of the fn body joins for a return.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
-import type { ReturnStatement, YieldStatement } from "../../syntax/ast.ts";
-import { merge, type Flow } from "./flow.ts";
-import type { Walk } from "./walk-borrows.ts";
+import { type Expr, type ReturnStatement, type YieldStatement } from "../../syntax/ast.ts";
+import { merge, unionExits, type Flow } from "./flow.ts";
 
-/** Walks a yield: its value is moved out of the block, and the path from here ends in an exit that holds its flow. */
+/** The move check's walk of an expression, passed in so this module does not import the walkers that import it. */
+type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
+
+/** Walks a yield or a return: its value is moved out, and the path from here ends in an exit that holds its flow. */
 export function walkYield(source: string, stmt: YieldStatement | ReturnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const value = walk(source, stmt.value, flow, true);
   if (!value.ok) return value;
 
-  const leaving: Flow = { ...value.value, exits: [], unreachable: false };
-  return ok({ ...value.value, exits: [...(value.value.exits ?? []), leaving], unreachable: true });
+  const leaving: Flow = { ...value.value, exits: [], unreachable: false, origin: stmt };
+  return ok({ ...value.value, exits: unionExits(value.value, { ...value.value, exits: [leaving] }), unreachable: true });
 }
 
 /**
@@ -21,8 +23,24 @@ export function walkYield(source: string, stmt: YieldStatement | ReturnStatement
  */
 export function joinPaths(base: Flow, a: Flow, b: Flow): Flow {
   if (a.unreachable === true && b.unreachable === true) return { ...merge(base, a, b), unreachable: true };
-  if (a.unreachable === true) return { ...b, exits: [...(a.exits ?? []), ...(b.exits ?? [])] };
-  if (b.unreachable === true) return { ...a, exits: [...(a.exits ?? []), ...(b.exits ?? [])] };
+
+  // The ids of the path that left stay taken, so a later binding cannot be mistaken for one of its bindings.
+  const next = Math.max(a.next, b.next);
+  if (a.unreachable === true) return { ...b, next, exits: unionExits(a, b) };
+  if (b.unreachable === true) return { ...a, next, exits: unionExits(a, b) };
 
   return merge(base, a, b);
+}
+
+/**
+ * The flow with the given exits joined into it, at the end of what they leave. base is the flow where that began. An event
+ * that the flow already holds is not added again.
+ */
+export function joinExits(base: Flow, flow: Flow, exits: readonly Flow[]): Flow {
+  return exits.reduce((joined, exit) => {
+    const seen = new Set(joined.events);
+    const events = [...base.events, ...exit.events.slice(base.events.length).filter((event) => !seen.has(event))];
+
+    return merge(base, joined, { ...exit, events });
+  }, flow);
 }

@@ -51,7 +51,10 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
 
   const colon = ctx.tokens[params.value.next];
   if (colon?.kind === TokenKind.FatArrow && isReceiver(params.value.node)) return withBounds(ctx, parseMethodFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next), typeParams.value.node.bounds);
-  if (colon?.kind === TokenKind.FatArrow) return parseThisFn(inside, name, params.value.node, params.value.next);
+  if (colon?.kind === TokenKind.FatArrow) {
+    const fn = parseThisFn(inside, name, params.value.node, params.value.next);
+    return typeParams.value.node.names.length === 0 ? fn : writtenResult(ctx, fn);
+  }
   if (colon?.kind !== TokenKind.Colon) {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
   }
@@ -205,6 +208,13 @@ function parseValueFn(ctx: Context, name: string, params: readonly FnParam[], po
   }
 
   return parsed({ kind: StatementKind.Fn, name, typeParams: [], params, returnType: { kind: TypeKind.Inferred }, body: body.value.node }, next);
+}
+
+/** A generic fn whose body does not end in this must write its return type, since a call gives its type arguments to that type. */
+function writtenResult(ctx: Context, step: Step<Statement>): Step<Statement> {
+  if (!step.ok || step.value.node.kind !== StatementKind.Fn || step.value.node.thisResult === true) return step;
+
+  return problem(ctx, `the generic fn "${echoInput(step.value.node.name)}" does not write its return type`, "the result of a generic fn depends on the type arguments of each call, so its return type is written.");
 }
 
 /** The body with its result marked as the result of a fn, or undefined when the body does not end in this. */

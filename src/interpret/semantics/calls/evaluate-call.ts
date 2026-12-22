@@ -9,7 +9,7 @@ import { arityMismatch, tooDeepCalls, unknownFunction } from "./call-errors.ts";
 import { plainCallOnValue } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type ReturnSlot, type Scope } from "../scope.ts";
-import { bodyValue } from "../returns.ts";
+import { bodyValue } from "../drop/returns.ts";
 import { type Value } from "../types/operate.ts";
 import { movedReads } from "../drop/move-reads.ts";
 import { dropOwnerOf, invokeDrop } from "../drop/owner.ts";

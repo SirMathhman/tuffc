@@ -77,7 +77,7 @@ export function referenceMethod(source: string, name: string): InterpretTuffErro
     InterpretTuffReason.TypeMismatch,
     FILES.check,
     echoInput(source),
-    `the body of "${echoInput(name)}" is a reference, which a method cannot return, and an exported fn of a namespace cannot return one either`,
+    `the body of "${echoInput(name)}" is a reference, which a method cannot return, and an exported fn of a namespace cannot return one either, nor can a fn without a return type`,
     "a method's result is a value, since a reference to a field would point at the copy of the struct that the call reads. A fn without a declared return type gives the same kind of result.",
     "give the body the value that the reference points to, instead of a reference to it.",
   );

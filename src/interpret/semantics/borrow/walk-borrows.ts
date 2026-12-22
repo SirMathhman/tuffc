@@ -29,6 +29,7 @@ import {
   withResult,
   storedIn,
 } from "./flow.ts";
+import { joinExits } from "./walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "../struct-equality.ts";
 import {
@@ -416,6 +417,15 @@ function writtenReceiver(expr: CallExpr, flow: Flow): Flow {
   return entry === undefined ? flow : withEvent(flow, accessAt(flow, name, entry.id, true, false));
 }
 
+/** Walks a fn body, whose end joins the paths that return out of it. The exits of the code around the fn are not its own. */
+function walkBody(source: string, body: Expr, entry: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+  const start: Flow = { ...entry, exits: [] };
+  const walked = walk(source, body, start, true);
+  if (!walked.ok) return walked;
+
+  return ok({ ...joinExits(start, walked.value, walked.value.exits ?? []), exits: [], unreachable: false });
+}
+
 export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
   let inside = flow;
@@ -425,9 +435,10 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   if (stmt.receiver !== undefined) inside = declare(inside, stmt.receiver.name, kindOfType(stmt.receiver.type), NO_LOANS);
   for (const param of stmt.params) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
 
-  const body = walk(source, stmt.body, { ...inside, fnStart: mark }, true);
-  if (!body.ok) return body;
+  const walked = walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk);
+  if (!walked.ok) return walked;
 
+  const body = walked;
   const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));
   if (conflict !== undefined) return err(conflict);
 
@@ -437,7 +448,7 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
 export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
   const inside = withParams(stmt, flow);
-  const body = walk(source, stmt.body, { ...inside.flow, fnStart: mark }, true);
+  const body = walkBody(source, stmt.body, { ...inside.flow, fnStart: mark }, walk);
   if (!body.ok) return body;
 
   const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));
