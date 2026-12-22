@@ -24,7 +24,6 @@ import {
 import { annotate, matchesType } from "./types/type-test.ts";
 import {
   isScalarCell,
-  MAX_PROGRAM_STEPS,
   lengthMismatchInto,
   mismatchInto,
   ReferenceKind,
@@ -36,9 +35,12 @@ import {
   unknownName,
   valueOf,
   type Scope,
+  childScope,
+  spendStep,
 } from "./scope.ts";
 import { evaluateArray, evaluateIndex } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./match.ts";
+import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { runAssignDeref, runLetRef } from "./arrays/references.ts";
 import {
@@ -101,7 +103,7 @@ function runWhile(
     }
 
     runs++;
-    const ran = runStatements(source, stmt.body, { parent: scope, bindings: new Map(), budget: scope.budget });
+    const ran = runStatements(source, stmt.body, childScope(scope));
     if (!ran.ok) return ran;
   }
 }
@@ -119,7 +121,7 @@ function runIfStatement(
   if (!truth.ok) return truth;
 
   const branch = truth.value ? stmt.thenBranch : (stmt.elseBranch ?? []);
-  const ran = runStatements(source, branch, { parent: scope, bindings: new Map(), budget: scope.budget });
+  const ran = runStatements(source, branch, childScope(scope));
   if (!ran.ok) return ran;
 
   return ok(scope);
@@ -138,11 +140,7 @@ function runStatement(
     return ok(scope);
   }
   if (stmt.kind === StatementKind.Block) {
-    const inner = runStatements(source, stmt.statements, {
-      parent: scope,
-      bindings: new Map(),
-      budget: scope.budget,
-    });
+    const inner = runStatements(source, stmt.statements, childScope(scope));
     if (!inner.ok) return inner;
 
     return ok(scope);
@@ -160,8 +158,9 @@ function runStatement(
       cell: toCell(given.value),
       reference: ReferenceKind.Value,
     });
-    return ok({ parent: scope.parent, bindings, budget: scope.budget });
+    return ok({ ...scope, bindings });
   }
+  if (stmt.kind === StatementKind.Fn) return ok(declareFunction(stmt, scope));
   if (stmt.kind === StatementKind.LetRef) {
     return runLetRef(source, stmt, scope, evaluate);
   }
@@ -249,22 +248,6 @@ function runAssign(
 }
 
 /** Runs statements in order, threading the scope through each one. */
-/** Uses one statement run from the program's budget. Stops with a loop-limit diagnostic when none is left. */
-function spendStep(source: string, scope: Scope): InterpretTuffError | undefined {
-  if (scope.budget.remaining === 0) {
-    return interpretError(
-      InterpretTuffReason.LoopLimit,
-      FILES.evaluate,
-      echoInput(source),
-      `the program ran more than ${MAX_PROGRAM_STEPS} statements in total, so it was stopped`,
-      `reduce the nesting or the bounds of the loops so the program runs fewer statements.`,
-    );
-  }
-
-  scope.budget.remaining -= 1;
-  return undefined;
-}
-
 function runStatements(
   source: string,
   statements: readonly Statement[],
@@ -364,11 +347,7 @@ export function evaluate(
   }
   if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr.name, expr.levels, scope);
   if (expr.kind === ExprKind.Block) {
-    const inner = runStatements(source, expr.statements, {
-      parent: scope,
-      bindings: new Map(),
-      budget: scope.budget,
-    });
+    const inner = runStatements(source, expr.statements, childScope(scope));
     if (!inner.ok) return inner;
 
     return evaluate(source, expr.result, inner.value);
@@ -385,6 +364,7 @@ export function evaluate(
     return evaluate(source, branch, scope);
   }
 
+  if (expr.kind === ExprKind.Call) return evaluateCall(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Match) return evaluateMatch(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Array) return evaluateArray(source, expr.elements, scope, evaluate);
   if (expr.kind === ExprKind.Index) return evaluateIndex(source, expr, scope, evaluate);

@@ -6,6 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
+import type { Expr, FnParam, TypeExpr } from "../syntax/ast.ts";
 import {
   aKind,
   isScalarKind,
@@ -116,11 +117,21 @@ export interface StepBudget {
   remaining: number;
 }
 
-/** Bindings visible at one nesting level, plus the scope they are nested in. */
+/** A declared fn: what a call needs to run its body. scope is the scope the fn was declared in. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the scope holds shared cells that assignment updates in place
+export interface FunctionDef {
+  readonly params: readonly FnParam[];
+  readonly returnType: TypeExpr;
+  readonly body: Expr;
+  readonly scope: Scope;
+}
+
+/** Bindings and functions visible at one nesting level, plus the scope they are nested in. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the bindings map is copied on each let and never mutated in place
 export interface Scope {
   readonly parent: Scope | undefined;
   readonly bindings: ReadonlyMap<string, Binding>;
+  readonly functions: ReadonlyMap<string, FunctionDef>;
   readonly budget: StepBudget;
 }
 
@@ -128,8 +139,43 @@ export function rootScope(): Scope {
   return {
     parent: undefined,
     bindings: new Map(),
+    functions: new Map(),
     budget: { remaining: MAX_PROGRAM_STEPS },
   };
+}
+
+/** A new scope nested in parent, with no names of its own. It draws on the same step budget. */
+export function childScope(parent: Scope): Scope {
+  return { parent, bindings: new Map(), functions: new Map(), budget: parent.budget };
+}
+
+/** The nearest function of this name, looking outward from scope. */
+export function lookupFunction(scope: Scope, name: string): FunctionDef | undefined {
+  let current: Scope | undefined = scope;
+  while (current !== undefined) {
+    const declared = current.functions.get(name);
+    if (declared !== undefined) return declared;
+
+    current = current.parent;
+  }
+
+  return undefined;
+}
+
+/** Uses one statement run or call from the program's budget. Stops with a loop-limit diagnostic when none is left. */
+export function spendStep(source: string, scope: Scope): InterpretTuffError | undefined {
+  if (scope.budget.remaining === 0) {
+    return interpretError(
+      InterpretTuffReason.LoopLimit,
+      FILES.evaluate,
+      echoInput(source),
+      `the program ran more than ${MAX_PROGRAM_STEPS} statements and calls in total, so it was stopped`,
+      `reduce the nesting, the bounds of the loops, or the calls so the program runs fewer steps.`,
+    );
+  }
+
+  scope.budget.remaining -= 1;
+  return undefined;
 }
 
 export function lookup(scope: Scope, name: string): Binding | undefined {

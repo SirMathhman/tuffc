@@ -9,6 +9,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { armsKind, matchProblem } from "./match.ts";
+import { checkCall, checkFn, variableKind, type NameKinds } from "./functions.ts";
 import {
   annotationMismatch,
   assignFix,
@@ -44,7 +45,7 @@ import {
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the map is built fresh at each scope and never mutated after it is built
-type Kinds = ReadonlyMap<string, Kind | undefined>;
+type Kinds = NameKinds;
 
 const ARITHMETIC: ReadonlySet<Operator> = new Set([
   Operator.Plus,
@@ -91,6 +92,7 @@ function checkStatement(
 
     return ok(new Map(kinds).set(stmt.name, declared));
   }
+  if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.LetRef) {
     const indexes = checkIndexKinds(source, stmt.indexes, kinds);
     if (!indexes.ok) return indexes;
@@ -130,7 +132,7 @@ function checkStatement(
     const value = inferKind(source, stmt.value, kinds);
     if (!value.ok) return value;
 
-    const target = kinds.get(stmt.name);
+    const target = variableKind(kinds, stmt.name);
     if (target !== undefined && value.value !== undefined && !sameKind(value.value, target)) {
       return err(
         typeMismatch(
@@ -212,7 +214,7 @@ function checkAssignElement(
   const indexes = checkIndexKinds(source, stmt.indexes, kinds);
   if (!indexes.ok) return indexes;
 
-  const element = kindAfter(source, kinds.get(stmt.name), stmt.indexes.length);
+  const element = kindAfter(source, variableKind(kinds, stmt.name), stmt.indexes.length);
   if (!element.ok) return element;
 
   const kind = element.value;
@@ -250,7 +252,7 @@ function inferKind(
     return ok(kind);
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
-  if (expr.kind === ExprKind.Identifier) return ok(kinds.get(expr.name));
+  if (expr.kind === ExprKind.Identifier) return ok(variableKind(kinds, expr.name));
   if (expr.kind === ExprKind.Deref) return ok(undefined);
   if (expr.kind === ExprKind.Not) {
     const operand = inferKind(source, expr.operand, kinds);
@@ -293,6 +295,7 @@ function inferKind(
     return ok(ValueKind.Boolean);
   }
 
+  if (expr.kind === ExprKind.Call) return checkCall(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
 
   return checkIf(source, expr, kinds);
@@ -468,7 +471,7 @@ function checkMatch(
 export function kindOf(
   source: string,
   expr: Expr,
-  kinds: ReadonlyMap<string, Kind | undefined>,
+  kinds: NameKinds,
 ): Kind | undefined {
   const kind = inferKind(source, expr, kinds);
   return kind.ok ? kind.value : undefined;

@@ -4,10 +4,10 @@
 
 ### Values and bindings
 
-- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
+- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `fn`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
 - **Value:** a typed number, boolean, or array. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values retain their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
 - **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Nested arrays must agree on their element type, though the elements of one array may differ in length. Each array keeps its length: a name, or any position that holds an array, cannot take an array of another length, so assigning one there is an error. `a[i]` reads element `i` from 0 up to one less than the length, and `a[i][j]` chains. The index is any expression that gives a number, and each array has its own storage for its elements. A reference to an array is read and written as `r[i]`; `*r` cannot read or write a whole array.
-- **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
+- **Scope:** the bindings and functions visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
 - **Binding:** either a value binding or a reference binding. A value binding holds a name, its own typed value cell, and whether it is `mut`. A reference binding holds a name, whether it is `mut`, whether it is shared or `&mut`, the value cell at the end of its chain, and `target`, the binding it was borrowed from. Only a `mut` binding can be assigned, and assignment updates the nearest enclosing binding of that name without changing its value kind.
 - **Reference:** a binding made with `let y = &x;` or `let y = &mut x;`. `x` may be a value or another reference, so `let z = &y;` borrows a reference. A reference shares the cell of the value at the end of its chain, so reads through `*y` see later changes. Only `&mut` allows writes. A reference may also point to one element of an array, as in `let r = &a[i];`.
 
@@ -23,7 +23,12 @@
 
 ### Loops
 
-- **While-statement:** `while (condition) { statements }` with no value and no `;` after it. The condition is checked before each run of the body, and the body runs in its own scope. A loop that runs its body more than 10000 times stops with a loop-limit diagnostic. That limit applies to each loop's own runs. Every statement run also draws on one budget of 1000000 for the whole program, so nested loops stop at that total. An empty body `{}` is a valid loop body, and a statement-form if branch may be empty too.
+- **While-statement:** `while (condition) { statements }` with no value and no `;` after it. The condition is checked before each run of the body, and the body runs in its own scope. A loop that runs its body more than 10000 times stops with a loop-limit diagnostic. That limit applies to each loop's own runs. Every statement run and every call also draws on one budget of 1000000 for the whole program, so nested loops stop at that total. An empty body `{}` is a valid loop body, and a statement-form if branch may be empty too.
+
+### Functions
+
+- **Function declaration:** `fn NAME(param: T, ...) : R => expression;` is a statement, allowed wherever a `let` is. The parameter list may be empty, the return type is required, and the body is one expression. `T` and `R` are any type `is` accepts.
+- **Call:** `NAME(argument, ...)`, an operand. Functions and bindings are separate namespaces.
 
 ### Results and diagnostics
 
@@ -46,6 +51,8 @@
 ### Invariants: language
 
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
+- A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one.
+- A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let` for the declared type. An array argument moves into its parameter. Each call spends one step of the program's budget.
 - A reference is created only as the whole initializer of a let, and it is never read as a value. Its value is read or written only through a `*` chain: each `*` passes through one reference, and the chain must end at a typed value.
 - A statement if's condition is a boolean. Its branches run in their own scope, and it has no value.
 - `NAME[index]... = expression;` writes one element. The name must be `mut`, each index is a number, and the value has the element's type. Whole-array assignment `NAME = [...]` follows the same rules as a scalar assignment.
@@ -94,6 +101,7 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `parse-assign.ts`: assignments and the `;` that ends them.
 - `parse-if.ts`: the if form, as a statement or an expression. Parses each branch once. It takes the block parser as a parameter, so it does not import parse-block.
 - `parse-while.ts`: the while form. Takes the block parser as a parameter, like parse-if.ts.
+- `parse-fn.ts`: the `fn` declaration statement. Calls are parsed in `parse-expr.ts`.
 - `parse-block.ts`: statements and braces.
 - `parse-match.ts`: `match (value) { case ... }`. Takes the operand and expression parsers as parameters, so it does not import `parse-expr.ts`.
 - `parse-type.ts`: the type after `is`, a sized type, `Bool`, or `[T; N]`. `parse-base.ts` holds the parser context and error helpers that `parse-expr.ts` and `parse-type.ts` share. `ast-type.ts` holds the type shapes.
@@ -103,7 +111,8 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 
 - `check.ts`: walks the tree before anything runs, in every branch including the ones that would not run. It checks each if's condition kind, that both branches of an if-expression have the same kind, that each assignment's value kind matches its target, and that each operator's operands have the kinds it takes, and it checks each match's cases through `match.ts`. Assignments through `*` chains are not checked, because their kind is not known before running. Unknown names, reference misuse, and forbidden writes are not yet checked here.
 - `evaluate.ts`: expression tree and scope to a value. Runs statements. Does no parsing.
-- `scope.ts`: bindings, lookup, `*` chain resolution, and the program's statement budget. Does not import the evaluator.
+- `scope.ts`: bindings, functions, lookup, `*` chain resolution, and the program's step budget. Does not import the evaluator.
+- `functions.ts`: the static and runtime rules for declarations and calls. It receives the checker's `inferKind` and the evaluator as parameters, so it imports neither.
 - `evaluate-array.ts`: array literals, indexing, and the walk from an array to one element. It receives `evaluate` as a parameter, so the two files do not import each other.
 - `references.ts`: `let` with `&` and `*` assignment. Each receives `evaluate` as a parameter, like the array modules.
 - `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It checks the reference chain before writing.
@@ -130,8 +139,9 @@ Tests live in `tests/`. The interpreter tests in `tests/interpret/` are grouped 
 
 ### Evaluation and tooling
 
-- **Nested loop budget:** the 10000-run limit applies to each loop separately, so nested loops can run up to the product of their limits, but the program's statement budget of 1000000 stops the total. Only statement runs are counted, so loop conditions and the operands of expressions are not budgeted; the source cap bounds those.
+- **Nested loop budget:** the 10000-run limit applies to each loop separately, so nested loops can run up to the product of their limits, but the program's step budget of 1000000 stops the total. Only statement runs and calls are counted, so loop conditions and the operands of expressions are not budgeted; the source cap bounds those.
 - **Unchecked dereferences:** `check.ts` checks the operands of every operator in every branch, so `false && 1` and `if (false) { 1 + true } else 2` are rejected. A `*` operand has no kind until the program runs, so `if (false) { *r + true } else 2` is accepted. Only the untaken branch hides this, so the fix needs a pass that follows references.
+- **Function bodies are not move-checked:** the move check moves a call's arguments but never walks the body, so a body that reads an outer array after it moved is accepted. The run copies the array, so it does not crash.
 - **Suffix on every operand:** a sized integer combines only with a literal that carries the same suffix, so `let x = 1U8; x + 1` is a type mismatch. The fix text must say to suffix the literal, such as `x + 1U8`, not to remove the suffix from the typed name.
 - **Equality-level `is` chains:** `is` binds at the equality level, left to right, so `1 is U8 == 1` is `(1 is U8) == 1`, a type mismatch, and `1 == 1 is U8` is `(1 == 1) is U8`, which gives 0. A reader may expect `is` to bind tighter. The fix text must say to parenthesize.
 - **Arithmetic under an annotation:** the compile-time check range-checks every plain literal that can be the value of an annotated let, in every branch of an if, in every array element, in every case of a match, and in a block's result. A literal inside arithmetic is not checked until the program runs, so `let x: U8 = if (true) 1 else (300 + 1); x` gives 1, because the else branch with its arithmetic does not run. Such an arithmetic result is checked at run time only.

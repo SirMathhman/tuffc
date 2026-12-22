@@ -75,7 +75,7 @@ export function assignFix(name: string, target: Kind, value: Kind): string {
  * Whether a value of the value kind can be stored under the declared kind: the same type, or a
  * plain number for a sized type, with the same length wherever both lengths are known.
  */
-function compatibleKinds(declared: Kind, value: Kind): boolean {
+export function compatibleKinds(declared: Kind, value: Kind): boolean {
   if (isScalarKind(declared)) {
     return isScalarKind(value) && (declared === value || (value === ValueKind.Number && isSizedKind(declared)));
   }

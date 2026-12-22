@@ -1,0 +1,198 @@
+import {
+  FILES,
+  InterpretTuffReason,
+  interpretError,
+  type InterpretTuffError,
+  echoInput,
+} from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import type { CallExpr, Expr, FnStatement, TypeExpr } from "../syntax/ast.ts";
+import { compatibleKinds, typeMismatch } from "./arrays/kind-lengths.ts";
+import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
+import { childScope, lookupFunction, ReferenceKind, spendStep, toCell, type Binding, type Scope } from "./scope.ts";
+import { aKind, type Kind, type Value } from "./types/operate.ts";
+import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
+
+/** What the checker knows about a declared function before the program runs. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the types come from the parsed tree, which is never mutated
+export interface FnSignature {
+  readonly params: readonly TypeExpr[];
+  readonly result: TypeExpr;
+}
+
+/** What the checker holds for a name: the kind of a variable, or the signature of a function. */
+// eslint-disable-next-line functional/type-declaration-immutability -- a signature holds parsed types, which are never mutated
+export type NameKind = Kind | undefined | FnSignature;
+
+/** The names the checker sees at one point. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the map is built fresh at each step and never mutated after it is built
+export type NameKinds = ReadonlyMap<string, NameKind>;
+
+/** Infers the kind of an expression, as inferKind does in check.ts. Passed in so the two modules do not import each other. */
+export type InferKind = (source: string, expr: Expr, kinds: NameKinds) => Result<Kind | undefined, InterpretTuffError>;
+
+/** A function signature is stored under this key, which no variable name can equal. */
+export function signatureKey(name: string): string {
+  return `fn ${name}`;
+}
+
+export function signatureOf(stmt: FnStatement): FnSignature {
+  return { params: stmt.params.map((param) => param.type), result: stmt.returnType };
+}
+
+function isSignature(entry: NameKind): entry is FnSignature {
+  return typeof entry === "object" && "params" in entry;
+}
+
+/** The kind of a variable, or undefined when it is not known before running. */
+export function variableKind(kinds: NameKinds, name: string): Kind | undefined {
+  const entry = kinds.get(name);
+  return isSignature(entry) ? undefined : entry;
+}
+
+function unknownFunction(file: string, source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.UnknownIdentifier,
+    file,
+    echoInput(source),
+    `no function named "${echoInput(name)}" is declared before this call`,
+    `declare it with fn before the call, such as fn ${echoInput(name)}() : I32 => 1;`,
+  );
+}
+
+function arityMismatch(file: string, source: string, name: string, wanted: number, given: number): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    file,
+    echoInput(source),
+    `"${echoInput(name)}" takes ${wanted} arguments, but the call passes ${given}`,
+    `pass exactly ${wanted} arguments to "${echoInput(name)}", or change its declaration.`,
+  );
+}
+
+/**
+ * Checks a call without running it: the function is declared, the count of arguments
+ * matches, and each argument fits its parameter. The result is the declared return type.
+ */
+export function checkCall(
+  source: string,
+  expr: CallExpr,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
+  const signature = kinds.get(signatureKey(expr.name));
+  if (!isSignature(signature)) return err(unknownFunction(FILES.check, source, expr.name));
+  if (expr.args.length !== signature.params.length) {
+    return err(arityMismatch(FILES.check, source, expr.name, signature.params.length, expr.args.length));
+  }
+
+  for (const [index, type] of signature.params.entries()) {
+    const argument = expr.args[index];
+    if (argument === undefined) continue;
+
+    const kind = inferKind(source, argument, kinds);
+    if (!kind.ok) return kind;
+
+    const wanted = kindOfType(type);
+    if (kind.value !== undefined && !compatibleKinds(wanted, kind.value)) {
+      return err(
+        typeMismatch(
+          source,
+          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
+          `pass ${aKind(wanted)} as argument ${index + 1}, or change the parameter's type.`,
+        ),
+      );
+    }
+
+    const fits = checkLiteralFits(source, argument, type);
+    if (!fits.ok) return fits;
+  }
+
+  return ok(kindOfType(signature.result));
+}
+
+/**
+ * Checks a declaration: the body is checked with the parameters in scope, and it must give
+ * the return type. The result is the names that the statements after the declaration see.
+ */
+export function checkFn(
+  source: string,
+  stmt: FnStatement,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<NameKinds, InterpretTuffError> {
+  const inside = new Map(kinds);
+  for (const param of stmt.params) inside.set(param.name, kindOfType(param.type));
+
+  const body = inferKind(source, stmt.body, inside);
+  if (!body.ok) return body;
+
+  const wanted = kindOfType(stmt.returnType);
+  if (body.value !== undefined && !compatibleKinds(wanted, body.value)) {
+    return err(
+      typeMismatch(
+        source,
+        `the body of "${echoInput(stmt.name)}" is ${aKind(body.value)}, but the return type is ${aKind(wanted)}`,
+        `make the body ${aKind(wanted)}, or change the return type.`,
+      ),
+    );
+  }
+
+  const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
+  if (!fits.ok) return fits;
+
+  return ok(new Map(kinds).set(signatureKey(stmt.name), signatureOf(stmt)));
+}
+
+/**
+ * The scope after a declaration. The function keeps the scope from before the declaration,
+ * so its body sees the names declared earlier and never itself.
+ */
+export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
+  const functions = new Map(scope.functions).set(stmt.name, {
+    params: stmt.params,
+    returnType: stmt.returnType,
+    body: stmt.body,
+    scope,
+  });
+  return { ...scope, functions };
+}
+
+/**
+ * Runs a call. The arguments are evaluated in order in the caller's scope, then the body
+ * runs in a new scope inside the function's own scope. Each call spends one step.
+ */
+export function evaluateCall(
+  source: string,
+  expr: CallExpr,
+  scope: Scope,
+  evaluateExpr: EvaluateExpr,
+): Result<Value, InterpretTuffError> {
+  const spent = spendStep(source, scope);
+  if (spent !== undefined) return err(spent);
+
+  const declared = lookupFunction(scope, expr.name);
+  if (declared === undefined) return err(unknownFunction(FILES.evaluate, source, expr.name));
+  if (expr.args.length !== declared.params.length) {
+    return err(arityMismatch(FILES.evaluate, source, expr.name, declared.params.length, expr.args.length));
+  }
+
+  const bindings = new Map<string, Binding>();
+  for (const [index, param] of declared.params.entries()) {
+    const argument = expr.args[index];
+    if (argument === undefined) continue;
+
+    const value = evaluateExpr(source, argument, scope);
+    if (!value.ok) return value;
+
+    const given = annotate(source, param.type, value.value);
+    if (!given.ok) return given;
+
+    bindings.set(param.name, { mutable: false, cell: toCell(given.value), reference: ReferenceKind.Value });
+  }
+
+  const body = evaluateExpr(source, declared.body, { ...childScope(declared.scope), bindings });
+  if (!body.ok) return body;
+
+  return annotate(source, declared.returnType, body.value);
+}

@@ -31,6 +31,7 @@ export const RESERVED = new Set([
   "if",
   "else",
   "while",
+  "fn",
   "is",
   "match",
   "case",
@@ -132,6 +133,8 @@ function parsePrimary(ctx: Context, pos: number): Step<Expr> {
       );
     }
 
+    if (ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen) return parseCall(ctx, token.text, pos);
+
     return parsed({ kind: ExprKind.Identifier, name: token.text }, pos + 1);
   }
   if (token.kind !== TokenKind.Number) {
@@ -144,6 +147,23 @@ function parsePrimary(ctx: Context, pos: number): Step<Expr> {
   const suffix = NUMBER_SUFFIXES.find((candidate) => token.text.endsWith(candidate)) ?? "";
   const digits = token.text.slice(0, token.text.length - suffix.length);
   return parsed({ kind: ExprKind.Literal, value: BigInt(digits), suffix }, pos + 1);
+}
+
+/** Parses "name(argument, ...)". The name is at pos and "(" follows it. */
+function parseCall(ctx: Context, name: string, pos: number): Step<Expr> {
+  if (ctx.tokens[pos + 2]?.kind === TokenKind.CloseParen) {
+    return parsed({ kind: ExprKind.Call, name, args: [] }, pos + 3);
+  }
+
+  const args = parseElements(ctx, pos + 2);
+  if (!args.ok) return args;
+
+  const close = ctx.tokens[args.value.next];
+  if (close?.kind !== TokenKind.CloseParen) {
+    return fail(ctx, `${describe(ctx.source, close)}, where "," or ")" is required after an argument`);
+  }
+
+  return parsed({ kind: ExprKind.Call, name, args: args.value.node }, args.value.next + 1);
 }
 
 /** Parses "[ element, ... ]". The opening bracket is at pos. */

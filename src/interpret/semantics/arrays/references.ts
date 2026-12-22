@@ -77,7 +77,7 @@ export function runLetRef(
     reference: stmt.writable ? ReferenceKind.Mutable : ReferenceKind.Shared,
     target: place.value,
   });
-  return ok({ parent: scope.parent, bindings, budget: scope.budget });
+  return ok({ ...scope, bindings });
 }
 
 /**

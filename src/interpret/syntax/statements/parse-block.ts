@@ -26,6 +26,7 @@ import {
   parseAssignDeref,
   parseAssignElement,
 } from "./parse-assign.ts";
+import { parseFn } from "./parse-fn.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
 
@@ -241,8 +242,8 @@ export function parseBody(
       `input ends at index ${ctx.source.length}, where "}" is required`,
     );
   }
-  if (token.kind === TokenKind.Identifier && token.text === "let") {
-    const stmt = parseLet(ctx, pos);
+  if (token.kind === TokenKind.Identifier && (token.text === "let" || token.text === "fn")) {
+    const stmt = token.text === "fn" ? parseFn(ctx, pos) : parseLet(ctx, pos);
     if (!stmt.ok) return stmt;
 
     return parseBody(ctx, opener, stmt.value.next, [

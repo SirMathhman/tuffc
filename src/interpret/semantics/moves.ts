@@ -7,6 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { kindOf } from "./check.ts";
+import { signatureKey, signatureOf, type FnSignature, type NameKind, type NameKinds } from "./functions.ts";
 import {
   EventKind,
   borrowConflicts,
@@ -42,6 +43,8 @@ interface Entry {
   readonly kind: Kind | undefined;
   readonly borrows: number | undefined;
   readonly writable: boolean;
+  /** Set for a declared function, stored under its signature key. */
+  readonly signature?: FnSignature;
 }
 
 /**
@@ -76,8 +79,8 @@ function isArray(kind: Kind | undefined): boolean {
   return kind !== undefined && !isScalarKind(kind);
 }
 
-function kindsOf(flow: Flow): ReadonlyMap<string, Kind | undefined> {
-  return new Map([...flow.scope].map(([name, entry]): [string, Kind | undefined] => [name, entry.kind]));
+function kindsOf(flow: Flow): NameKinds {
+  return new Map([...flow.scope].map(([name, entry]): [string, NameKind] => [name, entry.signature ?? entry.kind]));
 }
 
 function usable(flow: Flow, id: number): boolean {
@@ -218,6 +221,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   }
   if (expr.kind === ExprKind.If) return walkIf(source, expr, flow, moving);
   if (expr.kind === ExprKind.Match) return walkMatch(source, expr, flow, moving);
+  if (expr.kind === ExprKind.Call) return walkElements(source, expr.args, flow);
 
   return walkElements(source, expr.elements, flow);
 }
@@ -336,6 +340,10 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
 /** Walks one statement and returns the flow the statements after it see. */
 function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
   if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
+  if (stmt.kind === StatementKind.Fn) {
+    const entry: Entry = { id: flow.next, kind: undefined, borrows: undefined, writable: false, signature: signatureOf(stmt) };
+    return ok({ ...flow, scope: new Map(flow.scope).set(signatureKey(stmt.name), entry), next: flow.next + 1 });
+  }
   if (stmt.kind === StatementKind.Let) {
     const value = walkExpr(source, stmt.value, flow, true);
     if (!value.ok) return value;

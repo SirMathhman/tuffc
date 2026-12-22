@@ -11,6 +11,7 @@ export enum StatementKind {
   If = "if",
   While = "while",
   AssignElement = "assign-element",
+  Fn = "fn",
 }
 
 /** The kind of each expression. Each member's value is the kind's name. */
@@ -27,6 +28,7 @@ export enum ExprKind {
   Array = "array",
   Index = "index",
   Match = "match",
+  Call = "call",
 }
 
 export interface LetStatement {
@@ -106,6 +108,25 @@ export interface WhileStatement {
   readonly body: readonly Statement[];
 }
 
+/** One parameter of a fn: its name and the type its argument must have. */
+export interface FnParam {
+  readonly name: string;
+  readonly type: TypeExpr;
+}
+
+/**
+ * fn NAME(params) : returnType => body ; declares a function. The statements after it can
+ * call it, but its own body cannot, since the name is added after the body is captured.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- the declaration is built once by the parser and never mutated
+export interface FnStatement {
+  readonly kind: StatementKind.Fn;
+  readonly name: string;
+  readonly params: readonly FnParam[];
+  readonly returnType: TypeExpr;
+  readonly body: Expr;
+}
+
 // eslint-disable-next-line functional/type-declaration-immutability -- the statement lists are built once by the parser and never mutated
 export type Statement =
   | LetStatement
@@ -116,7 +137,8 @@ export type Statement =
   | AssignDerefStatement
   | IfStatement
   | WhileStatement
-  | AssignElementStatement;
+  | AssignElementStatement
+  | FnStatement;
 
 /** *NAME reads the value that the reference NAME points to. **NAME follows two references. levels counts the * marks. */
 export interface DerefExpr {
@@ -202,6 +224,13 @@ export interface MatchArm {
   readonly value: Expr;
 }
 
+/** name(args). The arguments are passed in order, and each one must fit its parameter. */
+export interface CallExpr {
+  readonly kind: ExprKind.Call;
+  readonly name: string;
+  readonly args: readonly Expr[];
+}
+
 /** match (scrutinee) { case pattern => value; ... }. Only the case that matches runs. */
 export interface MatchExpr {
   readonly kind: ExprKind.Match;
@@ -222,7 +251,8 @@ export type Expr =
   | IfExpr
   | ArrayExpr
   | IndexExpr
-  | MatchExpr;
+  | MatchExpr
+  | CallExpr;
 
 /** A sequence of statements and the final expression that ends it, if any. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the body lists are built once by the parser and never mutated
