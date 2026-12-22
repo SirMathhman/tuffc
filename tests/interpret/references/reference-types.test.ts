@@ -53,7 +53,7 @@ test.each<[string, InterpretTuffReason]>([
   ["let x = 1; let r = &x; r + 1", InterpretTuffReason.ReferenceMisuse],
   ["let x = 1; let r = &x; !r", InterpretTuffReason.ReferenceMisuse],
   ["let x = 1; let r = &x; match (r) { case _ => 1; }", InterpretTuffReason.ReferenceMisuse],
-  ["let x = 1; &x", InterpretTuffReason.ReferenceMisuse],
+  ["let x = 1; &x", InterpretTuffReason.TypeMismatch],
   ["let a = [1]; let r = [&a]; let b = a; *r[0]", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });

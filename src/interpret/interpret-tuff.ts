@@ -70,7 +70,7 @@ export function interpretTuff(
   if (isRefValue(result)) {
     return err(
       interpretError(
-        InterpretTuffReason.ReferenceMisuse,
+        InterpretTuffReason.TypeMismatch,
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
         `the program ends with ${aKind(result.kind)}, but a number or boolean is returned`,

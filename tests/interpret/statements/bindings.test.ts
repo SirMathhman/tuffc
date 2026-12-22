@@ -161,7 +161,7 @@ test("dereferencing a number is rejected", () => {
 });
 
 test("reading a reference as a number is rejected", () => {
-  expectInterpretError("let x = 1; let y = &x; y", InterpretTuffReason.ReferenceMisuse);
+  expectInterpretError("let x = 1; let y = &x; y", InterpretTuffReason.TypeMismatch);
 });
 
 test("a pointer to a pointer reads the number at the end of the chain", () => {

@@ -20,7 +20,7 @@ test.each<[string, InterpretTuffReason]>([
   ["let a = [1]; let r = &a; r[0] = 2; 0", InterpretTuffReason.ImmutableAssignment],
   ["let a = [1]; let r = &a; *r", InterpretTuffReason.ReferenceMisuse],
   ["let mut a = [1]; let r = &mut a; *r = [2]; 0", InterpretTuffReason.ReferenceMisuse],
-  ["let mut a = [1, 2]; let r = &a[0]; r", InterpretTuffReason.ReferenceMisuse],
+  ["let mut a = [1, 2]; let r = &a[0]; r", InterpretTuffReason.TypeMismatch],
   ["let a = [1]; let r = &a[5]; 0", InterpretTuffReason.IndexOutOfRange],
   ["let a = [1]; let r = &a[true]; 0", InterpretTuffReason.TypeMismatch],
   ["let zz = [1]; let r = &nope[0]; 0", InterpretTuffReason.UnknownIdentifier],
