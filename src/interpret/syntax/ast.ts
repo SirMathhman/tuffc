@@ -145,3 +145,12 @@ export type Expr =
   | NotExpr
   | BlockExpr
   | IfExpr;
+
+/** A sequence of statements and the final expression that ends it, if any. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the body lists are built once by the parser and never mutated
+export interface Body {
+  readonly statements: readonly Statement[];
+  /** Absent when the sequence ends in a statement. */
+  readonly result: Expr | undefined;
+}
+

@@ -34,3 +34,38 @@ test("a let inside a bare branch is malformed", () => {
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });
+
+test("nested statement ifs parse in time linear in their length", () => {
+  let source = "1";
+  for (let depth = 0; depth < 30; depth++) source = `if (true) { ${source} } else 2`;
+
+  const started = performance.now();
+  expect(interpretTuff(source)).toEqual(ok(1));
+  expect(performance.now() - started).toBeLessThan(100);
+});
+
+test("a statement if nested inside a block expression returns its value", () => {
+  expect(interpretTuff("if (true) { if (true) { 1 } else 2 } else 3")).toEqual(ok(1));
+});
+
+test("an assignment in an untaken branch must match the variable's kind", () => {
+  expect(interpretTuff("let mut x = 0; if (true) { x = 2; } else { x = true; } x")).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.TypeMismatch },
+  });
+  expect(interpretTuff("let mut x = 0; if (false) { x = true; } x")).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.TypeMismatch },
+  });
+  expect(interpretTuff("let mut x = 0; if (true) x = 2; else x = true; x")).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.TypeMismatch },
+  });
+});
+
+test("an unbraced assignment in a branch without its ; suggests adding it", () => {
+  expect(interpretTuff("if (true) x = 2 else x = 3; x")).toMatchObject({
+    ok: false,
+    error: { fix: expect.stringMatching(/;/) },
+  });
+});

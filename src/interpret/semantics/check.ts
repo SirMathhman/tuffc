@@ -83,6 +83,24 @@ function checkStatement(
     return ok(kinds);
   }
 
+  if (stmt.kind === StatementKind.Assign) {
+    const value = inferKind(source, stmt.value, kinds);
+    if (!value.ok) return value;
+
+    const target = kinds.get(stmt.name);
+    if (target !== undefined && value.value !== undefined && value.value !== target) {
+      return err(
+        typeMismatch(
+          source,
+          `${stmt.name} holds a ${target}, but the new value is a ${value.value}`,
+          `assign a value of type ${target}, or declare a new name with let.`,
+        ),
+      );
+    }
+
+    return ok(kinds);
+  }
+
   const value = inferKind(source, stmt.value, kinds);
   if (!value.ok) return value;
 

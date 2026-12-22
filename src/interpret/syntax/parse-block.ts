@@ -1,39 +1,22 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "./tokenize.ts";
-import { ExprKind, StatementKind, type Expr, type IfStatement, type Statement } from "./ast.ts";
+import { ExprKind, StatementKind, type Body, type Expr, type Statement } from "./ast.ts";
 import {
   RESERVED,
+  blockNode,
   countStars,
   describe,
   fail,
   malformed,
   parseExpression,
-  parseOperand,
   parsed,
   continueExpression,
   type Context,
-  type Parsed,
   type Step,
 } from "./parse-expr.ts";
-
-/** Consumes ";" at pos and returns the position after it. */
-function expectSemicolon(
-  ctx: Context,
-  pos: number,
-): Result<number, InterpretTuffError> {
-  const semi = ctx.tokens[pos];
-  if (semi?.kind !== TokenKind.Semicolon) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, semi)}, where ";" is required after the statement`,
-      ),
-    );
-  }
-
-  return ok(pos + 1);
-}
+import { expectSemicolon, parseAssign, parseAssignDeref } from "./parse-assign.ts";
+import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 
 /** Parses "let [mut] NAME = expression ;". The "let" is at pos. */
 function parseLet(ctx: Context, pos: number): Step<Statement> {
@@ -111,156 +94,6 @@ function parseRefInitializer(
     { kind: StatementKind.LetRef, name, mutable, target: target.text, writable },
     semi.value,
   );
-}
-
-/** Parses "* NAME = expression ;" or "** NAME = expression ;". The first "*" is at pos. */
-function parseAssignDeref(ctx: Context, pos: number): Step<Statement> {
-  const levels = countStars(ctx, pos);
-  const nameTok = ctx.tokens[pos + levels];
-  if (nameTok?.kind !== TokenKind.Identifier || RESERVED.has(nameTok.text)) {
-    return fail(
-      ctx,
-      `${describe(ctx.source, nameTok)}, where a name is required after "*"`,
-    );
-  }
-
-  const value = parseExpression(ctx, pos + levels + 2);
-  if (!value.ok) return value;
-
-  const semi = expectSemicolon(ctx, value.value.next);
-  if (!semi.ok) return semi;
-
-  return parsed(
-    {
-      kind: StatementKind.AssignDeref,
-      name: nameTok.text,
-      levels,
-      value: value.value.node,
-    },
-    semi.value,
-  );
-}
-
-/** Parses "NAME = expression ;". The name is at pos. */
-function parseAssign(ctx: Context, pos: number): Step<Statement> {
-  const nameTok = ctx.tokens[pos];
-  if (nameTok?.kind !== TokenKind.Identifier || RESERVED.has(nameTok.text)) {
-    return fail(
-      ctx,
-      `${describe(ctx.source, nameTok)}, where a name is required before "="`,
-    );
-  }
-
-  const value = parseExpression(ctx, pos + 2);
-  if (!value.ok) return value;
-
-  const semi = expectSemicolon(ctx, value.value.next);
-  if (!semi.ok) return semi;
-
-  return parsed(
-    { kind: StatementKind.Assign, name: nameTok.text, value: value.value.node },
-    semi.value,
-  );
-}
-
-/** True when a statement that starts at pos is an assignment: NAME = or *NAME =. */
-function isAssignmentStart(ctx: Context, pos: number): boolean {
-  const token = ctx.tokens[pos];
-  if (token?.kind === TokenKind.Identifier) {
-    return ctx.tokens[pos + 1]?.kind === TokenKind.Equals;
-  }
-
-  return (
-    token?.kind === TokenKind.Operator &&
-    token.op === Operator.Times &&
-    ctx.tokens[pos + countStars(ctx, pos) + 1]?.kind === TokenKind.Equals
-  );
-}
-
-/**
- * Parses one branch of a statement if: a braced block with no final expression,
- * or one assignment. Returns undefined when the branch is neither, so the if is
- * parsed as an expression instead. The branch starts at pos.
- */
-function parseStatementBranch(
-  ctx: Context,
-  pos: number,
-): Result<Parsed<readonly Statement[]> | undefined, InterpretTuffError> {
-  const token = ctx.tokens[pos];
-  if (token?.kind === TokenKind.OpenBrace) {
-    const body = parseBody(ctx, token, pos + 1, []);
-    if (!body.ok) return body;
-    if (body.value.node.result !== undefined) return ok(undefined);
-
-    return ok({ node: body.value.node.statements, next: body.value.next + 1 });
-  }
-  if (!isAssignmentStart(ctx, pos)) return ok(undefined);
-
-  const stmt =
-    token?.kind === TokenKind.Operator
-      ? parseAssignDeref(ctx, pos)
-      : parseAssign(ctx, pos);
-  if (!stmt.ok) return stmt;
-
-  return ok({ node: [stmt.value.node], next: stmt.value.next });
-}
-
-/**
- * Parses the statement form of if: "if operand branch [else branch]". The "if"
- * is at pos. Returns undefined when a branch has a value or is not a statement,
- * so the caller parses the if as an expression.
- */
-function parseIfStatement(ctx: Context, pos: number): Step<Statement> | undefined {
-  const condition = parseOperand(ctx, pos + 1);
-  if (!condition.ok) return condition;
-
-  const thenBranch = parseStatementBranch(ctx, condition.value.next);
-  if (!thenBranch.ok) return thenBranch;
-  if (thenBranch.value === undefined) return undefined;
-
-  const afterThen = thenBranch.value.next;
-  const elseWord = ctx.tokens[afterThen];
-  if (elseWord?.kind !== TokenKind.Identifier || elseWord.text !== "else") {
-    return parsed(
-      {
-        kind: StatementKind.If,
-        condition: condition.value.node,
-        thenBranch: thenBranch.value.node,
-        elseBranch: undefined,
-      },
-      afterThen,
-    );
-  }
-
-  const elseBranch = parseStatementBranch(ctx, afterThen + 1);
-  if (!elseBranch.ok) return elseBranch;
-  if (elseBranch.value === undefined) return undefined;
-
-  const ifStatement: IfStatement = {
-    kind: StatementKind.If,
-    condition: condition.value.node,
-    thenBranch: thenBranch.value.node,
-    elseBranch: elseBranch.value.node,
-  };
-  return parsed(ifStatement, elseBranch.value.next);
-}
-
-/** A sequence of statements and the final expression that ends it, if any. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the body lists are built once by the parser and never mutated
-export interface Body {
-  readonly statements: readonly Statement[];
-  /** Absent when the sequence ends in a statement. */
-  readonly result: Expr | undefined;
-}
-
-/** Builds a block node, or the bare expression when there are no statements. */
-export function blockNode(
-  statements: readonly Statement[],
-  result: Expr,
-): Expr {
-  return statements.length === 0
-    ? result
-    : { kind: ExprKind.Block, statements, result };
 }
 
 /**
@@ -359,15 +192,22 @@ export function parseBody(
     ]);
   }
   if (token.kind === TokenKind.Identifier && token.text === "if") {
-    const stmt = parseIfStatement(ctx, pos);
-    if (stmt !== undefined) {
-      if (!stmt.ok) return stmt;
+    const parts = parseIfParts(ctx, pos, parseBody);
+    if (!parts.ok) return parts;
 
-      return parseBody(ctx, opener, stmt.value.next, [
-        ...statements,
-        stmt.value.node,
-      ]);
+    const statement = ifStatement(parts.value);
+    if (statement !== undefined) {
+      return parseBody(ctx, opener, parts.value.next, [...statements, statement]);
     }
+
+    const value = ifExpression(ctx, parts.value);
+    return finishBody(
+      ctx,
+      opener,
+      statements,
+      pos,
+      value.ok ? continueExpression(ctx, value.value) : value,
+    );
   }
   if (token.kind === TokenKind.OpenBrace) {
     const braced = parseBody(ctx, token, pos + 1, []);

@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type Token } from "./tokenize.ts";
-import { ExprKind, type Expr } from "./ast.ts";
+import { ExprKind, type Expr, type Statement } from "./ast.ts";
 
 /** Words that cannot be used as names. */
 export const RESERVED = new Set(["let", "mut", "true", "false", "if", "else"]);
@@ -338,3 +338,14 @@ export function continueExpression(
 
   return continueLevel(ctx, left.value, OR_OPERATORS, parseAnd);
 }
+
+/** Builds a block node, or the bare expression when there are no statements. */
+export function blockNode(
+  statements: readonly Statement[],
+  result: Expr,
+): Expr {
+  return statements.length === 0
+    ? result
+    : { kind: ExprKind.Block, statements, result };
+}
+
