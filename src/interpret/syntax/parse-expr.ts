@@ -10,7 +10,7 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts"
 import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./forms/parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./forms/parse-struct-literal.ts";
-import { callOnValue, receiverOperand, parseMethodCall, parseNamedCall, parsePathValue } from "./forms/parse-call.ts";
+import { bareModule, callOnValue, receiverOperand, parseMethodCall, parseNamedCall, parsePathValue } from "./forms/parse-call.ts";
 import {
   describe,
   fail,
@@ -18,6 +18,7 @@ import {
   parsed,
   type Context,
   isAlias,
+  moduleName,
   RESERVED,
   type Parsed,
   type Step,
@@ -160,6 +161,9 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
       const method = parseMethodCall(ctx, token.text, pos, parseElements);
       if (method !== undefined) return method;
     }
+
+    const bare = bareModule(ctx, token, pos);
+    if (bare !== undefined) return bare;
 
     if (RESERVED.has(token.text)) {
       return fail(

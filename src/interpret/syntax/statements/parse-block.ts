@@ -1,3 +1,5 @@
+import { echoInput } from "../../../diagnostics/diagnostic.ts";
+import { moduleName } from "../parse-base.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../tokenize.ts";
@@ -85,6 +87,10 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
       `${describe(ctx.source, nameTok)}, where a name is required after "let"`,
       "a let declares a plain name, and the token after let is not one.",
     );
+  }
+
+  if (ctx.modules.has(nameTok.text)) {
+    return err(moduleName(ctx, `"${echoInput(nameTok.text)}" at index ${nameTok.index} is a module, so a let cannot declare its name again`));
   }
 
   const annotated = ctx.tokens[p + 1]?.kind === TokenKind.Colon ? parseType(ctx, p + 2) : undefined;

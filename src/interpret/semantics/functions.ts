@@ -204,7 +204,7 @@ function setThisResult(source: string, stmt: FnStatement, body: Kind | undefined
     );
   }
 
-  setResult(placeholder, { kind: TypeKind.Struct, name: stmt.name, id: placeholder.id, params: [], args: [], fields: body.struct.fields, methods: body.struct.methods });
+  setResult(placeholder, { kind: TypeKind.Struct, name: placeholder.name, id: placeholder.id, params: [], args: [], fields: body.struct.fields, methods: body.struct.methods });
   return undefined;
 }
 

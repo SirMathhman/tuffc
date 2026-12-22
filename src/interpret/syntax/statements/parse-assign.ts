@@ -1,3 +1,5 @@
+import { echoInput } from "../../../diagnostics/diagnostic.ts";
+import { moduleName } from "../parse-base.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, type Token } from "../tokenize.ts";
@@ -114,6 +116,9 @@ export function parseAssign(
       `${describe(ctx.source, nameTok)}, where a name is required before "="`,
       "an assignment writes a named value, and the token before = is not a name.",
     );
+  }
+  if (ctx.modules.has(nameTok.text)) {
+    return err(moduleName(ctx, `"${echoInput(nameTok.text)}" at index ${nameTok.index} is a module, so it cannot be assigned`));
   }
 
   const value = parseExpression(ctx, pos + 2);

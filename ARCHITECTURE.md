@@ -84,7 +84,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Syntax: statements and types
 
 - `statements/`: blocks, assignments, `if`, and `while`.
-- `statements/declarations/`: `fn`, `struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn or out fn with a braced body takes an optional `;`, and every other fn needs one.
+- `statements/declarations/`: `fn`, `struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn with a braced body, and an out fn of a module with a braced body, takes an optional `;`. Every other fn needs one.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
@@ -227,7 +227,6 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Modules
 
-- Give an out fn that ends in `Name.this` its `&mut Name.this` return type implicitly.
 - Let a method call a sibling method, another module, and a namespace member.
 - Name a module's struct in a type outside its body, or decide that it has no type name.
 

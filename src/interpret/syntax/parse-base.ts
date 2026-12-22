@@ -36,6 +36,21 @@ export interface Context {
   readonly voidBody?: number;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
   readonly moduleBody?: boolean;
+  /** The names of the modules declared so far, each the one value of its module. */
+  readonly modules: ReadonlySet<string>;
+}
+
+/**
+ * The error for a declaration or assignment that reuses a module's name, or a use of a module's name as a value. A module is one
+ * value held by its name, so the name cannot be declared or assigned again, and the value cannot be copied, moved, or called.
+ */
+export function moduleName(ctx: Context, cause: string): InterpretTuffError {
+  return malformed(
+    ctx.source,
+    cause,
+    "a module is one value, which its name holds for the whole program, so a second declaration, an assignment, or a copy would give another one.",
+    `read the module through its members, such as M.field or M.method(...), or take a reference with &M, and use another name for any new value.`,
+  );
 }
 
 /** A parsed node and the position of the first token after it. */

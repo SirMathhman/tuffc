@@ -1,4 +1,6 @@
-import { err } from "../../../../diagnostics/result.ts";
+import { echoInput } from "../../../../diagnostics/diagnostic.ts";
+import { moduleName } from "../../parse-base.ts";
+import { err, ok } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type StructType, type TypeExpr } from "../../ast.ts";
 import type { Token } from "../../tokenize.ts";
@@ -22,6 +24,9 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   const name = ctx.tokens[pos + 1];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "fn"`, "a function is declared by a plain name, and the token after fn is not one.");
+  }
+  if (ctx.modules.has(name.text)) {
+    return err(moduleName(ctx, `the fn "${echoInput(name.text)}" at index ${name.index} is named as a module, so it cannot be declared`));
   }
 
   const angle = ctx.tokens[pos + 2];
@@ -186,12 +191,33 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
   const body = parseExpression(ctx, params.value.next + 1);
   if (!body.ok) return body;
 
-  const semi = expectSemicolon(ctx, body.value.next);
-  if (!semi.ok) return semi;
+  // In a module, a braced body needs no ";", as a block ends the body of a Void fn.
+  const braced = ctx.moduleBody === true && ctx.tokens[params.value.next + 1]?.kind === TokenKind.OpenBrace;
+  const end = braced && ctx.tokens[body.value.next]?.kind !== TokenKind.Semicolon ? ok(body.value.next) : expectSemicolon(ctx, body.value.next);
+  if (!end.ok) return end;
 
   const receiver = isReceiver(listed) ? listed[0] : undefined;
   const rest = receiver === undefined ? listed : listed.slice(1);
-  return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node }, semi.value);
+  const returned = moduleReturn(ctx, body.value.node);
+  if (returned !== undefined) {
+    return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: true, returnType: returned }, end.value);
+  }
+
+  return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node }, end.value);
+}
+
+/**
+ * In a module, an out fn with no return type whose body ends in NAME.this returns &mut NAME.this, and it may write the module.
+ * Undefined for any other body.
+ */
+function moduleReturn(ctx: Context, body: Expr): TypeExpr | undefined {
+  const enclosing = ctx.enclosing;
+  if (ctx.moduleBody !== true || enclosing === undefined) return undefined;
+
+  const last = body.kind === ExprKind.Block ? body.result : body;
+  if (last.kind !== ExprKind.Identifier || last.name !== `${enclosing.name}.this`) return undefined;
+
+  return { kind: TypeKind.Ref, referent: enclosing, writable: true };
 }
 
 /**

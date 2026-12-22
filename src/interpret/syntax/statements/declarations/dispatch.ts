@@ -3,6 +3,8 @@
 import type { Token } from "../../tokenize.ts";
 import { StatementKind, TypeKind, type Body, type Statement } from "../../ast.ts";
 import type { Context, Step } from "../../parse-expr.ts";
+import { malformed } from "../../parse-base.ts";
+import { err } from "../../../../diagnostics/result.ts";
 import { parseFn, parseOutFn } from "./parse-fn.ts";
 import { parseAlias } from "./parse-alias.ts";
 import { parseStruct } from "./parse-struct.ts";
@@ -50,6 +52,10 @@ export function parseAfterFn(
   statements: readonly Statement[],
   parseBody: BodyParser,
 ): Step<Body> {
+  if (ctx.moduleBody === true) {
+    return err(malformed(ctx.source, `the fn at index ${pos} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and a plain fn is not one of them.", "write the member as out fn, such as out fn name() => ...;"));
+  }
+
   const declared = parseFn(ctx, pos);
   if (!declared.ok) return declared;
 

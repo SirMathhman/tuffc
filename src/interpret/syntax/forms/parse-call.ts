@@ -1,8 +1,8 @@
 import { err } from "../../../diagnostics/result.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
-import { RESERVED, fail, malformed, parsed, describe, type Context, type Step } from "../parse-base.ts";
-import { Operator, TokenKind, type PathToken, type Token } from "../tokenize.ts";
+import { RESERVED, fail, malformed, moduleName, parsed, describe, type Context, type Step } from "../parse-base.ts";
+import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "../tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr } from "../ast.ts";
 import { parseTypeArguments } from "../types/parse-type.ts";
 
@@ -156,4 +156,14 @@ export function parsePathValue(ctx: Context, token: PathToken, pos: number, pars
       `call it, such as ${echoInput(token.text)}(...), or build it, such as ${echoInput(token.text)} { ... }, when it is a struct.`,
     ),
   );
+}
+
+/**
+ * A module's name read as a value, which is rejected: a module is one value, read only through its members or a reference, so
+ * its name must be followed by a dot. Undefined when the name is not a module or is followed by a dot.
+ */
+export function bareModule(ctx: Context, token: IdentifierToken, pos: number): Step<Expr> | undefined {
+  if (!ctx.modules.has(token.text) || ctx.tokens[pos + 1]?.kind === TokenKind.Dot) return undefined;
+
+  return err(moduleName(ctx, `"${echoInput(token.text)}" at index ${token.index} is a module, where a member or a reference is required`));
 }

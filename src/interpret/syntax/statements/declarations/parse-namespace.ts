@@ -120,7 +120,7 @@ function parseExportedFn(members: Members, pos: number): Step<Members> {
   const node = declared.value.node;
   if (node.kind !== StatementKind.OutFn || node.receiver !== undefined) {
     const named = ctx.tokens[pos + 1];
-    return problem(ctx, `the out fn "${named?.kind === TokenKind.Identifier ? named.text : ""}" at index ${named?.index ?? ctx.source.length} takes a receiver`, "a namespace is not a struct, so its out fn has no struct to receive.");
+    return problem(ctx, `the out fn "${echoInput(named?.kind === TokenKind.Identifier ? named.text : "")}" at index ${named?.index ?? ctx.source.length} takes a receiver`, "a namespace is not a struct, so its out fn has no struct to receive.");
   }
 
   const statement: Statement = { kind: StatementKind.Fn, name: node.name, typeParams: [], params: node.params, returnType: node.returnType ?? { kind: TypeKind.Inferred }, body: node.body };

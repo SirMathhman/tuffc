@@ -56,7 +56,7 @@ export function parse(
   source: string,
   tokens: Token[],
 ): Result<Expr, InterpretTuffError> {
-  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set() };
+  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set() };
   const body = parseBody(ctx, undefined, 0, []);
   if (!body.ok) return err(body.error);
 
