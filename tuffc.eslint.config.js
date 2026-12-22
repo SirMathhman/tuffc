@@ -1,4 +1,5 @@
 import functional from "eslint-plugin-functional";
+import stylistic from "@stylistic/eslint-plugin";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -13,11 +14,21 @@ export default tseslint.config(
     },
     plugins: {
       functional,
+      "@stylistic": stylistic,
     },
     rules: {
       "functional/type-declaration-immutability": "error",
       "functional/no-throw-statements": "error",
       "functional/no-classes": "error",
+      "@stylistic/padding-line-between-statements": [
+        "error",
+        { blankLine: "always", prev: ["if", "while", "for"], next: "*" },
+        {
+          blankLine: "any",
+          prev: ["if", "while", "for"],
+          next: ["if", "while", "for"],
+        },
+      ],
       "no-restricted-syntax": [
         "error",
         {

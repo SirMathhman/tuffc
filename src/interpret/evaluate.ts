@@ -41,8 +41,10 @@ function lookup(scope: Scope, name: string): Binding | undefined {
   while (current !== undefined) {
     const binding = current.bindings.get(name);
     if (binding !== undefined) return binding;
+
     current = current.parent;
   }
+
   return undefined;
 }
 
@@ -61,6 +63,7 @@ function checked(
       ),
     );
   }
+
   return ok(value);
 }
 
@@ -89,6 +92,7 @@ function apply(
           ),
         );
       }
+
       // BigInt division truncates toward zero.
       return checked(left / right, source);
   }
@@ -103,6 +107,7 @@ function runStatement(
   if (stmt.kind === "expression") {
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
+
     return ok(scope);
   }
   if (stmt.kind === "block") {
@@ -111,11 +116,13 @@ function runStatement(
       bindings: new Map(),
     });
     if (!inner.ok) return inner;
+
     return ok(scope);
   }
   if (stmt.kind === "let") {
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
+
     const bindings = new Map(scope.bindings);
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
@@ -123,6 +130,7 @@ function runStatement(
     });
     return ok({ parent: scope.parent, bindings });
   }
+
   const binding = lookup(scope, stmt.name);
   if (binding === undefined) {
     return err(
@@ -146,8 +154,10 @@ function runStatement(
       ),
     );
   }
+
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
+
   binding.cell.value = value.value;
   return ok(scope);
 }
@@ -162,8 +172,10 @@ function runStatements(
   for (const stmt of statements) {
     const next = runStatement(source, stmt, current);
     if (!next.ok) return next;
+
     current = next.value;
   }
+
   return ok(current);
 }
 
@@ -192,6 +204,7 @@ export function evaluate(
         ),
       );
     }
+
     return ok(binding.cell.value);
   }
   if (expr.kind === "block") {
@@ -200,11 +213,15 @@ export function evaluate(
       bindings: new Map(),
     });
     if (!inner.ok) return inner;
+
     return evaluate(source, expr.result, inner.value);
   }
+
   const left = evaluate(source, expr.left, scope);
   if (!left.ok) return left;
+
   const right = evaluate(source, expr.right, scope);
   if (!right.ok) return right;
+
   return apply(expr.op, left.value, right.value, source);
 }

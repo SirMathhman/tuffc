@@ -42,11 +42,15 @@ export function interpretTuff(
       ),
     );
   }
+
   const tokens = tokenize(tuffSourceCode);
   if (!tokens.ok) return tokens;
+
   const tree = parse(tuffSourceCode, tokens.value);
   if (!tree.ok) return tree;
+
   const value = evaluate(tuffSourceCode, tree.value, rootScope());
   if (!value.ok) return value;
+
   return ok(Number(value.value));
 }

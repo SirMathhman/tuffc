@@ -9,6 +9,7 @@
     "lint": "bun lint && bun run lint:eslint"
   },
   "devDependencies": {
+    "@stylistic/eslint-plugin": "^6.1.0",
     "@types/bun": "latest",
     "eslint": "^10.17.0",
     "eslint-plugin-functional": "^10.0.1",

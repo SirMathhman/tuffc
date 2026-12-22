@@ -6,6 +6,7 @@ import { tokenize, type Token } from "../../src/interpret/tokenize.ts";
 function tokensOf(source: string): Token[] {
   const result = tokenize(source);
   if (!result.ok) throw result.error;
+
   return result.value;
 }
 

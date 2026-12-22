@@ -12,5 +12,6 @@ test.each<[string, Token["kind"]]>([
   const result = tokenize(text);
   expect(result.ok).toBe(true);
   if (!result.ok) throw new Error(`expected ${text} to tokenize`);
+
   expect(result.value.map((token) => token.kind)).toEqual([kind]);
 });

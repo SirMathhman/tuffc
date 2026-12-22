@@ -29,6 +29,7 @@ function expectSemicolon(
       ),
     );
   }
+
   return ok(pos + 1);
 }
 
@@ -41,6 +42,7 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
     mutable = true;
     p++;
   }
+
   const nameTok = ctx.tokens[p];
   if (
     nameTok === undefined ||
@@ -52,14 +54,18 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
       `${describe(ctx.source, nameTok)}, where a name is required after "let"`,
     );
   }
+
   const eq = ctx.tokens[p + 1];
   if (eq?.kind !== "equals") {
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`);
   }
+
   const value = parseExpression(ctx, p + 2);
   if (!value.ok) return value;
+
   const semi = expectSemicolon(ctx, value.value.next);
   if (!semi.ok) return semi;
+
   return parsed(
     { kind: "let", name: nameTok.text, mutable, value: value.value.node },
     semi.value,
@@ -75,10 +81,13 @@ function parseAssign(ctx: Context, pos: number): Step<Statement> {
       `${describe(ctx.source, nameTok)}, where a name is required before "="`,
     );
   }
+
   const value = parseExpression(ctx, pos + 2);
   if (!value.ok) return value;
+
   const semi = expectSemicolon(ctx, value.value.next);
   if (!semi.ok) return semi;
+
   return parsed(
     { kind: "assign", name: nameTok.text, value: value.value.node },
     semi.value,
@@ -116,8 +125,10 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
       `input ends at index ${ctx.source.length}, where "{" is required`,
     );
   }
+
   const body = parseBody(ctx, opener, pos + 1, []);
   if (!body.ok) return body;
+
   const { statements, result } = body.value.node;
   if (result === undefined) {
     return fail(
@@ -125,6 +136,7 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
       `block at index ${opener.index} has no final expression, where a number or name is required`,
     );
   }
+
   return parsed(blockNode(statements, result), body.value.next + 1);
 }
 
@@ -152,8 +164,10 @@ export function parseBody(
           `empty braces starting at index ${opener.index}, where an expression is required inside "{}"`,
         );
       }
+
       return fail(ctx, `input has no expression, where a number is required`);
     }
+
     return parsed({ statements, result: undefined }, pos);
   }
   if (token === undefined) {
@@ -165,6 +179,7 @@ export function parseBody(
   if (token.kind === "identifier" && token.text === "let") {
     const stmt = parseLet(ctx, pos);
     if (!stmt.ok) return stmt;
+
     return parseBody(ctx, opener, stmt.value.next, [
       ...statements,
       stmt.value.node,
@@ -173,6 +188,7 @@ export function parseBody(
   if (token.kind === "identifier" && ctx.tokens[pos + 1]?.kind === "equals") {
     const stmt = parseAssign(ctx, pos);
     if (!stmt.ok) return stmt;
+
     return parseBody(ctx, opener, stmt.value.next, [
       ...statements,
       stmt.value.node,
@@ -181,6 +197,7 @@ export function parseBody(
   if (token.kind === "open-brace") {
     const braced = parseBody(ctx, token, pos + 1, []);
     if (!braced.ok) return braced;
+
     const inner = braced.value.node;
     const after = braced.value.next + 1;
     if (inner.result === undefined) {
@@ -189,12 +206,14 @@ export function parseBody(
         { kind: "block", statements: inner.statements },
       ]);
     }
+
     const expr = continueExpression(ctx, {
       node: blockNode(inner.statements, inner.result),
       next: after,
     });
     return finishBody(ctx, opener, statements, pos, expr);
   }
+
   return finishBody(ctx, opener, statements, pos, parseExpression(ctx, pos));
 }
 
@@ -214,6 +233,7 @@ function finishBody(
   expr: Step<Expr>,
 ): Step<Body> {
   if (!expr.ok) return expr;
+
   const next = ctx.tokens[expr.value.next];
   if (next?.kind === "semicolon") {
     const containsBlock = ctx.tokens
@@ -228,6 +248,7 @@ function finishBody(
         ),
       );
     }
+
     return parseBody(ctx, opener, expr.value.next + 1, [
       ...statements,
       { kind: "expression", value: expr.value.node },
@@ -243,5 +264,6 @@ function finishBody(
       `${describe(ctx.source, next)}, where an operator or end of input is required`,
     );
   }
+
   return parsed({ statements, result: expr.value.node }, expr.value.next);
 }

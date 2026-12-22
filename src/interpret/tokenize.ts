@@ -63,6 +63,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (isDigit(c)) {
       const start = i;
       while (i < source.length && isDigit(source.charAt(i))) i++;
+
       tokens.push({
         kind: "number",
         text: source.slice(start, i),
@@ -75,6 +76,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
         (isLetter(source.charAt(i)) || isDigit(source.charAt(i)))
       )
         i++;
+
       tokens.push({
         kind: "identifier",
         text: source.slice(start, i),
@@ -113,5 +115,6 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       );
     }
   }
+
   return ok(tokens);
 }

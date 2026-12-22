@@ -106,6 +106,7 @@ export function malformed(
 /** Describes the token at a position for a message. */
 export function describe(source: string, token: Token | undefined): string {
   if (token === undefined) return `input ends at index ${source.length}`;
+
   return `found ${JSON.stringify(source.charAt(token.index))} at index ${token.index}`;
 }
 
@@ -135,6 +136,7 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
         `found reserved word "${token.text}" at index ${token.index}, where a number or name is required`,
       );
     }
+
     return parsed({ kind: "identifier", name: token.text }, pos + 1);
   }
   if (token.kind !== "number") {
@@ -143,6 +145,7 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
       `found ${JSON.stringify(ctx.source.charAt(token.index))} at index ${token.index}, where a number is required`,
     );
   }
+
   return parsed({ kind: "literal", value: BigInt(token.text) }, pos + 1);
 }
 
@@ -159,12 +162,15 @@ function parseParenthesized(
       `empty parentheses starting at index ${opener.index}, where a number is required inside "()"`,
     );
   }
+
   const inner = parseExpression(ctx, start);
   if (!inner.ok) return inner;
+
   const close = ctx.tokens[inner.value.next];
   if (close?.kind !== "close-paren") {
     return fail(ctx, `${describe(ctx.source, close)}, where ")" is required`);
   }
+
   return parsed(inner.value.node, inner.value.next + 1);
 }
 
@@ -172,6 +178,7 @@ function parseParenthesized(
 function parseTerm(ctx: Context, pos: number): Step<Expr> {
   const first = parseOperand(ctx, pos);
   if (!first.ok) return first;
+
   return continueTerm(ctx, first.value);
 }
 
@@ -183,6 +190,7 @@ function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   while (token?.kind === "operator" && (token.op === "*" || token.op === "/")) {
     const right = parseOperand(ctx, next + 1);
     if (!right.ok) return right;
+
     node = {
       kind: "binary",
       op: token.op,
@@ -192,6 +200,7 @@ function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
     next = right.value.next;
     token = ctx.tokens[next];
   }
+
   return parsed(node, next);
 }
 
@@ -199,6 +208,7 @@ function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
 export function parseExpression(ctx: Context, pos: number): Step<Expr> {
   const first = parseOperand(ctx, pos);
   if (!first.ok) return first;
+
   return continueExpression(ctx, first.value);
 }
 
@@ -209,12 +219,14 @@ export function continueExpression(
 ): Step<Expr> {
   const term = continueTerm(ctx, first);
   if (!term.ok) return term;
+
   let node = term.value.node;
   let next = term.value.next;
   let token = ctx.tokens[next];
   while (token?.kind === "operator" && (token.op === "+" || token.op === "-")) {
     const right = parseTerm(ctx, next + 1);
     if (!right.ok) return right;
+
     node = {
       kind: "binary",
       op: token.op,
@@ -224,5 +236,6 @@ export function continueExpression(
     next = right.value.next;
     token = ctx.tokens[next];
   }
+
   return parsed(node, next);
 }

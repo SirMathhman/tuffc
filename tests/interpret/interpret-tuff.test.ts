@@ -18,6 +18,7 @@ function expectInterpretError(
   const result = interpretTuff(input);
   expect(result.ok).toBe(false);
   if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
+
   expect(result.error.reason).toBe(reason);
   return result.error;
 }

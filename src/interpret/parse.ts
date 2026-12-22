@@ -38,6 +38,7 @@ export function parse(
   const ctx: Context = { source, tokens, parseBlock: parseBraced };
   const body = parseBody(ctx, undefined, 0, []);
   if (!body.ok) return err(body.error);
+
   const { statements, result } = body.value.node;
   if (result === undefined) {
     return err(
@@ -48,5 +49,6 @@ export function parse(
       ),
     );
   }
+
   return ok(blockNode(statements, result));
 }

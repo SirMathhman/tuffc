@@ -14,6 +14,7 @@ function expectInterpretError(
   const result = interpretTuff(input);
   expect(result.ok).toBe(false);
   if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
+
   expect(result.error.reason).toBe(reason);
   return result.error;
 }
@@ -99,6 +100,7 @@ test("a block statement cannot be followed by a stray semicolon", () => {
 function messageOf(input: string): string {
   const result = interpretTuff(input);
   if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
+
   return result.error.message;
 }
 
