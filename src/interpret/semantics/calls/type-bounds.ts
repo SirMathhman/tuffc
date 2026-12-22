@@ -3,6 +3,7 @@
 import { typeArgsOf } from "./infer-type-args.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TypeKind, type CallExpr, type TypeBound, type TypeExpr } from "../../syntax/ast.ts";
+import { COPY_BOUND } from "../../syntax/ast-kinds.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { receiverMismatch } from "./call-errors.ts";
@@ -63,15 +64,20 @@ function satisfies(bound: string, arg: TypeExpr): boolean {
   // A parameter of the calling fn passes on its own bound, so the bound must be the same.
   if (arg.kind === TypeKind.Param) return arg.bound === bound;
   if (bound === "Int") return arg.kind === TypeKind.Sized;
+  if (bound === COPY_BOUND) return arg.kind === TypeKind.Sized || arg.kind === TypeKind.Bool || arg.kind === TypeKind.Ref || (arg.kind === TypeKind.Struct && arg.copy === true);
 
   return arg.kind === TypeKind.Length && arg.length <= MAX_LENGTH;
 }
 
 function describe(bound: string): string {
+  if (bound === COPY_BOUND) return "a copy type, such as a number, a boolean, a reference, or a copy struct";
+
   return bound === "Int" ? "a sized integer type" : "a length within USize";
 }
 
 function example(bound: string): string {
+  if (bound === COPY_BOUND) return "I32";
+
   return bound === "Int" ? "I32" : "3";
 }
 

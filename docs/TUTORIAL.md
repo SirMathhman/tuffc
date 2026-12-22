@@ -29,6 +29,8 @@ x + 4
 
 This program gives `7`. The result must be a number or a boolean; a program cannot end in an array, a struct, or a reference. A boolean result is reported as 1 for `true` and 0 for `false`.
 
+A line that starts with `//` is a comment, and runs to the end of its line.
+
 A program can be at most 1024 characters long. While it runs, a 64-bit value is exact. The final result is returned as a number, so it must lie within ±9007199254740991, the safe integer range; a larger result is an error, even when the program is valid.
 
 ## 2. Numbers and booleans
@@ -208,6 +210,19 @@ same<U8>(4)
 ```
 
 Inside the body, `T` is unknown: you can store it and return it, but not do arithmetic with it. `x is U8` reads the actual value at run time, but does not change what `x` is allowed to do. A function declared inside a generic body cannot use the outer `T` in its own signature.
+
+Write `copy` before a type parameter to say its values are copied, not moved. Reading such a parameter in a `let` or a call leaves it usable, and only a copy type can be passed for it: a number, a boolean, a reference, or a `copy struct`:
+
+<!-- expect: 100 -->
+```tuff
+fn copyOver<copy T>(param : T) : T => {
+  // A useless copy
+  let copy = param;
+  param
+}
+
+copyOver(100)
+```
 
 ## 6. Arrays
 

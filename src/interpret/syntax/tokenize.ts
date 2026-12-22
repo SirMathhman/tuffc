@@ -212,6 +212,16 @@ function closesTypeList(tokens: readonly Token[]): boolean {
   return false;
 }
 
+/** The index after the blank at i: a space, or a line comment, which runs to the end of its line. */
+function skipBlank(source: string, i: number): number {
+  if (!source.startsWith("//", i)) return i + 1;
+
+  let end = i;
+  while (end < source.length && source.charAt(end) !== "\n") end++;
+
+  return end;
+}
+
 /** Splits source text into tokens. Spaces and tabs separate tokens and are dropped. */
 export function tokenize(source: string): Result<Token[], InterpretTuffError> {
   const tokens: Token[] = [];
@@ -220,8 +230,8 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     const c = source.charAt(i);
     const op = operatorAt(source, i);
     const compound = compoundAt(source, i);
-    if (c === " " || c === "\t" || c === "\n" || c === "\r") {
-      i++;
+    if (c === " " || c === "\t" || c === "\n" || c === "\r" || source.startsWith("//", i)) {
+      i = skipBlank(source, i);
     } else if (isDigit(c)) {
       const start = i;
       while (i < source.length && isDigit(source.charAt(i))) i++;

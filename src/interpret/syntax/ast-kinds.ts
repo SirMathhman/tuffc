@@ -104,6 +104,9 @@ export enum FnMode {
 /** The bounds a type parameter may have, such as T : Int or L : USize. Int is any sized integer type, and USize is a length. */
 export const TYPE_BOUNDS: readonly string[] = ["Int", "USize"];
 
+/** The bound of a type parameter written as copy T: its values are copied, not moved, so only a copyable type gives it. */
+export const COPY_BOUND = "copy";
+
 /** The kind of a pattern: [a, b] takes the parts of an array, and { x, y } takes the fields of a struct. */
 export enum PatternKind {
   Array = "array",

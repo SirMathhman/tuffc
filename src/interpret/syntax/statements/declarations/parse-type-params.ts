@@ -1,5 +1,5 @@
 import { err } from "../../../../diagnostics/result.ts";
-import { TYPE_BOUNDS } from "../../ast-kinds.ts";
+import { COPY_BOUND, TYPE_BOUNDS } from "../../ast-kinds.ts";
 import type { TypeBound } from "../../ast.ts";
 import { Operator, TokenKind } from "../../tokenize.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
@@ -18,11 +18,14 @@ export interface TypeParamList {
 }
 
 /**
- * Parses the type parameters "T, L : USize, ...>" from pos, after the ones already in before. The "<" is not part of them.
- * Each name is distinct, none may name a type already in scope, and a bound is one of TYPE_BOUNDS.
+ * Parses the type parameters "T, L : USize, copy U, ...>" from pos, after the ones already in before. The "<" is not part of them.
+ * Each name is distinct, none may name a type already in scope, and a bound is one of TYPE_BOUNDS, or copy written before the name.
  */
 export function parseBoundedTypeParams(ctx: Context, pos: number, before: TypeParamList): Step<TypeParamList> {
-  const name = ctx.tokens[pos];
+  // A "copy" that a name follows bounds that name: its values are copied, not moved.
+  const copied = ctx.tokens[pos]?.kind === TokenKind.Identifier && ctx.tokens[pos]?.text === "copy" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier;
+  const at = copied ? pos + 1 : pos;
+  const name = ctx.tokens[at];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a type parameter name is required`, "a type parameter is named by a plain name, and the token here is not one.");
   }
@@ -33,18 +36,24 @@ export function parseBoundedTypeParams(ctx: Context, pos: number, before: TypePa
     return problem(ctx, `the name "${name.text}" at index ${name.index} is already declared as a type`, "a type parameter stands for its argument inside the declaration, so it cannot have the name of a type in scope.");
   }
 
-  const colon = ctx.tokens[pos + 1];
-  const bound = colon?.kind === TokenKind.Colon ? ctx.tokens[pos + 2] : undefined;
+  const names = [...before.names, name.text];
+  if (copied) return afterParam(ctx, at + 1, { names, bounds: [...before.bounds, { name: name.text, bound: COPY_BOUND }] });
+
+  const colon = ctx.tokens[at + 1];
+  const bound = colon?.kind === TokenKind.Colon ? ctx.tokens[at + 2] : undefined;
   if (colon?.kind === TokenKind.Colon && (bound?.kind !== TokenKind.Identifier || !TYPE_BOUNDS.includes(bound.text))) {
     return problem(ctx, `${describe(ctx.source, bound)}, where a bound is required after ":"`, `a bound is one of ${TYPE_BOUNDS.join(" and ")}, and the token after the colon is not one.`);
   }
 
-  const names = [...before.names, name.text];
   const bounds = bound?.kind === TokenKind.Identifier ? [...before.bounds, { name: name.text, bound: bound.text }] : before.bounds;
-  const next = ctx.tokens[bound?.kind === TokenKind.Identifier ? pos + 3 : pos + 1];
-  const at = bound?.kind === TokenKind.Identifier ? pos + 4 : pos + 2;
-  if (next?.kind === TokenKind.Comma) return parseBoundedTypeParams(ctx, at, { names, bounds });
-  if (next?.kind === TokenKind.Operator && next.op === Operator.Greater) return parsed({ names, bounds }, at);
+  return afterParam(ctx, bound?.kind === TokenKind.Identifier ? at + 3 : at + 1, { names, bounds });
+}
+
+/** Parses what follows a type parameter at end: a comma and the next parameter, or the ">" that closes the list. */
+function afterParam(ctx: Context, end: number, list: TypeParamList): Step<TypeParamList> {
+  const next = ctx.tokens[end];
+  if (next?.kind === TokenKind.Comma) return parseBoundedTypeParams(ctx, end + 1, list);
+  if (next?.kind === TokenKind.Operator && next.op === Operator.Greater) return parsed(list, end + 1);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ">" is required after a type parameter`, "the type parameters are listed in angle brackets, separated by commas.");
 }
