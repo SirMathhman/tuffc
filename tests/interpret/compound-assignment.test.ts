@@ -38,3 +38,21 @@ test("a compound assignment to an immutable name is rejected", () => {
     error: { reason: InterpretTuffReason.ImmutableAssignment },
   });
 });
+
+test("a compound assignment missing its ; suggests adding it", () => {
+  expect(interpretTuff("let mut x = 1; x += 2 x")).toMatchObject({
+    ok: false,
+    error: { fix: expect.stringMatching(/;/) },
+  });
+});
+
+test("a compound assignment used as a value suggests a statement", () => {
+  expect(interpretTuff("let mut x = 1; let y = x -= 2; y")).toMatchObject({
+    ok: false,
+    error: { fix: expect.stringMatching(/statement/) },
+  });
+});
+
+test("a compound assignment in a bare branch with ; runs the branch that is selected", () => {
+  expect(interpretTuff("let mut x = 0; if (true) x += 2; else x -= 1; x")).toEqual(ok(2));
+});

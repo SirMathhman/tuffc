@@ -14,6 +14,12 @@ import {
   type Step,
 } from "./parse-expr.ts";
 
+/** The fix for an assignment statement that is not ended by ";". */
+export const STATEMENT_SEMICOLON_FIX = `end the assignment with ";", such as x += 2;`;
+
+/** The fix for a compound assignment used where a value is expected. */
+export const COMPOUND_VALUE_FIX = `compound assignments are statements, not values; write x -= 2; on its own line`;
+
 /** Consumes ";" at pos and returns the position after it. */
 export function expectSemicolon(
   ctx: Context,
@@ -22,11 +28,12 @@ export function expectSemicolon(
 ): Result<number, InterpretTuffError> {
   const semi = ctx.tokens[pos];
   if (semi?.kind !== TokenKind.Semicolon) {
+    const usedFix = semi?.kind === TokenKind.CompoundAssign ? COMPOUND_VALUE_FIX : fix;
     return err(
       malformed(
         ctx.source,
         `${describe(ctx.source, semi)}, where ";" is required after the statement`,
-        fix,
+        usedFix,
       ),
     );
   }

@@ -16,6 +16,8 @@ import {
   type Step,
 } from "./parse-expr.ts";
 import {
+  COMPOUND_VALUE_FIX,
+  STATEMENT_SEMICOLON_FIX,
   expectSemicolon,
   isAssignOperator,
   isAssignmentStart,
@@ -176,7 +178,7 @@ export function parseBody(
     ]);
   }
   if (token.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
-    const stmt = parseAssign(ctx, pos);
+    const stmt = parseAssign(ctx, pos, STATEMENT_SEMICOLON_FIX);
     if (!stmt.ok) return stmt;
 
     return parseBody(ctx, opener, stmt.value.next, [
@@ -189,7 +191,7 @@ export function parseBody(
     token.op === Operator.Times &&
     isAssignmentStart(ctx, pos)
   ) {
-    const stmt = parseAssignDeref(ctx, pos);
+    const stmt = parseAssignDeref(ctx, pos, STATEMENT_SEMICOLON_FIX);
     if (!stmt.ok) return stmt;
 
     return parseBody(ctx, opener, stmt.value.next, [
@@ -274,6 +276,15 @@ function finishBody(
       ...statements,
       { kind: StatementKind.Expression, value: expr.value.node },
     ]);
+  }
+  if (next?.kind === TokenKind.CompoundAssign) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, next)}, where ";" or the end of the block is required`,
+        COMPOUND_VALUE_FIX,
+      ),
+    );
   }
   if (opener !== undefined) {
     if (next?.kind !== TokenKind.CloseBrace) {

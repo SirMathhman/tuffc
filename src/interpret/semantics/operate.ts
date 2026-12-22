@@ -57,25 +57,46 @@ function typeMismatch(
 }
 
 /** Computes + - * / on two numbers with compute. */
-function numeric(
-  source: string,
+/** What is wrong with applying op to operands of these kinds: the cause and the fix. Shared by the runtime and check.ts. */
+export interface OperandProblem {
+  readonly cause: string;
+  readonly fix: string;
+}
+
+/** The problem with applying op to operands of these kinds, or undefined when the kinds are allowed. */
+export function operandProblem(
   op: Operator,
-  left: Typed,
-  right: Typed,
-  compute: () => Result<bigint, InterpretTuffError>,
-): Result<Typed, InterpretTuffError> {
-  if (left.kind === ValueKind.Boolean || right.kind === ValueKind.Boolean) {
-    return typeMismatch(
-      source,
-      `a boolean is used with the arithmetic operator ${op}, where a number is required`,
-      "use numbers with + - * /, such as 1 + 1; combine booleans with && || or !.",
-    );
+  left: ValueKind,
+  right: ValueKind,
+): OperandProblem | undefined {
+  if (op === Operator.Equal || op === Operator.NotEqual) {
+    if (left === right) return undefined;
+
+    return {
+      cause: `${op} compares a ${left} with a ${right}, where both sides must have the same type`,
+      fix: `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
+    };
+  }
+  if (op === Operator.And || op === Operator.Or) {
+    if (left === ValueKind.Boolean && right === ValueKind.Boolean) return undefined;
+
+    return {
+      cause: `${op} is used with a ${left} and a ${right}, where two booleans are required`,
+      fix: `use booleans on both sides of ${op}, such as true ${op} false, or compare the numbers first, such as 1 < 2.`,
+    };
+  }
+  if (left === ValueKind.Number && right === ValueKind.Number) return undefined;
+  if (op === Operator.Plus || op === Operator.Minus || op === Operator.Times || op === Operator.Divide) {
+    return {
+      cause: `a boolean is used with the arithmetic operator ${op}, where a number is required`,
+      fix: "use numbers with + - * /, such as 1 + 1; combine booleans with && || or !.",
+    };
   }
 
-  const result = compute();
-  if (!result.ok) return result;
-
-  return ok({ kind: ValueKind.Number, value: result.value });
+  return {
+    cause: `${op} compares a ${left} with a ${right}, where two numbers are required`,
+    fix: `use numbers on both sides of ${op}, such as 1 ${op} 2; booleans can only be compared with == or !=. To test a range, write 1 < x && x < 3.`,
+  };
 }
 
 function divide(
@@ -99,63 +120,6 @@ function divide(
   return checked(left / right, source);
 }
 
-/** Returns result, the outcome of < > <= or >=, if both operands are numbers. */
-function ordering(
-  source: string,
-  op: Operator,
-  left: Typed,
-  right: Typed,
-  result: boolean,
-): Result<Typed, InterpretTuffError> {
-  if (left.kind !== ValueKind.Number || right.kind !== ValueKind.Number) {
-    return typeMismatch(
-      source,
-      `${op} compares a ${left.kind} with a ${right.kind}, where two numbers are required`,
-      `use numbers on both sides of ${op}, such as 1 ${op} 2; booleans can only be compared with == or !=. To test a range, write 1 < x && x < 3.`,
-    );
-  }
-
-  return ok(booleanValue(result));
-}
-
-/** Returns result, the outcome of == or !=, if both operands have the same type. */
-function equality(
-  source: string,
-  op: Operator,
-  left: Typed,
-  right: Typed,
-  result: boolean,
-): Result<Typed, InterpretTuffError> {
-  if (left.kind !== right.kind) {
-    return typeMismatch(
-      source,
-      `${op} compares a ${left.kind} with a ${right.kind}, where both sides must have the same type`,
-      `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
-    );
-  }
-
-  return ok(booleanValue(result));
-}
-
-/** Returns result, the outcome of && or ||, if both operands are booleans. */
-function logical(
-  source: string,
-  op: Operator,
-  left: Typed,
-  right: Typed,
-  result: boolean,
-): Result<Typed, InterpretTuffError> {
-  if (left.kind !== ValueKind.Boolean || right.kind !== ValueKind.Boolean) {
-    return typeMismatch(
-      source,
-      `${op} is used with a ${left.kind} and a ${right.kind}, where two booleans are required`,
-      `use booleans on both sides of ${op}, such as true ${op} false, or compare the numbers first, such as 1 < 2.`,
-    );
-  }
-
-  return ok(booleanValue(result));
-}
-
 /** Whether left alone decides && or ||, so the right operand must not run. */
 export function shortCircuits(op: Operator, left: Typed): boolean {
   if (left.kind !== ValueKind.Boolean) return false;
@@ -171,34 +135,54 @@ export function applyBinary(
   left: Typed,
   right: Typed,
 ): Result<Typed, InterpretTuffError> {
+  const problem = operandProblem(op, left.kind, right.kind);
+  if (problem !== undefined) {
+    return err(
+      interpretError(
+        InterpretTuffReason.TypeMismatch,
+        FILES.operate,
+        echoInput(source),
+        problem.cause,
+        problem.fix,
+      ),
+    );
+  }
+
   const a = left.value;
   const b = right.value;
   switch (op) {
     case Operator.Plus:
-      return numeric(source, op, left, right, () => checked(a + b, source));
+      return checkedNumber(checked(a + b, source));
     case Operator.Minus:
-      return numeric(source, op, left, right, () => checked(a - b, source));
+      return checkedNumber(checked(a - b, source));
     case Operator.Times:
-      return numeric(source, op, left, right, () => checked(a * b, source));
+      return checkedNumber(checked(a * b, source));
     case Operator.Divide:
-      return numeric(source, op, left, right, () => divide(source, a, b));
+      return checkedNumber(divide(source, a, b));
     case Operator.Equal:
-      return equality(source, op, left, right, a === b);
+      return ok(booleanValue(a === b));
     case Operator.NotEqual:
-      return equality(source, op, left, right, a !== b);
+      return ok(booleanValue(a !== b));
     case Operator.Less:
-      return ordering(source, op, left, right, a < b);
+      return ok(booleanValue(a < b));
     case Operator.Greater:
-      return ordering(source, op, left, right, a > b);
+      return ok(booleanValue(a > b));
     case Operator.LessEqual:
-      return ordering(source, op, left, right, a <= b);
+      return ok(booleanValue(a <= b));
     case Operator.GreaterEqual:
-      return ordering(source, op, left, right, a >= b);
+      return ok(booleanValue(a >= b));
     case Operator.And:
-      return logical(source, op, left, right, a !== 0n && b !== 0n);
+      return ok(booleanValue(a !== 0n && b !== 0n));
     case Operator.Or:
-      return logical(source, op, left, right, a !== 0n || b !== 0n);
+      return ok(booleanValue(a !== 0n || b !== 0n));
   }
+}
+
+/** Wraps an arithmetic result as a number value. */
+function checkedNumber(result: Result<bigint, InterpretTuffError>): Result<Typed, InterpretTuffError> {
+  if (!result.ok) return result;
+
+  return ok({ kind: ValueKind.Number, value: result.value });
 }
 
 /** Applies ! to a value that has already been evaluated. */

@@ -15,7 +15,7 @@ import {
   type IfStatement,
   type Statement,
 } from "../syntax/ast.ts";
-import { ValueKind } from "./operate.ts";
+import { ValueKind, operandProblem } from "./operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the map is built fresh at each scope and never mutated after it is built
@@ -129,6 +129,13 @@ function inferKind(
 
     const right = inferKind(source, expr.right, kinds);
     if (!right.ok) return right;
+
+    if (left.value !== undefined && right.value !== undefined) {
+      const problem = operandProblem(expr.op, left.value, right.value);
+      if (problem !== undefined) {
+        return err(typeMismatch(source, problem.cause, problem.fix));
+      }
+    }
 
     return ok(ARITHMETIC.has(expr.op) ? ValueKind.Number : ValueKind.Boolean);
   }
