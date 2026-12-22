@@ -11,7 +11,8 @@ import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
 import { narrowBranch, narrowedAssignment, narrowedCall } from "./narrow.ts";
 import { checkArms, matchProblem } from "./match.ts";
 import { recordSized } from "./joined.ts";
-import { localKind, outLetProblem, thisKind } from "./this-scope.ts";
+import { localKind, outProblem, thisKind } from "./this-scope.ts";
+import { checkOutFn } from "./out-fn.ts";
 import { checkIsPattern, checkLetPattern } from "./patterns.ts";
 import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type NameKinds } from "./functions.ts";
 import {
@@ -85,6 +86,7 @@ function checkStatement(
   const found = written === undefined ? undefined : resolveName(source, kinds, written);
   if (found !== undefined && !found.ok) return found;
   if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind);
+  if (stmt.kind === StatementKind.OutFn) return checkOutFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.Block) {
     const inner = checkStatements(source, stmt.statements, new Map(kinds));
     if (!inner.ok) return inner;
@@ -255,15 +257,13 @@ function inferKind(
   return checkIf(source, expr, kinds);
 }
 
-/** The kind of an array literal, from its first element whose kind is known. Known kinds must agree. */
 /** Checks a let: its value must have the annotated type, and the name takes that type. */
 function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kinds, InterpretTuffError> {
-  const outProblem = stmt.out === true ? outLetProblem(source, stmt.name, kinds) : undefined;
-  if (outProblem !== undefined) return err(outProblem);
+  const exportProblem = stmt.out === true ? outProblem(source, stmt.name, kinds, false) : undefined;
+  if (exportProblem !== undefined) return err(exportProblem);
 
   const kind = letValueKind(source, stmt.value, stmt.annotation, kinds);
   if (!kind.ok) return kind;
-
   if (stmt.annotation === undefined) return ok(bindName(kinds, stmt.name, kind.value, stmt.out === true, stmt.mutable));
 
   const declared = kindOfType(stmt.annotation);

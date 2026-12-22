@@ -12,6 +12,7 @@ export enum StatementKind {
   While = "while",
   AssignElement = "assign-element",
   Fn = "fn",
+  OutFn = "out-fn",
 }
 
 /** The kind of each expression. Each member's value is the kind's name. */
@@ -170,6 +171,17 @@ export interface FnStatement {
   readonly thisResult?: boolean;
 }
 
+/**
+ * out fn NAME(out PARAM : TYPE, ...) => body ; inside a fn body. Its return type is the type of the body, and its
+ * params are written with out. It is a method of the struct the fn returns, called as NAME.NAME(...).
+ */
+export interface OutFnStatement {
+  readonly kind: StatementKind.OutFn;
+  readonly name: string;
+  readonly params: readonly FnParam[];
+  readonly body: Expr;
+}
+
 export type Statement =
   | LetStatement
   | LetPatternStatement
@@ -180,7 +192,8 @@ export type Statement =
   | IfStatement
   | WhileStatement
   | AssignElementStatement
-  | FnStatement;
+  | FnStatement
+  | OutFnStatement;
 
 /** *operand reads the value that the reference operand points to. **operand follows two references. levels counts the * marks. */
 export interface DerefExpr {
@@ -200,8 +213,93 @@ export interface RefExpr {
   readonly writable: boolean;
 }
 
-import type { StructType, TypeExpr } from "./ast-type.ts";
-export { TypeKind, type SizedType, type ArrayType, type StructType, type RefType, type UnionType, type ParamType, type FieldDecl, type TypeExpr } from "./ast-type.ts";
+/** The type named after "is": a sized integer such as U8, Bool, or an array of a type with a length. */
+export enum TypeKind {
+  Sized = "sized",
+  Bool = "bool",
+  Array = "array",
+  Struct = "struct",
+  Ref = "ref",
+  Union = "union",
+  Param = "param",
+}
+
+export interface SizedType {
+  readonly kind: TypeKind.Sized;
+  /** The suffix that names the sized type, such as U8. */
+  readonly suffix: string;
+}
+
+export interface BoolType {
+  readonly kind: TypeKind.Bool;
+}
+
+export interface ArrayType {
+  readonly kind: TypeKind.Array;
+  readonly element: TypeExpr;
+  readonly length: bigint;
+}
+
+/** &T, or &mut T when writable: a reference to a value of the referent type. */
+export interface RefType {
+  readonly kind: TypeKind.Ref;
+  readonly referent: TypeExpr;
+  readonly writable: boolean;
+}
+
+/**
+ * A union written A | B | ...: a value of one of the members. Each member is a sized type, Bool, or a
+ * struct, so a union holds numbers, booleans, and structs, and never a reference or array.
+ */
+export interface UnionType {
+  readonly kind: TypeKind.Union;
+  readonly members: readonly TypeExpr[];
+}
+
+/** One field of a struct. Only a mut field can be assigned. */
+export interface FieldDecl {
+  readonly name: string;
+  readonly type: TypeExpr;
+  readonly mutable: boolean;
+}
+
+/**
+ * A type parameter, such as T in struct Box<T>. It appears only in the fields of a generic struct's
+ * declaration: every use of the struct replaces it with the type argument, so no check or run sees it.
+ */
+export interface ParamType {
+  readonly kind: TypeKind.Param;
+  readonly name: string;
+}
+
+/**
+ * A struct declared with "struct". id is where its name is declared, so two declarations never share one.
+ * A generic struct lists its params. A use such as Box<U8> is an instance: args holds its type
+ * arguments, and template is the generic struct it was made from.
+ */
+export interface StructType {
+  readonly kind: TypeKind.Struct;
+  readonly name: string;
+  readonly id: number;
+  readonly params: readonly string[];
+  readonly args: readonly TypeExpr[];
+  readonly template?: StructType;
+  readonly fields: readonly FieldDecl[];
+  /** The placeholder of a fn without a return type holds the struct its body gives. The checker sets it, once per parse. */
+  resolution?: StructType;
+  /** The methods of a struct given by a fn's body: its out fns, each called as NAME.method(...). */
+  readonly methods?: readonly MethodDecl[];
+}
+
+/** An out fn of a struct. Its body reads the struct's fields and its own params, and nothing else. */
+export interface MethodDecl {
+  readonly name: string;
+  readonly params: readonly FnParam[];
+  readonly returnType: TypeExpr;
+  readonly body: Expr;
+}
+
+export type TypeExpr = SizedType | BoolType | ArrayType | StructType | RefType | UnionType | ParamType;
 
 /** operand is type: true when the operand has the type. Its type is boolean. */
 export interface IsExpr {
@@ -309,6 +407,8 @@ export interface CallExpr {
   readonly args: readonly Expr[];
   /** True for this.f(): the function must be one of the names a bare this holds, as this.name requires. */
   readonly local?: boolean;
+  /** The name before the dot in NAME.f(...): f is then a method of the struct that NAME holds. */
+  readonly receiver?: string;
 }
 
 /** One field given by a struct literal. */

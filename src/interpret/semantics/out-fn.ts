@@ -1,0 +1,61 @@
+// An out fn: a method of the struct that the fn of its body returns. Its body is checked here, with the out lets of
+// that fn and its own params as the only names it sees, since those are the fields and params a method call gives it.
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { TypeKind, type MethodDecl, type OutFnStatement } from "../syntax/ast.ts";
+import { bindName, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
+import { outFields, outProblem, typeOfKind } from "./this-scope.ts";
+import { kindOfType } from "./types/type-test.ts";
+
+/**
+ * Checks an out fn without running it. Its return type is the type of its body, which must be known before running.
+ * The result is the kinds after the statement, with the method's signature under its key.
+ */
+export function checkOutFn(
+  source: string,
+  stmt: OutFnStatement,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<NameKinds, InterpretTuffError> {
+  const problem = outProblem(source, stmt.name, kinds, true);
+  if (problem !== undefined) return err(problem);
+
+  let inside = bindName(kinds, SCOPE_MARK, undefined);
+  for (const [name, kind] of outFields(kinds)) inside = bindName(inside, name, kind);
+  for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
+
+  const body = inferKind(source, stmt.body, inside);
+  if (!body.ok) return body;
+
+  const result = typeOfKind(body.value);
+  if (result === undefined) {
+    return err(
+      interpretError(
+        InterpretTuffReason.TypeMismatch,
+        FILES.check,
+        echoInput(source),
+        `the body of the out fn "${echoInput(stmt.name)}" has a type that is not known before running`,
+        "an out fn has no return type, so its type is the type of its body, and that type must be known before running.",
+        `give the body a type that is known before running, such as 100U8 instead of 100, or declare a type for the value it uses.`,
+      ),
+    );
+  }
+
+  if (result.kind === TypeKind.Ref) {
+    return err(
+      interpretError(
+        InterpretTuffReason.TypeMismatch,
+        FILES.check,
+        echoInput(source),
+        `the body of the out fn "${echoInput(stmt.name)}" is a reference, which a method cannot return`,
+        "a method's result is a value, since a reference to a field would point at the copy of the struct that the call reads.",
+        `give the body the value that the reference points to, instead of a reference to it.`,
+      ),
+    );
+  }
+
+  const method: MethodDecl = { name: stmt.name, params: stmt.params, returnType: result, body: stmt.body };
+  const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), result, assigns: new Set<string>(), method };
+
+  return ok(new Map(kinds).set(outFnKey(stmt.name), signature));
+}

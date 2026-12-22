@@ -38,7 +38,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
 
   const inside: Context = { ...ctx, types };
 
-  const params = parseParams(inside, typeParams.value.next + 1);
+  const params = parseParams(inside, typeParams.value.next + 1, false);
   if (!params.ok) return params;
 
   const colon = ctx.tokens[params.value.next];
@@ -110,16 +110,57 @@ function markOut(body: Expr): Expr | undefined {
   return undefined;
 }
 
-/** Parses the parameters after "(", through the ")". There may be none. */
-function parseParams(ctx: Context, pos: number): Step<readonly FnParam[]> {
-  if (ctx.tokens[pos]?.kind === TokenKind.CloseParen) return parsed([], pos + 1);
+/**
+ * Parses "fn NAME ( out PARAM : TYPE, ... ) => expression ;" as an out fn, which has no return type. The "fn" is at pos.
+ * Its params are written with out, since the method takes them from its caller; a fn without out takes none.
+ */
+export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
+  const name = ctx.tokens[pos + 1];
+  if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
+    return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "out fn"`, "an out fn is declared by a plain name, and the token after fn is not one.");
+  }
 
-  return parseParamsFrom(ctx, pos, []);
+  const open = ctx.tokens[pos + 2];
+  if (open?.kind !== TokenKind.OpenParen) {
+    return problem(ctx, `${describe(ctx.source, open)}, where "(" is required after the name of an out fn`, "an out fn's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.");
+  }
+
+  const params = parseParams(ctx, pos + 3, true);
+  if (!params.ok) return params;
+
+  const arrow = ctx.tokens[params.value.next];
+  if (arrow?.kind !== TokenKind.FatArrow) {
+    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
+  }
+
+  const body = parseExpression(ctx, params.value.next + 1);
+  if (!body.ok) return body;
+
+  const semi = expectSemicolon(ctx, body.value.next);
+  if (!semi.ok) return semi;
+
+  return parsed({ kind: StatementKind.OutFn, name: name.text, params: params.value.node, body: body.value.node }, semi.value);
 }
 
-/** Parses one "NAME : TYPE" at pos, then the rest. before holds the parameters already parsed. */
-function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[]): Step<readonly FnParam[]> {
-  const name = ctx.tokens[pos];
+/** Parses the parameters after "(", through the ")". There may be none. Each one of an out fn is written with out. */
+function parseParams(ctx: Context, pos: number, outFn = false): Step<readonly FnParam[]> {
+  if (ctx.tokens[pos]?.kind === TokenKind.CloseParen) return parsed([], pos + 1);
+
+  return parseParamsFrom(ctx, pos, [], outFn);
+}
+
+/** Parses one "[out] NAME : TYPE" at pos, then the rest. before holds the parameters already parsed. */
+function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], outFn: boolean): Step<readonly FnParam[]> {
+  const first = ctx.tokens[pos];
+  const marked = first?.kind === TokenKind.Identifier && first.text === "out" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier;
+  if (marked !== outFn) {
+    return outFn
+      ? problem(ctx, `${describe(ctx.source, first)}, where "out" is required before a parameter of an out fn`, "a parameter of an out fn is written out NAME : TYPE, so the method can take it from its caller.")
+      : problem(ctx, `"out" is written before a parameter of a fn that is not an out fn`, "out marks a parameter of an out fn only, and this fn is not one.");
+  }
+
+  const at = marked ? pos + 1 : pos;
+  const name = ctx.tokens[at];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a parameter name is required`, "each parameter starts with its name, and the token here is not a name.");
   }
@@ -127,17 +168,17 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[]):
     return problem(ctx, `the parameter "${name.text}" at index ${name.index} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
   }
 
-  const colon = ctx.tokens[pos + 1];
+  const colon = ctx.tokens[at + 1];
   if (colon?.kind !== TokenKind.Colon) {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and a type are required after a parameter name`, "each parameter is written as its name, a colon, and its type.");
   }
 
-  const type = parseType(ctx, pos + 2);
+  const type = parseType(ctx, at + 2);
   if (!type.ok) return type;
 
   const params = [...before, { name: name.text, type: type.value.node }];
   const next = ctx.tokens[type.value.next];
-  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, type.value.next + 1, params);
+  if (next?.kind === TokenKind.Comma) return parseParamsFrom(ctx, type.value.next + 1, params, outFn);
   if (next?.kind === TokenKind.CloseParen) return parsed(params, type.value.next + 1);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter`, "the parameter list has no comma or closing parenthesis after this parameter.");

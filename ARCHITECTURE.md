@@ -57,6 +57,7 @@
 - `this.name` reads, assigns, and indexes the name in the same set a bare `this` holds: inside a fn, the fn's parameters and body names, and outside any fn, the root names. An outer name inside a fn is unknown to `this.name`. `this.f()` calls a fn by the same rule, so a root fn is unknown inside a fn. `this` is reserved, so it is never a binding, and `this.name` never reads a field of a struct value.
 - A bare `this` is a struct value of the names in scope: inside a fn, the parameters and the body names visible at that point, and outside any fn, the root names visible there. Names of closed blocks are not in it. Fields are sorted by name. A plain number is an I32 field, a scalar is copied, and an aggregate moves when `this` is moved.
 - `out let x = ...` exports `x` to the struct value a fn returns, and a plain `let x` names no field. A fn whose body ends in a bare `this` as its last expression needs no return type: its name is the struct type, and its fields are the `out` names of the body. An `out let mut` gives its field mutability. A `let` of the same name without `out` removes the field. An `out let` outside any fn, or a second `out let` of a name that the same fn already exports, is malformed. A fn whose body does not end in `this` still needs a declared return type.
+- `out fn NAME(out p : T, ...) => body;` in a fn body is a method of the struct that fn returns, called as `NAME.f(...)`. Its return type is the type of its body, which must be known and not a reference. Its body sees only the fn's out lets and its own `out` params, which are the receiver's fields and the call's arguments, so a call moves nothing and reads no other name. A plain param in an out fn, or an `out` param in any other fn, is malformed.
 - A name must be declared before it is read or assigned. Lookup walks outward through enclosing scopes only.
 - A function can be called only by the statements after its declaration, in that scope or a nested one. Its body sees its parameters and the names declared before it, never itself, so recursion is impossible. A later declaration of the same name replaces an earlier one. Every name in a body must be declared, even if the function is never called.
 - A call passes the declared number of arguments. Each argument and the result follow the rules of an annotated `let` for the declared type. An array or struct argument moves into its parameter.
@@ -137,7 +138,7 @@ Modules that need a function from a module that imports them receive it as a par
 ### Syntax: core modules
 
 - `tokenize.ts`: source text to tokens with positions. Knows characters, not grammar.
-- `ast.ts` and `ast-type.ts`: statement, expression, and type shapes. No logic.
+- `ast.ts`: statement, expression, and type shapes. No logic.
 - `parse.ts`: parser entry point.
 - `parse-expr.ts`: one grammar rule per function, precedence encoded in the rules. Array literals and suffixes live here.
 - `parse-base.ts`: parser context and error helpers.
@@ -162,6 +163,7 @@ Modules that need a function from a module that imports them receive it as a par
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
 - `functions.ts`: static and runtime rules for declarations and calls.
 - `this-scope.ts`: the struct value of a bare `this` and the names of `this.name`, checked and run.
+- `out-fn.ts`: checks an out fn, whose body sees only the out lets and params of its fn. A method call is run by `functions.ts`.
 - `types/this-result.ts`: the checked struct of a this-fn, which the parser gives a placeholder return type. Checking records the result on the placeholder struct itself, and types and values read it through `resolveStruct`.
 - `match.ts`: case rules, shape cases, and selection.
 - `patterns.ts`: the names a let pattern binds, with their kinds before running, and their parts at run time.
@@ -263,6 +265,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - Decide whether `&mut` is exclusive, and enforce the decision.
 - Decide whether a shape case should read its subject without moving it, as a pattern test does, and make the document and the check agree.
 - Accept a nested block with statements whose last expression is bare `this` as the last value of a fn body, such as `fn Pt() => { out let x = 1U8; { let y = 2U8; this } }`. Today only a braced `{ this }` is accepted.
+- Let an out fn return a reference. Loans are not tracked through a method call yet, so a reference result is refused.
 
 ### Nonfunctional Requirements
 

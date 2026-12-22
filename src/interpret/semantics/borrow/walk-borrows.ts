@@ -44,7 +44,7 @@ import {
 } from "./borrow-conflicts.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
 import { isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
-import type { CallExpr, Expr, FnStatement, RefExpr } from "../../syntax/ast.ts";
+import { ExprKind, type CallExpr, type Expr, type FnStatement, type OutFnStatement, type RefExpr } from "../../syntax/ast.ts";
 
 /** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
 export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
@@ -194,11 +194,15 @@ function writableOwners(loans: Loans): readonly number[] {
  * reference anywhere in an argument may receive any of them.
  */
 export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
-  const parts = walkParts(source, expr.args, flow, walk);
+  // NAME.f(...) reads NAME. A method body reads only the fields of the struct, so it has no summary to replay.
+  const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, flow, false);
+  if (!receiver.ok) return receiver;
+
+  const parts = walkParts(source, expr.args, receiver.value, walk);
   if (!parts.ok) return parts;
 
   let current = parts.value.flow;
-  const declared = current.scope.get(signatureKey(expr.name));
+  const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
   if (declared?.signature === undefined || declared.summary === undefined) {
     return ok(withResult(current, unionLoans(parts.value.loans)));
   }
@@ -279,6 +283,27 @@ function afterBody(before: Flow, body: Flow): ReadonlyMap<number, Holder> {
  * signature and what it does to outer names. The body runs only when called, so what it moves
  * stays inside it. What its result borrows from outer names is recorded too.
  */
+/**
+ * Walks the body of an out fn. The body runs on its own copies of the out lets and params, which are declared here
+ * with no loans, so its moves and borrows do not reach the names of the fn that declares it.
+ */
+export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+  const mark = flow.next;
+  let inside = flow;
+  for (const [name, entry] of flow.scope) {
+    if (entry.out === true) inside = declare(inside, name, entry.kind, NO_LOANS);
+  }
+  for (const param of stmt.params) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
+
+  const body = walk(source, stmt.body, { ...inside, fnStart: mark }, true);
+  if (!body.ok) return body;
+
+  const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));
+  if (conflict !== undefined) return err(conflict);
+
+  return ok({ ...flow, next: body.value.next });
+}
+
 export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
   const inside = withParams(stmt, flow);

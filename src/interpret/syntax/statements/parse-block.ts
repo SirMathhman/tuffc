@@ -25,7 +25,7 @@ import {
   parseAssignDeref,
   parseAssignElement,
 } from "./parse-assign.ts";
-import { parseFn } from "./parse-fn.ts";
+import { parseFn, parseOutFn } from "./parse-fn.ts";
 import { parseAlias } from "./parse-alias.ts";
 import { parseStruct } from "./parse-struct.ts";
 import { opensStructLiteral } from "../parse-struct-literal.ts";
@@ -212,6 +212,7 @@ export function parseBody(
     return parseAfterAlias(ctx, opener, pos, statements);
   }
   if (token.kind === TokenKind.Identifier && token.text === "fn") return parseAfterFn(ctx, opener, pos, statements);
+  if (token.kind === TokenKind.Identifier && token.text === "out" && isFnWord(ctx.tokens[pos + 1])) return parseAfterOutFn(ctx, opener, pos, statements);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) {
     return parseOutLet(ctx, opener, pos, statements);
   }
@@ -311,6 +312,19 @@ function parseAfterFn(
 
   const types = new Map(ctx.types).set(stmt.name, stmt.returnType);
   return parseBody({ ...ctx, types }, opener, declared.value.next, [...statements, stmt]);
+}
+
+/** Parses "out fn ..." and then the rest of the sequence. pos is the out word. */
+function parseAfterOutFn(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]): Step<Body> {
+  const declared = parseOutFn(ctx, pos + 1);
+  if (!declared.ok) return declared;
+
+  return parseBody(ctx, opener, declared.value.next, [...statements, declared.value.node]);
+}
+
+/** Whether a token is the word fn. */
+function isFnWord(token: Token | undefined): boolean {
+  return token?.kind === TokenKind.Identifier && token.text === "fn";
 }
 
 /** Whether a token is the word let. */

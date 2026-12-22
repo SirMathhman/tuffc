@@ -10,7 +10,7 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts"
 import { ExprKind, type Expr, type Statement } from "./ast.ts";
 import { parseMatch } from "./parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
-import { parseNamedCall } from "./parse-call.ts";
+import { parseMethodCall, parseNamedCall } from "./parse-call.ts";
 import {
   describe,
   fail,
@@ -150,6 +150,12 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
       return parsed({ kind: ExprKind.Identifier, name: field.text, alias: isAlias(ctx, field.text), local: true }, pos + 3);
     }
     if (token.text === "this") return parsed({ kind: ExprKind.ThisScope }, pos + 1);
+
+    // NAME.f(...) calls the out fn f of the struct that NAME holds. A dot not followed by a call reads a field.
+    if (!RESERVED.has(token.text)) {
+      const method = parseMethodCall(ctx, token.text, pos, parseElements);
+      if (method !== undefined) return method;
+    }
 
     if (RESERVED.has(token.text)) {
       return fail(

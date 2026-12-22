@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnStatement, type MethodDecl, type Statement, type TypeExpr } from "../syntax/ast.ts";
 import { compatibleKinds, isStructKind } from "./types/kinds.ts";
 import { labelResult, setResult } from "./types/this-result.ts";
 import {
@@ -15,7 +15,7 @@ import {
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
-import { childScope, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, type Binding, type Scope } from "./scope.ts";
+import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
@@ -28,6 +28,8 @@ export interface FnSignature {
   readonly result: TypeExpr;
   /** A superset of the names the body writes, directly or through the functions it calls. */
   readonly assigns: ReadonlySet<string>;
+  /** Set for an out fn: the method, with its body, that a call NAME.f(...) runs. */
+  readonly method?: MethodDecl;
 }
 
 /** What the checker holds for a name: the kind of a variable, or the signature of a function. */
@@ -59,6 +61,14 @@ export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = f
 /** The key that marks a name as an out let. It has a space, so no name equals it. */
 export function outKey(name: string): string {
   return `out ${name}`;
+}
+
+/** The prefix of the key of an out fn. It has a space, so no name equals it. */
+export const OUT_FN_PREFIX = "out fn ";
+
+/** The key of an out fn, whose signature holds its method. */
+export function outFnKey(name: string): string {
+  return `${OUT_FN_PREFIX}${name}`;
 }
 
 /** The key that marks an out let as mut, so its field of the returned struct is mutable. It has a space, so no name equals it. */
@@ -215,7 +225,7 @@ function setThisResult(source: string, stmt: FnStatement, body: Kind | undefined
     );
   }
 
-  setResult(placeholder, { kind: TypeKind.Struct, name: stmt.name, id: placeholder.id, params: [], args: [], fields: body.struct.fields });
+  setResult(placeholder, { kind: TypeKind.Struct, name: stmt.name, id: placeholder.id, params: [], args: [], fields: body.struct.fields, methods: body.struct.methods });
   return undefined;
 }
 
@@ -229,8 +239,51 @@ export function checkCall(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
+  if (expr.receiver !== undefined) {
+    const method = receiverMethod(source, expr.receiver, expr.name, kinds);
+    if (!method.ok) return method;
+    if (method.value === undefined) return ok(undefined);
+
+    return checkSignedCall(source, expr, method.value, kinds, inferKind);
+  }
+
   const signature = expr.local === true ? localFunction(kinds, expr.name) : kinds.get(signatureKey(expr.name));
   if (!isSignature(signature)) return err(unknownFunction(FILES.check, source, expr.name));
+
+  return checkSignedCall(source, expr, signature, kinds, inferKind);
+}
+
+/** The method NAME.f of the struct that NAME holds, as a signature. Undefined when the kind of NAME is not known before running. */
+function receiverMethod(source: string, receiver: string, name: string, kinds: NameKinds): Result<FnSignature | undefined, InterpretTuffError> {
+  if (!kinds.has(receiver)) return err(unknownName(FILES.check, source, receiver));
+
+  const held = variableKind(kinds, receiver);
+  if (held === undefined) return ok(undefined);
+  if (!isStructKind(held)) {
+    return err(
+      typeMismatch(
+        source,
+        `"${echoInput(receiver)}" is ${aKind(held)}, which has no method named "${echoInput(name)}"`,
+        "only a struct has methods, and the methods of a struct are the out fns of the fn that returns it.",
+        `call the method on the struct that a fn with out fns returns, or call a plain fn as ${echoInput(name)}(...).`,
+      ),
+    );
+  }
+
+  const method = held.struct.methods?.find((candidate) => candidate.name === name);
+  if (method === undefined) return err(unknownFunction(FILES.check, source, `${receiver}.${name}`));
+
+  return ok({ typeParams: [], params: method.params.map((param) => param.type), result: method.returnType, assigns: new Set<string>(), method });
+}
+
+/** Checks the arguments of a call against its signature, and gives the call's result kind. */
+function checkSignedCall(
+  source: string,
+  expr: CallExpr,
+  signature: FnSignature,
+  kinds: NameKinds,
+  inferKind: InferKind,
+): Result<Kind | undefined, InterpretTuffError> {
   if (expr.typeArgs.length !== signature.typeParams.length) {
     return err(typeArityMismatch(FILES.check, source, expr.name, signature.typeParams.length, expr.typeArgs.length));
   }
@@ -340,6 +393,8 @@ export function evaluateCall(
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
+  if (expr.receiver !== undefined) return evaluateMethodCall(source, expr, expr.receiver, scope, evaluateExpr);
+
   const spent = spendStep(source, scope);
   if (spent !== undefined) return err(spent);
 
@@ -371,4 +426,54 @@ export function evaluateCall(
 
   const result = declared.thisResult === true ? labelResult(body.value, declared.returnType) : body.value;
   return annotate(source, substitute(declared.returnType, typeArgs), result);
+}
+
+/**
+ * Runs a method call NAME.f(...). The body of f sees the fields of the struct that NAME holds and its own params, and
+ * nothing else, so it is run with those as its bindings. The struct itself is not changed.
+ */
+function evaluateMethodCall(
+  source: string,
+  expr: CallExpr,
+  receiver: string,
+  scope: Scope,
+  evaluateExpr: EvaluateExpr,
+): Result<Value, InterpretTuffError> {
+  const spent = spendStep(source, scope);
+  if (spent !== undefined) return err(spent);
+
+  const binding = lookup(scope, receiver);
+  if (binding === undefined) return err(unknownName(FILES.evaluate, source, receiver));
+
+  const held = valueOf(binding.cell);
+  if (!("elements" in held) || !isStructKind(held.kind)) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
+
+  const method = held.kind.struct.methods?.find((candidate) => candidate.name === expr.name);
+  if (method === undefined) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
+  if (expr.args.length !== method.params.length) {
+    return err(arityMismatch(FILES.evaluate, source, expr.name, method.params.length, expr.args.length));
+  }
+
+  const bindings = new Map<string, Binding>();
+  for (const [index, field] of held.kind.struct.fields.entries()) {
+    const element = held.elements[index];
+    if (element !== undefined) bindings.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
+  }
+  for (const [index, param] of method.params.entries()) {
+    const argument = expr.args[index];
+    if (argument === undefined) continue;
+
+    const value = evaluateExpr(source, argument, scope);
+    if (!value.ok) return value;
+
+    const given = annotate(source, param.type, value.value);
+    if (!given.ok) return given;
+
+    bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });
+  }
+
+  const body = evaluateExpr(source, method.body, { ...childScope(scope), bindings, fnScope: true });
+  if (!body.ok) return body;
+
+  return annotate(source, method.returnType, body.value);
 }

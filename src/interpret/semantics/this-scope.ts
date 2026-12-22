@@ -1,8 +1,8 @@
 // A bare this: a struct of the names in scope in the nearest fn, or in the root scope outside any fn.
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TypeKind, type FieldDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
-import { isSignature, mutOutKey, outKey, SCOPE_MARK, type NameKinds } from "./functions.ts";
+import { TypeKind, type FieldDecl, type MethodDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
+import { isSignature, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey, SCOPE_MARK, type NameKind, type NameKinds } from "./functions.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
@@ -46,8 +46,8 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
 }
 
 /** The struct type of a bare this: one field for each name, in the order given. */
-function thisStruct(fields: readonly FieldDecl[]): StructType {
-  return { kind: TypeKind.Struct, name: THIS_NAME, id: THIS_ID, params: [], args: [], fields };
+function thisStruct(fields: readonly FieldDecl[], methods: readonly MethodDecl[]): StructType {
+  return { kind: TypeKind.Struct, name: THIS_NAME, id: THIS_ID, params: [], args: [], fields, methods };
 }
 
 /** Sorts the entries by name, so the fields of a bare this always come in one order. */
@@ -85,7 +85,14 @@ export function thisKind(kinds: NameKinds, outOnly: boolean): Kind | undefined {
   const entries = [...kinds];
   const start = entries.reduce((found, [name], index) => (name === SCOPE_MARK ? index : found), -1);
   const fields: (readonly [string, FieldDecl])[] = [];
+  const methods: MethodDecl[] = [];
   for (const [name, kind] of entries.slice(start + 1)) {
+    if (name.startsWith(OUT_FN_PREFIX)) {
+      if (isSignature(kind) && kind.method !== undefined) methods.push(kind.method);
+
+      continue;
+    }
+
     if (!IDENTIFIER.test(name) || isSignature(kind) || (outOnly && !kinds.has(outKey(name)))) continue;
 
     const type = typeOfKind(kind);
@@ -94,39 +101,51 @@ export function thisKind(kinds: NameKinds, outOnly: boolean): Kind | undefined {
     fields.push([name, { name, type, mutable: kinds.has(mutOutKey(name)) }]);
   }
 
-  const struct: StructKind = { struct: thisStruct(byName(fields).map(([, field]) => field)) };
+  const struct: StructKind = { struct: thisStruct(byName(fields).map(([, field]) => field), methods) };
   return struct;
 }
 
 /**
- * The error for an out let that cannot export its name: one outside any fn, which has no struct to export to, or one
- * whose name an earlier out let of the same fn already exports. Undefined when the out let is valid.
+ * The error for an out let, or an out fn when method is true, that cannot export its name: one outside any fn, which
+ * has no struct to export to, or one whose name an earlier one of the same fn already exports. Undefined when valid.
  */
-export function outLetProblem(source: string, name: string, kinds: NameKinds): InterpretTuffError | undefined {
+export function outProblem(source: string, name: string, kinds: NameKinds, method: boolean): InterpretTuffError | undefined {
   const entries = [...kinds];
   const start = entries.reduce((found, [key], index) => (key === SCOPE_MARK ? index : found), -1);
+  const label = method ? "out fn" : "out let";
+  const noun = method ? "method" : "field";
+  const key = method ? outFnKey(name) : outKey(name);
   if (start === -1) {
+    const example = method ? `fn Pt() => { out fn ${echoInput(name)}() => 1; this }` : `fn Pt() => { out let ${echoInput(name)} = 1; this }`;
     return interpretError(
       InterpretTuffReason.MalformedExpression,
       FILES.check,
       echoInput(source),
-      `the out let "${echoInput(name)}" is outside any fn, so there is no struct for it to be a field of`,
-      "out makes a name a field of the struct that a fn returns, and only a name in a fn body has such a struct.",
-      `move the out let into the body of a fn that ends in this, such as fn Pt() => { out let ${echoInput(name)} = 1; this }.`,
+      `the ${label} "${echoInput(name)}" is outside any fn, so there is no struct for it to be a ${noun} of`,
+      `${label} makes a name a ${noun} of the struct that a fn returns, and only a name in a fn body has such a struct.`,
+      `move the ${label} into the body of a fn that ends in this, such as ${example}.`,
     );
   }
-  if (entries.slice(start + 1).some(([key]) => key === outKey(name))) {
+  if (entries.slice(start + 1).some(([existing]) => existing === key)) {
     return interpretError(
       InterpretTuffReason.MalformedExpression,
       FILES.check,
       echoInput(source),
-      `the field "${echoInput(name)}" is exported by two out lets of one fn`,
-      "a struct holds each field once, so each out name of a fn can appear in one out let only.",
-      `remove the second out let of "${echoInput(name)}", or give it another name.`,
+      `the ${noun} "${echoInput(name)}" is exported by two ${label}s of one fn`,
+      `a struct holds each ${noun} once, so each out name of a fn can appear in one ${label} only.`,
+      `remove the second ${label} of "${echoInput(name)}", or give it another name.`,
     );
   }
 
   return undefined;
+}
+
+/** The out lets of the nearest fn, with their kinds: the names a method of the struct it returns reads. */
+export function outFields(kinds: NameKinds): [string, NameKind][] {
+  const entries = [...kinds];
+  const start = entries.reduce((found, [name], index) => (name === SCOPE_MARK ? index : found), -1);
+
+  return entries.slice(start + 1).filter(([name, kind]) => IDENTIFIER.test(name) && !isSignature(kind) && kinds.has(outKey(name)));
 }
 
 /** A plain number becomes an I32, since a bare this declares each field with a type. Aggregates are changed inside. */
@@ -201,6 +220,6 @@ export function thisValue(source: string, scope: Scope, outOnly: boolean): Resul
     elements.push(element.value);
   }
 
-  const kind: StructKind = { struct: thisStruct(fields) };
+  const kind: StructKind = { struct: thisStruct(fields, []) };
   return ok({ kind, elements });
 }

@@ -35,6 +35,7 @@ import {
   walkCall,
   walkElements,
   walkFn,
+  walkOutFn,
   walkIndexes,
   walkRef,
 } from "./walk-borrows.ts";
@@ -298,6 +299,7 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
 function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
   if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
   if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr);
+  if (stmt.kind === StatementKind.OutFn) return walkOutFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Let) {
     const value = walkExpr(source, stmt.value, flow, true);
     if (!value.ok) return value;

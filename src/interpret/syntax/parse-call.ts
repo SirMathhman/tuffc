@@ -26,6 +26,23 @@ export function parseNamedCall(ctx: Context, name: string, pos: number, elements
 }
 
 /**
+ * Parses "receiver.name(argument, ...)" when the receiver at pos is followed by a dot and a call. Any other dot is a
+ * field, so the result is undefined and the receiver is read as a variable. The call names its receiver.
+ */
+export function parseMethodCall(ctx: Context, receiver: string, pos: number, elements: ElementsParser): Step<Expr> | undefined {
+  const dotted = ctx.tokens[pos + 1];
+  const method = ctx.tokens[pos + 2];
+  if (dotted?.kind !== TokenKind.Dot || method?.kind !== TokenKind.Identifier || ctx.tokens[pos + 3]?.kind !== TokenKind.OpenParen) {
+    return undefined;
+  }
+
+  const call = parseNamedCall(ctx, method.text, pos + 2, elements);
+  if (call === undefined || !call.ok || call.value.node.kind !== ExprKind.Call) return call;
+
+  return parsed({ ...call.value.node, receiver }, call.value.next);
+}
+
+/**
  * Whether the tokens at pos read as "name<Word>(", a call whose one type argument is a word.
  * Such a call is reported as a bad type argument, not as a comparison, when the word is not a type.
  */
