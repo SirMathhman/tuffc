@@ -20,8 +20,8 @@ import {
   type Value,
   fitKind,
   literalKind,
-} from "./operate.ts";
-import { matchesType } from "./type-test.ts";
+} from "./types/operate.ts";
+import { matchesType } from "./types/type-test.ts";
 import {
   isScalarCell,
   MAX_PROGRAM_STEPS,
@@ -37,9 +37,9 @@ import {
   valueOf,
   type Scope,
 } from "./scope.ts";
-import { evaluateArray, evaluateIndex } from "./evaluate-array.ts";
-import { runAssignElement } from "./assign-element.ts";
-import { runAssignDeref, runLetRef } from "./references.ts";
+import { evaluateArray, evaluateIndex } from "./arrays/evaluate-array.ts";
+import { runAssignElement } from "./arrays/assign-element.ts";
+import { runAssignDeref, runLetRef } from "./arrays/references.ts";
 import {
   ExprKind,
   StatementKind,

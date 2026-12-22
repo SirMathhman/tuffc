@@ -4,9 +4,9 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { kindName } from "./operate.ts";
+} from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { kindName } from "../types/operate.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
 import {
   lookup,
@@ -18,8 +18,8 @@ import {
   storeInto,
   type Binding,
   type Scope,
-} from "./scope.ts";
-import type { AssignElementStatement } from "../syntax/ast.ts";
+} from "../scope.ts";
+import type { AssignElementStatement } from "../../syntax/ast.ts";
 
 /**
  * Checks that an element may be written through the name. A value must be mut.

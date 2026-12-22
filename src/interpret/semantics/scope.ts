@@ -14,7 +14,7 @@ import {
   type ArrayKind,
   type Value,
   type ValueKind,
-} from "./operate.ts";
+} from "./types/operate.ts";
 
 /** How a binding is used. "value" holds its own number; "shared" and "mutable" are references. */
 export enum ReferenceKind {

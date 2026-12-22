@@ -15,7 +15,7 @@ import {
   type FlowEvent,
   type UseEvent,
 } from "./borrow-conflicts.ts";
-import { isScalarKind, type Kind } from "./operate.ts";
+import { isScalarKind, type Kind } from "./types/operate.ts";
 import {
   ExprKind,
   StatementKind,

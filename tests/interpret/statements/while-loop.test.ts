@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../src/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../src/diagnostics/diagnostic.ts";
-import { ok } from "../../src/diagnostics/result.ts";
+import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../src/diagnostics/result.ts";
 
 test("let mut x = 0; while (x < 4) { x += 1; } x => 4", () => {
   expect(interpretTuff("let mut x = 0; while (x < 4) { x += 1; } x")).toEqual(ok(4));

@@ -1,7 +1,7 @@
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TokenKind, Operator, type Token } from "./tokenize.ts";
-import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { TokenKind, Operator, type Token } from "../tokenize.ts";
+import { ExprKind, StatementKind, type Expr, type Statement } from "../ast.ts";
 import {
   RESERVED,
   type Context,
@@ -13,7 +13,7 @@ import {
   parsed,
   type Parsed,
   type Step,
-} from "./parse-expr.ts";
+} from "../parse-expr.ts";
 
 /** The fix for an assignment statement that is not ended by ";". */
 export const STATEMENT_SEMICOLON_FIX = `end the assignment with ";", such as x += 2;`;

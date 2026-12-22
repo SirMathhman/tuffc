@@ -17,7 +17,7 @@ import {
   type Parsed,
   type Step,
 } from "./parse-base.ts";
-import { parseType } from "./parse-type.ts";
+import { parseType } from "./types/parse-type.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 

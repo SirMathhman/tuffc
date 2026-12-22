@@ -1,7 +1,7 @@
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { NUMBER_SUFFIXES, TokenKind, type Token } from "./tokenize.ts";
-import { TypeKind, type TypeExpr } from "./ast.ts";
-import { describe, fail, malformed, parsed, type Context, type Step } from "./parse-base.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { NUMBER_SUFFIXES, TokenKind, type Token } from "../tokenize.ts";
+import { TypeKind, type TypeExpr } from "../ast.ts";
+import { describe, fail, malformed, parsed, type Context, type Step } from "../parse-base.ts";
 
 /** The fix for a malformed array type: the length goes after the element type. */
 const LENGTH_FIX = `write the length as a plain number after the element type, such as [I32; 2].`;

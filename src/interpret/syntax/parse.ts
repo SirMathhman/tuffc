@@ -1,7 +1,7 @@
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { Token } from "./tokenize.ts";
-import { parseBody, parseBraced } from "./parse-block.ts";
+import { parseBody, parseBraced } from "./statements/parse-block.ts";
 import { blockNode } from "./parse-expr.ts";
 import type { Expr } from "./ast.ts";
 import { malformed, type Context } from "./parse-expr.ts";

@@ -1,4 +1,4 @@
-import { TypeKind, type TypeExpr } from "../syntax/ast.ts";
+import { TypeKind, type TypeExpr } from "../../syntax/ast.ts";
 import { isTyped, literalKind, inRange, ValueKind, type Value } from "./operate.ts";
 
 /**

@@ -76,7 +76,7 @@ export const FILES: StageFiles = {
   tokenize: "src/interpret/syntax/tokenize.ts",
   parse: "src/interpret/syntax/parse.ts",
   evaluate: "src/interpret/semantics/evaluate.ts",
-  operate: "src/interpret/semantics/operate.ts",
+  operate: "src/interpret/semantics/types/operate.ts",
   scope: "src/interpret/semantics/scope.ts",
   check: "src/interpret/semantics/check.ts",
   moves: "src/interpret/semantics/moves.ts",

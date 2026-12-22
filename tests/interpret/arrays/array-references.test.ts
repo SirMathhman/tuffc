@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../src/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../src/diagnostics/diagnostic.ts";
-import { ok } from "../../src/diagnostics/result.ts";
+import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../src/diagnostics/result.ts";
 
 test.each<[string, number]>([
   ["let a = [1, 2]; let r = &a; r[1]", 2],

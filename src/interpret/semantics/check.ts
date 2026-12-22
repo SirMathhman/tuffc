@@ -14,7 +14,7 @@ import {
   sameLengths,
   typeMismatch,
   withoutLengths,
-} from "./kind-lengths.ts";
+} from "./arrays/kind-lengths.ts";
 import {
   ExprKind,
   StatementKind,
@@ -36,7 +36,7 @@ import {
   sameKind,
   ValueKind,
   type Kind,
-} from "./operate.ts";
+} from "./types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the map is built fresh at each scope and never mutated after it is built

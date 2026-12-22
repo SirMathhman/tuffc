@@ -4,9 +4,9 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { aKind, isTyped, sameKind, ValueKind, type Value } from "./operate.ts";
+} from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { aKind, isTyped, sameKind, ValueKind, type Value } from "../types/operate.ts";
 import {
   isScalarCell,
   lookup,
@@ -15,8 +15,8 @@ import {
   valueOf,
   type MutableCell,
   type Scope,
-} from "./scope.ts";
-import { ExprKind, type Expr, type IndexExpr } from "../syntax/ast.ts";
+} from "../scope.ts";
+import { ExprKind, type Expr, type IndexExpr } from "../../syntax/ast.ts";
 
 /** Evaluates one expression in a scope. Passed in because evaluate calls this module, and this module needs evaluate for its parts. */
 export type EvaluateExpr = (

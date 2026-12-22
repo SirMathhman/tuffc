@@ -4,10 +4,10 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
+} from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
-import { kindName } from "./operate.ts";
+import { kindName } from "../types/operate.ts";
 import {
   isScalarCell,
   lookup,
@@ -19,8 +19,8 @@ import {
   unknownName,
   type Binding,
   type Scope,
-} from "./scope.ts";
-import type { AssignDerefStatement, Expr, LetRefStatement } from "../syntax/ast.ts";
+} from "../scope.ts";
+import type { AssignDerefStatement, Expr, LetRefStatement } from "../../syntax/ast.ts";
 
 /**
  * The binding of the place that a reference points to: the named binding itself,

@@ -1,7 +1,7 @@
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TokenKind, Operator, type Token } from "./tokenize.ts";
-import { ExprKind, StatementKind, type Body, type Expr, type Statement } from "./ast.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { TokenKind, Operator, type Token } from "../tokenize.ts";
+import { ExprKind, StatementKind, type Body, type Expr, type Statement } from "../ast.ts";
 import {
   RESERVED,
   blockNode,
@@ -14,7 +14,7 @@ import {
   continueExpression,
   type Context,
   type Step,
-} from "./parse-expr.ts";
+} from "../parse-expr.ts";
 import {
   COMPOUND_VALUE_FIX,
   STATEMENT_SEMICOLON_FIX,

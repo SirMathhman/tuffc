@@ -4,8 +4,8 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
-import { isScalarKind, isSizedKind, kindName, ValueKind, type Kind } from "./operate.ts";
+} from "../../../diagnostics/diagnostic.ts";
+import { isScalarKind, isSizedKind, kindName, ValueKind, type Kind } from "../types/operate.ts";
 
 export function typeMismatch(source: string, cause: string, fix: string): InterpretTuffError {
   return interpretError(

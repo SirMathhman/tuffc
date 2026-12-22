@@ -4,9 +4,9 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { Operator } from "../syntax/tokenize.ts";
+} from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { Operator } from "../../syntax/tokenize.ts";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 

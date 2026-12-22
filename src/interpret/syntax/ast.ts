@@ -28,7 +28,6 @@ export enum ExprKind {
   Index = "index",
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the node is built once by the parser and never mutated
 export interface LetStatement {
   readonly kind: StatementKind.Let;
   readonly name: string;
@@ -36,14 +35,12 @@ export interface LetStatement {
   readonly value: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the node is built once by the parser and never mutated
 export interface AssignStatement {
   readonly kind: StatementKind.Assign;
   readonly name: string;
   readonly value: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the node is built once by the parser and never mutated
 export interface ExpressionStatement {
   readonly kind: StatementKind.Expression;
   readonly value: Expr;
@@ -70,7 +67,6 @@ export interface LetRefStatement {
 }
 
 /** *NAME = expression ; writes through the reference NAME. levels counts the * marks. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the node is built once by the parser and never mutated
 export interface AssignDerefStatement {
   readonly kind: StatementKind.AssignDeref;
   readonly name: string;
@@ -126,8 +122,8 @@ export interface DerefExpr {
   readonly levels: number;
 }
 
-import type { TypeExpr } from "./ast-type.ts";
-export { TypeKind, type SizedType, type ArrayType, type TypeExpr } from "./ast-type.ts";
+import type { TypeExpr } from "./types/ast-type.ts";
+export { TypeKind, type SizedType, type ArrayType, type TypeExpr } from "./types/ast-type.ts";
 
 /** operand is type: true when the operand has the type. Its type is boolean. */
 export interface IsExpr {
@@ -167,7 +163,6 @@ export interface NotExpr {
   readonly operand: Expr;
 }
 
-// eslint-disable-next-line functional/type-declaration-immutability -- the node is built once by the parser and never mutated
 export interface BlockExpr {
   readonly kind: ExprKind.Block;
   readonly statements: readonly Statement[];
@@ -183,7 +178,6 @@ export interface IfExpr {
 }
 
 /** [element, ...]. Every element has the same type, and the array has at least one element. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the node is built once by the parser and never mutated
 export interface ArrayExpr {
   readonly kind: ExprKind.Array;
   readonly elements: readonly Expr[];

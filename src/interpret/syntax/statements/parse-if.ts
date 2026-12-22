@@ -1,6 +1,6 @@
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TokenKind, Operator, type Token } from "./tokenize.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { TokenKind, Operator, type Token } from "../tokenize.ts";
 import {
   ExprKind,
   StatementKind,
@@ -8,9 +8,9 @@ import {
   type Expr,
   type IfStatement,
   type Statement,
-} from "./ast.ts";
-import { blockNode, describe, malformed, parseOperand, parsed, type Context, type Step } from "./parse-expr.ts";
-import { countStars } from "./parse-expr.ts";
+} from "../ast.ts";
+import { blockNode, describe, malformed, parseOperand, parsed, type Context, type Step } from "../parse-expr.ts";
+import { countStars } from "../parse-expr.ts";
 import { isAssignmentStart, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
@@ -41,7 +41,7 @@ interface BlockBranch {
 }
 
 /** A bare branch that is one assignment. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the branch holds parsed trees that are built once and never mutated
+// eslint-disable-next-line functional/type-declaration-immutability -- the branch is built once by the parser and never mutated
 interface AssignBranch {
   readonly kind: BranchKind.Assign;
   readonly index: number;
@@ -50,7 +50,7 @@ interface AssignBranch {
 }
 
 /** A bare branch that is one operand. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the branch holds parsed trees that are built once and never mutated
+// eslint-disable-next-line functional/type-declaration-immutability -- the branch is built once by the parser and never mutated
 interface ValueBranch {
   readonly kind: BranchKind.Value;
   readonly index: number;

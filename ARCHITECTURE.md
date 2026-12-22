@@ -112,9 +112,9 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 
 ### Folders and tests
 
-Syntax modules live in `src/interpret/syntax/`, and semantic modules in `src/interpret/semantics/`. Folders hold at most 10 direct files and 10 direct subdirectories; past that, group by responsibility into further subfolders. The root holds configuration and the public entry only; diagrams live in `diagrams/`.
+Syntax modules live in `src/interpret/syntax/`, and semantic modules in `src/interpret/semantics/`. Each is grouped by responsibility: `syntax/types/` and `syntax/statements/`, and `semantics/arrays/` and `semantics/types/`. Folders hold at most 10 direct files and 10 direct subdirectories; past that, group by responsibility into further subfolders. The root holds configuration and the public entry only; diagrams live in `diagrams/`.
 
-Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never sit beside their tests and never import from `tests/`. Tests of configuration files, such as the lint rules, live in `tests/config/`.
+Tests live in `tests/`. The interpreter tests in `tests/interpret/` are grouped into `arrays/`, `statements/`, `operators/`, and `types/`, and the rest stay at the top. Production modules never sit beside their tests and never import from `tests/`. Tests of configuration files, such as the lint rules, live in `tests/config/`.
 
 ## Potential Problems
 
@@ -164,7 +164,6 @@ Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never 
 - Ban string literal types, including template literal types, in every TypeScript file, with each banned form tested in `tests/config/`.
 - Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit, so the grammar is split across the parser files.
 - Add a test for each grammar rule in the comment at the top of `parse.ts`, so each rule cites a test rather than being reverse-engineered from test cases.
-- Keep every folder within 10 direct files. Today `src/interpret/syntax/` and `src/interpret/semantics/` each hold 11 files, and `tests/interpret/` holds 20. Group each by responsibility, such as types, arrays, and statements, with a syntax-aware move.
 
 #### Performance
 
