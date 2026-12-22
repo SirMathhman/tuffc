@@ -14,7 +14,7 @@ test("interpretTuff returns the largest safe integer exactly", () => {
   expect(interpretTuff("9007199254740991")).toBe(Number.MAX_SAFE_INTEGER);
 });
 
-test.each(["", "-3", "1.5", "1\n", "abc"])(
+test.each(["1.5", "1\n", "abc"])(
   "interpretTuff rejects %p as not a decimal integer",
   (input) => {
     expect(() => interpretTuff(input)).toThrow(InterpretTuffError);
@@ -26,9 +26,21 @@ test.each(["", "-3", "1.5", "1\n", "abc"])(
   },
 );
 
+test.each(["", "-3"])(
+  "interpretTuff rejects %p as a malformed expression",
+  (input) => {
+    expect(() => interpretTuff(input)).toThrow(InterpretTuffError);
+    try {
+      interpretTuff(input);
+    } catch (error) {
+      expect((error as InterpretTuffError).reason).toBe("malformed-expression");
+    }
+  },
+);
+
 test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
   expect(() => interpretTuff("abc")).toThrow(
-    /src\/interpret\/interpret-tuff\.ts.*Cause: found "a" at index 0.*Fix:/,
+    /src\/interpret\/tokenize\.ts.*Cause: found "a" at index 0.*Fix:/,
   );
 });
 
@@ -100,7 +112,50 @@ test.each(["1 +", "1 + + 2", "* 2"])(
       interpretTuff(input);
       expect.unreachable("expected an error");
     } catch (error) {
-      expect((error as InterpretTuffError).reason).toBe("not-decimal-integer");
+      expect((error as InterpretTuffError).reason).toBe("malformed-expression");
     }
   },
 );
+
+test.each(["1 2", "2 3 * 4", "1 + 2 3"])(
+  "interpretTuff rejects trailing tokens in %p instead of ignoring them",
+  (input) => {
+    try {
+      interpretTuff(input);
+      expect.unreachable("expected an error");
+    } catch (error) {
+      expect((error as InterpretTuffError).reason).toBe("malformed-expression");
+      expect((error as InterpretTuffError).file).toBe("src/interpret/parse.ts");
+    }
+  },
+);
+
+test("interpretTuff rejects a product outside the safe range", () => {
+  try {
+    interpretTuff("9007199254740991 * 2");
+    expect.unreachable("expected an error");
+  } catch (error) {
+    expect((error as InterpretTuffError).reason).toBe("too-large");
+  }
+});
+
+test("interpretTuff evaluates zero divided by a number as zero", () => {
+  expect(interpretTuff("0 / 5")).toBe(0);
+});
+
+test("interpretTuff divides before subtracting", () => {
+  expect(interpretTuff("1 - 5 / 2")).toBe(-1);
+});
+
+test("interpretTuff rejects whitespace-only input as a malformed expression", () => {
+  try {
+    interpretTuff("   ");
+    expect.unreachable("expected an error");
+  } catch (error) {
+    expect((error as InterpretTuffError).reason).toBe("malformed-expression");
+  }
+});
+
+test("interpretTuff accepts a leading tab", () => {
+  expect(interpretTuff("\t1")).toBe(1);
+});

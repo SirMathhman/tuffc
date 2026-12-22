@@ -1,0 +1,10 @@
+[lint]
+# typeAware = true   # also run the rules that need types
+
+[lint.rules]
+# "no-console" = "warn"
+# "eqeqeq" = ["error", "smart"]
+"eslint/max-lines" = ["warn", { "max" = 200 }]
+"eslint/max-lines-per-function" = ["warn", { "max" = 60 }]
+"eslint/max-statements" = ["warn", { "max" = 20 }]
+"eslint/max-depth" = ["warn", { "max" = 4 }]

@@ -1,5 +1,19 @@
 export type InterpretTuffReason =
-  "not-decimal-integer" | "too-long" | "too-large" | "division-by-zero";
+  | "not-decimal-integer"
+  | "malformed-expression"
+  | "too-long"
+  | "too-large"
+  | "division-by-zero";
+
+/** Characters of the input echoed into a diagnostic before it is cut off with "...". */
+const MAX_ECHO_LENGTH = 16;
+
+/** Shortens source text so a diagnostic stays bounded. */
+export function echoInput(source: string): string {
+  return source.length > MAX_ECHO_LENGTH
+    ? `${source.slice(0, MAX_ECHO_LENGTH)}...`
+    : source;
+}
 
 /**
  * Thrown by interpretTuff. The message states what failed, where (the file
