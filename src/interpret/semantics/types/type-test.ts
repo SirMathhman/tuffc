@@ -126,6 +126,14 @@ export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Re
     return checkLiteralFits(source, expr.elseBranch, type);
   }
   if (expr.kind === ExprKind.Block) return checkLiteralFits(source, expr.result, type);
+  if (expr.kind === ExprKind.Match) {
+    for (const arm of expr.arms) {
+      const checked = checkLiteralFits(source, arm.value, type);
+      if (!checked.ok) return checked;
+    }
+
+    return ok(undefined);
+  }
 
   return ok(undefined);
 }

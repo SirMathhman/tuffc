@@ -38,6 +38,7 @@ import {
   type Scope,
 } from "./scope.ts";
 import { evaluateArray, evaluateIndex } from "./arrays/evaluate-array.ts";
+import { evaluateMatch } from "./match.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { runAssignDeref, runLetRef } from "./arrays/references.ts";
 import {
@@ -384,6 +385,7 @@ export function evaluate(
     return evaluate(source, branch, scope);
   }
 
+  if (expr.kind === ExprKind.Match) return evaluateMatch(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Array) return evaluateArray(source, expr.elements, scope, evaluate);
   if (expr.kind === ExprKind.Index) return evaluateIndex(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Is) {

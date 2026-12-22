@@ -27,6 +27,7 @@ import {
   type IfStatement,
   type IndexExpr,
   type LetRefStatement,
+  type MatchExpr,
   type Statement,
   type WhileStatement,
 } from "../syntax/ast.ts";
@@ -216,6 +217,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
     return ok(leave(flow, result.value));
   }
   if (expr.kind === ExprKind.If) return walkIf(source, expr, flow, moving);
+  if (expr.kind === ExprKind.Match) return walkMatch(source, expr, flow, moving);
 
   return walkElements(source, expr.elements, flow);
 }
@@ -245,6 +247,22 @@ function walkIf(source: string, expr: IfExpr, flow: Flow, moving: boolean): Resu
   if (!elseFlow.ok) return elseFlow;
 
   return ok(merge(condition.value, thenFlow.value, elseFlow.value));
+}
+
+/** Walks a match: the value, then each case from the same flow, whose effects join. */
+function walkMatch(source: string, expr: MatchExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
+  const value = walkExpr(source, expr.scrutinee, flow, false);
+  if (!value.ok) return value;
+
+  let joined: Flow | undefined;
+  for (const arm of expr.arms) {
+    const armFlow = walkExpr(source, arm.value, value.value, moving);
+    if (!armFlow.ok) return armFlow;
+
+    joined = joined === undefined ? armFlow.value : merge(value.value, joined, armFlow.value);
+  }
+
+  return ok(joined ?? value.value);
 }
 
 /** Walks a name. A reference records a use. An owner records an access, and a move when a whole array is moved out. */

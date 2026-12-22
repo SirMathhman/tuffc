@@ -8,6 +8,7 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, type Expr, type Statement } from "./ast.ts";
+import { parseMatch } from "./parse-match.ts";
 import {
   describe,
   fail,
@@ -31,6 +32,8 @@ export const RESERVED = new Set([
   "else",
   "while",
   "is",
+  "match",
+  "case",
   "Bool",
   "U8",
   "U16",
@@ -115,6 +118,7 @@ function parsePrimary(ctx: Context, pos: number): Step<Expr> {
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Identifier) {
     if (token.text === "if") return parseIf(ctx, pos);
+    if (token.text === "match") return parseMatch(ctx, pos, { operand: parseOperand, expression: parseExpression });
     if (token.text === "true" || token.text === "false") {
       return parsed(
         { kind: ExprKind.Boolean, value: token.text === "true" },

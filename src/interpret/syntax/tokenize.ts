@@ -29,6 +29,7 @@ export enum TokenKind {
   Identifier = "identifier",
   Operator = "operator",
   Equals = "equals",
+  FatArrow = "fat-arrow",
   Colon = "colon",
   Semicolon = "semicolon",
   OpenParen = "open-paren",
@@ -64,6 +65,7 @@ export interface OperatorToken {
 export interface PunctuationToken {
   readonly kind:
     | TokenKind.Equals
+    | TokenKind.FatArrow
     | TokenKind.Colon
     | TokenKind.Semicolon
     | TokenKind.OpenParen
@@ -188,6 +190,9 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (c === "!") {
       tokens.push({ kind: TokenKind.Not, index: i });
       i++;
+    } else if (source.startsWith("=>", i)) {
+      tokens.push({ kind: TokenKind.FatArrow, index: i });
+      i += 2;
     } else if (c === "=") {
       tokens.push({ kind: TokenKind.Equals, index: i });
       i++;

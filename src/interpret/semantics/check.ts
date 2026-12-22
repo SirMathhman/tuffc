@@ -8,6 +8,7 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
+import { armsKind, matchProblem } from "./match.ts";
 import {
   annotationMismatch,
   assignFix,
@@ -25,6 +26,7 @@ import {
   type IfExpr,
   type IfStatement,
   type IndexExpr,
+  type MatchExpr,
   type Statement,
 } from "../syntax/ast.ts";
 import {
@@ -291,6 +293,8 @@ function inferKind(
     return ok(ValueKind.Boolean);
   }
 
+  if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
+
   return checkIf(source, expr, kinds);
 }
 
@@ -434,6 +438,30 @@ function checkIf(
   }
 
   return ok(joinKinds(thenType, elseType));
+}
+
+/**
+ * Checks a match without running it. Every case is checked, since only one runs. The matched
+ * value must be a number or boolean, each case must fit it, the cases must cover every value,
+ * and the values of the cases must agree in type.
+ */
+function checkMatch(
+  source: string,
+  expr: MatchExpr,
+  kinds: Kinds,
+): Result<Kind | undefined, InterpretTuffError> {
+  const scrutinee = inferKind(source, expr.scrutinee, kinds);
+  if (!scrutinee.ok) return scrutinee;
+
+  const problem = matchProblem(source, scrutinee.value, expr.arms);
+  if (problem !== undefined) return err(problem);
+
+  const parts = expr.arms.map((arm) => inferKind(source, arm.value, kinds));
+  for (const part of parts) {
+    if (!part.ok) return part;
+  }
+
+  return armsKind(source, parts.map((part) => (part.ok ? part.value : undefined)));
 }
 
 /** The kind of an expression, or undefined when it is not known before running. The move check uses it. */

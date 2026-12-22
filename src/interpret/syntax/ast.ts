@@ -26,6 +26,7 @@ export enum ExprKind {
   If = "if",
   Array = "array",
   Index = "index",
+  Match = "match",
 }
 
 export interface LetStatement {
@@ -192,6 +193,22 @@ export interface IndexExpr {
   readonly index: Expr;
 }
 
+/**
+ * One case of a match: the value it matches, then the value of the case. A pattern of
+ * undefined is _, which matches any value.
+ */
+export interface MatchArm {
+  readonly pattern: Expr | undefined;
+  readonly value: Expr;
+}
+
+/** match (scrutinee) { case pattern => value; ... }. Only the case that matches runs. */
+export interface MatchExpr {
+  readonly kind: ExprKind.Match;
+  readonly scrutinee: Expr;
+  readonly arms: readonly MatchArm[];
+}
+
 // eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
 export type Expr =
   | LiteralExpr
@@ -204,7 +221,8 @@ export type Expr =
   | BlockExpr
   | IfExpr
   | ArrayExpr
-  | IndexExpr;
+  | IndexExpr
+  | MatchExpr;
 
 /** A sequence of statements and the final expression that ends it, if any. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the body lists are built once by the parser and never mutated

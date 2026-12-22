@@ -4,7 +4,7 @@
 
 ### Values and bindings
 
-- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, and `false` are reserved and cannot be names.
+- **Identifier:** a name made of letters and underscores, which may contain digits after the first character. `let`, `mut`, `true`, `false`, `match`, `case`, and the type names (`Bool`, `U8`, `U16`, `U32`, `I8`, `I16`, `I32`) are reserved and cannot be names.
 - **Value:** a typed number, boolean, or array. A number is either a plain Number or a sized integer (U8, U16, U32, I8, I16, I32) with its own fixed range. Boolean values retain their boolean kind inside the evaluator; the public numeric result maps `true` to 1 and `false` to 0.
 - **Array:** `[e1, e2, ...]`, with at least one element. Every element has one type, and an element may itself be an array. Nested arrays must agree on their element type, though the elements of one array may differ in length. Each array keeps its length: a name, or any position that holds an array, cannot take an array of another length, so assigning one there is an error. `a[i]` reads element `i` from 0 up to one less than the length, and `a[i][j]` chains. The index is any expression that gives a number, and each array has its own storage for its elements. A reference to an array is read and written as `r[i]`; `*r` cannot read or write a whole array.
 - **Scope:** the bindings visible at one nesting level. The top level is the root scope. A braced block opens a new scope whose parent is the enclosing scope.
@@ -57,6 +57,7 @@
 - A write through a `*` chain is allowed only when the last reference the chain passes through is `&mut`. Shared references earlier in the chain do not block it: `let mut x = 1; let mut y = &mut x; let z = &y; **z = 2;` is valid.
 - A program ends in a final expression. The top level can never be a block statement, and a block with no final expression is always a block statement.
 - An if-expression's condition is a boolean, and its two branches have the same type. Because only the selected branch runs, the branch types are checked on the tree by `check.ts`, never by running both branches.
+- `match (value) { case PATTERN => value; ... }` takes a number or boolean value. Each pattern is a number or boolean literal, or `_`, which matches any value. A pattern must have the value's type, and a plain number pattern must fit a sized value. The cases cover every value when `_` is one of them or both `true` and `false` are. `_` must be the last case, and the values of the cases must have the same type. Only the first matching case runs.
 
 ### Invariants: operators
 
@@ -94,20 +95,22 @@ Regenerate the graph with `bun run diagram`, or keep it current while editing wi
 - `parse-if.ts`: the if form, as a statement or an expression. Parses each branch once. It takes the block parser as a parameter, so it does not import parse-block.
 - `parse-while.ts`: the while form. Takes the block parser as a parameter, like parse-if.ts.
 - `parse-block.ts`: statements and braces.
+- `parse-match.ts`: `match (value) { case ... }`. Takes the operand and expression parsers as parameters, so it does not import `parse-expr.ts`.
 - `parse-type.ts`: the type after `is`, a sized type, `Bool`, or `[T; N]`. `parse-base.ts` holds the parser context and error helpers that `parse-expr.ts` and `parse-type.ts` share. `ast-type.ts` holds the type shapes.
 - Array literals and `[index]` suffixes are parsed in `parse-expr.ts`, where the suffix applies to any operand.
 
 ### Semantic modules
 
-- `check.ts`: walks the tree before anything runs, in every branch including the ones that would not run. It checks each if's condition kind, that both branches of an if-expression have the same kind, that each assignment's value kind matches its target, and that each operator's operands have the kinds it takes. Assignments through `*` chains are not checked, because their kind is not known before running. Unknown names, reference misuse, and forbidden writes are not yet checked here.
+- `check.ts`: walks the tree before anything runs, in every branch including the ones that would not run. It checks each if's condition kind, that both branches of an if-expression have the same kind, that each assignment's value kind matches its target, and that each operator's operands have the kinds it takes, and it checks each match's cases through `match.ts`. Assignments through `*` chains are not checked, because their kind is not known before running. Unknown names, reference misuse, and forbidden writes are not yet checked here.
 - `evaluate.ts`: expression tree and scope to a value. Runs statements. Does no parsing.
 - `scope.ts`: bindings, lookup, `*` chain resolution, and the program's statement budget. Does not import the evaluator.
 - `evaluate-array.ts`: array literals, indexing, and the walk from an array to one element. It receives `evaluate` as a parameter, so the two files do not import each other.
 - `references.ts`: `let` with `&` and `*` assignment. Each receives `evaluate` as a parameter, like the array modules.
 - `assign-element.ts`: element assignment. Each element has its own cell, so the write changes only that element. It checks the reference chain before writing.
-- `moves.ts`: the static move check, run after `check.ts`. It tracks each binding by id, with the paths moved out of it: the whole array, or an element path such as `0` or `0.1`. Branches join their moved paths, and each loop body is walked twice.
+- `moves.ts`: the static move check, run after `check.ts`. It tracks each binding by id, with the paths moved out of it: the whole array, or an element path such as `0` or `0.1`. Branches join their moved paths, a match's cases join the same way, and each loop body is walked twice.
 - `borrow-conflicts.ts`: the last-use check, run after the walk. It compares each owner access with the later uses of the references that borrow it.
 - `type-test.ts`: whether a value matches a type after `is`.
+- `match.ts`: the static rules for match cases and the runtime choice of the case that runs. Takes the expression evaluator as a parameter, so it does not import `evaluate.ts`.
 - `kind-lengths.ts`: the kind helpers for array lengths and the length mismatch error, shared by `check.ts`.
 - `operate.ts`: value and type models, and the meaning of each operator on evaluated values. A type is a scalar kind or an array of a type. `operandProblem` holds the operand rules, shared with `check.ts` so both report the same text. Adding an operator changes the token table, one precedence rule, and this module.
 
@@ -131,7 +134,7 @@ Tests live in `tests/`. The interpreter tests in `tests/interpret/` are grouped 
 - **Unchecked dereferences:** `check.ts` checks the operands of every operator in every branch, so `false && 1` and `if (false) { 1 + true } else 2` are rejected. A `*` operand has no kind until the program runs, so `if (false) { *r + true } else 2` is accepted. Only the untaken branch hides this, so the fix needs a pass that follows references.
 - **Suffix on every operand:** a sized integer combines only with a literal that carries the same suffix, so `let x = 1U8; x + 1` is a type mismatch. The fix text must say to suffix the literal, such as `x + 1U8`, not to remove the suffix from the typed name.
 - **Equality-level `is` chains:** `is` binds at the equality level, left to right, so `1 is U8 == 1` is `(1 is U8) == 1`, a type mismatch, and `1 == 1 is U8` is `(1 == 1) is U8`, which gives 0. A reader may expect `is` to bind tighter. The fix text must say to parenthesize.
-- **Arithmetic under an annotation:** the compile-time check range-checks every plain literal that can be the value of an annotated let, in every branch of an if, in every array element, and in a block's result. A literal inside arithmetic is not checked until the program runs, so `let x: U8 = if (true) 1 else (300 + 1); x` gives 1, because the else branch with its arithmetic does not run. Such an arithmetic result is checked at run time only.
+- **Arithmetic under an annotation:** the compile-time check range-checks every plain literal that can be the value of an annotated let, in every branch of an if, in every array element, in every case of a match, and in a block's result. A literal inside arithmetic is not checked until the program runs, so `let x: U8 = if (true) 1 else (300 + 1); x` gives 1, because the else branch with its arithmetic does not run. Such an arithmetic result is checked at run time only.
 - **Single-operand branches:** a condition or branch containing an operator must be parenthesized or braced. `if 1 < 2 2 else 3` and `if (true) 2 * 3 else 4` are rejected. `if (true) 1 else 2 == 2` is `(if (true) 1 else 2) == 2`, so it gives 0. The condition is not an expression because `if a *b` would be read as multiplication, not dereference. The fix text must say to parenthesize.
 - **Chained comparisons:** `1 < 2 < 3` parses and then fails as a type mismatch. A reader may expect a range test, so the fix text must say how to write one.
 - **Write rule through chains:** only the last reference of a `*` chain needs `&mut`, so a shared reference earlier in the chain does not block a write. A reader may expect the opposite, so the diagnostic must name the shared reference that blocks the write.
