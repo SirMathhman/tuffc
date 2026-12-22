@@ -14,7 +14,7 @@ import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "./match.ts";
 import { recordSized } from "./joined.ts";
 import { localKind, outProblem, thisKind } from "./this-scope.ts";
-import { checkOutFn } from "./out-fn.ts";
+import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
 import { checkIsPattern, checkLetPattern } from "./patterns.ts";
 import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type InferKind, type NameKinds } from "./functions.ts";
 import {
@@ -45,7 +45,7 @@ import {
 } from "../syntax/ast.ts";
 import { aliasAsValue, misuse } from "./scope.ts";
 import { checkAssignDeref, inferDeref, inferRef } from "./check-ref.ts";
-import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "./types/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "./types/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, operandProblem } from "./types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
@@ -104,6 +104,9 @@ function checkStatement(
     return ok(kinds);
   }
 
+  const fieldProblem = stmt.kind === StatementKind.Assign || stmt.kind === StatementKind.AssignElement ? fieldWriteProblem(source, stmt.name, kinds) : undefined;
+  if (fieldProblem !== undefined) return err(fieldProblem);
+
   if (stmt.kind === StatementKind.AssignElement) {
     const checked = checkAssignElement(source, stmt, kinds, inferKind);
     if (!checked.ok) return checked;
@@ -130,7 +133,7 @@ function checkStatement(
         ),
       );
     }
-    if (target !== undefined && value.value !== undefined && !acceptsKind(target, value.value)) {
+    if (target !== undefined && value.value !== undefined && !compatibleKinds(target, value.value)) {
       return err(
         typeMismatch(
           source,

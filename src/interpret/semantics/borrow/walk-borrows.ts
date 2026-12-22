@@ -199,7 +199,7 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   if (plain !== undefined) return walkCall(source, plain, flow, walk);
 
   // NAME.f(...) to an out fn reads NAME. A method body reads only the fields of the struct, so it has no summary to replay.
-  const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, flow, receiverMoves(expr, flow));
+  const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, writtenReceiver(expr, flow), receiverMoves(expr, flow));
   if (!receiver.ok) return receiver;
 
   const parts = walkParts(source, expr.args, receiver.value, walk);
@@ -301,6 +301,20 @@ function receiverMoves(expr: CallExpr, flow: Flow): boolean {
 
   const method = held.struct.methods?.find((candidate) => candidate.name === expr.name);
   return method?.receiver?.type.kind === TypeKind.Struct;
+}
+
+/**
+ * The flow with the receiver of a call to a Void out fn written, since the call changes the struct NAME holds. A write to a name
+ * that a reference holds is a misuse, as an assignment to the name would be.
+ */
+function writtenReceiver(expr: CallExpr, flow: Flow): Flow {
+  const name = expr.receiver;
+  const held = name === undefined ? undefined : variableKind(kindsOf(flow), name);
+  const method = held !== undefined && isStructKind(held) ? held.struct.methods?.find((candidate) => candidate.name === expr.name) : undefined;
+  if (name === undefined || method?.mutates !== true) return flow;
+
+  const entry = flow.scope.get(name);
+  return entry === undefined ? flow : withEvent(flow, accessAt(flow, name, entry.id, true, false));
 }
 
 export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {

@@ -4,7 +4,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { lengthMismatch, referentOf, typeMismatch } from "./arrays/kind-lengths.ts";
 import { resolveName, type InferKind, type NameKinds } from "./functions.ts";
 import { checkIndexKinds } from "./structs/check-place.ts";
-import { acceptsKind, aKind, isArrayKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "./types/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "./types/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../syntax/ast.ts";
 import { placeText } from "../syntax/access.ts";
 
@@ -78,7 +78,7 @@ export function checkAssignDeref(
   const given = value.value;
   if (place === undefined || given === undefined) return ok(undefined);
   if (!isScalarKind(place) && !(isRefKind(place) && isRefKind(given))) return ok(undefined);
-  if (!acceptsKind(place, given)) {
+  if (!compatibleKinds(place, given)) {
     return err(
       typeMismatch(
         source,

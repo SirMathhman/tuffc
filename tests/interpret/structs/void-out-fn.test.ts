@@ -42,3 +42,26 @@ test.each<[string, number]>([
 ])("a plain number takes the sized type of the other operand in arithmetic: %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
+
+test("a Void out fn call writes its receiver, so a live shared reference to it is a misuse (reviewer-provided)", () => {
+  const result = interpretTuff("fn Counter() => { out let mut amount = 0I32; out fn increment() : Void => { amount += 1I32; } this } let mut c = Counter(); let r = &c; c.increment(); r.amount");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
+});
+
+test("a reference taken after a Void out fn call is ordinary use (reviewer-provided)", () => {
+  expect(interpretTuff("fn Counter() => { out let mut amount = 0I32; out fn increment() : Void => { amount += 1I32; } this } let mut c = Counter(); c.increment(); let r = &c; r.amount")).toEqual(ok(1));
+});
+
+test("a plain number assigned to an out let takes its sized type (reviewer-provided)", () => {
+  expect(interpretTuff("fn Counter() => { out let mut amount = 0; out fn set() : Void => { amount = 9; } this } let mut c = Counter(); c.set(); c.amount + 0")).toEqual(ok(9));
+});
+
+test("an out let without mut is refused when checked, before any call (reviewer-provided)", () => {
+  const result = interpretTuff("fn Counter() => { out let amount = 0; out fn increment() : Void => { amount += 1; } this } 1");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ImmutableAssignment } });
+});
+
+test("a plain number is refused in a comparison with a sized out let (reviewer-provided)", () => {
+  const result = interpretTuff("fn Counter() => { out let mut amount = 0; out fn increment() : Void => { amount += 1; } this } let mut c = Counter(); c.amount == 1");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+});

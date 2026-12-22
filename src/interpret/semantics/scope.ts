@@ -7,9 +7,9 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import type { Expr, FnParam, ReturnTypeExpr, TypeExpr } from "../syntax/ast.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
-import { acceptsKind, aKind, isArrayKind, isScalarKind, isStructKind, isUnionKind, type Kind } from "./types/kinds.ts";
+import { acceptsKind, aKind, compatibleKinds, isArrayKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
-import { isElements, isRefValue, isTyped, type AggregateCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
+import { fitKind, isElements, isRefValue, isTyped, type AggregateCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
 export type { MutableCell, ScalarCell, AggregateCell, RefCell };
 
@@ -61,6 +61,14 @@ export function valueOf(cell: MutableCell): Value {
   return { kind: cell.kind, elements: cell.elements.map(valueOf) };
 }
 
+/** The problem with storing a plain number in a sized cell when it does not fit the cell's type. */
+function fitsCell(source: string, declared: Kind, value: Value): InterpretTuffError | undefined {
+  if (!isTyped(value) || value.kind !== ValueKind.Number || typeof declared !== "string" || !isSizedKind(declared)) return undefined;
+
+  const fit = fitKind(declared, value.value, source);
+  return fit.ok ? undefined : fit.error;
+}
+
 /**
  * Stores value into cell in place, so every binding and reference that shares
  * the cell sees the new value. The caller has checked that the kinds match.
@@ -68,7 +76,7 @@ export function valueOf(cell: MutableCell): Value {
 export function storeInto(cell: MutableCell, value: Value): void {
   if (isScalarCell(cell) && isTyped(value)) {
     cell.value = value.value;
-    cell.kind = value.kind;
+    cell.kind = value.kind === ValueKind.Number && cell.union === undefined && isSizedKind(cell.kind) ? cell.kind : value.kind;
     return;
   }
   if (isRefCell(cell) && isRefValue(value)) {
@@ -229,7 +237,10 @@ export function mismatchInto(
   why: string,
   fix: string,
 ): InterpretTuffError | undefined {
-  if (acceptsKind(declaredKind(cell), value.kind)) return undefined;
+  // A plain number takes the sized type of a cell with one type, as a let annotation does, and must fit it.
+  const declared = declaredKind(cell);
+  const plain = isScalarCell(cell) && cell.union === undefined && compatibleKinds(declared, value.kind);
+  if (acceptsKind(declared, value.kind) || plain) return fitsCell(source, declared, value);
 
   return interpretError(
     InterpretTuffReason.TypeMismatch,

@@ -6,7 +6,7 @@ import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../sy
 import { receiverWrite, sharedWrite } from "../call-errors.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { variableKind, type InferKind, type NameKinds } from "../functions.ts";
-import { acceptsKind, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue } from "./check-struct.ts";
 import { findField } from "../arrays/field-cell.ts";
@@ -118,7 +118,7 @@ export function checkAssignElement(
   const value = inferKind(source, stmt.value, kinds);
   if (!value.ok) return value;
   if (field !== undefined) return checkFieldValue(source, field, stmt.value, value.value);
-  if (kind !== undefined && value.value !== undefined && !acceptsKind(kind, value.value)) {
+  if (kind !== undefined && value.value !== undefined && !compatibleKinds(kind, value.value)) {
     return err(
       typeMismatch(
         source,

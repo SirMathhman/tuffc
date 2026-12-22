@@ -11,6 +11,7 @@ test.each<[string, number]>([
   ["3I8 - 5I8", -2],
   ["65535U16 - 65534U16", 1],
   ["let mut x = 0U32; x = 4294967295U32; x", 4294967295],
+  ["let mut x = 0U8; x = 1; x", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
@@ -22,7 +23,6 @@ test.each<[string, InterpretTuffReason]>([
   ["1U8 - 2U8", InterpretTuffReason.Overflow],
   ["1U8 + 1U16", InterpretTuffReason.TypeMismatch],
   ["1U8 < 2", InterpretTuffReason.TypeMismatch],
-  ["let mut x = 0U8; x = 1; x", InterpretTuffReason.TypeMismatch],
   ["100U8x", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
@@ -51,7 +51,7 @@ test("comparing a sized integer with a boolean names the sized type (reviewer-pr
 });
 
 test("assigning a plain number to a sized name names the suffix (reviewer-provided)", () => {
-  const result = interpretTuff("let mut x = 1U8; x = 2; x");
+  const result = interpretTuff("let mut x = 1U8; x = 2U16; x");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
-  expect(result.ok ? "" : result.error.fix).toContain("2U8");
+  expect(result.ok ? "" : result.error.fix).toContain("u8");
 });

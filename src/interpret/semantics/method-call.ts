@@ -32,7 +32,7 @@ export function evaluateMethodCall(
 
   const method = held.kind.struct.methods?.find((candidate) => candidate.name === expr.name);
   if (method === undefined) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
-  if (method.mutates === true && !binding.mutable) return err(mutatingWithoutMut(source, receiver, expr.name));
+  if (method.mutates === true && !binding.mutable) return err(mutatingWithoutMut(FILES.evaluate, source, receiver, expr.name));
   if (expr.args.length !== method.params.length) {
     return err(arityMismatch(FILES.evaluate, source, expr.name, method.params.length, expr.args.length));
   }

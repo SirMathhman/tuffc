@@ -5,10 +5,10 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement, type TypeExpr } from "../syntax/ast.ts";
 import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { typeMismatch } from "./arrays/kind-lengths.ts";
-import { BODY_KEY, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
+import { BODY_KEY, MUTATING_KEY, mutableKey, mutOutKey, outFieldKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
 import { outFields, outProblem, typeOfKind } from "./this-scope.ts";
 import { kindOfType } from "./types/type-test.ts";
-import { declaredOutFn } from "./call-errors.ts";
+import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "./call-errors.ts";
 
 /**
  * Checks an out fn without running it. Its return type is the type of its body, which must be known before running.
@@ -31,7 +31,8 @@ export function checkOutFn(
   let inside: NameKinds = new Map([[BODY_KEY, undefined]]);
   inside = bindName(inside, SCOPE_MARK, undefined);
   inside = bindName(inside, METHOD_KEY, undefined);
-  for (const [name, kind] of outFields(kinds)) inside = bindName(inside, name, kind);
+  if (stmt.mutates === true) inside = bindName(inside, MUTATING_KEY, undefined);
+  for (const [name, kind] of outFields(kinds)) inside = new Map(bindName(inside, name, kind, false, kinds.has(mutOutKey(name)))).set(outFieldKey(name), undefined);
   for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
   if (stmt.receiver !== undefined) inside = bindName(inside, stmt.receiver.name, receiverKind(stmt.receiver, kinds));
 
@@ -74,6 +75,17 @@ export function checkOutFn(
   const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), result, assigns: new Set<string>(), method };
 
   return ok(new Map(kinds).set(outFnKey(stmt.name), signature));
+}
+
+/**
+ * The problem with assigning an out let in an out fn body: only a Void out fn may change it, and only when it is declared mut.
+ * Undefined when the name is not an out let of the body.
+ */
+export function fieldWriteProblem(source: string, name: string, kinds: NameKinds): InterpretTuffError | undefined {
+  if (!kinds.has(METHOD_KEY) || !kinds.has(outFieldKey(name))) return undefined;
+  if (!kinds.has(MUTATING_KEY)) return outWriteNotVoid(source, name);
+
+  return kinds.has(mutableKey(name)) ? undefined : outWriteNotMut(source, name);
 }
 
 /**

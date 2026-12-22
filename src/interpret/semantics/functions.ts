@@ -15,7 +15,7 @@ import {
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
-import { arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, referenceMethod, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { plainCall, plainCallOnValue, takesReceiver } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
@@ -55,10 +55,13 @@ export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = f
   next.delete(name);
   next.delete(outKey(name));
   next.delete(mutOutKey(name));
+  next.delete(mutableKey(name));
+  next.delete(outFieldKey(name));
   next.set(name, kind);
 
   if (out) next.set(outKey(name), undefined);
   if (out && mutable) next.set(mutOutKey(name), undefined);
+  if (mutable) next.set(mutableKey(name), undefined);
 
   return next;
 }
@@ -80,6 +83,19 @@ export function outFnKey(name: string): string {
 export function mutOutKey(name: string): string {
   return `out mut ${name}`;
 }
+
+/** The key that marks a name declared mut. It has a space, so no name equals it. */
+export function mutableKey(name: string): string {
+  return `mutable ${name}`;
+}
+
+/** The key that marks a name as an out let of the struct a method body reads, which the body may assign only when it is mut. */
+export function outFieldKey(name: string): string {
+  return `out field ${name}`;
+}
+
+/** The key that marks the body of an out fn declared Void, which may change the out lets of its struct. */
+export const MUTATING_KEY = "mutating method";
 
 /** A function signature is stored under this key, which no variable name can equal. */
 export function signatureKey(name: string): string {
@@ -230,6 +246,7 @@ export function checkCall(
     const method = receiverMethod(source, expr.receiver, expr.name, kinds);
     if (!method.ok) return method;
     if (method.value === undefined) return ok(undefined);
+    if (method.value.method?.mutates === true && !kinds.has(mutableKey(expr.receiver))) return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name));
 
     return checkSignedCall(source, expr, method.value, kinds, inferKind);
   }

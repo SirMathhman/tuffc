@@ -112,14 +112,38 @@ export function declaredOutFn(source: string, name: string): InterpretTuffError 
 }
 
 /** A Void out fn changes the fields of the struct its caller's name holds, so that name must be declared mut. */
-export function mutatingWithoutMut(source: string, name: string, method: string): InterpretTuffError {
+export function mutatingWithoutMut(file: string, source: string, name: string, method: string): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.ImmutableAssignment,
-    FILES.evaluate,
+    file,
     echoInput(source),
     `"${echoInput(name)}" was declared without mut, but "${echoInput(method)}" changes the fields of the struct it holds`,
     "a Void out fn writes the out lets of the struct its caller's name holds, so that name must be declared mut to allow the call.",
     `declare it as let mut ${echoInput(name)} = ...; to allow the call.`,
+  );
+}
+
+/** A write to an out let inside an out fn body that is not Void, which may not change the struct. */
+export function outWriteNotVoid(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `the out let "${echoInput(name)}" is assigned in an out fn that is not declared Void`,
+    "an out fn changes the struct only when it is declared Void, and this one is not, so its write would be dropped.",
+    `declare the out fn with the return type Void, such as out fn f() : Void => { ... }, or read the out let instead.`,
+  );
+}
+
+/** A write to an out let inside a Void out fn body, where the out let is not declared mut. */
+export function outWriteNotMut(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(name)}" was declared without mut, so the out fn cannot assign it`,
+    "a Void out fn may assign only the out lets declared mut, since the struct's fields keep their mutability.",
+    `declare the out let as out let mut ${echoInput(name)} = ...; to allow the assignment.`,
   );
 }
 
