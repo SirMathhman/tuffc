@@ -1,5 +1,6 @@
 import {
-  InterpretTuffError,
+  interpretError,
+  type InterpretTuffError,
   echoInput,
 } from "../diagnostics/interpret-tuff-error.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
@@ -89,7 +90,7 @@ export function malformed(
   cause: string,
   fix: string = DEFAULT_FIX,
 ): InterpretTuffError {
-  return new InterpretTuffError(
+  return interpretError(
     "malformed-expression",
     PARSE_FILE,
     echoInput(source),

@@ -1,40 +1,39 @@
 import { expect, test } from "bun:test";
 import { interpretTuff } from "./interpret-tuff.ts";
-import {
+import type {
   InterpretTuffError,
-  type InterpretTuffReason,
+  InterpretTuffReason,
 } from "../diagnostics/interpret-tuff-error.ts";
+import { ok } from "../diagnostics/result.ts";
 
-/** Runs interpretTuff once and asserts it throws an InterpretTuffError with the given reason. */
+/** Runs interpretTuff once and asserts it fails with an InterpretTuffError of the given reason. */
 function expectInterpretError(
   input: string,
   reason: InterpretTuffReason,
 ): InterpretTuffError {
-  let caught: unknown;
-  try {
-    interpretTuff(input);
-  } catch (error) {
-    caught = error;
-  }
-  expect(caught).toBeInstanceOf(InterpretTuffError);
-  expect((caught as InterpretTuffError).reason).toBe(reason);
-  return caught as InterpretTuffError;
+  const result = interpretTuff(input);
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
+  expect(result.error.reason).toBe(reason);
+  return result.error;
 }
 
 test('interpretTuff("{ let x = 2 + 3; x } * 4") returns 20', () => {
-  expect(interpretTuff("{ let x = 2 + 3; x } * 4")).toBe(20);
+  expect(interpretTuff("{ let x = 2 + 3; x } * 4")).toEqual(ok(20));
 });
 
 test("a top-level let is visible to the final expression", () => {
-  expect(interpretTuff("let x = 1; x")).toBe(1);
+  expect(interpretTuff("let x = 1; x")).toEqual(ok(1));
 });
 
 test("a let inside a block shadows an outer name only inside the block", () => {
-  expect(interpretTuff("let x = 1; let y = { let x = 2; x }; x + y")).toBe(3);
+  expect(interpretTuff("let x = 1; let y = { let x = 2; x }; x + y")).toEqual(
+    ok(3),
+  );
 });
 
 test("a mut binding can be assigned, including from an inner block", () => {
-  expect(interpretTuff("let mut x = 1; x = 2; { x = 3; x }")).toBe(3);
+  expect(interpretTuff("let mut x = 1; x = 2; { x = 3; x }")).toEqual(ok(3));
 });
 
 test("assigning to a binding declared without mut throws immutable-assignment", () => {
@@ -62,23 +61,23 @@ test("let cannot be used as a name", () => {
 });
 
 test("a later let of the same name at the same level shadows the earlier one", () => {
-  expect(interpretTuff("let x = 1; let x = 2; x")).toBe(2);
+  expect(interpretTuff("let x = 1; let x = 2; x")).toEqual(ok(2));
 });
 
 test("assignment reads the current value of a mut binding", () => {
-  expect(interpretTuff("let mut x = 1; x = x + 1; x")).toBe(2);
+  expect(interpretTuff("let mut x = 1; x = x + 1; x")).toEqual(ok(2));
 });
 
 test("a let initializer sees the outer binding of the same name", () => {
-  expect(interpretTuff("let x = 1; { let x = x + 1; x }")).toBe(2);
+  expect(interpretTuff("let x = 1; { let x = x + 1; x }")).toEqual(ok(2));
 });
 
 test("names may contain digits after the first character", () => {
-  expect(interpretTuff("let x1 = 1; x1")).toBe(1);
+  expect(interpretTuff("let x1 = 1; x1")).toEqual(ok(1));
 });
 
 test("an expression statement is evaluated and its value discarded", () => {
-  expect(interpretTuff("1; 2")).toBe(2);
+  expect(interpretTuff("1; 2")).toEqual(ok(2));
 });
 
 test("a block expression cannot start a statement", () => {
@@ -89,22 +88,18 @@ test("a block expression cannot start a statement", () => {
 });
 
 test("a block statement needs no semicolon and runs its assignments", () => {
-  expect(interpretTuff("let mut x = 1; { x = 2; } x")).toBe(2);
+  expect(interpretTuff("let mut x = 1; { x = 2; } x")).toEqual(ok(2));
 });
 
 test("a block statement cannot be followed by a stray semicolon", () => {
   expectInterpretError("{ let x = 1; }; 2", "malformed-expression");
 });
 
-/** Runs interpretTuff and returns the message of the InterpretTuffError it throws. */
+/** Runs interpretTuff and returns the message of the error it fails with. */
 function messageOf(input: string): string {
-  try {
-    interpretTuff(input);
-  } catch (error) {
-    if (error instanceof InterpretTuffError) return error.message;
-    throw error;
-  }
-  throw new Error(`expected ${JSON.stringify(input)} to throw`);
+  const result = interpretTuff(input);
+  if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
+  return result.error.message;
 }
 
 test("a program ending in a statement says how to add a final expression", () => {
@@ -127,5 +122,5 @@ test("a program with 100 let statements evaluates the last name", () => {
   const lets = Array.from({ length: 100 }, (_, i) => `let ${name(i)}=1;`);
   const source = `${lets.join(" ")} ${name(99)}`;
   expect(source.length).toBeLessThanOrEqual(1024);
-  expect(interpretTuff(source)).toBe(1);
+  expect(interpretTuff(source)).toEqual(ok(1));
 });

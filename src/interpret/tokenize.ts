@@ -1,5 +1,6 @@
 import {
-  InterpretTuffError,
+  interpretError,
+  type InterpretTuffError,
   echoInput,
 } from "../diagnostics/interpret-tuff-error.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
@@ -103,7 +104,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       i++;
     } else {
       return err(
-        new InterpretTuffError(
+        interpretError(
           "unknown-character",
           FILE,
           echoInput(source),

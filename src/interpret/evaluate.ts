@@ -1,5 +1,6 @@
 import {
-  InterpretTuffError,
+  interpretError,
+  type InterpretTuffError,
   echoInput,
 } from "../diagnostics/interpret-tuff-error.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
@@ -50,7 +51,7 @@ function checked(
 ): Result<bigint, InterpretTuffError> {
   if (value > MAX_SAFE || value < -MAX_SAFE) {
     return err(
-      new InterpretTuffError(
+      interpretError(
         "too-large",
         FILE,
         echoInput(source),
@@ -78,7 +79,7 @@ function apply(
     case "/":
       if (right === 0n) {
         return err(
-          new InterpretTuffError(
+          interpretError(
             "division-by-zero",
             FILE,
             echoInput(source),
@@ -124,7 +125,7 @@ function runStatement(
   const binding = lookup(scope, stmt.name);
   if (binding === undefined) {
     return err(
-      new InterpretTuffError(
+      interpretError(
         "unknown-identifier",
         FILE,
         echoInput(source),
@@ -135,7 +136,7 @@ function runStatement(
   }
   if (!binding.mutable) {
     return err(
-      new InterpretTuffError(
+      interpretError(
         "immutable-assignment",
         FILE,
         echoInput(source),
@@ -181,7 +182,7 @@ export function evaluate(
     const binding = lookup(scope, expr.name);
     if (binding === undefined) {
       return err(
-        new InterpretTuffError(
+        interpretError(
           "unknown-identifier",
           FILE,
           echoInput(source),

@@ -1,36 +1,35 @@
 import { expect, test } from "bun:test";
 import { interpretTuff, MAX_SOURCE_LENGTH } from "./interpret-tuff.ts";
-import {
+import type {
   InterpretTuffError,
-  type InterpretTuffReason,
+  InterpretTuffReason,
 } from "../diagnostics/interpret-tuff-error.ts";
+import { ok } from "../diagnostics/result.ts";
 
-/** Runs interpretTuff once and asserts it throws an InterpretTuffError with the given reason. */
+/** Runs interpretTuff once and asserts it fails with an InterpretTuffError of the given reason. */
 function expectInterpretError(
   input: string,
   reason: InterpretTuffReason,
 ): InterpretTuffError {
-  let caught: unknown;
-  try {
-    interpretTuff(input);
-  } catch (error) {
-    caught = error;
-  }
-  expect(caught).toBeInstanceOf(InterpretTuffError);
-  expect((caught as InterpretTuffError).reason).toBe(reason);
-  return caught as InterpretTuffError;
+  const result = interpretTuff(input);
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
+  expect(result.error.reason).toBe(reason);
+  return result.error;
 }
 
 test('interpretTuff("1") returns 1', () => {
-  expect(interpretTuff("1")).toBe(1);
+  expect(interpretTuff("1")).toEqual(ok(1));
 });
 
 test("interpretTuff accepts leading zeros", () => {
-  expect(interpretTuff("007")).toBe(7);
+  expect(interpretTuff("007")).toEqual(ok(7));
 });
 
 test("interpretTuff returns the largest safe integer exactly", () => {
-  expect(interpretTuff("9007199254740991")).toBe(Number.MAX_SAFE_INTEGER);
+  expect(interpretTuff("9007199254740991")).toEqual(
+    ok(Number.MAX_SAFE_INTEGER),
+  );
 });
 
 test.each(["1.5", "1\n", "#"])(
@@ -48,7 +47,7 @@ test.each(["", "-3"])(
 );
 
 test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
-  expect(() => interpretTuff("#")).toThrow(
+  expect(expectInterpretError("#", "unknown-character").message).toMatch(
     /src\/interpret\/tokenize\.ts.*Cause: found "#" at index 0.*Fix:/,
   );
 });
@@ -62,12 +61,8 @@ test("interpretTuff rejects input longer than MAX_SOURCE_LENGTH", () => {
 });
 
 test("the diagnostic for a very long input stays under 200 characters", () => {
-  try {
-    interpretTuff("5".repeat(5000));
-    expect.unreachable("expected an error");
-  } catch (error) {
-    expect((error as Error).message.length).toBeLessThan(200);
-  }
+  const error = expectInterpretError("5".repeat(5000), "too-long");
+  expect(error.message.length).toBeLessThan(200);
 });
 
 test.each([
@@ -81,7 +76,7 @@ test.each([
   ["1 + 2 * 3", 7],
   ["8 / 2 / 2", 2],
 ])("interpretTuff(%p) evaluates the expression", (input, expected) => {
-  expect(interpretTuff(input)).toBe(expected);
+  expect(interpretTuff(input)).toEqual(ok(expected));
 });
 
 test("interpretTuff throws division-by-zero for a zero divisor", () => {
@@ -112,11 +107,11 @@ test("interpretTuff rejects a product outside the safe range", () => {
 });
 
 test("interpretTuff evaluates zero divided by a number as zero", () => {
-  expect(interpretTuff("0 / 5")).toBe(0);
+  expect(interpretTuff("0 / 5")).toEqual(ok(0));
 });
 
 test("interpretTuff divides before subtracting", () => {
-  expect(interpretTuff("1 - 5 / 2")).toBe(-1);
+  expect(interpretTuff("1 - 5 / 2")).toEqual(ok(-1));
 });
 
 test("interpretTuff rejects whitespace-only input as a malformed expression", () => {
@@ -124,7 +119,7 @@ test("interpretTuff rejects whitespace-only input as a malformed expression", ()
 });
 
 test("interpretTuff accepts a leading tab", () => {
-  expect(interpretTuff("\t1")).toBe(1);
+  expect(interpretTuff("\t1")).toEqual(ok(1));
 });
 
 test.each([
@@ -133,7 +128,7 @@ test.each([
   ["2 * (3 + 4)", 14],
   ["((1))", 1],
 ])("interpretTuff(%p) evaluates parentheses", (input, expected) => {
-  expect(interpretTuff(input)).toBe(expected);
+  expect(interpretTuff(input)).toEqual(ok(expected));
 });
 
 test.each(["(1", "1)", "()", ")("])(
@@ -149,18 +144,18 @@ test("interpretTuff rejects empty parentheses with a cause that names them", () 
 });
 
 test("interpretTuff accepts nesting at the exact input-cap boundary", () => {
-  expect(interpretTuff("(".repeat(511) + "1" + ")".repeat(511))).toBe(1);
+  expect(interpretTuff("(".repeat(511) + "1" + ")".repeat(511))).toEqual(ok(1));
 });
 
 test("interpretTuff accepts a left-deep chain of 512 terms", () => {
-  expect(interpretTuff("1+".repeat(511) + "1")).toBe(512);
+  expect(interpretTuff("1+".repeat(511) + "1")).toEqual(ok(512));
 });
 
 test.each([
   ["{ 2 + 3 } * 4", 20],
   ["{ 1 + ( 2 * 3 ) }", 7],
 ])("interpretTuff(%p) groups with braces", (input, expected) => {
-  expect(interpretTuff(input)).toBe(expected);
+  expect(interpretTuff(input)).toEqual(ok(expected));
 });
 
 test.each(["{1)", "(1}", "{}", "}"])(

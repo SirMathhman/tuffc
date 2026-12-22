@@ -35,13 +35,12 @@ Target module layout:
 - `src/interpret/evaluate.ts`: expression tree and scope to a value. Runs let and assignment statements against scopes. Does no parsing.
 - `src/interpret/interpret-tuff.ts`: wires the three stages together.
 - `src/diagnostics/`: the diagnostic type and its formatting. Shared by all layers.
-- Tests sit next to the module they cover (`*.test.ts`).
+- Tests live in `tests/`, in a tree that mirrors `src/`. Production modules never sit beside their tests and never import from `tests/`.
 
 Folders hold at most 10 direct files and 10 direct subdirectories. Split by responsibility when a folder reaches that count. The root holds configuration and the public entry only; diagrams live in `diagrams/`.
 
 ## Potential Problems
 
-- **Exception-based failure at the boundary:** the stages return a `Result`, but `interpretTuff` still throws the diagnostic. Callers must remember to catch it, and the type system does not show that the function can throw.
 - **Hardcoded location:** each stage names its own file in a constant (for example, `src/interpret/tokenize.ts`). Moving a stage requires updating its constant by hand.
 - **Shared error reasons:** callers branch on the reason. Bad characters, malformed expressions, and leftover tokens need distinct reasons, or callers cannot tell them apart.
 - **Integer arithmetic limits:** results are exact only within the safe integer range, and division truncates toward zero. Callers must be told both facts through the diagnostic or the documentation.
@@ -55,15 +54,15 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 - Accept the full Tuff grammar: signed operands, decimals, and unary operators, in the same expression grammar as the existing operators, grouping, and bindings.
 - Report the line and column of the failing character in every diagnostic.
-- Return a typed result for each interpretation, so callers can branch without catching exceptions.
 
 ### Nonfunctional Requirements
 
 #### Maintainability
 
-- Make `interpretTuff` return a `Result` instead of throwing, which changes the public contract. Make diagnostics a discriminated union rather than a class with string messages.
+- Make `InterpretTuffError` a discriminated union on `reason`, so each reason carries only the fields it needs.
 - Keep each function and file within the project's size limits, enforced by a linter. Enforce a folder-size limit and a nesting-depth limit as well, since recursive descent makes nesting depth the main structural risk.
-- Run every lint rule through one pipeline, with the functional rules (no thrown statements, immutable types) set as errors. Immutable types are the basis for the Result type above.
+- Run every lint rule through one pipeline, with the functional rules (no thrown statements, immutable types) set as errors. Immutable types are the basis for the Result type.
+- Keep the immutability rule on for every file. Where a recursive type needs an exception, suppress that one declaration with a reason, not the rule for a whole file.
 - Keep each parser and evaluator function to one grammar rule, with the cursor and scope passed explicitly rather than held in closures. A single function that holds the whole grammar exceeds the function-length limit, so the grammar is split across the three parser files.
 - Add a test for each grammar rule in the comment at the top of `parse.ts`, so each rule cites a test rather than being reverse-engineered from test cases.
 
@@ -76,4 +75,4 @@ Folders hold at most 10 direct files and 10 direct subdirectories. Split by resp
 
 - **Untrusted input:** source text can come from files and network clients. The interpreter must never execute it. It is capped at 1024 characters and echoes at most 16 characters into diagnostics.
 - **Data exposure:** diagnostics may be logged. The echoed prefix is still raw input, so a log can carry user text. No redaction is in place.
-- **Missing controls:** no fuzz or property tests for the tokenizer, parser, and evaluator. Arbitrary input must either evaluate correctly or throw a diagnostic.
+- **Missing controls:** no fuzz or property tests for the tokenizer, parser, and evaluator. Arbitrary input must either evaluate correctly or return a diagnostic.

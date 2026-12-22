@@ -1,5 +1,6 @@
 import {
-  InterpretTuffError,
+  interpretError,
+  type InterpretTuffError,
   echoInput,
 } from "../diagnostics/interpret-tuff-error.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
@@ -16,11 +17,13 @@ const SOURCE_FILE = "src/interpret/interpret-tuff.ts";
  */
 export const MAX_SOURCE_LENGTH = 1024;
 
-/** Runs the stages and returns the value or the first error. */
-function run(tuffSourceCode: string): Result<number, InterpretTuffError> {
+/** Evaluates a Tuff expression of decimal integers joined by + - * / and grouping symbols. Returns the value or the error. */
+export function interpretTuff(
+  tuffSourceCode: string,
+): Result<number, InterpretTuffError> {
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
-      new InterpretTuffError(
+      interpretError(
         "too-long",
         SOURCE_FILE,
         echoInput(tuffSourceCode),
@@ -31,7 +34,7 @@ function run(tuffSourceCode: string): Result<number, InterpretTuffError> {
   }
   if (tuffSourceCode.length === 0) {
     return err(
-      new InterpretTuffError(
+      interpretError(
         "malformed-expression",
         SOURCE_FILE,
         echoInput(tuffSourceCode),
@@ -47,12 +50,4 @@ function run(tuffSourceCode: string): Result<number, InterpretTuffError> {
   const value = evaluate(tuffSourceCode, tree.value, rootScope());
   if (!value.ok) return value;
   return ok(Number(value.value));
-}
-
-/** Evaluates a Tuff expression of decimal integers joined by + - * / and grouping symbols. Throws InterpretTuffError on failure. */
-export function interpretTuff(tuffSourceCode: string): number {
-  const result = run(tuffSourceCode);
-  // eslint-disable-next-line functional/no-throw-statements -- public API throws the diagnostic
-  if (!result.ok) throw result.error;
-  return result.value;
 }
