@@ -31,6 +31,7 @@ export enum ExprKind {
   Call = "call",
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface LetStatement {
   readonly kind: StatementKind.Let;
   readonly name: string;
@@ -40,12 +41,14 @@ export interface LetStatement {
   readonly annotation?: TypeExpr;
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface AssignStatement {
   readonly kind: StatementKind.Assign;
   readonly name: string;
   readonly value: Expr;
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface ExpressionStatement {
   readonly kind: StatementKind.Expression;
   readonly value: Expr;
@@ -72,6 +75,7 @@ export interface LetRefStatement {
 }
 
 /** *NAME = expression ; writes through the reference NAME. levels counts the * marks. */
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface AssignDerefStatement {
   readonly kind: StatementKind.AssignDeref;
   readonly name: string;
@@ -188,6 +192,7 @@ export interface NotExpr {
   readonly operand: Expr;
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface BlockExpr {
   readonly kind: ExprKind.Block;
   readonly statements: readonly Statement[];
@@ -203,6 +208,7 @@ export interface IfExpr {
 }
 
 /** [element, ...]. Every element has the same type, and the array has at least one element. */
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface ArrayExpr {
   readonly kind: ExprKind.Array;
   readonly elements: readonly Expr[];
@@ -219,12 +225,14 @@ export interface IndexExpr {
  * One case of a match: the value it matches, then the value of the case. A pattern of
  * undefined is _, which matches any value.
  */
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface MatchArm {
   readonly pattern: Expr | undefined;
   readonly value: Expr;
 }
 
 /** name(args). The arguments are passed in order, and each one must fit its parameter. */
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface CallExpr {
   readonly kind: ExprKind.Call;
   readonly name: string;
@@ -232,6 +240,7 @@ export interface CallExpr {
 }
 
 /** match (scrutinee) { case pattern => value; ... }. Only the case that matches runs. */
+// eslint-disable-next-line functional/type-declaration-immutability -- part of the parsed tree, which is built once and never mutated
 export interface MatchExpr {
   readonly kind: ExprKind.Match;
   readonly scrutinee: Expr;

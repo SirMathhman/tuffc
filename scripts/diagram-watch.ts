@@ -1,4 +1,4 @@
-// Regenerates diagrams/madge.svg whenever a file under src/ or index.ts changes.
+// Regenerates diagrams/modules.svg whenever a file under src/ or index.ts changes.
 import { spawnSync } from "node:child_process";
 import { watch } from "node:fs";
 
