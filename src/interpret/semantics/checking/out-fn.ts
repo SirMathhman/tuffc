@@ -9,7 +9,8 @@ import { mutableKey, outFieldKey, MUTATING_KEY } from "../name-keys.ts";
 import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey } from "../functions.ts";
 import { SCOPE_MARK } from "../calls/signature.ts";
 import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKinds } from "../calls/signature.ts";
-import { outFields, outProblem, typeOfKind } from "../this-scope.ts";
+import { outFields, outProblem } from "../this-scope.ts";
+import { typeOfKind } from "../types/kind-type.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../calls/call-errors.ts";
 

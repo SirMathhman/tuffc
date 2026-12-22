@@ -1,4 +1,5 @@
 // The move check's walk of the expressions that create or pass on references.
+import { typeArgsOf } from "../calls/infer-type-args.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -300,7 +301,7 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   const reached = [...captured.keys(), ...summary.uses].map((id) => loansOf(current, id));
   const all = unionLoans([...parts.value.loans, captured, ...reached]);
   // The parameters and the result are seen with the call's type arguments in place of the type parameters.
-  const typeArgs = bindTypes(declared.signature.typeParams, expr.typeArgs);
+  const typeArgs = bindTypes(declared.signature.typeParams, typeArgsOf(expr));
   for (const [index, type] of declared.signature.params.entries()) {
     const owners = writableOwners(parts.value.loans[index] ?? NO_LOANS);
     current = storedIn(current, owners, summary.params[index] ?? NO_LOANS);

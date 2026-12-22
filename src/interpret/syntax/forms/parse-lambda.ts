@@ -1,6 +1,6 @@
 // A closure written as (x : T, ...) => body, parsed where a value is expected.
 import { TokenKind, type Token } from "../tokenize.ts";
-import { ExprKind, type Expr, type FnParam, type LambdaExpr } from "../ast.ts";
+import { ExprKind, type Expr, type FnParam, type LambdaExpr, type TypeExpr } from "../ast.ts";
 import { describe, fail, parsed, type Context, type Step } from "../parse-base.ts";
 import { parseType } from "../types/parse-type.ts";
 
@@ -10,25 +10,35 @@ type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;
 /** Whether the tokens at pos open a closure: "()" or "(NAME :", followed by its "=>" or its parameters. */
 export function opensLambda(ctx: Context, pos: number): boolean {
   const first = ctx.tokens[pos + 1];
-  if (first?.kind === TokenKind.CloseParen) return ctx.tokens[pos + 2]?.kind === TokenKind.FatArrow;
+  if (first?.kind === TokenKind.CloseParen) return ctx.tokens[pos + 2]?.kind === TokenKind.FatArrow || ctx.tokens[pos + 2]?.kind === TokenKind.Colon;
 
   return first?.kind === TokenKind.Identifier && ctx.tokens[pos + 2]?.kind === TokenKind.Colon;
 }
 
-/** Parses "(NAME : TYPE, ...) => body". The "(" is at pos. */
+/** Parses "(NAME : TYPE, ...) [: TYPE] => body". The "(" is at pos. */
 export function parseLambda(ctx: Context, pos: number, parseExpression: ExpressionParser): Step<Expr> {
   const params = parseParams(ctx, pos + 1, []);
   if (!params.ok) return params;
 
-  const arrow = ctx.tokens[params.value.next];
+  let next = params.value.next;
+  let result: TypeExpr | undefined;
+  if (ctx.tokens[next]?.kind === TokenKind.Colon) {
+    const written = parseType(ctx, next + 1);
+    if (!written.ok) return written;
+
+    result = written.value.node;
+    next = written.value.next;
+  }
+
+  const arrow = ctx.tokens[next];
   if (arrow?.kind !== TokenKind.FatArrow) {
     return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of a closure`, "a closure is its parameters, then =>, then the value of its body.");
   }
 
-  const body = parseExpression(ctx, params.value.next + 1);
+  const body = parseExpression(ctx, next + 1);
   if (!body.ok) return body;
 
-  const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: params.value.node, body: body.value.node };
+  const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: params.value.node, result, body: body.value.node };
   return parsed(lambda, body.value.next);
 }
 

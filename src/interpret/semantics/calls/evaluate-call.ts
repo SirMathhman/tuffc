@@ -1,3 +1,4 @@
+import { typeArgsOf } from "./infer-type-args.ts";
 import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
@@ -35,7 +36,7 @@ export function evaluateCall(
   }
 
   // The type arguments are resolved in the caller's scope, since they may name its own type parameters.
-  const typeArgs = bindTypes(declared.typeParams, expr.typeArgs.map((arg) => substitute(arg, scope.typeArgs)));
+  const typeArgs = bindTypes(declared.typeParams, typeArgsOf(expr).map((arg) => substitute(arg, scope.typeArgs)));
   const values: Value[] = [];
   for (const argument of expr.args) {
     const value = evaluateExpr(source, argument, scope);

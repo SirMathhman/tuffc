@@ -8,7 +8,8 @@ import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { mutatingWithoutMut, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
-import { boundProblem, firstParam, receiverProblem } from "./type-bounds.ts";
+import { boundProblem, receiverProblem } from "./type-bounds.ts";
+import { inferBindings, receiverParam, recordTypeArgs, typeArgsOf } from "./infer-type-args.ts";
 import { unknownName } from "../scope.ts";
 import { aKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
@@ -77,7 +78,7 @@ export function plainCallOnHeld(expr: CallExpr, kinds: NameKinds): CallExpr | un
   if (isStructKind(held) && held.struct.methods?.some((candidate) => candidate.name === expr.name) === true) return undefined;
 
   const signature = kinds.get(signatureKey(expr.name));
-  const first = isSignature(signature) ? firstParam(signature.typeParams, signature.params, expr.typeArgs) : undefined;
+  const first = isSignature(signature) ? receiverParam(expr, signature.typeParams, signature.params, held) : undefined;
   return first !== undefined && takesReceiver(first, held) ? plainCall(expr, receiver, first) : undefined;
 }
 
@@ -104,6 +105,25 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
   return ok({ typeParams: [], params: method.params.map((param) => param.type), receiver: false, result: method.returnType, assigns: new Set<string>(), method });
 }
 
+/** For a call that writes no type arguments, records the ones its arguments give, when they give every one. */
+function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds: NameKinds, inferKind: InferKind): Result<undefined, InterpretTuffError> {
+  if (expr.typeArgs.length > 0 || signature.typeParams.length === 0) return ok(undefined);
+
+  const given: (Kind | undefined)[] = [];
+  for (const argument of expr.args) {
+    const kind = inferKind(source, argument, kinds);
+    if (!kind.ok) return kind;
+
+    given.push(kind.value);
+  }
+
+  const found = inferBindings(signature.typeParams, signature.params, given);
+  const args = signature.typeParams.flatMap((name) => found.get(name) ?? []);
+  if (args.length === signature.typeParams.length) recordTypeArgs(expr, args);
+
+  return ok(undefined);
+}
+
 /** Checks the arguments of a call against its signature, and gives the call's result kind. */
 function checkSignedCall(
   source: string,
@@ -112,18 +132,23 @@ function checkSignedCall(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
-  if (expr.typeArgs.length !== signature.typeParams.length) {
-    return err(typeArityMismatch(FILES.check, source, expr.name, signature.typeParams.length, expr.typeArgs.length));
-  }
   if (expr.args.length !== signature.params.length) {
     return err(arityMismatch(FILES.check, source, expr.name, signature.params.length, expr.args.length));
   }
 
-  const bounds = boundProblem(source, expr.name, signature.typeBounds ?? [], signature.typeParams, expr.typeArgs, signature.params);
+  const inferred = inferCall(source, expr, signature, kinds, inferKind);
+  if (!inferred.ok) return inferred;
+
+  const given = typeArgsOf(expr);
+  if (given.length !== signature.typeParams.length) {
+    return err(typeArityMismatch(FILES.check, source, expr.name, signature.typeParams.length, given.length));
+  }
+
+  const bounds = boundProblem(source, expr.name, signature.typeBounds ?? [], signature.typeParams, given, signature.params);
   if (bounds !== undefined) return err(bounds);
 
   // Each parameter and the result are seen with the call's type arguments in place of the type parameters.
-  const typeArgs = bindTypes(signature.typeParams, expr.typeArgs);
+  const typeArgs = bindTypes(signature.typeParams, given);
   for (const [index, parameter] of signature.params.entries()) {
     const argument = expr.args[index];
     if (argument === undefined) continue;

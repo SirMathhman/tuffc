@@ -1,5 +1,6 @@
 // The bounds of a fn's type parameters, which each call checks: Int takes a sized integer type, and USize takes a length.
 // A length, such as 3 in computeSum<I32, 3>(), is a type argument for a length parameter, such as L in [T; L].
+import { typeArgsOf } from "./infer-type-args.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TypeKind, type CallExpr, type TypeBound, type TypeExpr } from "../../syntax/ast.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
@@ -105,10 +106,10 @@ export interface GenericFn {
  * and the receiver's type is then given with those type arguments, such as &array of I32 for computeSum<I32, 3>().
  */
 export function receiverProblem(source: string, call: CallExpr, fn: GenericFn, held: Kind, wanted: TypeExpr): InterpretTuffError {
-  const bound = fn.typeBounds === undefined ? undefined : boundProblem(source, call.name, fn.typeBounds, fn.typeParams, call.typeArgs, fn.params);
+  const bound = fn.typeBounds === undefined ? undefined : boundProblem(source, call.name, fn.typeBounds, fn.typeParams, typeArgsOf(call), fn.params);
   if (bound !== undefined) return bound;
 
-  const given = bindTypes(fn.typeParams, call.typeArgs);
+  const given = bindTypes(fn.typeParams, typeArgsOf(call));
   const takes = substitute(wanted, given);
   const lengths = argumentLengthMismatch(source, `"${call.receiver ?? ""}" for "${call.name}"`, kindOfType(takes), held, "the receiver");
   if (lengths !== undefined) return lengths;

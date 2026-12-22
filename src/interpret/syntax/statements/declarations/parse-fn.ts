@@ -72,8 +72,16 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   const body = parseExpression(inside, returnType.value.next + 1);
   if (!body.ok) return body;
 
-  const semi = expectSemicolon(ctx, body.value.next);
-  if (!semi.ok) return semi;
+  // A braced body ends the fn without a semicolon, as a block ends an if.
+  let end = body.value.next;
+  // The braces are read from the tokens, since a braced body with no statements is kept as its bare expression.
+  const braced = ctx.tokens[returnType.value.next + 1]?.kind === TokenKind.OpenBrace && ctx.tokens[end - 1]?.kind === TokenKind.CloseBrace;
+  if (!braced || ctx.tokens[end]?.kind === TokenKind.Semicolon) {
+    const semi = expectSemicolon(ctx, end);
+    if (!semi.ok) return semi;
+
+    end = semi.value;
+  }
 
   return parsed(
     {
@@ -85,7 +93,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
       returnType: returnType.value.node,
       body: body.value.node,
     },
-    semi.value,
+    end,
   );
 }
 
@@ -372,12 +380,14 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], 
 
 /**
  * Whether the tokens at pos start a receiver: a reference, a type followed by .this, or [ for an array type. A plain
- * parameter is NAME : TYPE, so an opening bracket can only start a receiver.
+ * parameter is NAME : TYPE, so an opening bracket, or a name followed by <, can only start a receiver.
  */
 function isReceiverStart(ctx: Context, pos: number): boolean {
   if (ctx.tokens[pos]?.kind === TokenKind.Ampersand || ctx.tokens[pos]?.kind === TokenKind.OpenBracket) return true;
 
-  return ctx.tokens[pos]?.kind === TokenKind.Identifier && ctx.tokens[pos + 1]?.kind === TokenKind.Dot;
+  const after = ctx.tokens[pos + 1];
+  const generic = after?.kind === TokenKind.Operator && after.op === Operator.Less;
+  return ctx.tokens[pos]?.kind === TokenKind.Identifier && (after?.kind === TokenKind.Dot || generic);
 }
 
 /** Whether the token at pos is the word this, which starts a receiver written without its struct. */

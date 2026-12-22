@@ -6,8 +6,9 @@ import { METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey } from "./functi
 import { SCOPE_MARK } from "./calls/signature.ts";
 import { isKindEntry, isSignature, type NameKind, type NameKinds } from "./calls/signature.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
-import { isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
+import { isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
+import { typeOfKind } from "./types/kind-type.ts";
 import { methodExport } from "./calls/call-errors.ts";
 
 /** The struct id of every bare this. No declared struct has a negative id, so the two never match. */
@@ -18,36 +19,6 @@ const THIS_NAME = "this";
 
 /** An identifier: the names that a binding can have. Function signatures and the markers have spaces. */
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-/**
- * The type of a value of this kind, or undefined when the kind does not name a type, such as an array
- * of unknown length or a reference of unknown referent. A plain number has the type I32 in a bare this.
- */
-export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
-  if (kind === undefined) return undefined;
-  if (kind === ValueKind.Number) return { kind: TypeKind.Sized, suffix: "I32" };
-  if (kind === ValueKind.Boolean) return { kind: TypeKind.Bool };
-  if (kind === ValueKind.Void) return { kind: TypeKind.Void };
-  if (typeof kind === "string") return isSizedKind(kind) ? { kind: TypeKind.Sized, suffix: suffixOf(kind) } : undefined;
-  if (isStructKind(kind)) return kind.struct;
-  if (isArrayKind(kind)) {
-    const element = typeOfKind(kind.element);
-    if (element === undefined || kind.length === undefined) return undefined;
-
-    return { kind: TypeKind.Array, element, length: BigInt(kind.length) };
-  }
-  if (isRefKind(kind)) {
-    const referent = typeOfKind(kind.referent);
-    return referent === undefined ? undefined : { kind: TypeKind.Ref, referent, writable: kind.writable };
-  }
-  if (isUnionKind(kind)) {
-    const members = kind.members.map((member) => typeOfKind(member));
-    const known = members.filter((member): member is TypeExpr => member !== undefined);
-    return known.length === members.length ? { kind: TypeKind.Union, members: known } : undefined;
-  }
-
-  return undefined;
-}
 
 /** The struct type of a bare this: one field for each name, in the order given. */
 function thisStruct(fields: readonly FieldDecl[], methods: readonly MethodDecl[]): StructType {

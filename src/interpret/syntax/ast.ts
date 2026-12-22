@@ -457,6 +457,8 @@ export type Expr =
 export interface LambdaExpr {
   readonly kind: ExprKind.Lambda;
   readonly params: readonly FnParam[];
+  /** The result type written after the parameters, such as I32 in (x : I32) : I32 => x. */
+  readonly result?: TypeExpr;
   readonly body: Expr;
 }
 

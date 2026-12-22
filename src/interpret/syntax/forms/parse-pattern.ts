@@ -108,6 +108,20 @@ export function namedPattern(ctx: Context, pos: number): Step<Pattern> | undefin
   return parsed({ ...pattern.value.node, named: type }, pattern.value.next);
 }
 
+/**
+ * Parses a case that names a generic struct with no fields and takes no braces, such as None<I32> before "=>". Undefined when
+ * the tokens at pos are not one.
+ */
+export function unitPattern(ctx: Context, pos: number): Step<Pattern> | undefined {
+  const typed = parseType(ctx, pos);
+  if (!typed.ok) return undefined;
+
+  const type = typed.value.node;
+  if (type.kind !== TypeKind.Struct || type.template === undefined || type.fields.length > 0 || ctx.tokens[typed.value.next]?.kind !== TokenKind.FatArrow) return undefined;
+
+  return parsed({ kind: PatternKind.Struct, parts: [], named: type }, typed.value.next);
+}
+
 /** Parses the parts from pos through the closing bracket or brace. before holds the parts already parsed. */
 function parseParts(ctx: Context, pos: number, isArray: boolean, mutable: boolean, before: readonly PatternPart[]): Step<readonly PatternPart[]> {
   const closer = isArray ? TokenKind.CloseBracket : TokenKind.CloseBrace;

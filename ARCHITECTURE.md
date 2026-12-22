@@ -172,7 +172,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Syntax: statements and types
 
 - `statements/`: blocks, assignments, `if`, `while`, and `for`.
-- `statements/declarations/`: `fn`, `struct` and `copy struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn with a braced body, and an out fn of a module with a braced body, takes an optional `;`. Every other fn needs one.
+- `statements/declarations/`: `fn`, `struct` and `copy struct`, `type`, `namespace`, `module`, and the `<T, ...>` list after a name. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/method-values.ts`: the parameters a struct-fn's out fns read, which become fields, and the function value each method has under its path. That value calls the method on its receiver.
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
 - `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.

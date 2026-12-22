@@ -614,6 +614,41 @@ let array = [1, 2, 3];
 array.computeSum<I32, 3>()
 ```
 
+### Inferred type arguments
+
+A call may leave out its type arguments when the receiver and the arguments give every one. A sized argument decides a type parameter before a plain number does. When a type parameter appears only in the result, write the type arguments.
+
+A closure may write its result type, `(p : I32) : I32 => p + 1`. A generic struct with no fields is written without braces, such as `None<I32>`, both as a value and as a case. When the cases of a `match` give different structs, the `match` gives their union, which a declared type then checks:
+
+<!-- expect: 2 -->
+```tuff
+struct Some<T> { field : T }
+struct None<T> {}
+type Option<T> = Some<T> | None<T>;
+
+fn map<T, R>(Option<T>.this, mapper : (T) => R) : Option<R> => {
+  match (Option<T>.this) {
+    case Some<T> { field } => Some<R> { field : mapper(field) };
+    case None<T> => None<R>;
+  }
+}
+
+fn orElse<T>(Option<T>.this, other : T) : T => {
+  match (Option<T>.this) {
+    case Some<T> { field } => field;
+    case None<T> => other;
+  }
+}
+
+fn getSomeValue() : Option<I32> => Some<I32> { field : 1 };
+
+getSomeValue()
+  .map((param : I32) : I32 => param + 1)
+  .orElse(0)
+```
+
+A function with a braced body needs no `;` after its closing brace.
+
 ### Comparing structs
 
 `a == b` on two structs calls `eq` when the program declares one. Otherwise it compares each field with `==`, and `a != b` is `!(a == b)`:

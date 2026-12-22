@@ -288,6 +288,14 @@ export function joinKind(a: Kind, b: Kind): Kind | undefined {
   return sameKind(a, b) ? a : undefined;
 }
 
+/** The union of two results that are each a struct or a union of structs, such as Some<I32> and None<I32>, or undefined otherwise. */
+export function structUnion(a: Kind, b: Kind): Kind | undefined {
+  const members = [a, b].flatMap((kind) => (isUnionKind(kind) ? kind.members : [kind]));
+  if (!members.every(isStructKind)) return undefined;
+
+  return { members: members.filter((member, index) => members.findIndex((other) => sameKind(member, other)) === index) };
+}
+
 /** The name of a type without its article, such as number or array of number. */
 export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;

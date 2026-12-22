@@ -8,13 +8,14 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, PatternKind, type Expr, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../syntax/ast.ts";
 import { sameStruct } from "../../syntax/types/same-type.ts";
+import type { Bindings } from "../../syntax/types/instantiate.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import type { Scope } from "../scope.ts";
 import { bindName } from "../functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { borrowBound, boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
-import { aKind, isRefKind, isScalarKind, isStructKind, isUnionKind, literalKind, joinKind, ValueKind, type Kind, type StructKind } from "../types/kinds.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, isUnionKind, literalKind, joinKind, structUnion, ValueKind, type Kind, type StructKind } from "../types/kinds.ts";
 import { fitKind, isTyped, type Typed, type Value } from "../types/operate.ts";
 
 /**
@@ -258,7 +259,8 @@ export function armsKind(source: string, kinds: readonly (Kind | undefined)[]): 
 
   let joined: Kind = first;
   for (const kind of known) {
-    const next = joinKind(joined, kind);
+    // Cases that give different structs give their union, which a declared type then checks.
+    const next = joinKind(joined, kind) ?? structUnion(joined, kind);
     if (next === undefined) {
       return err(
         typeMismatch(
@@ -272,6 +274,9 @@ export function armsKind(source: string, kinds: readonly (Kind | undefined)[]): 
 
     joined = next;
   }
+
+  // joinKinds keeps what the cases agree on of their lengths, and it has no union to form.
+  if (isUnionKind(joined)) return ok(joined);
 
   return ok(known.slice(1).reduce<Kind | undefined>((result, kind) => joinKinds(result, kind), first));
 }
@@ -311,8 +316,8 @@ export function notCovered(source: string): InterpretTuffError {
  * Whether a value matches a case. A shape case matches an array or struct of its shape, a case _
  * matches any value, and a literal case matches a typed value equal to its literal.
  */
-function armMatches(value: Value, arm: MatchArm): boolean {
-  if (arm.shape !== undefined) return matchesPattern(arm.shape, value);
+function armMatches(value: Value, arm: MatchArm, typeArgs: Bindings): boolean {
+  if (arm.shape !== undefined) return matchesPattern(arm.shape, value, typeArgs);
   if (arm.pattern === undefined) return true;
 
   return isTyped(value) && caseMatches(value, arm.pattern);
@@ -353,7 +358,7 @@ export function evaluateMatch(
     );
   }
 
-  const arm = expr.arms.find((candidate) => armMatches(value, candidate));
+  const arm = expr.arms.find((candidate) => armMatches(value, candidate, scope.typeArgs));
   if (arm === undefined) {
     return err(
       interpretError(

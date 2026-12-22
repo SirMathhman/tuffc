@@ -14,13 +14,13 @@ test.each<[string, number]>([
   ["fn keep<T>(x: T) : T => { let y: T = x; y }; keep<U8>(9U8)", 9],
   ["struct Box<T> { v : T } fn wrap<T>(x: T) : Box<T> => Box<T> { v : x }; wrap<U8>(3U8).v", 3],
   ["fn lt<T>(x: T) : T => x; let Box = 3; lt<U8>(1U8); Box < 4", 1],
+  [`${ID} id(1U8)`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
   [`${ID} id<U8, Bool>(1U8)`, InterpretTuffReason.TypeMismatch, "takes 1 type argument, but the call gives 2"],
-  [`${ID} id(1U8)`, InterpretTuffReason.TypeMismatch, "takes 1 type argument, but the call gives 0"],
   ["fn bad<T>(x: T) : T => 1; bad<U8>(1U8)", InterpretTuffReason.TypeMismatch, "the return type is the type parameter T"],
   ["fn bad<T>(x: T) : T => x + 1U8; bad<U8>(1U8)", InterpretTuffReason.TypeMismatch, "+ is used with the type parameter T"],
   ["fn id<T, T>(x: T) : T => x; 1", InterpretTuffReason.MalformedExpression, "is declared twice"],

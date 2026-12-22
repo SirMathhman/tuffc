@@ -34,7 +34,8 @@ export function opensGenericLiteral(ctx: Context, pos: number): boolean {
 
   const instance = parseInstance(ctx, generic, pos);
 
-  return instance.ok && ctx.tokens[instance.value.next]?.kind === TokenKind.OpenBrace;
+  // A struct with no fields is also written without braces, such as None<I32>.
+  return instance.ok && (ctx.tokens[instance.value.next]?.kind === TokenKind.OpenBrace || generic.fields.length === 0);
 }
 
 /** Whether the "<" at pos starts a list of type arguments that is followed by "{". */
@@ -116,6 +117,7 @@ export function parseGenericLiteral(ctx: Context, name: string, pos: number, exp
   if (!instance.ok) return instance;
 
   const open = ctx.tokens[instance.value.next];
+  if (open?.kind !== TokenKind.OpenBrace && generic.fields.length === 0) return parsed({ kind: ExprKind.Struct, type: instance.value.node, fields: [] }, instance.value.next);
   if (open?.kind !== TokenKind.OpenBrace) {
     return problem(
       ctx,

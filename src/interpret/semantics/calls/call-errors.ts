@@ -24,7 +24,7 @@ export function typeArityMismatch(file: string, source: string, name: string, wa
     file,
     echoInput(source),
     `"${echoInput(name)}" takes ${word(wanted)}, but the call gives ${given}`,
-    "a generic function's type parameters fix how many type arguments a call gives, and this call gives another number.",
+    "a call of a generic function gives one type argument for each type parameter, or none when its arguments give every one, and this call does neither.",
     `give exactly ${word(wanted)} in angle brackets after "${echoInput(name)}", or remove them when the function has no type parameters.`,
   );
 }

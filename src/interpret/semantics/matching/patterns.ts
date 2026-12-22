@@ -1,3 +1,4 @@
+import { substituteStruct, type Bindings } from "../../syntax/types/instantiate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type Pattern, type PatternPart, type RefExpr } from "../../syntax/ast.ts";
@@ -255,9 +256,11 @@ export function withBound(scope: Scope, bound: readonly BoundValue[]): Scope {
 }
 
 /** Whether a value has the shape of a pattern at run time: an array of the same length, or a struct with each named field. */
-export function matchesPattern(pattern: Pattern, value: Value): boolean {
+export function matchesPattern(pattern: Pattern, value: Value, typeArgs: Bindings): boolean {
   if (!("elements" in value)) return false;
-  if (pattern.named !== undefined && !(isStructKind(value.kind) && sameStruct(value.kind.struct, pattern.named))) return false;
+
+  const named = pattern.named === undefined ? undefined : substituteStruct(pattern.named, typeArgs);
+  if (named !== undefined && !(isStructKind(value.kind) && sameStruct(value.kind.struct, named))) return false;
   if (pattern.kind === PatternKind.Array) return isArrayKind(value.kind) && value.elements.length === pattern.parts.length;
   if (!isStructKind(value.kind)) return false;
 
@@ -282,5 +285,5 @@ export function runIsPattern(source: string, expr: IsPatternExpr, scope: Scope, 
   const operand = evaluate(source, expr.operand, scope);
   if (!operand.ok) return operand;
 
-  return ok(booleanValue(matchesPattern(expr.pattern, operand.value)));
+  return ok(booleanValue(matchesPattern(expr.pattern, operand.value, scope.typeArgs)));
 }
