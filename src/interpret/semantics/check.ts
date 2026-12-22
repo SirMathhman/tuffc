@@ -13,13 +13,21 @@ import {
   type Expr,
   type IfExpr,
   type IfStatement,
+  type IndexExpr,
   type Statement,
 } from "../syntax/ast.ts";
-import { ValueKind, operandProblem } from "./operate.ts";
+import {
+  aKind,
+  isScalarKind,
+  operandProblem,
+  sameKind,
+  ValueKind,
+  type Kind,
+} from "./operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the map is built fresh at each scope and never mutated after it is built
-type Kinds = ReadonlyMap<string, ValueKind | undefined>;
+type Kinds = ReadonlyMap<string, Kind | undefined>;
 
 const ARITHMETIC: ReadonlySet<Operator> = new Set([
   Operator.Plus,
@@ -97,11 +105,11 @@ function checkStatement(
     if (!value.ok) return value;
 
     const target = kinds.get(stmt.name);
-    if (target !== undefined && value.value !== undefined && value.value !== target) {
+    if (target !== undefined && value.value !== undefined && !sameKind(value.value, target)) {
       return err(
         typeMismatch(
           source,
-          `${stmt.name} holds a ${target}, but the new value is a ${value.value}`,
+          `${stmt.name} holds ${aKind(target)}, but the new value is ${aKind(value.value)}`,
           `assign a value of type ${target}, or declare a new name with let.`,
         ),
       );
@@ -121,7 +129,7 @@ function inferKind(
   source: string,
   expr: Expr,
   kinds: Kinds,
-): Result<ValueKind | undefined, InterpretTuffError> {
+): Result<Kind | undefined, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal) return ok(ValueKind.Number);
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
   if (expr.kind === ExprKind.Identifier) return ok(kinds.get(expr.name));
@@ -155,7 +163,74 @@ function inferKind(
     return inferKind(source, expr.result, inner.value);
   }
 
+  if (expr.kind === ExprKind.Array) return inferArray(source, expr.elements, kinds);
+  if (expr.kind === ExprKind.Index) return inferIndex(source, expr, kinds);
+
   return checkIf(source, expr, kinds);
+}
+
+/** The kind of an array literal, from its first element whose kind is known. Known kinds must agree. */
+function inferArray(
+  source: string,
+  elements: readonly Expr[],
+  kinds: Kinds,
+): Result<Kind | undefined, InterpretTuffError> {
+  let element: Kind | undefined = undefined;
+  for (const expr of elements) {
+    const kind = inferKind(source, expr, kinds);
+    if (!kind.ok) return kind;
+    if (kind.value === undefined) continue;
+
+    if (element === undefined) {
+      element = kind.value;
+    } else if (!sameKind(element, kind.value)) {
+      return err(
+        typeMismatch(
+          source,
+          `the elements of an array must all have the same type, but one element is ${aKind(kind.value)} and another is ${aKind(element)}`,
+          "make every element the same type, such as [1, 2, 3].",
+        ),
+      );
+    }
+  }
+
+  return ok(element === undefined ? undefined : { element });
+}
+
+/** The kind of target[index]: the element kind of an array, when the array's kind is known. */
+function inferIndex(
+  source: string,
+  expr: IndexExpr,
+  kinds: Kinds,
+): Result<Kind | undefined, InterpretTuffError> {
+  const target = inferKind(source, expr.target, kinds);
+  if (!target.ok) return target;
+
+  const index = inferKind(source, expr.index, kinds);
+  if (!index.ok) return index;
+  if (index.value !== undefined && index.value !== ValueKind.Number) {
+    return err(
+      typeMismatch(
+        source,
+        `the index is ${aKind(index.value)}, but a number is required`,
+        "use a number as the index, such as a[0] or a[i + 1].",
+      ),
+    );
+  }
+
+  const indexed = target.value;
+  if (indexed === undefined) return ok(undefined);
+  if (isScalarKind(indexed)) {
+    return err(
+      typeMismatch(
+        source,
+        `[] needs an array, but the value indexed is ${aKind(indexed)}`,
+        "index an array, such as let a = [1, 2]; a[0].",
+      ),
+    );
+  }
+
+  return ok(indexed.element);
 }
 
 /** Checks the condition of an if. It must be a boolean when its kind is known before running. */
@@ -171,7 +246,7 @@ function checkCondition(
     return err(
       typeMismatch(
         source,
-        `the condition of "${keyword}" is a ${kind.value}, but a boolean is required`,
+        `the condition of "${keyword}" is ${aKind(kind.value)}, but a boolean is required`,
         `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
       ),
     );
@@ -208,7 +283,7 @@ function checkIf(
   source: string,
   expr: IfExpr,
   kinds: Kinds,
-): Result<ValueKind | undefined, InterpretTuffError> {
+): Result<Kind | undefined, InterpretTuffError> {
   const condition = checkCondition(source, expr.condition, kinds, "if");
   if (!condition.ok) return condition;
 
@@ -220,11 +295,11 @@ function checkIf(
 
   const thenType = thenKind.value;
   const elseType = elseKind.value;
-  if (thenType !== undefined && elseType !== undefined && thenType !== elseType) {
+  if (thenType !== undefined && elseType !== undefined && !sameKind(thenType, elseType)) {
     return err(
       typeMismatch(
         source,
-        `the branches of "if" must have the same type, but the then branch is a ${thenType} and the else branch is a ${elseType}`,
+        `the branches of "if" must have the same type, but the then branch is ${aKind(thenType)} and the else branch is ${aKind(elseType)}`,
         `make both branches the same type, such as 2 and 3, or true and false.`,
       ),
     );

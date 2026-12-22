@@ -22,6 +22,8 @@ export enum ExprKind {
   Not = "not",
   Block = "block",
   If = "if",
+  Array = "array",
+  Index = "index",
 }
 
 export interface LetStatement {
@@ -31,17 +33,20 @@ export interface LetStatement {
   readonly value: Expr;
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface AssignStatement {
   readonly kind: StatementKind.Assign;
   readonly name: string;
   readonly value: Expr;
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface ExpressionStatement {
   readonly kind: StatementKind.Expression;
   readonly value: Expr;
 }
 
+// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface BlockStatement {
   readonly kind: StatementKind.Block;
   readonly statements: readonly Statement[];
@@ -57,6 +62,7 @@ export interface LetRefStatement {
 }
 
 /** *NAME = expression ; writes through the reference NAME. levels counts the * marks. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface AssignDerefStatement {
   readonly kind: StatementKind.AssignDeref;
   readonly name: string;
@@ -68,6 +74,7 @@ export interface AssignDerefStatement {
  * if (condition) branch [else branch] as a statement. Each branch is a list of
  * statements, which runs in its own scope. A statement if has no value.
  */
+// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface IfStatement {
   readonly kind: StatementKind.If;
   readonly condition: Expr;
@@ -76,6 +83,7 @@ export interface IfStatement {
 }
 
 /** while (condition) { statements }. The body runs in its own scope each time, and a while has no value. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the statement is built once by the parser and never mutated
 export interface WhileStatement {
   readonly kind: StatementKind.While;
   readonly condition: Expr;
@@ -144,6 +152,20 @@ export interface IfExpr {
   readonly elseBranch: Expr;
 }
 
+/** [element, ...]. Every element has the same type, and the array has at least one element. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the element list is built once by the parser and never mutated
+export interface ArrayExpr {
+  readonly kind: ExprKind.Array;
+  readonly elements: readonly Expr[];
+}
+
+/** target[index]. The index counts from 0. Chained indexes such as a[i][j] nest. */
+export interface IndexExpr {
+  readonly kind: ExprKind.Index;
+  readonly target: Expr;
+  readonly index: Expr;
+}
+
 // eslint-disable-next-line functional/type-declaration-immutability -- the expression tree is built once by the parser and never mutated
 export type Expr =
   | LiteralExpr
@@ -153,7 +175,9 @@ export type Expr =
   | BinaryExpr
   | NotExpr
   | BlockExpr
-  | IfExpr;
+  | IfExpr
+  | ArrayExpr
+  | IndexExpr;
 
 /** A sequence of statements and the final expression that ends it, if any. */
 // eslint-disable-next-line functional/type-declaration-immutability -- the body lists are built once by the parser and never mutated

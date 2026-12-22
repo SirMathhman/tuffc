@@ -7,13 +7,18 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import {
+  aKind,
   applyBinary,
   applyNot,
   booleanValue,
   checked,
+  isTyped,
+  kindName,
+  sameKind,
+  scalarOperands,
   shortCircuits,
   ValueKind,
-  type Typed,
+  type Value,
 } from "./operate.ts";
 import {
   MAX_PROGRAM_STEPS,
@@ -21,9 +26,13 @@ import {
   lookup,
   misuse,
   resolveDeref,
+  storeInto,
+  toCell,
+  valueOf,
   type MutableCell,
   type Scope,
 } from "./scope.ts";
+import { evaluateArray, evaluateIndex } from "./evaluate-array.ts";
 import {
   ExprKind,
   StatementKind,
@@ -40,11 +49,26 @@ function typeMismatch(source: string, cause: string, fix: string): InterpretTuff
 }
 
 function checkSameType(
-  source: string, target: string, cell: MutableCell, value: Typed,
+  source: string, target: string, cell: MutableCell, value: Value,
 ): InterpretTuffError | undefined {
-  if (cell.kind === value.kind) return undefined;
+  if (sameKind(cell.kind, value.kind)) return undefined;
 
-  return typeMismatch(source, `${target} holds a ${cell.kind}, but the new value is a ${value.kind}`, `assign a value of type ${cell.kind}, or declare a new name with let.`);
+  return typeMismatch(source, `${target} holds ${aKind(cell.kind)}, but the new value is ${aKind(value.kind)}`, `assign a value of type ${kindName(cell.kind)}, or declare a new name with let.`);
+}
+
+/** Reads the truth of a condition. Only a boolean is accepted, since if and while need one. */
+function conditionTruth(source: string, keyword: string, value: Value): Result<boolean, InterpretTuffError> {
+  if (!isTyped(value) || value.kind !== ValueKind.Boolean) {
+    return err(
+      typeMismatch(
+        source,
+        `the condition of "${keyword}" is ${aKind(value.kind)}, but a boolean is required`,
+        `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
+      ),
+    );
+  }
+
+  return ok(value.value === 1n);
 }
 
 /** Builds an unknown-identifier error for a name that is not in scope. */
@@ -141,7 +165,7 @@ function runAssignDeref(
   );
   if (mismatch !== undefined) return err(mismatch);
 
-  place.cell.value = value.value.value;
+  storeInto(place.cell, value.value);
   return ok(scope);
 }
 
@@ -158,16 +182,11 @@ function runWhile(
   while (true) {
     const condition = evaluate(source, stmt.condition, scope);
     if (!condition.ok) return condition;
-    if (condition.value.kind !== ValueKind.Boolean) {
-      return err(
-        typeMismatch(
-          source,
-          `the condition of "while" is a ${condition.value.kind}, but a boolean is required`,
-          `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
-        ),
-      );
-    }
-    if (condition.value.value === 0n) return ok(scope);
+
+    const truth = conditionTruth(source, "while", condition.value);
+    if (!truth.ok) return truth;
+
+    if (!truth.value) return ok(scope);
     if (runs === MAX_LOOP_ITERATIONS) {
       return err(
         interpretError(
@@ -194,18 +213,11 @@ function runIfStatement(
 ): Result<Scope, InterpretTuffError> {
   const condition = evaluate(source, stmt.condition, scope);
   if (!condition.ok) return condition;
-  if (condition.value.kind !== ValueKind.Boolean) {
-    return err(
-      typeMismatch(
-        source,
-        `the condition of "if" is a ${condition.value.kind}, but a boolean is required`,
-        `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
-      ),
-    );
-  }
 
-  const branch =
-    condition.value.value === 1n ? stmt.thenBranch : (stmt.elseBranch ?? []);
+  const truth = conditionTruth(source, "if", condition.value);
+  if (!truth.ok) return truth;
+
+  const branch = truth.value ? stmt.thenBranch : (stmt.elseBranch ?? []);
   const ran = runStatements(source, branch, { parent: scope, bindings: new Map(), budget: scope.budget });
   if (!ran.ok) return ran;
 
@@ -241,7 +253,7 @@ function runStatement(
     const bindings = new Map(scope.bindings);
     bindings.set(stmt.name, {
       mutable: stmt.mutable,
-      cell: { kind: value.value.kind, value: value.value.value },
+      cell: toCell(value.value),
       reference: ReferenceKind.Value,
     });
     return ok({ parent: scope.parent, bindings, budget: scope.budget });
@@ -299,7 +311,7 @@ function runStatement(
   const mismatch = checkSameType(source, echoInput(stmt.name), binding.cell, value.value);
   if (mismatch !== undefined) return err(mismatch);
 
-  binding.cell.value = value.value.value;
+  storeInto(binding.cell, value.value);
   return ok(scope);
 }
 
@@ -347,7 +359,7 @@ export function evaluate(
   source: string,
   expr: Expr,
   scope: Scope,
-): Result<Typed, InterpretTuffError> {
+): Result<Value, InterpretTuffError> {
   if (expr.kind === ExprKind.Literal) {
     const number = checked(expr.value, source);
     if (!number.ok) return number;
@@ -374,7 +386,7 @@ export function evaluate(
       );
     }
 
-    return ok({ kind: binding.cell.kind, value: binding.cell.value });
+    return ok(valueOf(binding.cell));
   }
   if (expr.kind === ExprKind.Deref) {
     const binding = lookup(scope, expr.name);
@@ -397,7 +409,7 @@ export function evaluate(
       );
     }
 
-    return ok({ kind: place.cell.kind, value: place.cell.value });
+    return ok(valueOf(place.cell));
   }
   if (expr.kind === ExprKind.Block) {
     const inner = runStatements(source, expr.statements, {
@@ -413,19 +425,16 @@ export function evaluate(
   if (expr.kind === ExprKind.If) {
     const condition = evaluate(source, expr.condition, scope);
     if (!condition.ok) return condition;
-    if (condition.value.kind !== ValueKind.Boolean) {
-      return err(
-        typeMismatch(
-          source,
-          `the condition of "if" is a ${condition.value.kind}, but a boolean is required`,
-          `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
-        ),
-      );
-    }
 
-    const branch = condition.value.value === 1n ? expr.thenBranch : expr.elseBranch;
+    const truth = conditionTruth(source, "if", condition.value);
+    if (!truth.ok) return truth;
+
+    const branch = truth.value ? expr.thenBranch : expr.elseBranch;
     return evaluate(source, branch, scope);
   }
+
+  if (expr.kind === ExprKind.Array) return evaluateArray(source, expr.elements, scope, evaluate);
+  if (expr.kind === ExprKind.Index) return evaluateIndex(source, expr, scope, evaluate);
 
   if (expr.kind === ExprKind.Not) {
     const operand = evaluate(source, expr.operand, scope);
@@ -441,5 +450,8 @@ export function evaluate(
   const right = evaluate(source, expr.right, scope);
   if (!right.ok) return right;
 
-  return applyBinary(source, expr.op, left.value, right.value);
+  const operands = scalarOperands(source, expr.op, left.value, right.value);
+  if (!operands.ok) return operands;
+
+  return applyBinary(source, expr.op, operands.value[0], operands.value[1]);
 }

@@ -6,7 +6,13 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { ValueKind } from "./operate.ts";
+import {
+  isScalarKind,
+  isTyped,
+  type ArrayKind,
+  type Value,
+  type ValueKind,
+} from "./operate.ts";
 
 /** How a binding is used. "value" holds its own number; "shared" and "mutable" are references. */
 export enum ReferenceKind {
@@ -19,13 +25,58 @@ export enum ReferenceKind {
  * The one mutable value in the evaluator. Assignment must update a binding
  * in place, and the binding is shared by every scope that can see it.
  */
-export interface MutableCell {
+export type MutableCell = ScalarCell | ArrayCell;
+
+/** The storage of one number or boolean. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
+export interface ScalarCell {
   kind: ValueKind;
   value: bigint;
 }
 
+/**
+ * The storage of an array: one cell per element, so each element can be
+ * assigned, and referenced, on its own.
+ */
+// eslint-disable-next-line functional/type-declaration-immutability -- the element cells are updated in place by assignment
+export interface ArrayCell {
+  readonly kind: ArrayKind;
+  elements: MutableCell[];
+}
+
+export function isScalarCell(cell: MutableCell): cell is ScalarCell {
+  return isScalarKind(cell.kind);
+}
+
+/** A new cell that holds a copy of value. */
+export function toCell(value: Value): MutableCell {
+  if (isTyped(value)) return { kind: value.kind, value: value.value };
+
+  return { kind: value.kind, elements: value.elements.map(toCell) };
+}
+
+/** A copy of the value that a cell holds, so later changes to the cell do not change it. */
+export function valueOf(cell: MutableCell): Value {
+  if (isScalarCell(cell)) return { kind: cell.kind, value: cell.value };
+
+  return { kind: cell.kind, elements: cell.elements.map(valueOf) };
+}
+
+/**
+ * Stores value into cell in place, so every binding and reference that shares
+ * the cell sees the new value. The caller has checked that the kinds match.
+ */
+export function storeInto(cell: MutableCell, value: Value): void {
+  if (isScalarCell(cell) && isTyped(value)) {
+    cell.value = value.value;
+    return;
+  }
+  if (!isScalarCell(cell) && !isTyped(value)) {
+    cell.elements.splice(0, cell.elements.length, ...value.elements.map(toCell));
+  }
+}
+
 /** A named number. Only a mutable binding may be assigned after its let. */
-// eslint-disable-next-line functional/type-declaration-immutability -- the cell is the shared storage that assignment updates in place
 export interface ValueBinding {
   readonly mutable: boolean;
   readonly cell: MutableCell;

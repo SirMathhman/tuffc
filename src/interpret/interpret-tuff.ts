@@ -7,6 +7,7 @@ import {
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import { check } from "./semantics/check.ts";
+import { aKind, isTyped } from "./semantics/operate.ts";
 import { evaluate } from "./semantics/evaluate.ts";
 import { parse } from "./syntax/parse.ts";
 import { rootScope } from "./semantics/scope.ts";
@@ -58,5 +59,18 @@ export function interpretTuff(
   const value = evaluate(tuffSourceCode, tree.value, rootScope());
   if (!value.ok) return value;
 
-  return ok(Number(value.value.value));
+  const result = value.value;
+  if (!isTyped(result)) {
+    return err(
+      interpretError(
+        InterpretTuffReason.TypeMismatch,
+        FILES.interpretTuff,
+        echoInput(tuffSourceCode),
+        `the program ends with ${aKind(result.kind)}, but a number or boolean is returned`,
+        "end the program with an element of the array, such as a[0], so it returns a single value.",
+      ),
+    );
+  }
+
+  return ok(Number(result.value));
 }

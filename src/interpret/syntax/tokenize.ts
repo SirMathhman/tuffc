@@ -34,6 +34,9 @@ export enum TokenKind {
   CloseParen = "close-paren",
   OpenBrace = "open-brace",
   CloseBrace = "close-brace",
+  OpenBracket = "open-bracket",
+  CloseBracket = "close-bracket",
+  Comma = "comma",
   Ampersand = "ampersand",
   Not = "not",
   CompoundAssign = "compound-assign",
@@ -65,6 +68,9 @@ export interface PunctuationToken {
     | TokenKind.CloseParen
     | TokenKind.OpenBrace
     | TokenKind.CloseBrace
+    | TokenKind.OpenBracket
+    | TokenKind.CloseBracket
+    | TokenKind.Comma
     | TokenKind.Ampersand
     | TokenKind.Not;
   readonly index: number;
@@ -184,14 +190,23 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (c === "}") {
       tokens.push({ kind: TokenKind.CloseBrace, index: i });
       i++;
+    } else if (c === "[") {
+      tokens.push({ kind: TokenKind.OpenBracket, index: i });
+      i++;
+    } else if (c === "]") {
+      tokens.push({ kind: TokenKind.CloseBracket, index: i });
+      i++;
+    } else if (c === ",") {
+      tokens.push({ kind: TokenKind.Comma, index: i });
+      i++;
     } else {
       return err(
         interpretError(
           InterpretTuffReason.UnknownCharacter,
           FILES.tokenize,
           echoInput(source),
-          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "!", "=", ";", "&", parenthesis, brace, or space`,
-          `use only digits 0-9, letters, the operators + - * / && || ! == != < > <= >=, "=", ";", "&", parentheses, braces, and spaces.`,
+          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "!", "=", ";", ",", "&", parenthesis, bracket, brace, or space`,
+          `use only digits 0-9, letters, the operators + - * / && || ! == != < > <= >=, "=", ";", ",", "&", parentheses, brackets, braces, and spaces.`,
         ),
       );
     }

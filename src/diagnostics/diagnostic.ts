@@ -10,6 +10,7 @@ export enum InterpretTuffReason {
   ReferenceMisuse = "reference-misuse",
   TypeMismatch = "type-mismatch",
   LoopLimit = "loop-limit",
+  IndexOutOfRange = "index-out-of-range",
 }
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */

@@ -76,8 +76,39 @@ export function countStars(ctx: Context, pos: number): number {
   return count;
 }
 
-/** Parses one operand: a number, a boolean, a name, a parenthesized expression, a braced block, or ! before an operand. */
+/**
+ * Parses one operand: a primary value followed by any number of [index]
+ * suffixes. A ! before an operand applies to the whole operand, indexes included.
+ */
 export function parseOperand(ctx: Context, pos: number): Step<Expr> {
+  const first = parsePrimary(ctx, pos);
+  if (!first.ok) return first;
+
+  return continueIndex(ctx, first.value);
+}
+
+/** Continues with each [index] after an operand that has already been parsed. Each index applies to what comes before it. */
+function continueIndex(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  let node = first.node;
+  let next = first.next;
+  while (ctx.tokens[next]?.kind === TokenKind.OpenBracket) {
+    const index = parseExpression(ctx, next + 1);
+    if (!index.ok) return index;
+
+    const close = ctx.tokens[index.value.next];
+    if (close?.kind !== TokenKind.CloseBracket) {
+      return fail(ctx, `${describe(ctx.source, close)}, where "]" is required to close the index`);
+    }
+
+    node = { kind: ExprKind.Index, target: node, index: index.value.node };
+    next = index.value.next + 1;
+  }
+
+  return parsed(node, next);
+}
+
+/** Parses one primary value: a number, a boolean, a name, a parenthesized expression, a braced block, an array, or ! before an operand. */
+function parsePrimary(ctx: Context, pos: number): Step<Expr> {
   const token = ctx.tokens[pos];
   if (token === undefined) {
     return fail(
@@ -104,6 +135,7 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
     return parsed({ kind: ExprKind.Not, operand: operand.value.node }, operand.value.next);
   }
   if (token.kind === TokenKind.OpenParen) return parseParenthesized(ctx, token, pos);
+  if (token.kind === TokenKind.OpenBracket) return parseArray(ctx, token, pos);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Identifier) {
     if (token.text === "if") return parseIf(ctx, pos);
@@ -130,6 +162,44 @@ export function parseOperand(ctx: Context, pos: number): Step<Expr> {
   }
 
   return parsed({ kind: ExprKind.Literal, value: BigInt(token.text) }, pos + 1);
+}
+
+/** Parses "[ element, ... ]". The opening bracket is at pos. */
+function parseArray(ctx: Context, opener: Token, pos: number): Step<Expr> {
+  if (ctx.tokens[pos + 1]?.kind === TokenKind.CloseBracket) {
+    return fail(
+      ctx,
+      `empty brackets starting at index ${opener.index}, where an array needs at least one element inside "[]"`,
+    );
+  }
+
+  const elements = parseElements(ctx, pos + 1);
+  if (!elements.ok) return elements;
+
+  const close = ctx.tokens[elements.value.next];
+  if (close?.kind !== TokenKind.CloseBracket) {
+    return fail(ctx, `${describe(ctx.source, close)}, where "," or "]" is required after an array element`);
+  }
+
+  return parsed(
+    { kind: ExprKind.Array, elements: elements.value.node },
+    elements.value.next + 1,
+  );
+}
+
+/** Parses one or more expressions separated by commas, starting at pos. */
+function parseElements(ctx: Context, pos: number): Step<readonly Expr[]> {
+  const first = parseExpression(ctx, pos);
+  if (!first.ok) return first;
+
+  if (ctx.tokens[first.value.next]?.kind !== TokenKind.Comma) {
+    return parsed([first.value.node], first.value.next);
+  }
+
+  const rest = parseElements(ctx, first.value.next + 1);
+  if (!rest.ok) return rest;
+
+  return parsed([first.value.node, ...rest.value.node], rest.value.next);
 }
 
 /** Parses "( expression )". The opening token is at pos. */

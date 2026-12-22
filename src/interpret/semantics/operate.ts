@@ -16,10 +16,58 @@ export enum ValueKind {
   Boolean = "boolean",
 }
 
-/** A value and its type, as returned by evaluate. */
+/** The type of an array: every element has the element type, which may itself be an array type. */
+export interface ArrayKind {
+  readonly element: Kind;
+}
+
+/** The type of a value: a number or boolean, or an array of one type. */
+export type Kind = ValueKind | ArrayKind;
+
+export function isScalarKind(kind: Kind): kind is ValueKind {
+  return typeof kind === "string";
+}
+
+/** Whether two types are the same. Array lengths are not part of a type. */
+export function sameKind(a: Kind, b: Kind): boolean {
+  if (isScalarKind(a) || isScalarKind(b)) return a === b;
+
+  return sameKind(a.element, b.element);
+}
+
+/** The name of a type without its article, such as number or array of number. */
+export function kindName(kind: Kind): string {
+  if (isScalarKind(kind)) return kind;
+
+  return `array of ${kindName(kind.element)}`;
+}
+
+/** The name of a type with its article, such as a number or an array of number. */
+export function aKind(kind: Kind): string {
+  if (isScalarKind(kind)) return `a ${kind}`;
+
+  return `an ${kindName(kind)}`;
+}
+
+/** A number or boolean and its value, as returned by evaluate. */
 export interface Typed {
   readonly kind: ValueKind;
   readonly value: bigint;
+}
+
+/** An array and its elements, in order. Each element is a Value of the element type. */
+// eslint-disable-next-line functional/type-declaration-immutability -- the elements are built by evaluate and never mutated
+export interface ArrayValue {
+  readonly kind: ArrayKind;
+  readonly elements: readonly Value[];
+}
+
+/** Any value that evaluate returns. */
+// eslint-disable-next-line functional/type-declaration-immutability -- an array value holds a readonly element list that evaluate builds once and never mutates
+export type Value = Typed | ArrayValue;
+
+export function isTyped(value: Value): value is Typed {
+  return isScalarKind(value.kind);
 }
 
 /** Keeps a number inside the safe integer range. */
@@ -63,12 +111,22 @@ export interface OperandProblem {
   readonly fix: string;
 }
 
+/** The problem with using an array as an operand. Arrays take no operators, so every operator reports it. */
+function arrayProblem(op: Operator, kind: Kind): OperandProblem {
+  return {
+    cause: `${op} is used with ${aKind(kind)}, where a number or boolean is required`,
+    fix: "index the array to use one of its elements, such as a[0]; operators do not apply to whole arrays.",
+  };
+}
+
 /** The problem with applying op to operands of these kinds, or undefined when the kinds are allowed. */
 export function operandProblem(
   op: Operator,
-  left: ValueKind,
-  right: ValueKind,
+  left: Kind,
+  right: Kind,
 ): OperandProblem | undefined {
+  if (!isScalarKind(left)) return arrayProblem(op, left);
+  if (!isScalarKind(right)) return arrayProblem(op, right);
   if (op === Operator.Equal || op === Operator.NotEqual) {
     if (left === right) return undefined;
 
@@ -121,8 +179,8 @@ function divide(
 }
 
 /** Whether left alone decides && or ||, so the right operand must not run. */
-export function shortCircuits(op: Operator, left: Typed): boolean {
-  if (left.kind !== ValueKind.Boolean) return false;
+export function shortCircuits(op: Operator, left: Value): boolean {
+  if (!isTyped(left) || left.kind !== ValueKind.Boolean) return false;
   if (op === Operator.And) return left.value === 0n;
 
   return op === Operator.Or && left.value !== 0n;
@@ -178,6 +236,30 @@ export function applyBinary(
   }
 }
 
+/**
+ * Narrows two evaluated operands to numbers or booleans for applyBinary. An
+ * array operand is reported with the operator's problem.
+ */
+export function scalarOperands(
+  source: string,
+  op: Operator,
+  left: Value,
+  right: Value,
+): Result<[Typed, Typed], InterpretTuffError> {
+  if (isTyped(left) && isTyped(right)) return ok([left, right]);
+
+  const problem = arrayProblem(op, isTyped(left) ? right.kind : left.kind);
+  return err(
+    interpretError(
+      InterpretTuffReason.TypeMismatch,
+      FILES.operate,
+      echoInput(source),
+      problem.cause,
+      problem.fix,
+    ),
+  );
+}
+
 /** Wraps an arithmetic result as a number value. */
 function checkedNumber(result: Result<bigint, InterpretTuffError>): Result<Typed, InterpretTuffError> {
   if (!result.ok) return result;
@@ -188,12 +270,12 @@ function checkedNumber(result: Result<bigint, InterpretTuffError>): Result<Typed
 /** Applies ! to a value that has already been evaluated. */
 export function applyNot(
   source: string,
-  operand: Typed,
+  operand: Value,
 ): Result<Typed, InterpretTuffError> {
-  if (operand.kind !== ValueKind.Boolean) {
+  if (!isTyped(operand) || operand.kind !== ValueKind.Boolean) {
     return typeMismatch(
       source,
-      `! is used with a ${operand.kind}, where a boolean is required`,
+      `! is used with ${aKind(operand.kind)}, where a boolean is required`,
       "use ! on a boolean, such as !true or !(1 < 2).",
     );
   }
