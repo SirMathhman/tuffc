@@ -122,12 +122,12 @@ Lint enforces the last three.
 
 ### Function values
 
-- A declared fn and a closure are values of one kind: parameter types, result, and mode. One code path runs both, with the type arguments of the scope that defined them.
+- A declared fn and a closure are values of one kind: parameter types, result, and mode. One code path runs both, with the type arguments of the scope that defined them, which replace parameters in a closure's parameter and result types too.
 - The mode comes from what the body does, including through the fns it calls. A declared fn that writes an outer name is `&mut`.
 - A function value borrows the outer names it uses for as long as it lives, so the borrow checker sees the loans at every holder, whatever path the call takes.
 - A closure body is checked where it is written, by the same rules as a fn body.
-- A closure parameter written without a type takes it from the function type of the parameter the closure is passed to. The call check reads such arguments after the others, so these may give the callee's type parameters first, and records the types for the run. Where nothing gives a type, the check rejects the closure.
-- A call argument holding `_` is read by the parser as a closure with one parameter for each `_`, so no later pass knows about it. The `_` of an argument nested inside it belong to the outer one.
+- A closure parameter written without a type takes it from the function type of the parameter the closure is passed to. The call check reads such arguments after the others, so these may give the callee's type parameters first, repeating while a closure gives a type another one needs, and records the types for the run. Where nothing gives a type, the check rejects the closure.
+- `_` as a value is a placeholder. The innermost call argument that holds one, and is more than the `_` itself, is a closure with one parameter for each, so `f(o.map(_ + 1))` maps inside `f`. The parser decides this from the parsed tree, so a `_` that is a wildcard, a field, or a declared name is not one. The parameters have names no source can write, and messages call them `_`. No later pass knows about the form.
 - Call depth is bounded, so recursion through a value ends in a diagnostic, never a host stack overflow.
 
 ### Method values
@@ -393,6 +393,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Language
 
 - Give an untyped closure parameter its type from a `let` annotation, or from the parameter types of a call of a function value.
+- Give an untyped closure in a branch or block of an argument its type, `f(if (c) x => x else y => y)`.
 - Let a union member be an array or reference. The move and borrow checks must then treat union values.
 - Accept a mixed-member array literal as an argument or return value, not only under a let annotation.
 - Let a closure use `return`, and let a body that ends in `this` return early with a struct.
