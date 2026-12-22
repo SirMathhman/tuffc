@@ -11,7 +11,7 @@ import {
 } from "../ast.ts";
 import { blockNode, describe, malformed, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../parse-expr.ts";
 import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
-import { withTestBinding, withTestValue } from "../parse-pattern.ts";
+import { withTestBinding, withTestValue } from "../forms/parse-pattern.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
 export type BlockParser = (

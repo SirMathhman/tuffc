@@ -85,6 +85,6 @@ export const FILES: StageFiles = {
   evaluate: "src/interpret/semantics/evaluate.ts",
   operate: "src/interpret/semantics/types/operate.ts",
   scope: "src/interpret/semantics/scope.ts",
-  check: "src/interpret/semantics/check.ts",
+  check: "src/interpret/semantics/checking/check.ts",
   moves: "src/interpret/semantics/borrow/moves.ts",
 };

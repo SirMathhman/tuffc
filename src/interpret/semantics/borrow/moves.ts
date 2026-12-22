@@ -1,9 +1,9 @@
 import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import type { LetPatternStatement, MatchArm } from "../../syntax/ast.ts";
-import { borrowedSubject, boundNames } from "../patterns.ts";
-import { armKind } from "../match.ts";
+import { borrowedSubject, boundNames } from "../matching/patterns.ts";
+import { armKind } from "../matching/match.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { kindOf } from "../check.ts";
+import { kindOf } from "../checking/check.ts";
 import {
   type Flow,
   START,

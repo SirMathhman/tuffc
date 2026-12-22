@@ -1,10 +1,10 @@
-import { err } from "../../diagnostics/result.ts";
-import { echoInput } from "../../diagnostics/diagnostic.ts";
+import { err } from "../../../diagnostics/result.ts";
+import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
-import { RESERVED, fail, malformed, parsed, describe, type Context, type Step } from "./parse-base.ts";
-import { Operator, TokenKind, type PathToken, type Token } from "./tokenize.ts";
-import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr } from "./ast.ts";
-import { parseTypeArguments } from "./types/parse-type.ts";
+import { RESERVED, fail, malformed, parsed, describe, type Context, type Step } from "../parse-base.ts";
+import { Operator, TokenKind, type PathToken, type Token } from "../tokenize.ts";
+import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr } from "../ast.ts";
+import { parseTypeArguments } from "../types/parse-type.ts";
 
 /** Parses a list of expressions after "(", through the ")". Passed in so the two modules do not import each other. */
 type ElementsParser = (ctx: Context, pos: number) => Step<readonly Expr[]>;
@@ -148,5 +148,12 @@ export function parsePathValue(ctx: Context, token: PathToken, pos: number, pars
   const call = parseNamedCall(ctx, token.text, pos, parsers.elements);
   if (call !== undefined) return call;
 
-  return fail(ctx, `"${echoInput(token.text)}" at index ${token.index} is used as a value, where a call or a struct literal is required`, "a namespace member is only called or built, so its path alone has no value.");
+  return err(
+    malformed(
+      ctx.source,
+      `"${echoInput(token.text)}" at index ${token.index} is used as a value, where a call or a struct literal is required`,
+      "a namespace member is only called or built, so its path alone has no value.",
+      `call it, such as ${echoInput(token.text)}(...), or build it, such as ${echoInput(token.text)} { ... }, when it is a struct.`,
+    ),
+  );
 }

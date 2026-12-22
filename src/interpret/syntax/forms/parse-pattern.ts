@@ -1,8 +1,8 @@
-import { err } from "../../diagnostics/result.ts";
-import { TokenKind, type Token } from "./tokenize.ts";
-import { ExprKind, PatternKind, StatementKind, TypeKind, type Expr, type Pattern, type PatternPart, type Statement } from "./ast.ts";
-import { parseType } from "./types/parse-type.ts";
-import { RESERVED, describe, isNameToken, malformed, parsed, type Context, type Step } from "./parse-base.ts";
+import { err } from "../../../diagnostics/result.ts";
+import { TokenKind, type Token } from "../tokenize.ts";
+import { ExprKind, PatternKind, StatementKind, TypeKind, type Expr, type Pattern, type PatternPart, type Statement } from "../ast.ts";
+import { parseType } from "../types/parse-type.ts";
+import { RESERVED, describe, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
 
 /** The fix for a pattern that is not written in full. */
 const PATTERN_FIX = `write a pattern as let [a, _, c] = array; or let { x, y: z } = value;, with one name for each part.`;

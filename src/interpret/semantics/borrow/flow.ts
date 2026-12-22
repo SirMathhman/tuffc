@@ -1,5 +1,6 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
 import type { NamespaceStatement } from "../../syntax/ast.ts";
+import { memberPath } from "../../syntax/ast-kinds.ts";
 import { mutOutKey, outKey, SCOPE_MARK, signatureKey, type FnSignature, type NameKind, type NameKinds } from "../functions.ts";
 import { isRefKind, isScalarKind, type Kind } from "../types/kinds.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./loans.ts";
@@ -74,13 +75,13 @@ export function isAggregate(kind: Kind | undefined): boolean {
 
 /**
  * The flow after a namespace: what its declarations did stays, and only the entry of each out function stays in scope, under
- * its path. signature holds the key of a function's name.
+ * its path. Each out function is stored under its signature key, so the entry is found by that key.
  */
 export function exportEntries(stmt: NamespaceStatement, outer: Flow, inner: Flow): Flow {
   const scope = new Map(outer.scope);
   for (const name of stmt.functions) {
     const entry = inner.scope.get(signatureKey(name));
-    if (entry !== undefined) scope.set(signatureKey(`${stmt.name}::${name}`), entry);
+    if (entry !== undefined) scope.set(signatureKey(memberPath(stmt.name, name)), entry);
   }
 
   return { ...inner, scope };

@@ -15,6 +15,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Public entry:** the module that exports the public API and nothing else.
+- **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace. It is one token, so no declaration can take one.
 
 ## Invariants
 
@@ -35,6 +36,7 @@ Lint enforces the last three.
 - The language rules in [the tutorial](docs/TUTORIAL.md) are checked before the program runs wherever the kinds are known.
 - One compatibility relation decides every place that accepts a type.
 - The parser resolves type aliases, so no check sees an alias name.
+- A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope and exports its out fns under their paths. One helper builds a path for all of them.
 - Generic struct arguments replace parameters before any check runs. A generic function body is checked once, with each type parameter opaque.
 - The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
 - Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
@@ -60,45 +62,61 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Syntax: core
 
-- `tokenize.ts`: source text to tokens with positions. Knows characters, not grammar.
+- `tokenize.ts`: source text to tokens with positions, paths included. Knows characters, not grammar.
 - `ast.ts`: statement, expression, and type shapes. No logic.
+- `ast-kinds.ts`: the kind enums, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
 - `parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Array literals and suffixes live here.
 - `parse-base.ts`: parser context and error helpers.
-- `parse-ref.ts`: `&[mut] NAME[index]...`.
 - `access.ts`: the path of an assignment or read, shared with the checks.
 
 ### Syntax: forms
 
+`syntax/forms/` holds the forms that an expression is built from.
+
 - `parse-match.ts`, `parse-struct-literal.ts`: match and struct literals.
-- `parse-call.ts`: calls, with optional type arguments, and method calls on a value that is not a name.
+- `parse-call.ts`: calls, with optional type arguments, method calls on a value that is not a name, and values reached by a path.
 - `parse-pattern.ts`: let patterns, the `is` test, and their name checks.
-- `statements/`: blocks, assignments, `if`, `while`, `fn`, `struct`, and `type`. A this-fn with a braced body takes an optional `;`, and every other fn needs one.
+- `parse-ref.ts`: `&[mut] NAME[index]...`.
+
+### Syntax: statements and types
+
+- `statements/`: blocks, assignments, `if`, `while`, `fn`, `struct`, `type`, and `namespace`. A this-fn with a braced body takes an optional `;`, and every other fn needs one.
 - `statements/parse-type-params.ts`: the `<T, ...>` list after a `fn` or `struct` name.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
-- `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages.
+- `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
 
 ### Semantics: core
 
-- `check.ts`: infers types in every branch before anything runs.
-- `check-ref.ts`: static rules for making, reading, and writing through references.
-- `evaluate.ts`: tree and scope to a value. Does no parsing.
+- `evaluate.ts`: tree and scope to a value, and the functions a namespace exports. Does no parsing.
 - `scope.ts`: bindings, functions, lookup, stores, and the step budget.
+- `this-scope.ts`: a bare `this` and `this.name`, checked and run.
+
+### Semantics: checking and matching
+
+`semantics/checking/` holds what runs only before the program does.
+
+- `check.ts`: infers types in every branch.
+- `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `is` test, and assignment to narrowed names.
+- `out-fn.ts`: checks an out fn.
+- `void-call.ts`: refuses a Void call wherever its value is used.
+- `scoped.ts`: blocks and namespaces, whose names end with them.
+
+`semantics/matching/` is shared by checking and running.
+
 - `match.ts`: case rules, shape cases, and selection.
 - `patterns.ts`: the names a let pattern binds, with their kinds and run-time parts.
+- `joined.ts`: the kind of a value that several branches give.
 
 ### Semantics: calls
 
 - `functions.ts`: static and run-time rules for declarations and calls.
 - `method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees only its fields and params.
-- `out-fn.ts`: checks an out fn.
 - `receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
-- `void-call.ts`: refuses a Void call wherever its value is used.
 - `call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
-- `this-scope.ts`: a bare `this` and `this.name`, checked and run.
 
 ### Semantics: types and parts
 
@@ -140,6 +158,12 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Nesting depth:** the parser and evaluator recurse per level, bounded only by `MAX_SOURCE_LENGTH`. Raising it needs a depth limit first, or a `RangeError` escapes as a non-diagnostic.
+
+### Namespaces
+
+- **Export lists:** the parser, checker, borrow checker, and evaluator each export members. A pass that forgets one fails only for paths.
+- **Outer names:** a member reads and writes the bindings around its namespace. Whether a namespace should close over them is undecided.
+- **Repeated members:** a second `fn` of one name silently replaces the first, while a second struct or namespace is rejected.
 
 ### Borrow checker limits
 
@@ -186,6 +210,13 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Allow `&pt.x`, so a field can be borrowed like an element.
 - Report the line and column of the failing character in every diagnostic.
 
+#### Namespaces
+
+- Allow generic out fns in a namespace, `out fn id<T>(out x : T)`.
+- Let an exported fn return a struct with out fns. Today a private fn must build it.
+- Reach a member from a later member of the same namespace by its full path.
+- Decide how a namespace spans several source files, once a program can have more than one.
+
 #### Checking
 
 - Type-check the whole program before running it.
@@ -201,6 +232,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Maintainability
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
+- Fail to type-check when a semantic pass does not handle a statement kind.
 - Enforce folder-size and nesting-depth limits by lint.
 - Run every lint check through the one `lint` script.
 - Restore a lint check that declarations are readonly, independent of file order.

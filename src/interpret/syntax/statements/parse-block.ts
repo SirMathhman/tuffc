@@ -29,10 +29,10 @@ import { parseFn, parseOutFn } from "./parse-fn.ts";
 import { parseAlias } from "./parse-alias.ts";
 import { parseStruct } from "./parse-struct.ts";
 import { opensNamespace, parseNamespace } from "./parse-namespace.ts";
-import { opensStructLiteral } from "../parse-struct-literal.ts";
+import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
-import { parseAnyPattern } from "../parse-pattern.ts";
+import { parseAnyPattern } from "../forms/parse-pattern.ts";
 
 /**
  * Parses "let PATTERN = expression ;" for a pattern in brackets or braces, which takes no type. The

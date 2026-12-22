@@ -4,20 +4,20 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { Operator } from "../syntax/tokenize.ts";
-import { checkLiteralFits, kindOfType } from "./types/type-test.ts";
+} from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { Operator } from "../../syntax/tokenize.ts";
+import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { narrowBranch, narrowedAssignment } from "./narrow.ts";
-import { voidValue } from "./call-errors.ts";
+import { voidValue } from "../call-errors.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
-import { checkArms, matchProblem } from "./match.ts";
-import { recordSized } from "./joined.ts";
-import { localKind, outProblem, thisKind } from "./this-scope.ts";
+import { checkArms, matchProblem } from "../matching/match.ts";
+import { recordSized } from "../matching/joined.ts";
+import { localKind, outProblem, thisKind } from "../this-scope.ts";
 import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
-import { checkScoped } from "./namespace.ts";
-import { checkIsPattern, checkLetPattern } from "./patterns.ts";
-import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type InferKind, type NameKinds } from "./functions.ts";
+import { checkScoped } from "./scoped.ts";
+import { checkIsPattern, checkLetPattern } from "../matching/patterns.ts";
+import { bindName, checkCall, checkFn, resolveName, variableKind, writtenName, type InferKind, type NameKinds } from "../functions.ts";
 import {
   annotationMismatch,
   assignFix,
@@ -27,9 +27,9 @@ import {
   sameLengths,
   typeMismatch,
   withoutLengths,
-} from "./arrays/kind-lengths.ts";
-import { checkAssignElement, checkIndexKinds } from "./structs/check-place.ts";
-import { checkStructLiteral, fieldKind } from "./structs/check-struct.ts";
+} from "../arrays/kind-lengths.ts";
+import { checkAssignElement, checkIndexKinds } from "../structs/check-place.ts";
+import { checkStructLiteral, fieldKind } from "../structs/check-struct.ts";
 import {
   ExprKind,
   StatementKind,
@@ -43,11 +43,11 @@ import {
   type LetStatement,
   type MatchExpr,
   type Statement,
-} from "../syntax/ast.ts";
-import { aliasAsValue, misuse } from "./scope.ts";
+} from "../../syntax/ast.ts";
+import { aliasAsValue, misuse } from "../scope.ts";
 import { checkAssignDeref, inferDeref, inferRef } from "./check-ref.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "./types/kinds.ts";
-import { ARITHMETIC, arithmeticKind, fitKind, operandProblem } from "./types/operate.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind } from "../types/kinds.ts";
+import { ARITHMETIC, arithmeticKind, fitKind, operandProblem } from "../types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 type Kinds = NameKinds;

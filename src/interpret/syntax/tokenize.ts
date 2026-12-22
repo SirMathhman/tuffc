@@ -1,3 +1,4 @@
+import { PATH_SEPARATOR } from "./ast-kinds.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -192,7 +193,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       const start = i;
       i = wordEnd(source, i);
       let kind: TokenKind.Identifier | TokenKind.Path = TokenKind.Identifier;
-      while (source.startsWith("::", i) && isLetter(source.charAt(i + 2))) {
+      while (source.startsWith(PATH_SEPARATOR, i) && isLetter(source.charAt(i + 2))) {
         i = wordEnd(source, i + 2);
         kind = TokenKind.Path;
       }

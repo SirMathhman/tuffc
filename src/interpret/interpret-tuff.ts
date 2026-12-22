@@ -6,7 +6,7 @@ import {
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import { check } from "./semantics/check.ts";
+import { check } from "./semantics/checking/check.ts";
 import { checkMoves } from "./semantics/borrow/moves.ts";
 import { aKind, isStructKind } from "./semantics/types/kinds.ts";
 import { isRefValue, isTyped } from "./semantics/types/operate.ts";

@@ -7,7 +7,7 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { kindOf } from "../check.ts";
+import { kindOf } from "../checking/check.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { plainCallOnHeld, signatureKey, signatureOf, variableKind } from "../functions.ts";
 import {

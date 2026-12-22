@@ -54,8 +54,8 @@ export function referenceMethod(source: string, name: string): InterpretTuffErro
     InterpretTuffReason.TypeMismatch,
     FILES.check,
     echoInput(source),
-    `the body of the method "${echoInput(name)}" is a reference, which a method cannot return`,
-    "a method's result is a value, since a reference to a field would point at the copy of the struct that the call reads.",
+    `the body of "${echoInput(name)}" is a reference, which a method cannot return, and an exported fn of a namespace cannot return one either`,
+    "a method's result is a value, since a reference to a field would point at the copy of the struct that the call reads. A fn without a declared return type gives the same kind of result.",
     "give the body the value that the reference points to, instead of a reference to it.",
   );
 }
@@ -105,9 +105,9 @@ export function declaredOutFn(source: string, name: string): InterpretTuffError 
     InterpretTuffReason.MalformedExpression,
     FILES.check,
     echoInput(source),
-    `the out fn "${echoInput(name)}" is in a fn with a declared return type, so no struct has it as a method`,
-    "an out fn is a method of the struct that its fn returns, and a fn with a declared return type returns the struct of that type, which has no out names.",
-    `remove the out fn, or declare its fn without a return type and end its body in this, such as fn Pt() => { out fn ${echoInput(name)}() => 1; this }.`,
+    `the out fn "${echoInput(name)}" is in a fn with a declared return type, or in an exported fn of a namespace, so no struct has it as a method`,
+    "an out fn is a method of the struct that its fn returns. A fn with a declared return type, and an exported fn of a namespace, returns no struct of its own, so it has no out names and cannot hold a method.",
+    `remove the out fn, or move it into a private fn without a return type that ends in this, such as fn mk() => { out fn ${echoInput(name)}() => 1; this }; and export the result with out fn ${echoInput(name)}() => mk();.`,
   );
 }
 

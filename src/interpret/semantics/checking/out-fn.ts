@@ -1,15 +1,15 @@
 // An out fn: a method of the struct that the fn of its body returns. Its body is checked here, with the out lets of
 // that fn and its own params as the only names it sees, since those are the fields and params a method call gives it.
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement, type TypeExpr } from "../syntax/ast.ts";
-import { aKind, compatibleKinds, ValueKind, type Kind } from "./types/kinds.ts";
-import { typeMismatch } from "./arrays/kind-lengths.ts";
-import { mutableKey, outFieldKey, MUTATING_KEY } from "./name-keys.ts";
-import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "./functions.ts";
-import { outFields, outProblem, typeOfKind } from "./this-scope.ts";
-import { kindOfType } from "./types/type-test.ts";
-import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "./call-errors.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { TypeKind, type FnParam, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/ast.ts";
+import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
+import { typeMismatch } from "../arrays/kind-lengths.ts";
+import { mutableKey, outFieldKey, MUTATING_KEY } from "../name-keys.ts";
+import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, isSignature, outFnKey, SCOPE_MARK, type FnSignature, type InferKind, type NameKinds } from "../functions.ts";
+import { outFields, outProblem, typeOfKind } from "../this-scope.ts";
+import { kindOfType } from "../types/type-test.ts";
+import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../call-errors.ts";
 
 /**
  * Checks an out fn without running it. Its return type is the type of its body, which must be known before running.

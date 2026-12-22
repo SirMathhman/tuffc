@@ -202,13 +202,22 @@ export function lookup(scope: Scope, name: string): Binding | undefined {
 
 /** Builds an unknown-identifier error for a name that is not in scope. */
 export function unknownName(file: string, source: string, name: string): InterpretTuffError {
+  // A name that the source declares as a namespace holds no value, so the fix is a member of it.
+  const namespace = new RegExp(`\\bnamespace\\s+${name}\\b`).test(source);
+  const fix = namespace
+    ? `${echoInput(name)} is a namespace, so call one of its members with ${echoInput(name)}::member(...) instead of the name alone`
+    : `declare "${echoInput(name)}" with let before using it, such as let ${echoInput(name)} = 1;`;
+  const why = namespace
+    ? "a namespace is not a value, so its name alone is never read, and a member is reached by its path."
+    : "a name is read only where a let or a parameter of that name is in scope, and none is here.";
+
   return interpretError(
     InterpretTuffReason.UnknownIdentifier,
     file,
     echoInput(source),
     `no binding named "${echoInput(name)}" is in scope`,
-    "a name is read only where a let or a parameter of that name is in scope, and none is here.",
-    `declare "${echoInput(name)}" with let before using it, such as let ${echoInput(name)} = 1;`,
+    why,
+    fix,
   );
 }
 

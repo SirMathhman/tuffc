@@ -4,7 +4,7 @@ import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 import { ExprKind, type MatchExpr } from "../../../src/interpret/syntax/ast.ts";
 import { evaluate } from "../../../src/interpret/semantics/evaluate.ts";
-import { evaluateMatch } from "../../../src/interpret/semantics/match.ts";
+import { evaluateMatch } from "../../../src/interpret/semantics/matching/match.ts";
 import { rootScope } from "../../../src/interpret/semantics/scope.ts";
 
 test.each<[string, number]>([

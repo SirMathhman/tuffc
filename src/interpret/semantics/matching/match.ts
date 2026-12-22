@@ -4,17 +4,17 @@ import {
   interpretError,
   type InterpretTuffError,
   echoInput,
-} from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, PatternKind, type Expr, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../syntax/ast.ts";
-import { sameStruct } from "../syntax/types/same-type.ts";
-import { joinKinds, typeMismatch } from "./arrays/kind-lengths.ts";
-import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
-import type { Scope } from "./scope.ts";
-import { bindName, type InferKind, type NameKinds } from "./functions.ts";
+} from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { ExprKind, PatternKind, type Expr, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../syntax/ast.ts";
+import { sameStruct } from "../../syntax/types/same-type.ts";
+import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
+import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
+import type { Scope } from "../scope.ts";
+import { bindName, type InferKind, type NameKinds } from "../functions.ts";
 import { borrowBound, boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
-import { aKind, isRefKind, isScalarKind, isStructKind, isUnionKind, literalKind, joinKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
-import { fitKind, isTyped, type Typed, type Value } from "./types/operate.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, isUnionKind, literalKind, joinKind, ValueKind, type Kind, type StructKind } from "../types/kinds.ts";
+import { fitKind, isTyped, type Typed, type Value } from "../types/operate.ts";
 
 /**
  * Checks one case pattern against the kind of the matched value, when both are known before

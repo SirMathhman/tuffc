@@ -9,7 +9,10 @@ export function typeName(type: TypeExpr): string {
   if (type.kind === TypeKind.Bool) return "Bool";
   if (type.kind === TypeKind.Void) return "Void";
   if (type.kind === TypeKind.Sized) return type.suffix;
-  if (type.kind === TypeKind.Struct) return type.args.length === 0 ? type.name : `${type.name}<${type.args.map(typeName).join(", ")}>`;
+  if (type.kind === TypeKind.Struct) {
+    const shown = type.display ?? type.name;
+    return type.args.length === 0 ? shown : `${shown}<${type.args.map(typeName).join(", ")}>`;
+  }
   if (type.kind === TypeKind.Ref) return `${type.writable ? "&mut " : "&"}${typeName(type.referent)}`;
   if (type.kind !== TypeKind.Array) return type.name;
 

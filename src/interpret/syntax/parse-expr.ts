@@ -8,9 +8,9 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "./tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement } from "./ast.ts";
-import { parseMatch } from "./parse-match.ts";
-import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
-import { callOnValue, receiverOperand, parseMethodCall, parseNamedCall, parsePathValue } from "./parse-call.ts";
+import { parseMatch } from "./forms/parse-match.ts";
+import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./forms/parse-struct-literal.ts";
+import { callOnValue, receiverOperand, parseMethodCall, parseNamedCall, parsePathValue } from "./forms/parse-call.ts";
 import {
   describe,
   fail,
@@ -23,8 +23,8 @@ import {
   type Step,
 } from "./parse-base.ts";
 import { parseType } from "./types/parse-type.ts";
-import { parseRef } from "./parse-ref.ts";
-import { opensPattern, parseIsPattern, withTestValue } from "./parse-pattern.ts";
+import { parseRef } from "./forms/parse-ref.ts";
+import { opensPattern, parseIsPattern, withTestValue } from "./forms/parse-pattern.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 

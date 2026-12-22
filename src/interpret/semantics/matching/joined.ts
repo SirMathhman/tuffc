@@ -1,8 +1,8 @@
-import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, type Expr, type LiteralExpr } from "../syntax/ast.ts";
-import { isScalarKind, isSizedKind, ValueKind, type Kind } from "./types/kinds.ts";
-import { fitKind, isTyped, type Value } from "./types/operate.ts";
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { ok, type Result } from "../../../diagnostics/result.ts";
+import { ExprKind, type Expr, type LiteralExpr } from "../../syntax/ast.ts";
+import { isScalarKind, isSizedKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { fitKind, isTyped, type Value } from "../types/operate.ts";
 
 /**
  * The sized type that an if or match result takes when a plain number joins it, recorded by the check

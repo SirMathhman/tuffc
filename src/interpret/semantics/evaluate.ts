@@ -27,15 +27,16 @@ import {
   spendStep,
 } from "./scope.ts";
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray } from "./arrays/evaluate-array.ts";
-import { evaluateMatch } from "./match.ts";
-import { sizedValue } from "./joined.ts";
+import { evaluateMatch } from "./matching/match.ts";
+import { sizedValue } from "./matching/joined.ts";
+import type { NamespaceStatement } from "../syntax/ast.ts";
+import { memberPath } from "../syntax/ast-kinds.ts";
 import { lookupLocal, thisValue } from "./this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
-import { exportFunctions } from "./namespace.ts";
 import { declareFunction, evaluateCall } from "./functions.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
-import { runIsPattern, runLetPattern } from "./patterns.ts";
+import { runIsPattern, runLetPattern } from "./matching/patterns.ts";
 import {
   ExprKind,
   StatementKind,
@@ -395,4 +396,15 @@ export function evaluate(
   if (!operands.ok) return operands;
 
   return applyBinary(source, expr.op, operands.value[0], operands.value[1]);
+}
+
+/** The scope after a namespace: outer, with each out function of the scope inside it. */
+export function exportFunctions(stmt: NamespaceStatement, outer: Scope, inner: Scope): Scope {
+  const functions = new Map(outer.functions);
+  for (const name of stmt.functions) {
+    const declared = inner.functions.get(name);
+    if (declared !== undefined) functions.set(memberPath(stmt.name, name), declared);
+  }
+
+  return { ...outer, functions };
 }

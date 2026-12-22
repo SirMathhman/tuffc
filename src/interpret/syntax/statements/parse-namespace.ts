@@ -1,3 +1,4 @@
+import { PATH_SEPARATOR, memberPath } from "../ast-kinds.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind } from "../tokenize.ts";
@@ -65,10 +66,10 @@ export function parseNamespace(ctx: Context, pos: number): Step<Namespace> {
   if (!members.ok) return members;
 
   const found = members.value.node;
-  const path = (member: string): string => `${name.text}::${member}`;
+  const path = (member: string): string => memberPath(name.text, member);
   const outer: Context = {
     ...ctx,
-    types: new Map([...ctx.types, ...[...found.types].map(([member, type]): [string, TypeExpr] => [path(member), type])]),
+    types: new Map([...ctx.types, ...[...found.types].map(([member, type]): [string, TypeExpr] => [path(member), qualified(type, path(member))])]),
     aliasParams: new Map([...ctx.aliasParams, ...[...found.aliasParams].map(([member, params]): [string, readonly string[]] => [path(member), params])]),
     paths: new Set([...ctx.paths, ...[...found.paths].map(path)]),
     namespaces: new Set([...ctx.namespaces, name.text]),
@@ -76,6 +77,11 @@ export function parseNamespace(ctx: Context, pos: number): Step<Namespace> {
   const statement: NamespaceStatement = { kind: StatementKind.Namespace, name: name.text, statements: found.statements, functions: found.functions };
 
   return parsed({ statement, outer }, members.value.next);
+}
+
+/** The type with the path it is reached by as its display name, when it is a struct. Other types are returned as they are. */
+function qualified(type: TypeExpr, full: string): TypeExpr {
+  return type.kind === TypeKind.Struct ? { ...type, display: full } : type;
 }
 
 /** Parses declarations from pos through the "}". */
@@ -113,7 +119,8 @@ function parseExportedFn(members: Members, pos: number): Step<Members> {
 
   const node = declared.value.node;
   if (node.kind !== StatementKind.OutFn || node.receiver !== undefined) {
-    return problem(ctx, `an out fn of a namespace takes a receiver`, "a namespace is not a struct, so its out fn has no struct to receive.");
+    const named = ctx.tokens[pos + 1];
+    return problem(ctx, `the out fn "${named?.kind === TokenKind.Identifier ? named.text : ""}" at index ${named?.index ?? ctx.source.length} takes a receiver`, "a namespace is not a struct, so its out fn has no struct to receive.");
   }
 
   const statement: Statement = { kind: StatementKind.Fn, name: node.name, typeParams: [], params: node.params, returnType: node.returnType ?? { kind: TypeKind.Inferred }, body: node.body };
@@ -189,7 +196,7 @@ function parseNestedMember(members: Members, pos: number, out: boolean): Step<Me
   const next: Members = { ...members, inside: outer, statements: [...members.statements, statement] };
   if (!out) return parsed(next, declared.value.next);
 
-  const prefix = `${statement.name}::`;
+  const prefix = `${statement.name}${PATH_SEPARATOR}`;
   const own = <T>(entries: ReadonlyMap<string, T>): [string, T][] => [...entries].filter(([name]) => name.startsWith(prefix));
   return parsed(
     {

@@ -1,8 +1,8 @@
-import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { ExprKind, type CallExpr, type Expr } from "../syntax/ast.ts";
-import { bindName, isSignature, signatureKey, variableKind, type NameKinds } from "./functions.ts";
-import { kindOfType } from "./types/type-test.ts";
-import { isUnionKind, sameKind, type Kind } from "./types/kinds.ts";
+import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { ExprKind, type CallExpr, type Expr } from "../../syntax/ast.ts";
+import { bindName, isSignature, signatureKey, variableKind, type NameKinds } from "../functions.ts";
+import { kindOfType } from "../types/type-test.ts";
+import { isUnionKind, sameKind, type Kind } from "../types/kinds.ts";
 
 /** The key that marks a name as narrowed in a branch. The space keeps it from being a name. */
 const NARROWED_PREFIX = " narrowed ";

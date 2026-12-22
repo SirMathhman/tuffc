@@ -7,6 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "./tokenize.ts";
+import { PATH_SEPARATOR } from "./ast-kinds.ts";
 import { ExprKind, TypeKind, type Expr, type Statement, type StructType, type TypeExpr } from "./ast.ts";
 
 /**
@@ -92,7 +93,7 @@ export function isAlias(ctx: Context, name: string): boolean {
   const declared = ctx.types.get(name);
 
   // A struct reached by a path, such as Foo::Point, names itself by the last part of the path.
-  return declared !== undefined && !(declared.kind === TypeKind.Struct && declared.name === name.split("::").at(-1));
+  return declared !== undefined && !(declared.kind === TypeKind.Struct && declared.name === name.split(PATH_SEPARATOR).at(-1));
 }
 
 /** The words that are keywords or type names, which cannot be read as a value or bound as a name. */

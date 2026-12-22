@@ -1,15 +1,15 @@
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type Pattern, type PatternPart, type RefExpr } from "../syntax/ast.ts";
-import type { Scope, Binding } from "./scope.ts";
-import { isAggregateCell, toCell } from "./scope.ts";
-import { evaluateRef } from "./arrays/references.ts";
-import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
-import { bindName, type InferKind, type NameKinds } from "./functions.ts";
-import { aKind, isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind, type RefKind } from "./types/kinds.ts";
-import { kindOfType } from "./types/type-test.ts";
-import { booleanValue, type MutableCell, type Value } from "./types/operate.ts";
-import { sameStruct } from "../syntax/types/same-type.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type Pattern, type PatternPart, type RefExpr } from "../../syntax/ast.ts";
+import type { Scope, Binding } from "../scope.ts";
+import { isAggregateCell, toCell } from "../scope.ts";
+import { evaluateRef } from "../arrays/references.ts";
+import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
+import { bindName, type InferKind, type NameKinds } from "../functions.ts";
+import { aKind, isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind, type RefKind } from "../types/kinds.ts";
+import { kindOfType } from "../types/type-test.ts";
+import { booleanValue, type MutableCell, type Value } from "../types/operate.ts";
+import { sameStruct } from "../../syntax/types/same-type.ts";
 
 /** A name that a pattern binds, with its kind when the value's kind is known before running. */
 export interface Bound {

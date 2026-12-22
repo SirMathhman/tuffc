@@ -1,6 +1,6 @@
-import { TokenKind } from "./tokenize.ts";
-import { ExprKind, type Expr } from "./ast.ts";
-import { describe, fail, parsed, type Context, type Step } from "./parse-base.ts";
+import { TokenKind } from "../tokenize.ts";
+import { ExprKind, type Expr } from "../ast.ts";
+import { describe, fail, parsed, type Context, type Step } from "../parse-base.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
 type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;

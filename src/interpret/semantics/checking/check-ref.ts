@@ -1,12 +1,12 @@
 // The static rules for references: making one, reading through it, and writing through it.
-import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { lengthMismatch, referentOf, typeMismatch } from "./arrays/kind-lengths.ts";
-import { resolveName, type InferKind, type NameKinds } from "./functions.ts";
-import { checkIndexKinds } from "./structs/check-place.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "./types/kinds.ts";
-import type { AssignDerefStatement, DerefExpr, RefExpr } from "../syntax/ast.ts";
-import { placeText } from "../syntax/access.ts";
+import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths.ts";
+import { resolveName, type InferKind, type NameKinds } from "../functions.ts";
+import { checkIndexKinds } from "../structs/check-place.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "../types/kinds.ts";
+import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/ast.ts";
+import { placeText } from "../../syntax/access.ts";
 
 /** What a * chain reaches: its kind, and whether the last reference passed through is &mut. */
 interface Reached {

@@ -1,45 +1,6 @@
 import type { Operator } from "./tokenize.ts";
-import type { PatternKind, PatternPart } from "./pattern-part.ts";
-export { PatternKind, type PatternPart } from "./pattern-part.ts";
-
-/** The kind of each statement. Each member's value is the kind's name. */
-export enum StatementKind {
-  Let = "let",
-  LetPattern = "let-pattern",
-  Assign = "assign",
-  Expression = "expression",
-  Block = "block",
-  AssignDeref = "assign-deref",
-  If = "if",
-  While = "while",
-  AssignElement = "assign-element",
-  Fn = "fn",
-  OutFn = "out-fn",
-  Namespace = "namespace",
-}
-
-/** The kind of each expression. Each member's value is the kind's name. */
-export enum ExprKind {
-  Deref = "deref",
-  Ref = "ref",
-  Literal = "literal",
-  Boolean = "boolean",
-  Void = "void",
-  Identifier = "identifier",
-  Binary = "binary",
-  Not = "not",
-  Is = "is",
-  IsPattern = "is-pattern",
-  Block = "block",
-  If = "if",
-  Array = "array",
-  Index = "index",
-  Match = "match",
-  Call = "call",
-  Struct = "struct",
-  Field = "field",
-  ThisScope = "this-scope",
-}
+import { StatementKind, ExprKind, TypeKind, type PatternKind, type PatternPart } from "./ast-kinds.ts";
+export { StatementKind, ExprKind, TypeKind, PatternKind, type PatternPart } from "./ast-kinds.ts";
 
 export interface LetStatement {
   readonly kind: StatementKind.Let;
@@ -222,20 +183,6 @@ export interface RefExpr {
   readonly writable: boolean;
 }
 
-/** The type named after "is": a sized integer such as U8, Bool, or an array of a type with a length. */
-export enum TypeKind {
-  Sized = "sized",
-  Bool = "bool",
-  Void = "void",
-  Array = "array",
-  Struct = "struct",
-  Ref = "ref",
-  Union = "union",
-  Param = "param",
-  /** The return type of a method, which is the type of its body. Known only once the body is checked. */
-  Inferred = "inferred",
-}
-
 export interface SizedType {
   readonly kind: TypeKind.Sized;
   /** The suffix that names the sized type, such as U8. */
@@ -297,6 +244,8 @@ export interface ParamType {
 export interface StructType {
   readonly kind: TypeKind.Struct;
   readonly name: string;
+  /** The name a message shows, when it is not the name: a struct of a namespace shows its path, such as Foo::P. */
+  readonly display?: string;
   readonly id: number;
   readonly params: readonly string[];
   readonly args: readonly TypeExpr[];

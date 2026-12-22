@@ -1,10 +1,10 @@
-import { err, type Result } from "../../diagnostics/result.ts";
-import { echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import type { CallExpr } from "../syntax/ast.ts";
-import { checkCall, type InferKind, type NameKinds } from "./functions.ts";
+import { err, type Result } from "../../../diagnostics/result.ts";
+import { echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import type { CallExpr } from "../../syntax/ast.ts";
+import { checkCall, type InferKind, type NameKinds } from "../functions.ts";
 import { narrowedCall } from "./narrow.ts";
-import { voidValue } from "./call-errors.ts";
-import { ValueKind, type Kind } from "./types/kinds.ts";
+import { voidValue } from "../call-errors.ts";
+import { ValueKind, type Kind } from "../types/kinds.ts";
 
 /** The kind a call gives, refusing a call that narrows a name in a clash. */
 export function checkCallExpr(
