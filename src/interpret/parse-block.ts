@@ -86,11 +86,11 @@ function parseAssign(ctx: Context, pos: number): Step<Statement> {
 }
 
 /** A sequence of statements and the final expression that ends it, if any. */
-export type Body = {
+export interface Body {
   readonly statements: readonly Statement[];
   /** Absent when the sequence ends in a statement. */
   readonly result: Expr | undefined;
-};
+}
 
 /** Builds a block node, or the bare expression when there are no statements. */
 export function blockNode(

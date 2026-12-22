@@ -11,45 +11,73 @@ export const PARSE_FILE = "src/interpret/parse.ts";
 /** Words that cannot be used as names. */
 export const RESERVED = new Set(["let", "mut"]);
 
-export type Statement =
-  | {
-      readonly kind: "let";
-      readonly name: string;
-      readonly mutable: boolean;
-      readonly value: Expr;
-    }
-  | { readonly kind: "assign"; readonly name: string; readonly value: Expr }
-  | { readonly kind: "expression"; readonly value: Expr }
-  | { readonly kind: "block"; readonly statements: readonly Statement[] };
+export interface LetStatement {
+  readonly kind: "let";
+  readonly name: string;
+  readonly mutable: boolean;
+  readonly value: Expr;
+}
 
-export type Expr =
-  | { readonly kind: "literal"; readonly value: bigint }
-  | { readonly kind: "identifier"; readonly name: string }
-  | {
-      readonly kind: "binary";
-      readonly op: Operator;
-      readonly left: Expr;
-      readonly right: Expr;
-    }
-  | {
-      readonly kind: "block";
-      readonly statements: readonly Statement[];
-      readonly result: Expr;
-    };
+export interface AssignStatement {
+  readonly kind: "assign";
+  readonly name: string;
+  readonly value: Expr;
+}
+
+export interface ExpressionStatement {
+  readonly kind: "expression";
+  readonly value: Expr;
+}
+
+export interface BlockStatement {
+  readonly kind: "block";
+  readonly statements: readonly Statement[];
+}
+
+export type Statement =
+  LetStatement | AssignStatement | ExpressionStatement | BlockStatement;
+
+export interface LiteralExpr {
+  readonly kind: "literal";
+  readonly value: bigint;
+}
+
+export interface IdentifierExpr {
+  readonly kind: "identifier";
+  readonly name: string;
+}
+
+export interface BinaryExpr {
+  readonly kind: "binary";
+  readonly op: Operator;
+  readonly left: Expr;
+  readonly right: Expr;
+}
+
+export interface BlockExpr {
+  readonly kind: "block";
+  readonly statements: readonly Statement[];
+  readonly result: Expr;
+}
+
+export type Expr = LiteralExpr | IdentifierExpr | BinaryExpr | BlockExpr;
 
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
  * a braced block at a position. It is passed in because expressions and blocks
  * are mutually recursive, so the two parsers live in different files.
  */
-export type Context = {
+export interface Context {
   readonly source: string;
   readonly tokens: readonly Token[];
   readonly parseBlock: (ctx: Context, pos: number) => Step<Expr>;
-};
+}
 
 /** A parsed node and the position of the first token after it. */
-export type Parsed<T> = { readonly node: T; readonly next: number };
+export interface Parsed<T> {
+  readonly node: T;
+  readonly next: number;
+}
 
 export type Step<T> = Result<Parsed<T>, InterpretTuffError>;
 

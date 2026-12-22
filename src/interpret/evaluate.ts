@@ -14,16 +14,21 @@ const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
  * The one mutable value in the evaluator. Assignment must update a binding
  * in place, and the binding is shared by every scope that can see it.
  */
-export type MutableCell = { value: bigint };
+export interface MutableCell {
+  value: bigint;
+}
 
 /** A named value. Only a mutable binding may be assigned after its let. */
-export type Binding = { readonly mutable: boolean; readonly cell: MutableCell };
+export interface Binding {
+  readonly mutable: boolean;
+  readonly cell: MutableCell;
+}
 
 /** Bindings visible at one nesting level, plus the scope they are nested in. */
-export type Scope = {
+export interface Scope {
   readonly parent: Scope | undefined;
   readonly bindings: ReadonlyMap<string, Binding>;
-};
+}
 
 export function rootScope(): Scope {
   return { parent: undefined, bindings: new Map() };

@@ -17,6 +17,14 @@ export default tseslint.config(
     rules: {
       "functional/type-declaration-immutability": "warn",
       "functional/no-throw-statements": "warn",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TSTypeLiteral",
+          message:
+            "Object type literals are banned. Declare an interface instead, such as interface Point { readonly x: number }.",
+        },
+      ],
     },
   },
   {

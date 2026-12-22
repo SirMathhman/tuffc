@@ -8,20 +8,37 @@ const FILE = "src/interpret/tokenize.ts";
 
 export type Operator = "+" | "-" | "*" | "/";
 
+export interface NumberToken {
+  readonly kind: "number";
+  readonly text: string;
+  readonly index: number;
+}
+
+export interface IdentifierToken {
+  readonly kind: "identifier";
+  readonly text: string;
+  readonly index: number;
+}
+
+export interface OperatorToken {
+  readonly kind: "operator";
+  readonly op: Operator;
+  readonly index: number;
+}
+
+export interface PunctuationToken {
+  readonly kind:
+    | "equals"
+    | "semicolon"
+    | "open-paren"
+    | "close-paren"
+    | "open-brace"
+    | "close-brace";
+  readonly index: number;
+}
+
 export type Token =
-  | { readonly kind: "number"; readonly text: string; readonly index: number }
-  | {
-      readonly kind: "identifier";
-      readonly text: string;
-      readonly index: number;
-    }
-  | { readonly kind: "operator"; readonly op: Operator; readonly index: number }
-  | { readonly kind: "equals"; readonly index: number }
-  | { readonly kind: "semicolon"; readonly index: number }
-  | { readonly kind: "open-paren"; readonly index: number }
-  | { readonly kind: "close-paren"; readonly index: number }
-  | { readonly kind: "open-brace"; readonly index: number }
-  | { readonly kind: "close-brace"; readonly index: number };
+  NumberToken | IdentifierToken | OperatorToken | PunctuationToken;
 
 function isDigit(c: string): boolean {
   return c >= "0" && c <= "9";
