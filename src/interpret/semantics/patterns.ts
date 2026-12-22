@@ -1,13 +1,14 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { PatternKind, type IsPatternExpr, type LetPatternStatement, type Pattern, type PatternPart } from "../syntax/ast.ts";
+import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type Pattern, type PatternPart, type RefExpr } from "../syntax/ast.ts";
 import type { Scope, Binding } from "./scope.ts";
-import { toCell } from "./scope.ts";
+import { isAggregateCell, toCell } from "./scope.ts";
+import { evaluateRef } from "./arrays/references.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { InferKind, NameKinds } from "./functions.ts";
-import { aKind, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "./types/kinds.ts";
+import { aKind, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind, type RefKind } from "./types/kinds.ts";
 import { kindOfType } from "./types/type-test.ts";
-import { booleanValue, type Value } from "./types/operate.ts";
+import { booleanValue, type MutableCell, type Value } from "./types/operate.ts";
 
 /** A name that a pattern binds, with its kind when the value's kind is known before running. */
 export interface Bound {
@@ -61,6 +62,14 @@ function unknownKinds(pattern: Pattern): readonly Bound[] {
   return pattern.parts.flatMap((part) => (part.name === undefined ? [] : [{ name: part.name, mutable: part.mutable, kind: undefined }]));
 }
 
+/** The kind a name takes from a part: the part's own kind, or a reference to it when the pattern borrows. */
+function bindKind(pattern: Pattern, kind: Kind | undefined): Kind | undefined {
+  if (pattern.borrowed !== true || kind === undefined) return kind;
+
+  const reference: RefKind = { referent: kind, writable: false };
+  return reference;
+}
+
 /**
  * The names a pattern binds from a value of the given kind, each with its kind. A kind not known before
  * running gives each name no kind, and the run checks the value instead.
@@ -74,7 +83,7 @@ export function boundNames(file: string, source: string, pattern: Pattern, value
       return lenient ? ok(unknownKinds(pattern)) : err(lengthMismatch(file, source, pattern.parts.length, value.length));
     }
 
-    return ok(pattern.parts.flatMap((part) => (part.name === undefined ? [] : [{ name: part.name, mutable: part.mutable, kind: value.element }])));
+    return ok(pattern.parts.flatMap((part) => (part.name === undefined ? [] : [{ name: part.name, mutable: part.mutable, kind: bindKind(pattern, value.element) }])));
   }
 
   if (!isStructKind(value)) return err(shapeMismatch(file, source, pattern, aKind(value), referencesAggregate(value)));
@@ -85,7 +94,7 @@ export function boundNames(file: string, source: string, pattern: Pattern, value
     if (field === undefined) {
       return lenient ? ok(unknownKinds(pattern)) : err(missingField(file, source, value.struct.name, part.field ?? "", value.struct.fields.map((declared) => declared.name)));
     }
-    if (part.name !== undefined) bound.push({ name: part.name, mutable: part.mutable, kind: kindOfType(field.type) });
+    if (part.name !== undefined) bound.push({ name: part.name, mutable: part.mutable, kind: bindKind(pattern, kindOfType(field.type)) });
   }
 
   return ok(bound);
@@ -118,6 +127,72 @@ export function boundValues(source: string, pattern: Pattern, value: Value): Res
   return ok(bound);
 }
 
+/**
+ * The names a borrowing pattern binds from the cell it borrows: each name is an immutable reference to
+ * its part's cell, so the parts are read and not taken, and the borrowed value stays whole.
+ */
+export function borrowValues(source: string, pattern: Pattern, target: MutableCell): Result<readonly BoundValue[], InterpretTuffError> {
+  if (!isAggregateCell(target)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not an array or struct", false));
+
+  if (pattern.kind === PatternKind.Array) {
+    if (!isArrayKind(target.kind)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not an array", false));
+    if (target.elements.length !== pattern.parts.length) return err(lengthMismatch(FILES.evaluate, source, pattern.parts.length, target.elements.length));
+
+    return ok(pattern.parts.flatMap((part, index) => bindBorrowed(part, target.elements[index])));
+  }
+
+  if (!isStructKind(target.kind)) return err(shapeMismatch(FILES.evaluate, source, pattern, "not a struct", false));
+
+  const bound: BoundValue[] = [];
+  for (const part of pattern.parts) {
+    const index = target.kind.struct.fields.findIndex((field) => field.name === part.field);
+    const element = target.elements[index];
+    if (element === undefined) {
+      return err(missingField(FILES.evaluate, source, target.kind.struct.name, part.field ?? "", target.kind.struct.fields.map((field) => field.name)));
+    }
+
+    bound.push(...bindBorrowed(part, element));
+  }
+
+  return ok(bound);
+}
+
+/** A name bound to an immutable reference to the cell of its part, or nothing when the part is skipped. */
+function bindBorrowed(part: PatternPart, element: MutableCell | undefined): readonly BoundValue[] {
+  if (part.name === undefined || element === undefined) return [];
+
+  return [{ name: part.name, mutable: false, value: { kind: { referent: element.kind, writable: false }, target: element } }];
+}
+
+/**
+ * The cell a borrowing pattern borrows from: the named cell for a name, or a new cell holding the value
+ * of any other expression, which the parser allows only for a plain name.
+ */
+function subjectCell(source: string, subject: Expr, scope: Scope, evaluate: EvaluateExpr): Result<MutableCell, InterpretTuffError> {
+  if (subject.kind === ExprKind.Identifier) {
+    const place = evaluateRef(source, borrowedSubject(subject.name), scope, evaluate);
+    return place.ok ? ok(place.value.target) : place;
+  }
+
+  const value = evaluate(source, subject, scope);
+  if (!value.ok) return value;
+
+  return ok(toCell(value.value));
+}
+
+/** The reference expression that borrows a name whole, with no indexes, for the place of the name. */
+export function borrowedSubject(name: string): RefExpr {
+  return { kind: ExprKind.Ref, name, indexes: [], writable: false };
+}
+
+/** The names a borrowing pattern binds from the subject, bound in the scope they are used in. */
+export function borrowBound(source: string, pattern: Pattern, subject: Expr, scope: Scope, evaluate: EvaluateExpr): Result<readonly BoundValue[], InterpretTuffError> {
+  const cell = subjectCell(source, subject, scope, evaluate);
+  if (!cell.ok) return cell;
+
+  return borrowValues(source, pattern, cell.value);
+}
+
 /** The name a part binds to its value, or nothing when the part is skipped with _. */
 function bindPart(part: PatternPart, value: Value | undefined): readonly BoundValue[] {
   return part.name === undefined || value === undefined ? [] : [{ name: part.name, mutable: part.mutable, value }];
@@ -139,6 +214,13 @@ export function checkLetPattern(source: string, stmt: LetPatternStatement, kinds
 
 /** Runs a let of a pattern: the value is evaluated once, and each name it binds takes its part. */
 export function runLetPattern(source: string, stmt: LetPatternStatement, scope: Scope, evaluate: EvaluateExpr): Result<Scope, InterpretTuffError> {
+  if (stmt.pattern.borrowed === true) {
+    const borrowed = borrowBound(source, stmt.pattern, stmt.value, scope, evaluate);
+    if (!borrowed.ok) return borrowed;
+
+    return ok(withBound(scope, borrowed.value));
+  }
+
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
 

@@ -57,10 +57,15 @@ export interface PatternPart {
   readonly field?: string;
 }
 
-/** A pattern in a let. It takes the parts of an array or the fields of a struct, one level deep. */
+/**
+ * A pattern in a let, is test, or match case. It takes the parts of an array or the fields of a struct,
+ * one level deep. Borrowed, written with a prefix &, it binds an immutable reference to each part of the
+ * named value instead of taking the parts, so the value is not moved.
+ */
 export interface Pattern {
   readonly kind: PatternKind;
   readonly parts: readonly PatternPart[];
+  readonly borrowed?: boolean;
 }
 
 /**

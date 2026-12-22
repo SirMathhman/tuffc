@@ -18,7 +18,7 @@
 - **Writable:** `&mut x` needs a `mut` name, or a place reached through a `&mut` reference. A `&mut T` value is accepted wherever `&T` is expected, and is then read-only through that name.
 - **Loan:** what a value borrows: a set of owning bindings, each shared or `&mut`. A value that holds a reference borrows its owners until its last use.
 - **Pattern test:** `v is [a, b]` or `v is { x, y }` tests the shape of a name: an array of the same length, or a struct with each named field. In the then-branch of an `if` whose condition is that test, the names are bound to the parts that matched. A shape that does not match is false, not an error. The exception is a value with no array or struct shape at all, such as a number or a reference, which is a static error. The operand must be a plain name.
-- **Pattern:** a let that takes the parts of a value, `let [a, _, mut c] = array;` for an array or `let { x, y: z } = value;` for a struct. A pattern is one level deep, and each part is a name or `_`. An array pattern needs exactly one part for each element. A struct pattern names any subset of the struct's fields, each once, and `field: name` renames one. A prefix `mut` or a per-name `mut` makes a name mutable. The whole value moves into the pattern, and the names take its parts.
+- **Pattern:** a let that takes the parts of a value, `let [a, _, mut c] = array;` for an array or `let { x, y: z } = value;` for a struct. A pattern is one level deep, and each part is a name or `_`. An array pattern needs exactly one part for each element. A struct pattern names any subset of the struct's fields, each once, and `field: name` renames one. A prefix `mut` or a per-name `mut` makes a name mutable. The whole value moves into the pattern, and the names take its parts. A borrowing pattern, `let &[a, b] = arr;` or `let &{ x, y } = p;`, moves nothing: each name is an immutable reference to its part, read with `*a`, and the subject must be a plain name.
 
 ### Blocks and control flow
 
@@ -67,7 +67,7 @@
 - An index outside the array is an `index-out-of-range` diagnostic when the program runs.
 - A statement-if condition and an if-expression condition are booleans. The two branches of an if-expression have compatible types.
 - `match (value) { case PATTERN => value; ... }` takes a number or boolean. Each pattern is a literal or `_`, has the value's type, and fits a sized value. `_` must be last. The cases must cover every value, and their results must have compatible types. Only the first matching case runs.
-- A match on an array or struct takes shape cases, such as `case [a, b] => a + b;` or `case { x, y } => x;`. A shape case covers every value of its shape, so `_` is not needed. Its names are visible only in its own value. A shape that does not fit a known subject, such as `[a, b]` on a length-3 array, is a static error, as in a let. An aggregate subject needs at least one shape case. Matching an aggregate subject moves it whole, as a let does. A shape case after an earlier case that already matches every value of it is an error, since it can never run.
+- A match on an array or struct takes shape cases, such as `case [a, b] => a + b;` or `case { x, y } => x;`. A shape case covers every value of its shape, so `_` is not needed. Its names are visible only in its own value. A shape that does not fit a known subject, such as `[a, b]` on a length-3 array, is a static error, as in a let. An aggregate subject needs at least one shape case. Matching an aggregate subject moves it whole, as a let does. `case &[a, b] => *a + *b;` borrows the parts of a named subject instead, so the subject is not moved. A shape case after an earlier case that already matches every value of it is an error, since it can never run.
 
 ### Invariants: references
 
@@ -91,7 +91,7 @@ These are conservative checks made before the program runs.
 - What holds for one run of a loop body holds for any number of runs.
 - A function's effects on captured names happen again at each call. Its stores also count at the declaration, on top of what a holder borrowed before.
 - A reference is an error once its owner has moved.
-- A pattern test, `v is [a, b]` or `v is { x }`, reads its operand and moves nothing. Names it binds in the then-branch are copies of the parts, so writing one never changes the operand.
+- A pattern test, `v is [a, b]` or `v is { x }`, reads its operand and moves nothing. Names it binds in the then-branch are copies of the parts, so writing one never changes the operand. With a prefix &, `v is &[a, b]` binds immutable references to the parts instead, so the then-branch reads them with `*`; the operand is still not moved.
 
 ### Invariants: operators
 
@@ -215,7 +215,7 @@ The evaluator's cells are garbage collected, so a hole would give a silently wro
 - **One walk per body:** a function body is checked once, where declared. A move inside it does not leave the outer name moved.
 - **Loop cost:** each loop body is walked at least twice, so the check's time doubles with each level of loop nesting.
 - **Opaque moves:** a generic body treats each `T` as a type that may be an array, so `[x, x]` with `x : T` is a use-after-move even when every call passes a number. The check is conservative by design.
-- **Pattern moves:** a pattern moves its whole value, so `let { x } = p;` leaves `p.y` unusable even though only `x` was taken. The rule is simple and conservative; a partial move would need per-field tracking.
+- **Pattern moves:** a pattern moves its whole value, so `let { x } = p;` leaves `p.y` unusable even though only `x` was taken. The rule is simple and conservative; a partial move would need per-field tracking. A borrowing pattern moves nothing, but its names keep the borrow of the subject, so the subject cannot be written while a name is still used.
 - **Exclusivity is undecided:** `&mut x` can be made, and written through, while `&x` is still used later. The language owner must decide whether `&mut` is exclusive.
 
 ### Static and runtime split

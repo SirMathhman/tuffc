@@ -1,6 +1,6 @@
 import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import type { LetPatternStatement, MatchArm } from "../../syntax/ast.ts";
-import { boundNames } from "../patterns.ts";
+import { borrowedSubject, boundNames } from "../patterns.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../check.ts";
 import {
@@ -143,13 +143,14 @@ function walkIf(source: string, expr: IfExpr, flow: Flow, moving: boolean): Resu
  * effects join. A shape case declares the names it binds for its own value.
  */
 function walkMatch(source: string, expr: MatchExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
-  const value = walkExpr(source, expr.scrutinee, flow, true);
+  const moves = expr.arms.some((arm) => arm.shape !== undefined && arm.shape.borrowed !== true);
+  const value = walkExpr(source, expr.scrutinee, flow, moves);
   if (!value.ok) return value;
 
   const scrutinee = kindOf(source, expr.scrutinee, kindsOf(flow));
   let joined: Flow | undefined;
   for (const arm of expr.arms) {
-    const armFlow = walkArm(source, arm, scrutinee, value.value, sibling(value.value, joined), moving);
+    const armFlow = walkArm(source, arm, expr.scrutinee, scrutinee, value.value, sibling(value.value, joined), moving);
     if (!armFlow.ok) return armFlow;
 
     joined = joined === undefined ? armFlow.value : merge(value.value, joined, armFlow.value);
@@ -165,6 +166,7 @@ function walkMatch(source: string, expr: MatchExpr, flow: Flow, moving: boolean)
 function walkArm(
   source: string,
   arm: MatchArm,
+  subjectExpr: Expr,
   scrutinee: Kind | undefined,
   subject: Flow,
   base: Flow,
@@ -175,14 +177,24 @@ function walkArm(
   const bound = boundNames(FILES.check, source, arm.shape, scrutinee, false);
   if (!bound.ok) return bound;
 
+  const held = arm.shape.borrowed === true ? walkBorrowed(source, subjectExpr, base) : ok(withResult(base, subject.result));
+  if (!held.ok) return held;
+
   const declared = bound.value.reduce(
-    (next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, subject.result)),
-    base,
+    (next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, held.value.result)),
+    held.value,
   );
   const value = walkExpr(source, arm.value, declared, moving);
   if (!value.ok) return value;
 
   return close(source, base, value.value);
+}
+
+/** Walks the subject of a borrowing pattern: a name is borrowed, so its loans are kept and nothing is moved. */
+function walkBorrowed(source: string, subject: Expr, flow: Flow): Result<Flow, InterpretTuffError> {
+  if (subject.kind !== ExprKind.Identifier) return walkExpr(source, subject, flow, false);
+
+  return walkRef(source, borrowedSubject(subject.name), flow, walkExpr);
 }
 
 /** Walks a name: it records a use of what the name borrows and an access to the name, and a move when a whole array is moved out. */
@@ -416,7 +428,7 @@ export function checkMoves(source: string, expr: Expr): Result<undefined, Interp
 
 /** A let of a pattern moves its value whole, except a pattern test's let, which only reads it. Then it binds each name. */
 function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const value = walkExpr(source, stmt.value, flow, stmt.test !== true);
+  const value = stmt.pattern.borrowed === true ? walkBorrowed(source, stmt.value, flow) : walkExpr(source, stmt.value, flow, stmt.test !== true);
   if (!value.ok) return value;
 
   const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)), stmt.lenient === true);

@@ -31,14 +31,14 @@ import { parseStruct } from "./parse-struct.ts";
 import { opensStructLiteral } from "../parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
-import { parsePattern } from "../parse-pattern.ts";
+import { parseAnyPattern } from "../parse-pattern.ts";
 
 /**
  * Parses "let PATTERN = expression ;" for a pattern in brackets or braces, which takes no type. The
  * pattern is at pos, and mut before it makes each name mutable.
  */
 function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Statement> {
-  const pattern = parsePattern(ctx, pos, mutable);
+  const pattern = parseAnyPattern(ctx, pos, mutable);
   if (!pattern.ok) return pattern;
 
   const eq = ctx.tokens[pattern.value.next];
@@ -48,6 +48,10 @@ function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Stat
 
   const value = parseExpression(ctx, pattern.value.next + 1);
   if (!value.ok) return value;
+
+  if (pattern.value.node.borrowed === true && value.value.node.kind !== ExprKind.Identifier) {
+    return fail(ctx, "the value of a borrowing let is not a name, where a name is required", "a borrowing pattern borrows the parts of a name, and this value is not one; bind the value to a name first.");
+  }
 
   const semi = expectSemicolon(ctx, value.value.next);
   if (!semi.ok) return semi;
@@ -66,7 +70,9 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   }
 
   const opener = ctx.tokens[p];
-  if (opener?.kind === TokenKind.OpenBracket || opener?.kind === TokenKind.OpenBrace) return parseLetPattern(ctx, p, mutable);
+  if (opener?.kind === TokenKind.OpenBracket || opener?.kind === TokenKind.OpenBrace || opener?.kind === TokenKind.Ampersand) {
+    return parseLetPattern(ctx, p, mutable);
+  }
 
   const nameTok = ctx.tokens[p];
   if (

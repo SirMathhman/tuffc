@@ -2,7 +2,7 @@ import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "./tokenize.ts";
 import { ExprKind, type Expr, type MatchArm, type Pattern } from "./ast.ts";
 import { describe, malformed, parsed, type Context, type Step } from "./parse-base.ts";
-import { parsePattern } from "./parse-pattern.ts";
+import { parseAnyPattern } from "./parse-pattern.ts";
 
 /** The pattern or shape that starts a case, before the case's value. */
 interface CaseHead {
@@ -55,6 +55,17 @@ export function parseMatch(ctx: Context, pos: number, parsers: MatchParsers): St
 
   const arms = parseArms(ctx, scrutinee.value.next + 1, parsers);
   if (!arms.ok) return arms;
+
+  if (arms.value.node.some((arm) => arm.shape?.borrowed === true) && scrutinee.value.node.kind !== ExprKind.Identifier) {
+    return err(
+      malformed(
+        ctx.source,
+        "the value of match is not a name, but a case borrows its parts, where a name is required",
+        "a borrowing case takes references to the parts of a name, and the value of match is not one.",
+        "bind the value to a name first, such as let v = value; and then write match (v) { case &[a, b] => 1; }.",
+      ),
+    );
+  }
 
   return parsed(
     { kind: ExprKind.Match, scrutinee: scrutinee.value.node, arms: arms.value.node },
@@ -114,8 +125,8 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
   }
 
   const opener = ctx.tokens[pos + 1];
-  if (opener?.kind === TokenKind.OpenBracket || opener?.kind === TokenKind.OpenBrace) {
-    const shape = parsePattern(ctx, pos + 1, false);
+  if (opener?.kind === TokenKind.OpenBracket || opener?.kind === TokenKind.OpenBrace || opener?.kind === TokenKind.Ampersand) {
+    const shape = parseAnyPattern(ctx, pos + 1, false);
     if (!shape.ok) return shape;
 
     return parseCaseValue(ctx, shape.value.next, { pattern: undefined, shape: shape.value.node }, parsers);

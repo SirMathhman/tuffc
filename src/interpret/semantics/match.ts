@@ -11,7 +11,7 @@ import { joinKinds, typeMismatch } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import type { Scope } from "./scope.ts";
 import type { InferKind, NameKinds } from "./functions.ts";
-import { boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
+import { borrowBound, boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
 import { aKind, isRefKind, isScalarKind, isStructKind, literalKind, joinKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Typed, type Value } from "./types/operate.ts";
 
@@ -328,7 +328,7 @@ export function evaluateMatch(
 
   if (arm.shape === undefined) return evaluateExpr(source, arm.value, scope);
 
-  const bound = boundValues(source, arm.shape, value);
+  const bound = arm.shape.borrowed === true ? borrowBound(source, arm.shape, expr.scrutinee, scope, evaluateExpr) : boundValues(source, arm.shape, value);
   if (!bound.ok) return bound;
 
   return evaluateExpr(source, arm.value, withBound(scope, bound.value));

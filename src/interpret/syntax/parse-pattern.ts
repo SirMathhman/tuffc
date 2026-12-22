@@ -44,6 +44,52 @@ export function parsePattern(ctx: Context, pos: number, mutable: boolean): Step<
   return parsed({ kind: isArray ? PatternKind.Array : PatternKind.Struct, parts: parts.value.node }, parts.value.next);
 }
 
+/**
+ * Parses a pattern at pos, which may start with a prefix &. The & borrows the parts: each name is bound to
+ * an immutable reference to its part, so the named value is not moved. A borrowing pattern takes no mut.
+ */
+export function parseAnyPattern(ctx: Context, pos: number, mutable: boolean): Step<Pattern> {
+  if (ctx.tokens[pos]?.kind !== TokenKind.Ampersand) return parsePattern(ctx, pos, mutable);
+
+  const open = ctx.tokens[pos + 1];
+  if (open?.kind !== TokenKind.OpenBracket && open?.kind !== TokenKind.OpenBrace) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, open)}, where "[" or "{" is required after "&" in a pattern`,
+        "a borrowing pattern is & followed by a pattern, and the token after & is not a bracket or brace.",
+        "write the borrowing pattern as &[a, b] or &{ x, y }, with the & before the bracket or brace.",
+      ),
+    );
+  }
+  if (mutable) {
+    return err(
+      malformed(
+        ctx.source,
+        `"mut" is written before "&" in a pattern`,
+        "a borrowing pattern binds immutable references, so it cannot take mut.",
+        "remove mut, and write the names of a borrowing pattern without it, such as let &[a, b] = arr;.",
+      ),
+    );
+  }
+
+  const pattern = parsePattern(ctx, pos + 1, false);
+  if (!pattern.ok) return pattern;
+
+  if (pattern.value.node.parts.some((part) => part.mutable)) {
+    return err(
+      malformed(
+        ctx.source,
+        `a part of a borrowing pattern is written mut`,
+        "a borrowing pattern binds immutable references, so no part of it can be mut.",
+        "remove mut from the parts of the borrowing pattern, or take the parts without & to bind mutable names.",
+      ),
+    );
+  }
+
+  return parsed({ ...pattern.value.node, borrowed: true }, pattern.value.next);
+}
+
 /** Parses the parts from pos through the closing bracket or brace. before holds the parts already parsed. */
 function parseParts(ctx: Context, pos: number, isArray: boolean, mutable: boolean, before: readonly PatternPart[]): Step<readonly PatternPart[]> {
   const closer = isArray ? TokenKind.CloseBracket : TokenKind.CloseBrace;
@@ -100,9 +146,11 @@ function parsePart(ctx: Context, pos: number, isArray: boolean, mutable: boolean
 /**
  * Whether the tokens at pos, after "is", start a pattern. Braces always do. Brackets do when they start
  * with a name or mut and no ";" comes before their "]"; otherwise they are an array type, such as [T; N].
+ * A prefix & is a borrowing pattern when a pattern follows it, and a reference type otherwise.
  */
 export function opensPattern(ctx: Context, pos: number): boolean {
   const open = ctx.tokens[pos];
+  if (open?.kind === TokenKind.Ampersand) return opensPattern(ctx, pos + 1);
   if (open?.kind === TokenKind.OpenBrace) return true;
   if (open?.kind !== TokenKind.OpenBracket) return false;
 
@@ -137,7 +185,7 @@ export function parseIsPattern(ctx: Context, operand: Expr, pos: number): Step<E
     );
   }
 
-  const pattern = parsePattern(ctx, pos, false);
+  const pattern = parseAnyPattern(ctx, pos, false);
   if (!pattern.ok) return pattern;
 
   return parsed({ kind: ExprKind.IsPattern, operand, pattern: pattern.value.node }, pattern.value.next);
