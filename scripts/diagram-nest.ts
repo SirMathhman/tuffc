@@ -85,7 +85,7 @@ function folder(graph: Graph, prefix: string): Content {
   const level = levelGraph(graph, prefix);
   const { forward, back } = splitCycles(level);
   const contentOf = (name: string): Content => {
-    if (!name.endsWith("/")) return fileBox(name, (graph.get(prefix + name)?.length ?? 0) === 0);
+    if (!name.endsWith("/")) return fileBox(name, graph.get(prefix + name)?.every((imported) => imported === prefix + name) ?? true);
 
     return box(name, importsNothingOutside(graph, prefix + name), folder(graph, prefix + name));
   };

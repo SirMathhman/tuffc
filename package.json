@@ -7,7 +7,7 @@
     "typecheck": "bun check",
     "lint": "bun run lint:eslint && bun run lint:circular",
     "lint:eslint": "eslint -c tuffc.eslint.config.js --max-warnings 0 .",
-    "lint:circular": "madge index.ts ./src --circular",
+    "lint:circular": "madge index.ts ./src ./scripts --circular --extensions ts",
     "diagram": "bun scripts/diagram.ts",
     "diagram:watch": "bun scripts/diagram-watch.ts"
   },

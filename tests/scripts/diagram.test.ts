@@ -128,3 +128,31 @@ test("folders that import each other are still drawn", () => {
   expect(splitCycles(levelGraph(graph, "")).back).toEqual([{ importer: "b/", imported: "a/" }]);
   expect(drawNested(graph)).toContain(">w.ts</text>");
 });
+
+test("a folder cycle without a file cycle draws every edge", () => {
+  const graph: Graph = new Map([
+    ["index.ts", ["src/x/a.ts"]],
+    ["src/x/a.ts", ["src/y/b.ts"]],
+    ["src/x/d.ts", []],
+    ["src/y/b.ts", ["src/x/d.ts"]],
+    ["src/y/c.ts", ["src/x/a.ts"]],
+  ]);
+
+  // index.ts to src/, x/ to y/ and back: a line and an arrowhead each.
+  expect(drawNested(graph).match(/<path fill="none"/g)).toHaveLength(3);
+  expect(drawNested(graph).match(/<path /g)).toHaveLength(6);
+});
+
+test("a module that imports itself is drawn as if it did not", () => {
+  expect(drawNested(new Map([["src/a.ts", ["src/a.ts"]]]))).toBe(drawNested(new Map([["src/a.ts", []]])));
+});
+
+test("a file cycle across folders is drawn with one edge pointing up", () => {
+  const graph: Graph = new Map([
+    ["src/a/x.ts", ["src/b/y.ts"]],
+    ["src/b/y.ts", ["src/a/x.ts"]],
+  ]);
+
+  expect(() => drawNested(graph)).not.toThrow();
+  expect(splitCycles(levelGraph(graph, "src/")).back).toHaveLength(1);
+});
