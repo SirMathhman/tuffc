@@ -22,6 +22,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Struct-fn:** a fn whose body ends in `this`. It builds a struct of its members, and its `out fn`s are the methods of that struct. It may have type parameters.
 - **Private member:** a `let`, parameter, or fn of a struct-fn that is not `out` and that a method uses. It is a field or method that only the methods of that struct type reach.
 - **Contract:** a named list of method signatures. `type NAME satisfies CONTRACT;` states that the struct of a struct-fn has them.
+- **Contract object:** `List<I32>(&x)` or `List<I32>(&mut x)`, a reference to a value whose type satisfies the contract, with the type forgotten. It borrows and never owns. It is written `List<I32>` when made from `&`, and `mut List<I32>` from `&mut`.
 - **Module:** a singleton. `module M { ... this }` builds one struct value, held under the name `M`.
 
 ## Invariants
@@ -156,6 +157,14 @@ Lint enforces the last three.
 - A contract method that takes `&mut this` allows a method that changes the struct, and a call of it counts as writing the receiver.
 - The run finds the method on the struct of the argument, so a bound adds no value or table to the program.
 
+### Contract objects
+
+- An object is a reference whose referent is a type parameter marked as an object, so moves, loans, drops, and dispatch are those of references. Every place that rebuilds a parameter type keeps the mark.
+- Nothing reached through `&` is ever changed. A method that may not change its struct sees every `&mut` that its fields hold, at any depth, as `&`, and hands none of them out.
+- A call may change the value only when every reference on the way to it is `&mut`.
+- An object has no value of its own: `*object` is an error, and dropping an object does nothing.
+- An object type is written wherever a type is, a method's parameters and result included.
+
 ### Operators that stand for calls
 
 `==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
@@ -212,6 +221,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `parse-pattern.ts`: let patterns, the `is` test, and their name checks.
 - `parse-ref.ts`: `&[mut] NAME[index]...`.
 - `parse-array.ts`: `[element, ...]` and `[value; length]`.
+- `parse-contract-object.ts`: `List<I32>(value)`.
 - `parse-lambda.ts`: closures, with or without parameter types.
 - `parse-if.ts`: the if expression, given the operand parsers of `parse-expr.ts` so the two do not import each other.
 
@@ -226,6 +236,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `statements/declarations/parse-out-receiver.ts`: the receiver of an `out fn`.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
+- `types/object-type.ts`: the type of a contract object.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
 
 ### Semantics: core
@@ -298,6 +309,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `check-drop.ts`: the rules a drop declaration keeps, checked with the fn.
 - `borrow/drop-points.ts` (borrow checker): replays each due drop's writes and accesses where it runs.
 - `borrow/methods/walk-method.ts` (borrow checker): walks a method body, and keeps what it does to the fields so that a sibling's call does the same.
+- `borrow/methods/method-loans.ts` (borrow checker): what a call `NAME.f(...)` does to the loans of `NAME` and of its arguments.
 
 ### Semantics: function values
 
@@ -315,9 +327,10 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `types/type-test.ts`: type matching, annotation, and `is`.
 - `types/kind-type.ts`: the type that writes a kind, for inference and for fields read off a fn body.
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
+- `types/shared-view.ts`: the kind of a value seen through a shared path, with every `&mut` in it as `&`.
 - `arrays/evaluate-array.ts`, `assign-element.ts`, `references.ts`: array access, element writes, and `&` and `*` at run time.
 - `arrays/field-cell.ts`, `kind-lengths.ts`: field lookup and length compatibility.
-- `structs/`: literal and path-write checks, the check of a `satisfies` statement, and struct evaluation.
+- `structs/`: literal and path-write checks, the checks of a `satisfies` statement and of a contract object, and struct evaluation.
 
 `arrays/` never imports `structs/`.
 
@@ -329,7 +342,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `walk-borrows.ts`: references, containers, and calls.
 - `walk-loops.ts`: `while` and `for`, over one shared fixed point.
 - `walk-branches.ts`: `if` and `match`, with the walks of the move check passed in, as loops receive them.
-- `walk-yield.ts`: a `yield` or `return` on the move check's paths, and the join of paths that one may leave.
+- `walk-yield.ts`: a `yield` or `return` on the move check's paths, the join of paths that one may leave, and the walk of a fn body to its end.
 - `flow.ts`: the state at one point, with pure copy and join helpers.
 - `summaries.ts`: what a function does to outer names and parameters, replayed at each call.
 - `loans.ts`: loan sets and which kinds can hold a reference.
@@ -356,6 +369,7 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 ### Methods
 
 - **Two meanings of `this`:** `this` in a receiver position names the struct, and `this` as a value names the method's scope. `this is Wrapper` is false where `Wrapper.this is Wrapper` is true.
+- **Writable objects:** `&mut List<I32>` always means a reference to a writable object, so no type names a `&mut` slot that holds a read-only one.
 - **Receiver mode in contracts:** a contract records only whether a method takes `&mut this`, so a method that takes `this` by value also fits `&this`.
 - **Sibling scopes:** each method call rebuilds the scope of the methods before it, so its cost grows with the square of their number.
 

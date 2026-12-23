@@ -4,6 +4,7 @@ import { err, ok } from "../../../../diagnostics/result.ts";
 import { TokenKind, type Token } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type TypeExpr } from "../../ast.ts";
 import { parseType } from "../../types/parse-type.ts";
+import { isObjectType } from "../../types/object-type.ts";
 import { moduleName } from "../../parse-base.ts";
 import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { expectSemicolon } from "../parse-assign.ts";
@@ -85,7 +86,7 @@ function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], 
   if (!returned.ok) return returned;
 
   const receiver = isReceiver(params) ? params[0] : undefined;
-  if (returned.value.node.kind === TypeKind.Ref && !(receiver?.type.kind === TypeKind.Ref && receiver.type.writable)) {
+  if (returned.value.node.kind === TypeKind.Ref && !isObjectType(returned.value.node) && !(receiver?.type.kind === TypeKind.Ref && receiver.type.writable)) {
     return problem(ctx, `the out fn "${name}" returns &mut ${ctx.enclosing?.name ?? ""}.this, so its receiver must be &mut ${ctx.enclosing?.name ?? ""}.this`, "a reference to the struct can be returned only from a receiver that is itself a mutable reference to it.");
   }
 

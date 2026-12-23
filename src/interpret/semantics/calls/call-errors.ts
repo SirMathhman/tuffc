@@ -157,7 +157,7 @@ export function sharedObject(source: string, name: string, method: string, contr
     InterpretTuffReason.ImmutableAssignment,
     FILES.check,
     echoInput(source),
-    `"${echoInput(method)}" takes &mut this, but "${echoInput(name)}" reaches its ${echoInput(contract)} contract object through &`,
+    `"${echoInput(method)}" takes &mut this, but "${echoInput(name)}" reaches its ${echoInput(contract)} contract object through &, a shared reference`,
     "a contract object made from &, or reached through &, only reads the value it refers to, and this method may change it.",
     `make the object with ${echoInput(contract)}(&mut value), and write its type as mut ${echoInput(contract)} or &mut ${echoInput(contract)}.`,
   );

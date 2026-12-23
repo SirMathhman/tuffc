@@ -6,6 +6,7 @@ import { TypeKind, type CallExpr, type Contract, type TypeBound, type TypeExpr }
 import { COPY_BOUND } from "../../syntax/ast-kinds.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
+import { isObjectType } from "../../syntax/types/object-type.ts";
 import { sameType } from "../../syntax/types/same-type.ts";
 import { receiverMismatch } from "./call-errors.ts";
 import { isCopyBound, type Kind } from "../types/kinds.ts";
@@ -34,7 +35,7 @@ export function boundProblem(
         source,
         `the type argument for "${bound.name}" in the call to "${echoInput(name)}" is ${typeName(arg)}, which is not ${describe(bound.bound, contract)}`,
         `a bound says what a type argument may be, and ${bound.name} has the bound ${bound.bound}.`,
-        bound.contract === undefined ? `give "${bound.name}" a type argument that is ${describe(bound.bound)}, such as ${example(bound.bound)}.` : `give "${bound.name}" a struct-fn's type and declare type NAME satisfies ${bound.bound}; for it.`,
+        isObjectType(arg) ? "pass the object itself, such as f(object) rather than f(&object), since a reference to an object does not satisfy its contract." : bound.contract === undefined ? `give "${bound.name}" a type argument that is ${describe(bound.bound)}, such as ${example(bound.bound)}.` : `give "${bound.name}" a struct-fn's type and declare type NAME satisfies ${bound.bound}; for it.`,
       );
     }
   }

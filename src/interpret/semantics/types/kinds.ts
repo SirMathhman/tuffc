@@ -123,16 +123,6 @@ export interface ParamKind {
   readonly object?: boolean;
 }
 
-/**
- * The kind as it is seen through a shared path: every &mut in it is only a &. A method that does not take &mut this sees its
- * struct's fields this way, so it cannot change anything through a reference that the struct stores.
- */
-export function sharedKind(kind: Kind): Kind {
-  if (isRefKind(kind)) return { referent: kind.referent === undefined ? undefined : sharedKind(kind.referent), writable: false };
-
-  return isArrayKind(kind) ? { ...kind, element: sharedKind(kind.element) } : kind;
-}
-
 /** Whether a kind is a contract object: a reference to some type that satisfies a contract. */
 export function isObjectKind(kind: Kind | undefined): kind is RefKind {
   if (kind === undefined || !isRefKind(kind) || kind.referent === undefined) return false;
@@ -255,7 +245,8 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
 
     return target.result === undefined || value.result === undefined || fits(target.result, value.result, rule);
   }
-  if (isStructKind(target)) return isStructKind(value) && sameStruct(target.struct, value.struct);
+  // A struct seen through a shared path is not the declared one, which would give back the &mut it lost.
+  if (isStructKind(target)) return isStructKind(value) && sameStruct(target.struct, value.struct) && (value.struct.shared !== true || target.struct.shared === true);
   if (isUnionKind(target)) {
     // A union value fits when each of its members fits some member of the target.
     // An empty union holds no member, so it fits nothing: a vacuous fit would hide a missing type.

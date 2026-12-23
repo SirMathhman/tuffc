@@ -27,10 +27,15 @@ interface Unifier {
 
 function unify(type: TypeExpr, kind: Kind | undefined, into: Unifier): void {
   if (kind === undefined) return;
+  if (type.kind === TypeKind.Param && type.object === true) {
+    if (isParamKind(kind) && kind.contract?.id === type.contract?.id) type.contract?.args.forEach((arg, index) => unifyTypes(arg, kind.contract?.args[index], into));
+
+    return;
+  }
   if (type.kind === TypeKind.Param) {
     if (!into.names.has(type.name) || into.found.has(type.name) || (kind === ValueKind.Number && !into.plain)) return;
 
-    const given: TypeExpr | undefined = isParamKind(kind) ? { kind: TypeKind.Param, name: kind.param, bound: kind.bound, contract: kind.contract } : typeOfKind(kind);
+    const given: TypeExpr | undefined = isParamKind(kind) ? { kind: TypeKind.Param, name: kind.param, bound: kind.bound, contract: kind.contract, object: kind.object } : typeOfKind(kind);
     if (given !== undefined) into.found.set(type.name, given);
 
     return;

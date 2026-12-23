@@ -9,7 +9,7 @@ import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
 import { declare, declareEntry, usable, type Flow, type OuterAccess } from "../flow.ts";
 import { NO_LOANS } from "../loans.ts";
-import { walkBody, type Walk } from "../walk-borrows.ts";
+import { walkBody, type Walk } from "../walk-yield.ts";
 
 /** The name under which the walk keeps what a method does to the fields, for the methods declared after it. */
 const METHOD_ENTRY = "method ";
@@ -40,6 +40,8 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   const events = walked.value.events.slice(flow.events.length);
   const conflict = borrowConflicts(source, events);
   if (conflict !== undefined) return err(conflict);
+
+  if ([...walked.value.result.keys()].some((owner) => owner >= mark)) return err(borrowedResult(source, stmt.name));
 
   const gone = movedField(walked.value, fields);
   if (gone !== undefined) return err(fieldMoved(source, stmt.name, gone));
@@ -88,6 +90,17 @@ function movedField(body: Flow, fields: ReadonlyMap<number, string>): string | u
   });
 
   return moved?.[1];
+}
+
+function borrowedResult(source: string, method: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ReferenceMisuse,
+    FILES.moves,
+    echoInput(source),
+    `the result of the out fn "${echoInput(method)}" borrows a field or a local of the method, which goes out of scope first`,
+    "a method reads its own copies of the fields, which end with the call, so a reference to one would point at nothing.",
+    `borrow a parameter of "${echoInput(method)}" instead, or give the value itself.`,
+  );
 }
 
 function fieldMoved(source: string, method: string, field: string): InterpretTuffError {

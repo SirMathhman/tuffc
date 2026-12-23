@@ -2,6 +2,9 @@ import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type CallExpr, type Contract, type MethodDecl } from "../../syntax/ast.ts";
 import { compatibleKinds, isFnKind, isParamKind, isStructKind, reachedKind, type FnKind } from "../types/kinds.ts";
+import { containsParam } from "../../syntax/types/same-type.ts";
+import { holdsWritable } from "../types/shared-view.ts";
+import type { StructType } from "../../syntax/ast.ts";
 import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
@@ -55,6 +58,12 @@ export function checkCall(
     if (method.value.method?.mutates === true && !writable && through?.referent !== undefined && isParamKind(through.referent) && through.referent.object === true) {
       return err(sharedObject(source, expr.receiver, expr.name, through.referent.param));
     }
+
+    const reached = through === undefined ? held : through.referent;
+    if (method.value.method?.mutates === true && reached !== undefined && isStructKind(reached) && reached.struct.shared === true) {
+      return err(sharedObject(source, expr.receiver, expr.name, reached.struct.name));
+    }
+    if (reached !== undefined && isStructKind(reached) && handsOutWritable(reached.struct, expr.name)) return err(sharedObject(source, expr.receiver, expr.name, reached.struct.name));
     if (method.value.method?.mutates === true && !writable) {
       const { receiver } = method.value.method;
       return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name, receiver?.type.kind === TypeKind.Ref && receiver.type.writable));
@@ -75,6 +84,18 @@ export function checkCall(
   if (kinds.has(MEMBER_KEY) && signature.method?.mutates === true && !kinds.has(MUTATING_KEY)) return err(mutatingInShared(source, expr.name));
 
   return checkSignedCall(source, expr, signature, kinds, inferKind);
+}
+
+/**
+ * Whether a method that does not take &mut this gives, in this instance of its struct, a result that may write. Its body was
+ * checked with type parameters, which hide the &mut that a type argument brings.
+ */
+function handsOutWritable(struct: StructType, name: string): boolean {
+  const declared = struct.template?.methods?.find((method) => method.name === name);
+  const given = struct.methods?.find((method) => method.name === name);
+  if (declared === undefined || given === undefined || given.mutates === true || !containsParam(declared.returnType)) return false;
+
+  return holdsWritable(kindOfType(given.returnType));
 }
 
 /**

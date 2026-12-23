@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
-import { ok } from "../../../../src/diagnostics/result.ts";
+import { interpretTuff } from "../../../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../../../src/diagnostics/result.ts";
 
 const LIST = `
 fn SizedList<copy T, L : USize>(default : T) => {
@@ -46,6 +46,8 @@ fn Box() => {
 type Box satisfies Cell;
 `;
 
+const POKE = `contract Poke { fn poke() : I32; }`;
+
 test.each<[string, number]>([
   [`${LIST} ${NEW} let mut object = List<I32>(&mut concreteList); addMembers(&mut object); object.size()`, 2],
   [`${LIST} let mut lists = [SizedList<I32, 3>(0), SizedList<I32, 3>(0)]; let mut object = List<I32>(&mut (lists[0])); addMembers(&mut object); object.size()`, 2],
@@ -59,6 +61,11 @@ test.each<[string, number]>([
   // One parameter takes objects of different types, and each call runs that type's method.
   [`${CELL} fn Seven() => { out fn get() => 7I32; out fn put(&mut this, value : I32) : Bool => false; this } type Seven satisfies Cell;
     fn read(cell : &Cell) : I32 => cell.get(); let box = Box(); let seven = Seven(); let a = Cell(&box); let b = Cell(&seven); read(&a) + read(&b)`, 7],
+  // (reviewer-provided)
+  [`${CELL} fn H() => { out fn wrap(c : &Box) : Cell => Cell(c); this } let b = Box(); let h = H(); let o = h.wrap(&b); o.get()`, 0],
+  [`${CELL} fn H() => { out fn wrap(c : &mut Box) : mut Cell => Cell(c); this } let mut b = Box(); let h = H(); let mut o = h.wrap(&mut b); o.put(2); b.get()`, 2],
+  [`${CELL} fn f<L : Cell>(l : &L) : I32 => l.get(); let b = Box(); let o = Cell(&b); f(o)`, 0],
+  [`contract G<T> { fn g() : T; } fn A() => { out fn g() => 3I32; this } type A satisfies G<I32>; fn f<T>(o : G<T>) : T => o.g(); let a = A(); f(G<I32>(&a))`, 3],
 ])("interpretTuff(%#) returns %p", (input, expected) => {
   expect(interpretTuff(input)).toEqual(ok(expected));
 });
@@ -74,6 +81,13 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${LIST} fn make() : List<I32> => { let list = SizedList<I32, 3>(0); List<I32>(&list) } make().size()`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
   // A method without &mut this sees a &mut that the struct stores as &, so an object made from & changes nothing.
   [`contract Poke { fn poke() : I32; } let mut target = 0I32; fn Holder() => { let held = &mut target; out fn poke() : I32 => { *held = 1; 0I32 } this } type Holder satisfies Poke; 0`, InterpretTuffReason.ImmutableAssignment, "shared reference"],
+  // (reviewer-provided)
+  [`${CELL} ${POKE} struct W { c : mut Cell } fn H(w : W) => { out fn poke() : I32 => { w.c.put(1); 0I32 }; this } type H satisfies Poke; let mut b = Box(); let h = H(W { c : Cell(&mut b) }); let o = Poke(&h); o.poke(); b.get()`, InterpretTuffReason.ImmutableAssignment, "shared"],
+  [`${POKE} struct W { r : &mut I32 } fn H(w : W) => { out fn poke() : I32 => { let p = w.r; *p = 1; 0I32 }; this } type H satisfies Poke; let mut t = 0I32; let h = H(W { r : &mut t }); let o = Poke(&h); o.poke(); t`, InterpretTuffReason.ImmutableAssignment, "shared"],
+  [`${POKE} struct V { r : &mut I32 } let mut t = 0I32; let mut v = V { r : &mut t }; fn H(w : &V) => { out fn poke() : I32 => { *w.r = 1; 0I32 }; this } type H satisfies Poke; let h = H(&v); let o = Poke(&h); o.poke(); t`, InterpretTuffReason.ImmutableAssignment, "shared"],
+  [`struct W { r : &mut I32 } fn H(w : W) => { out fn get() => w; this } let mut t = 0I32; let h = H(W { r : &mut t }); let w = h.get(); *w.r = 1; t`, InterpretTuffReason.ImmutableAssignment, "shared"],
+  [`fn S(r : &I32) => { let mut held = r; out fn put(&mut this, x : &I32) : Void => { held = x; } out fn get() : I32 => *held; this } let a = 1I32; let mut s = S(&a); { let local = 5I32; s.put(&local); } s.get()`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
+  [`fn H(w : [&I32; 1]) => { out fn take() => w; this } let x = { let b = 1I32; let h = H([&b]); h.take() }; *x[0]`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
 ])("interpretTuff(%#) is a %s", (input, reason, cause) => {
   expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

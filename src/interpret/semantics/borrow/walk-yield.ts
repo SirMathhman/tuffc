@@ -6,7 +6,7 @@ import { type Expr, type ReturnStatement, type YieldStatement } from "../../synt
 import { merge, unionExits, type Flow } from "./flow.ts";
 
 /** The move check's walk of an expression, passed in so this module does not import the walkers that import it. */
-type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
+export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
 
 /** Walks a yield or a return: its value is moved out, and the path from here ends in an exit that holds its flow. */
 export function walkYield(source: string, stmt: YieldStatement | ReturnStatement, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
@@ -43,4 +43,13 @@ export function joinExits(base: Flow, flow: Flow, exits: readonly Flow[]): Flow 
 
     return merge(base, joined, { ...exit, events });
   }, flow);
+}
+
+/** Walks a fn body, whose end joins the paths that return out of it. The exits of the code around the fn are not its own. */
+export function walkBody(source: string, body: Expr, entry: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+  const start: Flow = { ...entry, exits: [] };
+  const walked = walk(source, body, start, true);
+  if (!walked.ok) return walked;
+
+  return ok({ ...joinExits(start, walked.value, walked.value.exits ?? []), exits: [], unreachable: false });
 }

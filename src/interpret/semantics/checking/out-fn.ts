@@ -3,7 +3,9 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/ast.ts";
-import { aKind, compatibleKinds, sharedKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { holdsSharedView, sharedKind } from "../types/shared-view.ts";
+import { isObjectType } from "../../syntax/types/object-type.ts";
+import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
 import { capturedKey, mutableKey, outFieldKey, MEMBER_KEY, MUTATING_KEY, PRIVATE_PREFIX } from "../calls/name-keys.ts";
 import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions.ts";
@@ -62,7 +64,8 @@ export function checkOutFn(
   // A return gives the result too: a declared result checks each return, and an inferred one is the join of them all.
   const declared = stmt.returnType;
   const self = declared?.kind === TypeKind.Ref && declared.writable && declared.referent.kind === TypeKind.Struct;
-  if (declared?.kind === TypeKind.Ref && !self) return err(referenceResult(source, stmt.name));
+  // A contract object is a value, though it is written as a reference: the borrow checker keeps what it borrows.
+  if (declared?.kind === TypeKind.Ref && !self && !isObjectType(declared)) return err(referenceResult(source, stmt.name));
 
   const wanted = declared === undefined ? undefined : self ? receiverKind({ name: stmt.name, type: declared }, kinds) : kindOfType(declared);
   const returns = declared === undefined
@@ -71,6 +74,7 @@ export function checkOutFn(
   if (!returns.ok) return returns;
 
   const body = declared === undefined ? returns.value : final.value;
+  if (stmt.mutates !== true && body !== undefined && holdsSharedView(body)) return err(sharedResult(source, stmt.name));
 
   // A Void out fn changes the out lets of its struct and gives no value, so its body must give none either.
   if (declared?.kind === TypeKind.Void && body !== undefined && body !== ValueKind.Void) {
@@ -136,6 +140,18 @@ function withSiblings(inside: NameKinds, kinds: NameKinds): Map<string, NameKind
   }
 
   return next;
+}
+
+/** The error for a method without &mut this that hands out a struct holding a &mut, which it only sees as &. */
+function sharedResult(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `the out fn "${echoInput(name)}" hands out a value that holds a &mut it reaches only through a shared path`,
+    "a method that does not take &mut this sees every &mut its struct holds as &, and a copy of the value would give the &mut back to the caller.",
+    `take &mut this in "${echoInput(name)}", or give the part of the value that holds no &mut.`,
+  );
 }
 
 /** The error for a method whose result is a reference. */

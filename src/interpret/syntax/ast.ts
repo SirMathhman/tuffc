@@ -270,6 +270,8 @@ export interface StructType {
   resolution?: StructType;
   /** The methods of a struct given by a fn's body: its out fns, each called as NAME.method(...). */
   readonly methods?: readonly MethodDecl[];
+  /** True for a struct seen through a shared path, whose fields have lost every &mut. */
+  readonly shared?: boolean;
   /** True for a struct declared copy: reading it copies it, so it does not move. Its fields are numbers, booleans, or copy structs. */
   readonly copy?: boolean;
 }

@@ -1,6 +1,7 @@
 // The members of a struct-fn that its methods reach: the lets and parameters they read become fields of the struct, and the fns
 // they call become methods of it. Those that are not declared out are private: only the methods see them.
-import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type OutFnStatement, type Statement, type TypeExpr } from "../../ast.ts";
+import { isObjectType } from "../../types/object-type.ts";
+import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type InferredType, type OutFnStatement, type Statement, type TypeExpr } from "../../ast.ts";
 import { memberPath, PATH_SEPARATOR, RECEIVER_SUFFIX } from "../../ast-kinds.ts";
 import { collectFieldReads } from "../../names.ts";
 import type { Context } from "../../parse-base.ts";
@@ -82,13 +83,22 @@ function memberFns(struct: string, statements: readonly Statement[]): ReadonlySe
 }
 
 /**
+ * The result type of a method's value. A contract object is written as a reference, so it is declared: an inferred result that
+ * is a reference is refused. Any other result is the type of the call of the method.
+ */
+function objectResult(declared: TypeExpr | undefined): TypeExpr | InferredType {
+  return declared !== undefined && isObjectType(declared) ? declared : { kind: TypeKind.Inferred };
+}
+
+/**
  * Whether a method changes its struct: it takes it by &mut, or it gives no value, or a reference to the struct. Every later
  * stage reads this from the method.
  */
 export function changesStruct(receiver: FnParam | undefined, returnType: TypeExpr | undefined): boolean {
   if (receiver?.type.kind === TypeKind.Ref && receiver.type.writable) return true;
 
-  return returnType?.kind === TypeKind.Void || returnType?.kind === TypeKind.Ref;
+  // A contract object is written as a reference, but it is not a reference to the struct.
+  return returnType?.kind === TypeKind.Void || (returnType?.kind === TypeKind.Ref && !isObjectType(returnType));
 }
 
 /** The private method that a member fn of the body is. */
@@ -175,7 +185,7 @@ export function methodValues(stmt: FnStatement): MethodValues {
     const byValue = method.receiver !== undefined && method.receiver.type.kind !== TypeKind.Ref;
     const self: FnParam = { name: receiver, type: byValue ? placeholder : { kind: TypeKind.Ref, referent: placeholder, writable: false } };
     const body: Expr = { kind: ExprKind.Block, statements: [], result: call };
-    return { kind: StatementKind.Fn, name: memberPath(struct, method.name), typeParams: [], params: [self, ...method.params], returnType: { kind: TypeKind.Inferred }, body };
+    return { kind: StatementKind.Fn, name: memberPath(struct, method.name), typeParams: [], params: [self, ...method.params], returnType: objectResult(method.returnType), body };
   });
 
   return { fns, paths: fns.map((fn) => fn.name), mutating };

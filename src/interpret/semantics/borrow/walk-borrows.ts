@@ -1,62 +1,29 @@
 // The move check's walk of the expressions that create or pass on references.
 import { typeArgsOf } from "../calls/infer-type-args.ts";
-import {
-  FILES,
-  InterpretTuffReason,
-  interpretError,
-  type InterpretTuffError,
-  echoInput,
-} from "../../../diagnostics/diagnostic.ts";
+import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { kindOf } from "../checking/check.ts";
+
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { variableKind } from "../calls/signature.ts";
+
 import { plainCallOnHeld } from "../calls/check-call.ts";
 import { signatureKey, signatureOf } from "../calls/signature.ts";
-import {
-  type Entry,
-  type Flow,
-  accessAt,
-  declare,
-  declareEntry,
-  sameLoans,
-  type Holder,
-  kindsOf,
-  loansOf,
-  usable,
-  withEvent,
-  withHolder,
-  withResult,
-  storedIn,
-} from "./flow.ts";
-import { joinExits } from "./walk-yield.ts";
+import { type Entry, type Flow, accessAt, declare, declareEntry, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn } from "./flow.ts";
+import { walkBody, type Walk } from "./walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "../struct-equality.ts";
-import {
-  externalOwner,
-  holdsMutRef,
-  holdsRef,
-  loansOfKind,
-  unionLoans,
-  NO_LOANS,
-  type Loans,
-} from "./loans.ts";
-import {
-  EventKind,
-  borrowConflicts,
-  outlives,
-} from "./borrow-conflicts.ts";
+import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
+import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
-import { isFnKind, isParamKind, isRefKind, isStructKind, reachedKind, type Kind } from "../types/kinds.ts";
+import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
 import { FnMode } from "../../syntax/ast-kinds.ts";
 import { captures } from "../fn-values/fn-mode.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
 import { writesThrough } from "../writes.ts";
 import { movedReads } from "../drop/move-reads.ts";
+import { writableOwners, mayHoldRef, storedByMethod, receiverMoves, methodResultLoans, writtenReceiver } from "./methods/method-loans.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type RefExpr } from "../../syntax/ast.ts";
 
-/** Walks an expression, as walkExpr does in moves.ts. Passed in so the two modules do not import each other. */
-export type Walk = (source: string, expr: Expr, flow: Flow, moving: boolean) => Result<Flow, InterpretTuffError>;
+export type { Walk };
 
 /**
  * The error for a use of a moved name. path is the moved path: "" for the whole value, or
@@ -262,17 +229,6 @@ export function walkElements(source: string, elements: readonly Expr[], flow: Fl
   return ok(withResult(parts.value.flow, unionLoans(parts.value.loans)));
 }
 
-/** The writable owners among the loans: the holders that a write through a &mut reference can reach. */
-function writableOwners(loans: Loans): readonly number[] {
-  return [...loans].filter(([, writable]) => writable).map(([owner]) => owner);
-}
-
-/** Whether the holder can come to hold a reference: not when it is a binding whose kind has no place for one. */
-function mayHoldRef(flow: Flow, owner: number): boolean {
-  const entry = [...flow.scope.values()].find((each) => each.id === owner);
-  return entry === undefined || holdsRef(entry.kind);
-}
-
 /**
  * Walks a call, which does again what the body does to outer names. A returned value that holds
  * a reference borrows from every argument, and from what the function captured or uses. A &mut
@@ -299,7 +255,7 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   const parts = walkParts(source, expr.args, receiver.value, walk);
   if (!parts.ok) return parts;
 
-  let current = parts.value.flow;
+  let current = storedByMethod(expr, parts.value.flow, unionLoans(parts.value.loans));
   const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
   if (declared?.signature === undefined && expr.receiver === undefined) {
     // Calling a function value reads it, which keeps its loans alive, and a FnOnce one is moved by the call.
@@ -385,57 +341,6 @@ function afterBody(before: Flow, body: Flow): ReadonlyMap<number, Holder> {
       return [id, sameLoans(loans, holder.loans) ? holder : { name: holder.name, loans }];
     }),
   );
-}
-
-/**
- * Whether a method call NAME.f(...) moves NAME: when the method takes its receiver by value. A reference receiver only reads NAME.
- */
-function receiverMoves(expr: CallExpr, flow: Flow): boolean {
-  const held = expr.receiver === undefined ? undefined : variableKind(kindsOf(flow), expr.receiver);
-  if (held === undefined || !isStructKind(held)) return false;
-
-  const method = held.struct.methods?.find((candidate) => candidate.name === expr.name);
-  return method?.receiver?.type.kind === TypeKind.Struct;
-}
-
-/**
- * The loans of a method's result, when the method returns a reference: a mutable loan of the struct NAME, or the loans of NAME
- * when NAME holds a reference to the struct. Any other result borrows nothing here.
- */
-function methodResultLoans(expr: CallExpr, flow: Flow): Loans {
-  const name = expr.receiver;
-  const entry = name === undefined ? undefined : flow.scope.get(name);
-  const held = name === undefined ? undefined : variableKind(kindsOf(flow), name);
-  const struct = held === undefined ? undefined : (reachedKind(held)?.referent ?? held);
-  // A contract, which an object or a bounded type parameter reaches, gives the method's result type itself.
-  const methods = struct !== undefined && isStructKind(struct) ? struct.struct.methods : struct !== undefined && isParamKind(struct) ? struct.contract?.methods : undefined;
-  const method = methods?.find((candidate) => candidate.name === expr.name);
-  if (entry === undefined || held === undefined || method?.returnType.kind !== TypeKind.Ref) return NO_LOANS;
-
-  return isRefKind(held) ? loansOf(flow, entry.id) : new Map([[entry.id, true]]);
-}
-
-/**
- * The flow with the receiver of a call to a Void out fn written, since the call changes the struct NAME holds. A write to a name
- * that a reference holds is a misuse, as an assignment to the name would be.
- */
-function writtenReceiver(expr: CallExpr, flow: Flow): Flow {
-  const name = expr.receiver;
-  const held = name === undefined ? undefined : variableKind(kindsOf(flow), name);
-  const method = held !== undefined && isStructKind(held) ? held.struct.methods?.find((candidate) => candidate.name === expr.name) : undefined;
-  if (name === undefined || method?.mutates !== true) return flow;
-
-  const entry = flow.scope.get(name);
-  return entry === undefined ? flow : withEvent(flow, accessAt(flow, name, entry.id, true, false));
-}
-
-/** Walks a fn body, whose end joins the paths that return out of it. The exits of the code around the fn are not its own. */
-export function walkBody(source: string, body: Expr, entry: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
-  const start: Flow = { ...entry, exits: [] };
-  const walked = walk(source, body, start, true);
-  if (!walked.ok) return walked;
-
-  return ok({ ...joinExits(start, walked.value, walked.value.exits ?? []), exits: [], unreachable: false });
 }
 
 /** Replays the drops that a fn's by-value parameters make due at its end. Passed in so this module does not import the drops. */
