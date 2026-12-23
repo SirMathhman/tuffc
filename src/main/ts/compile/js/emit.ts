@@ -1,4 +1,4 @@
-// The standalone compiler: emits plain typed JavaScript for a checked program, from the types the check recorded.
+// The compiler: emits plain typed JavaScript for a checked program, from the types the check recorded.
 import { InterpretTuffReason } from "../../core/diagnostics/reason.ts";
 import { err, ok, type Result } from "../../core/diagnostics/result.ts";
 import type { TypeTable } from "../../core/semantics/query.ts";

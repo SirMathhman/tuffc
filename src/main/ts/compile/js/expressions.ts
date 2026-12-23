@@ -1,5 +1,5 @@
 // Writes the JavaScript of an expression. Each value is held in a name of its own as it is found, so later code cannot change
-// what an earlier operand read. Undefined for an expression this backend does not write yet.
+// what an earlier operand read. Undefined for an expression that is not written.
 import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
 import { movedReads } from "../../core/semantics/types/move-reads.ts";
 import { isFresh } from "../../core/syntax/access.ts";

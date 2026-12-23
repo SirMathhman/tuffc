@@ -1,5 +1,4 @@
-// Writes match, the let of a pattern, and the test of a pattern. A pattern that borrows its subject, or that takes a module,
-// is not written yet.
+// Writes match, the let of a pattern, and the test of a pattern.
 import { isArrayKind, isStructKind, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../../core/syntax/ast.ts";
