@@ -13,7 +13,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 ### Running a program
 
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
-- **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point. It runs the interpreter and a compiler stub, and returns a value only when both agree.
+- **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point. It takes the source, the host functions, and the program's arguments, runs the interpreter and a compiler stub, and returns a value only when both agree.
 - **Public entry:** the module that exports the public API and nothing else.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
@@ -51,6 +51,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 
 - Dependencies run one way: public entry, interpreter, diagnostics. No layer imports from one above it.
 - Source text is parsed, never executed as code.
+- The compiler stub runs only code that the compiler emits. The host map and the arguments reach that code as two values, so no name or string a caller gives becomes JavaScript source.
 - Every diagnostic carries all four parts.
 - `interpretTuff` returns the interpreter's result only when the compiler stub gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
 - The grammar consumes every token. Input with leftover tokens is rejected whole, never partly evaluated.
@@ -250,7 +251,7 @@ Lint enforces the last three.
 - A literal is a shared reference, and nothing writes through one. So each literal builds its bytes once, however often it runs.
 - `==` and `!=` compare two texts byte by byte, one step of the budget per byte. Text has no order.
 - A value of `Str[L]` is never built: nothing copies an array out of a reference.
-- `args` is a root name of type `&[&Str]`, built from the caller's strings before the run. The checker and the run both bind it, so they agree on its type.
+- `args` is a root name of type `&[&Str]`, built from the caller's strings before the run. The checker and the run both bind it, so they agree on its type. It is seen where other root names are, so not inside an out fn.
 
 ### Extern fns
 
@@ -735,7 +736,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Security Concerns
 
-- **Untrusted input:** source text can come from files and network clients. It must never be executed. It is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
+- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed. The arguments are capped in count and total bytes before any is built. The source is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
 - **Missing controls:** there are no fuzz or property tests. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.

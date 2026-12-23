@@ -275,6 +275,6 @@ export function outOfRange(source: string, position: bigint, length: number): In
     echoInput(source),
     `index ${position} is outside the array, which has ${length} elements`,
     "the index selects an element, and no element exists at that position.",
-    `use an index from 0 to ${length - 1}, such as a[0].`,
+    length === 0 ? "the array is empty, so check .length before indexing it, such as if (a.length > 0) 1 else 0." : `use an index from 0 to ${length - 1}, such as a[0].`,
   );
 }

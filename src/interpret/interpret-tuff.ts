@@ -27,6 +27,12 @@ const ARGS = "args";
  */
 export const MAX_SOURCE_LENGTH = 1024;
 
+/** Most arguments a program accepts. */
+export const MAX_ARGS = 64;
+
+/** Most UTF-8 bytes all arguments hold together. Each byte is built before the run, outside the step budget. */
+export const MAX_ARGS_BYTES = 1024;
+
 /** The largest magnitude a result may have to be returned exactly as a number. */
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -34,7 +40,7 @@ const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 export function interpretAndCompileTuff(
   tuffSourceCode: string,
   hosts: HostFns = {},
-  args : string[] = [],
+  args: readonly string[] = [],
 ): Result<number, TuffError> {
   const interpretedResult = interpret(tuffSourceCode, hosts, args);
   const compiledResult = compileAndExecute(tuffSourceCode, hosts, interpretedResult, args);
@@ -73,7 +79,10 @@ function mismatch(tuffSourceCode: string, cause: string): TuffError {
 }
 
 function compileAndExecute(
-tuffSourceCode: string, hosts: HostFns, interpretedResult: Result<number, TuffError>, args: string[],
+  tuffSourceCode: string,
+  hosts: HostFns,
+  interpretedResult: Result<number, TuffError>,
+  args: readonly string[],
 ): Result<number, TuffError> {
   // Do NOT pass "args" into `compile`, because compile doesn't have a runtime.
   // Rather, this requires correct emission.
@@ -83,11 +92,8 @@ tuffSourceCode: string, hosts: HostFns, interpretedResult: Result<number, TuffEr
 
   try {
     // I hope it works like this lol
-    const hostNames = Object.keys(hosts);
-    const hostValues = Object.values(hosts);
-
-    const array = [...hostNames, "args", compiledResult.value];
-    const result = new Function(...array)(hostValues, args);
+    // The hosts and the arguments reach the code as two values, so no host name or argument becomes JavaScript source.
+    const result = new Function("hosts", "args", compiledResult.value)(hosts, args);
 
     if (typeof result !== "number") {
       return err(mismatch(tuffSourceCode, `the compiled code returned a ${typeof result}, not a number`));
@@ -107,8 +113,22 @@ function compile(interpretedResult: Result<number, TuffError>): Result<string, T
   return ok("return " + interpretedResult.value + ";");
 }
 
+/** The error for arguments over a limit, found before any of them is built. */
+function argsProblem(tuffSourceCode: string, args: readonly string[]): TuffError | undefined {
+  const tooLarge = (cause: string, fix: string): TuffError =>
+    interpretError(InterpretTuffReason.TooLarge, FILES.interpretTuff, echoInput(tuffSourceCode), cause, "the arguments are too large to build before the program runs.", fix);
+  if (args.length > MAX_ARGS) return tooLarge(`the program was given ${args.length} arguments, limit is ${MAX_ARGS}`, `pass at most ${MAX_ARGS} arguments.`);
+
+  const bytes = args.reduce((total, arg) => total + Buffer.byteLength(arg, "utf8"), 0);
+  if (bytes > MAX_ARGS_BYTES) return tooLarge(`the arguments hold ${bytes} bytes, limit is ${MAX_ARGS_BYTES}`, `pass at most ${MAX_ARGS_BYTES} UTF-8 bytes of arguments in total.`);
+
+  return undefined;
+}
+
 function interpret(
-tuffSourceCode: string, hosts: HostFns, args: string[],
+  tuffSourceCode: string,
+  hosts: HostFns,
+  args: readonly string[],
 ): Result<number, TuffError> {
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
@@ -134,6 +154,9 @@ tuffSourceCode: string, hosts: HostFns, args: string[],
       ),
     );
   }
+
+  const oversized = argsProblem(tuffSourceCode, args);
+  if (oversized !== undefined) return err(oversized);
 
   const tokens = tokenize(tuffSourceCode);
   if (!tokens.ok) return tokens;
