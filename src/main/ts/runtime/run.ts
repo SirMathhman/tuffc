@@ -2,7 +2,7 @@
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { newMachine, type Machine } from "./machine.ts";
 import { isTrap, pass } from "./trap.ts";
-import type { Hosts } from "./natives.ts";
+import type { Hosts } from "./hosts.ts";
 
 /** A compiled program: its body, which takes the checks it calls and gives the number the program ends with. */
 export type Compiled = (machine: Machine) => number;
@@ -27,9 +27,9 @@ function failed(entry: string, reason: InterpretTuffReason, cause: string, why: 
 }
 
 /** Runs program with its arguments and host functions. Only a failed check is caught: what else is thrown goes on. */
-export function execute(entry: string, program: Compiled, args: readonly string[] = [], hosts: () => Hosts = () => ({})): Outcome {
+export function execute(entry: string, program: Compiled, args: readonly string[] = [], hosts: Hosts = {}): Outcome {
   try {
-    return { ok: true, value: program(newMachine(args, hosts())) };
+    return { ok: true, value: program(newMachine(args, hosts)) };
   } catch (thrown) {
     if (!isTrap(thrown)) return pass(thrown);
 

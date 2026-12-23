@@ -9,7 +9,7 @@ import { annotated, isCopied, isHeld, resultKind } from "../base/kinds.ts";
 import { typeIn } from "../base/bound.ts";
 import { keyOf } from "../base/tags.ts";
 import { bindTypes } from "../../../core/syntax/types/instantiate.ts";
-import { CHECKED_WRITE, declare, fresh, hold, type Drops, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Local, type Writer } from "../base/writer.ts";
+import { referenceJs, CHECKED_WRITE, declare, fresh, hold, type Drops, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Local, type Writer } from "../base/writer.ts";
 import { typed } from "../data/aggregates.ts";
 import { convert } from "../data/numbers.ts";
 import { followed } from "../data/references.ts";
@@ -101,7 +101,7 @@ function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: M
     const bound = fresh(writer, "f");
     // A sibling that names a receiver is given this struct as it, which its caller does not write.
     const receiver = methods.find((candidate) => candidate.name === name)?.receiver;
-    const given = receiverText(receiver, "self", '{ "&": 1, o: [self], k: 0 }');
+    const given = receiverText(receiver, "self", referenceJs("[self]", 0));
     writer.lines.push(`const ${bound} = (...args) => ${sibling.name}(self, ${given}...args);`);
     siblings.set(name, { ...sibling, name: bound });
   }

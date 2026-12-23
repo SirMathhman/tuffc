@@ -18,12 +18,17 @@ export function tooDeep(source: string, cause: string): InterpretTuffError {
   );
 }
 
+/** Whether what was thrown says that the stack or the memory of the host ran out. */
+export function exhausted(thrown: unknown): boolean {
+  return thrown instanceof RangeError && /call stack|out of memory/i.test(thrown.message);
+}
+
 /**
- * The error for what was thrown while source was read or run. A RangeError is the stack overflowing, which nesting causes, and
- * anything else is a fault of tuffc.
+ * The error for what was thrown while source was read or run. Running out of the stack is what nesting causes, and anything
+ * else is a fault of tuffc.
  */
 export function thrownError(source: string, thrown: unknown): InterpretTuffError {
-  if (thrown instanceof RangeError) return tooDeep(source, "the program nests too deeply to be read or run");
+  if (exhausted(thrown)) return tooDeep(source, "the program nests too deeply to be read or run");
 
   const why = "tuffc threw, which no program should make it do.";
   const fix = "report the source as a bug in tuffc.";

@@ -3,13 +3,14 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { emitProgram } from "../compile/js/emit.ts";
 import { execute, type Compiled, type Outcome } from "../runtime/run.ts";
+import { pass } from "../runtime/trap.ts";
 import type { TypeTable } from "../core/semantics/state/query.ts";
 import type { Expr } from "../core/syntax/base/ast.ts";
 import type { Refusal } from "../compile/js/base/writer.ts";
 import type { HostFns } from "../core/semantics/state/scope.ts";
 import { aKind, isStructKind } from "../core/semantics/types/base/kinds.ts";
 import { isRefValue, isTyped, type Value } from "../core/semantics/types/base/operate.ts";
-import { thrownError } from "../core/syntax/base/nesting.ts";
+import { exhausted, thrownError } from "../core/syntax/base/nesting.ts";
 
 /** The largest magnitude a result may have to be returned exactly as a number. */
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -37,7 +38,13 @@ export function runCompiled(tuffSourceCode: string, tree: Expr, types: TypeTable
   if (!written.ok) return written;
 
   const program = written.value;
-  return ok(execute("main", (machine) => program(machine), args, () => hosts));
+  try {
+    return ok(execute("main", (machine) => program(machine), args, hosts));
+  } catch (thrown) {
+    if (exhausted(thrown)) return pass(thrown);
+
+    return err(thrownError(tuffSourceCode, thrown));
+  }
 }
 
 /** The function of the compiled JavaScript of the program. */

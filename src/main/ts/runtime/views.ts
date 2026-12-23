@@ -38,21 +38,19 @@ export interface ViewOps {
   sameText(left: unknown, right: unknown): boolean;
 }
 
-export function viewOps(): ViewOps {
-  return {
-    view: viewOf,
-    slice(view, start = 0, end = view.n) {
-      return { "&": 1, o: view.o, s: view.s + start, n: end - start };
-    },
-    sameText(left, right) {
-      const a = bytesOf(left);
-      const b = bytesOf(right);
-      let same = a.length === b.length;
-      for (let index = 0; same && index < a.length; index += 1) {
-        same = a[index] === b[index];
-      }
+export const viewOps: ViewOps = {
+  view: viewOf,
+  slice(view, start = 0, end = view.n) {
+    return { "&": 1, o: view.o, s: view.s + start, n: end - start };
+  },
+  sameText(left, right) {
+    const a = bytesOf(left);
+    const b = bytesOf(right);
+    let same = a.length === b.length;
+    for (let index = 0; same && index < a.length; index += 1) {
+      same = a[index] === b[index];
+    }
 
-      return same;
-    },
-  };
-}
+    return same;
+  },
+};

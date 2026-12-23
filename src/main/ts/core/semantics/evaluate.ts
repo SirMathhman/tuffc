@@ -412,7 +412,7 @@ export function evaluate(
   const right = evaluate(source, expr.right, scope);
   if (!right.ok) return right;
 
-  const same = compareText(source, expr.op, left.value, right.value, scope);
+  const same = compareText(source, expr.op, left.value, right.value);
   if (same !== undefined) return same;
 
   const operands = scalarOperands(source, expr.op, left.value, right.value);

@@ -61,3 +61,29 @@ test.each<[string, HostFns, InterpretTuffReason, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
+
+test("a host that reuses one object is replayed as it was at each call", () => {
+  const box = { n: 0 };
+  const source = "struct P { n : I32 } extern fn next() : P; let a = next(); let b = next(); if (a.n == 1I32 && b.n == 2I32) 1 else 0";
+  const next = (): unknown => {
+    box.n += 1;
+    return box;
+  };
+
+  expect(interpretAndCompileTuff(source, { next })).toEqual(ok(1));
+});
+
+test.each<[string, HostFns]>([
+  ["struct Q { m : Bool } struct P { q : Q } extern fn get() : P; let a = get(); if (a.q.m) 1 else 2", { get: () => ({}) }],
+  ["struct P { m : I32 } extern fn get() : P; get().m", { get: () => ({}) }],
+])("%s with a host that breaks its signature does not throw", (source, hosts) => {
+  expect(interpretAndCompileTuff(source, hosts)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.InternalError } });
+});
+
+test("what a host throws reaches the caller", () => {
+  const boom = (): unknown => {
+    throw new Error("boom");
+  };
+
+  expect(() => interpretAndCompileTuff("extern fn get() : I32; get()", { get: boom })).toThrow("boom");
+});

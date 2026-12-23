@@ -187,6 +187,17 @@ export function fresh(writer: Writer, prefix: string): string {
   return `${prefix}${writer.names}`;
 }
 
+/** The key of the drop that a value carries. No field can have it. */
+export const DROP_KEY = JSON.stringify("&drop");
+
+/**
+ * The JavaScript of a reference to the place key in container. A copy shares what has the key "&", which no field can have, so
+ * every reference is written here. table is the methods of a contract object.
+ */
+export function referenceJs(container: string, key: string | number, table?: string): string {
+  return `{ "&": 1, o: ${container}, k: ${key}${table === undefined ? "" : `, vt: ${table}`} }`;
+}
+
 /** Writes the let of a Tuff name that starts as js, in a box when the name is borrowed somewhere. */
 export function declare(writer: Writer, source: string, js: string, kind: Kind, mutable: boolean): Local {
   const name = fresh(writer, "x");

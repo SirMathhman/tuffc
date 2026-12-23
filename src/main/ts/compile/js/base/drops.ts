@@ -4,7 +4,7 @@ import { isArrayKind, isRefKind, isStructKind, isUnionKind, ownedChainOf, sameKi
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind, TypeKind } from "../../../core/syntax/base/ast.ts";
 import { tagOf } from "./tags.ts";
-import { fresh, type Drop, type Drops, type Emitted, type Env, type Frame, type Local, type Writer } from "./writer.ts";
+import { DROP_KEY, fresh, type Drop, type Drops, type Emitted, type Env, type Frame, type Local, type Writer } from "./writer.ts";
 
 /** The key of the drop of a struct. The drop of an owned type is under the type's own name. */
 export function structKey(name: string): string {
@@ -54,7 +54,7 @@ export function emitDrop(writer: Writer, drops: Drops, js: string, kind: Kind, s
   if (typeof kind === "string" || !needsDrop(drops, kind)) return;
   if (shallow || !mayCarry(drops, kind)) return emitOwnAndParts(writer, drops, js, kind, shallow);
 
-  writer.lines.push(`if (${js}["&drop"] !== undefined) {`, `${js}["&drop"]($.copy(${js}));`, "} else {");
+  writer.lines.push(`if (${js}[${DROP_KEY}] !== undefined) {`, `${js}[${DROP_KEY}]($.copy(${js}));`, "} else {");
   emitOwnAndParts(writer, drops, js, kind, shallow);
   writer.lines.push("}");
 }

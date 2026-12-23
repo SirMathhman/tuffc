@@ -48,6 +48,17 @@ function wrapped(given: HostFns, wrap: (name: string, host: HostFn) => HostFn): 
   return hosts;
 }
 
+/**
+ * A copy of the arrays and plain objects of a value. Any other object is kept as it is, since a copy would lose the fields it
+ * has from its prototype.
+ */
+function snapshot(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(snapshot);
+  if (typeof value !== "object" || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value;
+
+  return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, snapshot(part)]));
+}
+
 export function recording(given: HostFns): Recording {
   const logs = new Map<string, Call[]>();
   const taken = new Map<string, number>();
@@ -66,7 +77,8 @@ export function recording(given: HostFns): Recording {
     running = true;
     const returned = host(...args);
     running = false;
-    logOf(name).push({ args: taking, returned });
+    // A host may change what it returned later, so the compiled run is given what it returned at this call.
+    logOf(name).push({ args: taking, returned: snapshot(returned) });
     return returned;
   });
   const replayed = wrapped(given, (name) => (...args) => {

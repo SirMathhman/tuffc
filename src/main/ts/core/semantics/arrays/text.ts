@@ -43,7 +43,7 @@ function bytesOf(value: Value): readonly Value[] | undefined {
 }
 
 /** == or != of two strings, which compares their bytes. Undefined when the operator or a side is something else. */
-export function compareText(source: string, op: Operator, left: Value, right: Value, scope: Scope): Result<Typed, InterpretTuffError> | undefined {
+export function compareText(source: string, op: Operator, left: Value, right: Value): Result<Typed, InterpretTuffError> | undefined {
   if (op !== Operator.Equal && op !== Operator.NotEqual) return undefined;
 
   const a = bytesOf(left);

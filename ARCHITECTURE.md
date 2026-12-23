@@ -16,9 +16,9 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Interpreter:** the function from source text to a value, which walks the syntax tree.
 - **Compiler:** the second function from source text to a value. It emits plain JavaScript from the syntax tree and the kinds the check recorded, and runs it.
 - **Entry point:** `interpretTuff` takes the source, the host functions, and the program's arguments. It runs the interpreter and the compiler, and returns a value only when both agree.
-- **Replay:** the compiled run is given what each call of a host function returned during the interpreter's run, so a host function runs once.
+- **Replay:** the compiled run is given what each call of a host function returned during the interpreter's run, as a snapshot taken at the return, so a host function runs once.
 - **Public entry:** the module that exports the public API and nothing else.
-- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
+- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and tuffc throws nothing of its own. Only what a host throws, and exhaustion of the machine, reach the caller as throws. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 
 ### The command
@@ -90,6 +90,8 @@ Lint enforces the last three.
 - Every program the front end accepts is compiled, or refused with a diagnostic. It is never run by the interpreter alone.
 - The front end runs once, and both sides read the tree it gives.
 - A host function runs once for each call. A replayed call of another fn or with other arguments is a mismatch.
+- A replayed result is what the host returned at that call, whatever the host or the program changes later.
+- A fault inside tuffc, in either run, is an `internal-error`, never a throw. One predicate tells exhaustion of the machine, by its message and not by `RangeError` alone, from every other error.
 - Seeded tests generate programs, order-sensitive drops included, and fail on any `backend-mismatch`.
 
 #### Compiled files
@@ -423,7 +425,7 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
 - A program whose exit kind is refused (see [Numbers](#numbers)) fails before the run, so a run-time error in such a program is never reached.
 - The run has no `*` or `!` check of its own. Each is refused by the checker, and a compiled file that reaches one anyway is refused as an internal fault rather than written to fail when it runs.
-- An error that depends on a value stays in the run: plain arithmetic that may, but need not, leave the safe integer range, and the loop and call limits. Overflow of a sized `+`, `-`, `*`, and `/` is proven before the run (see [Arithmetic proofs](#arithmetic-proofs)), as is every index and range (see [Indexes](#indexes)) and the union member a plain number takes (see [Plain numbers](#plain-numbers)).
+- An error that depends on a value stays in the run: plain arithmetic that may, but need not, leave the safe integer range. Overflow of a sized `+`, `-`, `*`, and `/` is proven before the run (see [Arithmetic proofs](#arithmetic-proofs)), as is every index and range (see [Indexes](#indexes)) and the union member a plain number takes (see [Plain numbers](#plain-numbers)).
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A `!` of a value whose kind is known and is not a Boolean is refused before the run, and so is a `!` of a type parameter, which is opaque in a generic body. The compiler writes no run-time check for `!`.
@@ -507,12 +509,12 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `items/`: fns and closures, generic instances, methods and bare `this`, contract objects, extern fns, and module patterns.
 - `base/`: the writer's state, the kinds compiled code holds, the kinds inside a generic instance, drops, and union tags.
 
-`runtime/` holds `run.ts`, which gives the outcome of a run; `machine.ts`, the checks of a program's own values; `views.ts`, slices and text; `natives.ts`, the types of host functions; and `trap.ts`, the one place that throws.
+`runtime/` holds `run.ts`, which gives the outcome of a run; `machine.ts`, the checks of a program's own values; `views.ts`, slices and text; `hosts.ts`, the types of host functions; and `trap.ts`, the one place that throws.
 
 #### How compiled code holds values
 
 - A number of up to 32 bits and a plain number are a `number`, a 64-bit one a `bigint`, and a boolean a `boolean`.
-- An array is a JavaScript array, and a struct is an object of its fields by name. A reference or view has the key `&`, which no field can be named, so a copy shares it.
+- An array is a JavaScript array, and a struct is an object of its fields by name. A reference or view has the key `&`, which no field can be named, so a copy shares it. A value that carries a drop holds it under `&drop`. One helper of the writer spells each of these keys, so no emitter writes them by hand.
 - A reference names a place as a container and a key. A borrowed name is held in a box that its references share.
 - A union value is a tag, the FNV-1a hash of its member's type, and the member's value.
 - A fn value is a JavaScript function, and a contract object is a reference with a table of methods.
@@ -797,6 +799,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 ### Extern fns
 
 - **Synchronous hosts:** a host function runs to its end. A `Promise` is a wrong result, and a host that never returns hangs the run.
+- **Kept values:** a host that keeps a struct or array and changes it later shares it with a compiled run, but not with the interpreter, which holds a converted copy, so the two can disagree.
 - **Silent lies:** a host that breaks its signature can break what the checker proved, such as a divisor that is not zero, with no diagnostic.
 - **Host effects:** the host can have effects that no pass knows of, so a call can do more than its Tuff signature says.
 - **Unchecked names:** `interpretTuff` reports a missing host function only when its extern fn is called.
@@ -856,7 +859,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ### Compiled runs
 
-- **Two implementations:** the runtime repeats the arithmetic, conversions, and limits of the interpreter, so each rule changes in both. A difference that no test reaches shows only as a `backend-mismatch`.
+- **Two implementations:** the runtime repeats the arithmetic of the interpreter, so each rule changes in both. A difference that no test reaches shows only as a `backend-mismatch`.
 - **Shared front end:** both sides trust the kinds and moves the check records, so an error there gives two equal wrong results.
 - **Code generation:** a runtime that forbids `new Function`, such as under a content security policy, fails every program and every native library.
 - **Generic instances:** a program with more than 256 instances is refused, though the interpreter could run it.
@@ -1082,8 +1085,9 @@ The checker should report each of these, with the reason and message the run giv
 
 ##### Tuff source
 
-- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a host function's throw included.
+- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a native library's throw included.
 - **Proofs as memory safety:** untrusted source can be compiled to a file that trusts the checker alone for bounds. The target is that every proof is tested adversarially, or that the writer offers a mode that keeps the checks for source from an untrusted origin. Neither exists.
+- **Run time:** a run has no limits by design, so tuffc never stops one. The target is that a caller who runs untrusted source can do so in a separate process or worker with a time and memory budget, without building that itself.
 - **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments. Nothing checks what they return.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
@@ -1100,4 +1104,4 @@ The checker should report each of these, with the reason and message the run giv
 ##### Diagnostics and tests
 
 - **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
-- **Test coverage:** the generated programs cover only part of the language. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.
+- **Test coverage:** the generated programs cover only part of the language. Arbitrary input must evaluate, return a diagnostic, or exhaust the machine, and a generator should check that accepted programs never break a borrow invariant.

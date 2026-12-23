@@ -18,7 +18,7 @@ import { loadNatives, type Natives } from "./native-libraries.ts";
 import { recording } from "./replay.ts";
 import { transpileNative } from "./native-transpile.ts";
 import { mismatch, runCompiled, toResult } from "./run-program.ts";
-import { thrownError } from "../core/syntax/base/nesting.ts";
+import { exhausted, thrownError } from "../core/syntax/base/nesting.ts";
 import { pass } from "../runtime/trap.ts";
 
 export { MAX_ARGS, MAX_ARGS_BYTES, MAX_SOURCE_LENGTH } from "./front-end.ts";
@@ -45,7 +45,7 @@ function runBoth(tuffSourceCode: string, tree: Expr, types: TypeTable, hosts: Ho
     interpreted = interpret(tuffSourceCode, tree, calls.recorded, args);
   } catch (thrown) {
     // Running out of stack or memory is no fault of the program, and what a host throws is its own, so neither is caught.
-    if (thrown instanceof RangeError || calls.threw()) return pass(thrown);
+    if (exhausted(thrown) || calls.threw()) return pass(thrown);
 
     return err(thrownError(tuffSourceCode, thrown));
   }

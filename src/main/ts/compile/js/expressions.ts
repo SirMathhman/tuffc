@@ -20,7 +20,7 @@ import { typedLiteralKind } from "../../core/semantics/types/type-test.ts";
 import { binary, convert, literal } from "./data/numbers.ts";
 import { isTest, narrowed } from "./data/unions.ts";
 import { emitDeref, emitRef, followed } from "./data/references.ts";
-import { CHECKED_DEREF, CHECKED_NOT, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
+import { referenceJs, CHECKED_DEREF, CHECKED_NOT, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const value = emitForm(writer, env, expr, statements);
@@ -34,7 +34,7 @@ function emitForm(writer: Writer, env: Env, expr: Expr, statements: EmitStatemen
   if (expr.kind === ExprKind.Boolean) return { js: `${expr.value}`, kind: ValueKind.Boolean };
   if (expr.kind === ExprKind.Host) return emitHost(writer, env, expr);
   if (expr.kind === ExprKind.Void) return { js: "undefined", kind: ValueKind.Void };
-  if (expr.kind === ExprKind.Text) return hold(writer, `{ "&": 1, o: [[${expr.bytes.join(", ")}]], k: 0 }`, textKind(expr.bytes.length));
+  if (expr.kind === ExprKind.Text) return hold(writer, referenceJs(`[[${expr.bytes.join(", ")}]]`, 0), textKind(expr.bytes.length));
   if (expr.kind === ExprKind.Literal) return emitLiteral(writer, expr);
   if (expr.kind === ExprKind.Identifier) {
     const local = env.locals.get(expr.name);

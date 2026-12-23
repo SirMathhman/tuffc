@@ -3,7 +3,7 @@
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { argsView, viewOps, type View, type ViewOps } from "./views.ts";
 import { fail } from "./trap.ts";
-import type { Hosts } from "./natives.ts";
+import type { Hosts } from "./hosts.ts";
 
 /** The smallest and largest value of each sized type held as a number. */
 const RANGES: ReadonlyMap<string, readonly [number, number]> = new Map([
@@ -83,7 +83,7 @@ function fitted(value: unknown, type: string): unknown {
 export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine {
   return {
     args: argsView(args),
-    ...viewOps(),
+    ...viewOps,
     copy: copyOf,
     hosts,
     repeat(value, count) {

@@ -9,7 +9,7 @@ import { isCopied, isHeld } from "../base/kinds.ts";
 import { emitDrop, emitDue, needsDrop, own } from "../base/drops.ts";
 import { tagOf } from "../base/tags.ts";
 import { convert, literal } from "./numbers.ts";
-import { CHECKED_MATCH, declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Frame, type Local, type Writer } from "../base/writer.ts";
+import { referenceJs, CHECKED_MATCH, declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Frame, type Local, type Writer } from "../base/writer.ts";
 
 /** The struct a pattern names, which inside an instance of a generic has its type arguments. */
 function namedIn(writer: Writer, pattern: Pattern): StructType | undefined {
@@ -73,7 +73,7 @@ function bind(writer: Writer, env: Env, pattern: Pattern, whole: Emitted): Env |
 
     // A borrowing pattern names a reference to each part, which stays where it is.
     if (pattern.borrowed === true) {
-      locals.set(part.name, declare(writer, part.name, `{ "&": 1, o: ${value.js}, k: ${at} }`, { referent: taken, writable: false }, part.mutable));
+      locals.set(part.name, declare(writer, part.name, referenceJs(value.js, at), { referent: taken, writable: false }, part.mutable));
       continue;
     }
 

@@ -6,7 +6,7 @@ import { isSizedKind, ValueKind, type Kind, isArrayKind, isRefKind, isUnionKind,
 import { ARITHMETIC, arithmeticKind } from "../../../core/semantics/types/base/operate.ts";
 import { Operator } from "../../../core/syntax/base/tokenize.ts";
 import { BIG, isViewKind, sameForm } from "../base/kinds.ts";
-import { hold, type Emitted, type Writer } from "../base/writer.ts";
+import { DROP_KEY, hold, type Emitted, type Writer } from "../base/writer.ts";
 
 
 const COMPARISONS: ReadonlyMap<Operator, string> = new Map([
@@ -30,7 +30,7 @@ export function convert(writer: Writer, value: Emitted, wanted: Kind, consumed =
     const drop = owned[0] === undefined ? undefined : writer.ownedDrops.get(owned[0]);
     if (drop === undefined || typeof value.kind === "string" || isUnionKind(wanted)) return undefined;
 
-    writer.lines.push(`${value.js}["&drop"] = ${drop};`);
+    writer.lines.push(`${value.js}[${DROP_KEY}] = ${drop};`);
     return { js: value.js, kind: wanted };
   }
   if (sameForm(value.kind, wanted)) return { js: value.js, kind: wanted };

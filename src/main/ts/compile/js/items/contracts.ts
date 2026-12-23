@@ -7,7 +7,7 @@ import { bindTypes, substitute } from "../../../core/syntax/types/instantiate.ts
 import { type CallExpr, type Contract, type ContractObjectExpr } from "../../../core/syntax/base/ast.ts";
 import { boundKind, typeIn } from "../base/bound.ts";
 import { holding } from "../base/drops.ts";
-import { CHECKED_WRITE, hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
+import { referenceJs, CHECKED_WRITE, hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 import { typed } from "../data/aggregates.ts";
 import { followed } from "../data/references.ts";
 import { methodFn, receiverText } from "./methods.ts";
@@ -34,7 +34,7 @@ export function emitContractObject(writer: Writer, env: Env, expr: ContractObjec
     table.push(`(r, ...args) => ${fn.name}(r.o[r.k], ${receiverText(method.receiver, "r.o[r.k]", "r")}...args)`);
   }
 
-  return hold(writer, `{ "&": 1, o: ${value.js}.o, k: ${value.js}.k, vt: [${table.join(", ")}] }`, kind);
+  return hold(writer, referenceJs(`${value.js}.o`, `${value.js}.k`, `[${table.join(", ")}]`), kind);
 }
 
 /** The contract of the object that a reference of this kind refers to. */

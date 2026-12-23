@@ -6,7 +6,7 @@ import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnosti
 import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
-import type { Hosts } from "../../../main/ts/runtime/natives.ts";
+import type { Hosts } from "../../../main/ts/runtime/hosts.ts";
 import { execute } from "../../../main/ts/runtime/run.ts";
 import { guarded } from "../guards.ts";
 
@@ -21,7 +21,7 @@ function standalone(source: string, hosts: Hosts = {}): number | string {
   if (body.ok !== true) return "not written";
 
   const built = new Function("$", body.value);
-  const outcome = execute("Main", (machine) => built(machine), [], () => hosts);
+  const outcome = execute("Main", (machine) => built(machine), [], hosts);
   return outcome.ok ? outcome.value : outcome.reason;
 }
 

@@ -19,7 +19,7 @@ export function isTrap(thrown: unknown): thrown is Trap {
   return typeof thrown === "object" && thrown !== null && "trap" in thrown && thrown.trap === true;
 }
 
-/** Lets what was thrown go on: a failed check past code that catches what a host throws, or a host's throw on replay. */
+/** Rethrows what is neither a failed check nor a fault of tuffc, so it goes on to the caller. */
 export function pass(thrown: unknown): never {
   throw thrown;
 }

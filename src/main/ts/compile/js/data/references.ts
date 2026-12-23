@@ -5,7 +5,7 @@ import { operatorExpansion } from "../../../core/semantics/state/struct-equality
 import { isReceiverName, PATH_SEPARATOR } from "../../../core/syntax/nodes/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/base/ast.ts";
 import { isCopied, isHeld, isViewKind } from "../base/kinds.ts";
-import { CHECKED_DEREF, CHECKED_WRITE, hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
+import { referenceJs, CHECKED_DEREF, CHECKED_WRITE, hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 
 /** Adds a borrowed name. A member of a namespace is named by its path here, and by its own name where it is declared. */
 function boxed(name: string, names: Set<string>): void {
@@ -94,7 +94,7 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
     }
 
     const kind: RefKind = { referent: place.kind, writable: expr.writable };
-    return hold(writer, `{ "&": 1, o: ${place.container}, k: ${place.key} }`, kind);
+    return hold(writer, referenceJs(place.container, place.key), kind);
   }
 
   let whole = hold(writer, `${place.container}[${place.key}]`, place.kind);
