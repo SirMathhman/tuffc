@@ -198,7 +198,7 @@ function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, s
       ),
     );
   }
-  if (!binding.mutable) return err(immutableName(source, stmt.name));
+  if (!binding.mutable) return err(immutableName(FILES.evaluate, source, stmt.name));
 
   const mismatch = mismatchInto(
     FILES.evaluate,
@@ -276,8 +276,6 @@ export function runAssign(
     );
   }
   if (isRefCell(binding.cell)) return runAssignRef(source, stmt, binding, scope, evaluateExpr);
-  if (!binding.mutable) return err(immutableName(source, stmt.name));
-
   const value = evaluateExpr(source, stmt.value, scope);
   if (!value.ok) return value;
 

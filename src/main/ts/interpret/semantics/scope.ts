@@ -289,10 +289,10 @@ export function lookup(scope: Scope, name: string): Binding | undefined {
 }
 
 /** Builds the error for an assignment to a name declared without mut. */
-export function immutableName(source: string, name: string): InterpretTuffError {
+export function immutableName(file: string, source: string, name: string): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.ImmutableAssignment,
-    FILES.evaluate,
+    file,
     echoInput(source),
     `"${echoInput(name)}" was declared without mut`,
     "a name declared without mut is assigned only once, at its let, and this is a later assignment.",

@@ -11,7 +11,7 @@ import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProblem } from "../calls/refinement/problem.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
-import { refinedKey } from "../calls/name-keys.ts";
+import { mutableKey, refinedKey } from "../calls/name-keys.ts";
 import { checkEquality } from "./check-equality.ts";
 import { narrowedAssignment } from "./narrow.ts";
 import { voidValue } from "../calls/call-errors.ts";
@@ -67,7 +67,7 @@ import {
   type StructExpr,
   type Statement,
 } from "../../syntax/ast.ts";
-import { aliasAsValue, misuse } from "../scope.ts";
+import { aliasAsValue, immutableName, misuse } from "../scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { inferContractObject } from "../structs/check-contract-object.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind } from "../types/kinds.ts";
@@ -142,6 +142,12 @@ function checkStatement(
   if (stmt.kind === StatementKind.Assign) {
     const narrowed = narrowedAssignment(source, stmt.name, kinds);
     if (narrowed !== undefined) return err(narrowed);
+
+    // A reference is written through its name by the reference check, and only a name bound by let without mut is rejected here.
+    const bound = variableKind(kinds, stmt.name);
+    if (kinds.has(stmt.name) && !kinds.has(mutableKey(stmt.name)) && !(bound !== undefined && isRefKind(bound))) {
+      return err(immutableName(FILES.check, source, stmt.name));
+    }
 
     const value = inferKind(source, stmt.value, kinds);
     if (!value.ok) return value;
