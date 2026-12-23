@@ -29,6 +29,21 @@ interface Words {
   readonly part: string;
 }
 
+/**
+ * The error for a write the checker refuses before the run, so the evaluator reaching it is a fault of tuffc. The checker owns the
+ * user's error; this only stops a run that the checker should have refused.
+ */
+export function writeFault(source: string, target: string, cause: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.InternalError,
+    FILES.evaluate,
+    echoInput(source),
+    `the write to a part of "${target}" ${cause}, although the checker refuses that write before the run`,
+    "a write the checker refuses before the run is never run, so the evaluator should not reach this.",
+    "report the source as a bug in tuffc.",
+  );
+}
+
 function wordsFor(kind: Kind): Words {
   return isStructKind(kind) ? { whole: "struct", part: "field" } : { whole: "array", part: "element" };
 }
@@ -79,40 +94,6 @@ function targetOf(
   return targetOf(source, { ...target, ...found.value, frozen }, rest, scope, evaluateExpr);
 }
 
-/** The error for writing a field that is not mut. */
-function frozenField(source: string, name: string): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.ImmutableAssignment,
-    FILES.evaluate,
-    echoInput(source),
-    `the field "${echoInput(name)}" was declared without mut, so nothing in it can be assigned`,
-    "a field declared without mut cannot be assigned, so nothing reached through it can change.",
-    `declare the field as mut ${echoInput(name)} in its struct to allow assignment.`,
-  );
-}
-
-/** The error for writing a part that cannot be written: the name is not mut, or a shared reference is in the way. */
-function notWritable(source: string, name: string, binding: Binding, shared: boolean): InterpretTuffError {
-  let root = binding.cell;
-  while (isRefCell(root)) root = root.target;
-
-  const { whole, part } = wordsFor(root.kind);
-  return interpretError(
-    InterpretTuffReason.ImmutableAssignment,
-    FILES.evaluate,
-    echoInput(source),
-    shared
-      ? `"${echoInput(name)}" reaches its ${whole} through a shared reference, which cannot be written through`
-      : `"${echoInput(name)}" was declared without mut, so its ${part}s cannot be assigned`,
-    shared
-      ? "a shared reference forbids writes through it, and only a &mut reference allows them."
-      : "a name declared without mut cannot have its parts assigned, and nothing reached through it can change.",
-    shared
-      ? `bind the shared reference in this chain with &mut instead of &, so the ${part} write is allowed.`
-      : `declare it as let mut ${echoInput(name)} = ...; to allow ${part} assignment.`,
-  );
-}
-
 /** Stores a value into a field, where a plain number takes a sized field's type. */
 function storeField(
   source: string,
@@ -159,8 +140,8 @@ export function runAssignElement(
   const start = { cell: binding.cell, writable: binding.mutable, shared: false };
   const element = targetOf(source, start, stmt.path, scope, evaluateExpr);
   if (!element.ok) return element;
-  if (!element.value.writable) return err(notWritable(source, stmt.name, binding, element.value.shared));
-  if (element.value.frozen !== undefined) return err(frozenField(source, element.value.frozen));
+  if (!element.value.writable) return err(writeFault(source, stmt.name, "reaches a place that is not mut and is not reached through a &mut reference"));
+  if (element.value.frozen !== undefined) return err(writeFault(source, stmt.name, `reaches the field "${element.value.frozen}", which was declared without mut`));
 
   const value = evaluateExpr(source, stmt.value, scope);
   if (!value.ok) return value;

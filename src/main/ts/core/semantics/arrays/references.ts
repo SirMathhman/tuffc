@@ -7,6 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { elementCell, indexValue, type DropReplaced, type EvaluateExpr } from "./evaluate-array.ts";
+import { writeFault } from "./assign-element.ts";
 import { isArrayKind, isStructKind, kindName, movesOnRead, sliceKind } from "../types/base/kinds.ts";
 import { isRefValue, type RefValue, type Value } from "../types/base/operate.ts";
 import {
@@ -149,16 +150,7 @@ export function evaluateRef(
 
   const { cell, writable } = sliced.value;
   if (expr.writable && !writable) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.evaluate,
-        echoInput(source),
-        `"${echoInput(expr.name)}" is not mut and does not reach this place through a &mut reference, so it cannot be borrowed with &mut`,
-        "a &mut reference needs a place that may be written, and this name is not mut and is not reached through a &mut reference.",
-        `declare it as let mut ${echoInput(expr.name)} = ...; to allow &mut ${echoInput(expr.name)}.`,
-      ),
-    );
+    return err(writeFault(source, expr.name, "is not mut and does not reach this place through a &mut reference, so it cannot be borrowed with &mut"));
   }
 
   return ok({ kind: { referent: cell.kind, writable: expr.writable }, target: cell });

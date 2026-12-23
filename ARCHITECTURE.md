@@ -393,6 +393,7 @@ Lint enforces the last three.
 - An error that depends on a value stays in the run: overflow, an index of a slice out of range, and the loop and call limits.
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
+- A write to a part of a name not declared `mut`, a write through a shared reference, and a `&mut` of a name not declared `mut` are refused before the run. A `&mut` of a part of such a name is refused too.
 - A check the checker has taken over leaves no second copy in the evaluator. A guard the evaluator needs only to return a `Result` reports a fault of tuffc.
 
 ### Operators that stand for calls
@@ -933,8 +934,6 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 The checker should report each of these, with the reason and message the run gives today.
 
 - An assignment of a new reference to a reference name bound without `mut`, `r = &mut y`.
-- An element assignment to an array bound without `mut`, `a[0] = 2`.
-- `&mut x` of a name that is not `mut`.
 - The evaluator's own reports of unknown names. The checker rejects every such program first, so they can become one internal fault.
 
 #### The command
@@ -981,6 +980,7 @@ The checker should report each of these, with the reason and message the run giv
 - Separate what a run shares, such as the host functions, from the step budget that now carries it.
 - Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
+- Carry the `mut` mark into the kinds the borrow pass reads, so the write checks need no `isQuery` guard. Today the pass rebuilds kinds without it.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
 - Resolve every decision the checker makes into one typed tree, so later passes need no side tables.
 - Lower implicit work, such as drops and operator calls, into explicit calls before any check, so no pass has to know it is implicit.
