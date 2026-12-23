@@ -192,12 +192,19 @@ Lint enforces the last three.
 
 ### Refinements
 
-- A refinement is part of an annotation, never of a kind. A refined value has the kind of its base type, so it fits wherever the base type does.
+- A refinement is part of an annotation, never of a kind. A refined value has the kind of its base type, so it fits wherever that type does.
 - Only a let that is not `mut` takes a refinement, on an integer type. Nothing assigns the name again, so checking the value once is enough.
 - The literal of a refinement is in the range of its base type.
-- The checker takes only a number literal as the value, also as each result of an `if`, `match`, or block.
-- The run checks the value again where the let annotates it, which covers a value that a `yield` gives. Both backends annotate with the same helper.
 - A refinement written where none is allowed gets a diagnostic that says so.
+- The run checks the value again where the let annotates it. Both backends annotate with the same helper, and neither reads what the checker tracked.
+
+#### Which values a refined let takes
+
+- The checker takes a number literal that satisfies the refinement, or a name whose refinement implies it. A plain value is refused, even one that would satisfy it.
+- Every value the let can get is checked: each result of an `if`, `match`, or block, and each `yield` that leaves one of those blocks.
+- The checker keeps the refinement of each refined let under its name, not in a kind. Every new binding of the name drops it.
+- A name written inside a block, or bound by a `match` case, gives no outer refinement, since it may shadow an outer name.
+- One refinement implies another when every value of the base type that it keeps, the other keeps too. So `!= 0` on an unsigned type implies `> 0`.
 
 ### Receivers
 
@@ -435,6 +442,7 @@ A method body is compiled where the fn that returns its struct is declared. The 
 #### Constructs
 
 - `check-for.ts`: the iterable and body of a `for` loop.
+- `checking/refinement/problem.ts`: the static check of the value of a refined let.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `is` test, and assignment to narrowed names.
@@ -517,7 +525,8 @@ A method body is compiled where the fn that returns its struct is declared. The 
 - `types/kind-type.ts`: the type that writes a kind, for inference and for fields read off a fn body.
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
 - `types/shared-view.ts`: the kind of a value seen through a shared path, with every `&mut` in it as `&`.
-- `types/refinement/refinement.ts`: whether a number satisfies a refinement, checked before and during the run.
+- `types/refinement/refinement.ts`: whether a number satisfies a refinement, and the check of it at run time.
+- `types/refinement/implies.ts`: whether one refinement implies another.
 
 #### Arrays and structs
 
@@ -713,8 +722,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Refinement types
 
 - Allow a refinement wherever a type is written: parameters, results, fields, type arguments, and aliases.
-- Make a refined type a subtype of its base type, so only a value known to satisfy it goes where it is required.
-- Let one refinement fit another that it implies, such as `I32 > 5` where `I32 != 0` is required.
+- Keep the refinement of a value that a field, result, element, or pattern gives, so it can go where a refinement is required.
+- Accept a name declared inside a block of the value.
 - Let an `is` test or an `if` comparison narrow a plain value to a refined type.
 - Allow a refinement on a `mut` let, checking every write of it.
 - Refine a Char.

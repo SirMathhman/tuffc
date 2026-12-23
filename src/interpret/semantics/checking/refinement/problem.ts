@@ -1,7 +1,7 @@
 // The static check of a refined let's value, which reads the names the checker holds. The value is checked before the run, so a
 // name may only give its refinement when the let that declared it refined it.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
-import { ExprKind, type Expr, type SizedType } from "../../../syntax/ast.ts";
+import { ExprKind, StatementKind, type Expr, type Pattern, type SizedType, type Statement } from "../../../syntax/ast.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";
 import { refinedKey } from "../../calls/name-keys.ts";
 import { isRefinedLet, type NameKinds } from "../../calls/signature.ts";
@@ -43,8 +43,9 @@ export function refinementProblem(source: string, type: SizedType, value: Expr, 
   }
   if (value.kind === ExprKind.Identifier) return identifierProblem(source, type, value.name, kinds, scoped);
   if (value.kind === ExprKind.If) return refinementProblem(source, type, value.thenBranch, kinds, scoped) ?? refinementProblem(source, type, value.elseBranch, kinds, scoped);
-  if (value.kind === ExprKind.Block) return refinementProblem(source, type, value.result, kinds, true);
-  if (value.kind === ExprKind.Match) return value.arms.map((arm) => refinementProblem(source, type, arm.value, kinds, scoped)).find((problem) => problem !== undefined);
+  if (value.kind === ExprKind.Block) return yieldProblem(source, type, value.statements, kinds) ?? refinementProblem(source, type, value.result, kinds, true);
+  // A case that binds names gives them the values of its pattern, so a refinement of the same name does not reach it.
+  if (value.kind === ExprKind.Match) return value.arms.map((arm) => refinementProblem(source, type, arm.value, arm.shape === undefined ? kinds : unrefined(kinds, arm.shape), scoped)).find((problem) => problem !== undefined);
 
   return interpretError(
     InterpretTuffReason.TypeMismatch,
@@ -53,6 +54,54 @@ export function refinementProblem(source: string, type: SizedType, value: Expr, 
     `the value of the let is not a number literal or a refined name, so it cannot be checked against ${typeName(type)} before the run`,
     "a refined let checks a literal, or a name that a refined let holds, before the run. Other values are not checked yet.",
     `write a number literal, or a name refined with ${typeName(type)}, as the value.`,
+  );
+}
+
+/** The kinds with the names a pattern binds no longer refined, since they hold the pattern's values. */
+function unrefined(kinds: NameKinds, pattern: Pattern): NameKinds {
+  const next = new Map(kinds);
+  for (const part of pattern.parts) {
+    if (part.name !== undefined) next.delete(refinedKey(part.name));
+  }
+
+  return next;
+}
+
+/**
+ * The problem with the yields that leave a block, which give its value as well as its result. Each yield's value is checked as
+ * a leaf of the block. Statements inside a nested fn or expression block are not walked, since their yields leave those blocks.
+ */
+function yieldProblem(source: string, type: SizedType, statements: readonly Statement[], kinds: NameKinds): InterpretTuffError | undefined {
+  for (const stmt of statements) {
+    if (stmt.kind === StatementKind.Yield) {
+      if (refinementProblem(source, type, stmt.value, kinds, true) !== undefined) return yieldError(source, type);
+    }
+
+    const inner = yieldProblem(source, type, bodyOf(stmt), kinds);
+    if (inner !== undefined) return inner;
+  }
+
+  return undefined;
+}
+
+/** The statements that a statement's yields may sit in, which a yield inside them still leaves the block. */
+function bodyOf(stmt: Statement): readonly Statement[] {
+  if (stmt.kind === StatementKind.If) return [...stmt.thenBranch, ...(stmt.elseBranch ?? [])];
+  if (stmt.kind === StatementKind.Block) return stmt.statements;
+  if (stmt.kind === StatementKind.While || stmt.kind === StatementKind.For) return stmt.body;
+
+  return [];
+}
+
+/** The error for a yield whose value the refined let cannot check before the run. */
+function yieldError(source: string, type: SizedType): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `a yield in the block gives a value that the let cannot check against ${typeName(type)} before the run`,
+    "a block gives the value of each yield to the let, so each yield's value is checked as the result of the block is.",
+    `give each yield a literal that satisfies ${typeName(type)}, or a name refined with it.`,
   );
 }
 

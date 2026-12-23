@@ -11,7 +11,7 @@ interface Span {
   readonly hole?: bigint;
 }
 
-function spanOf(refinement: Refinement, min: bigint, max: bigint): Span {
+function rawSpan(refinement: Refinement, min: bigint, max: bigint): Span {
   const bound = refinement.value;
   if (refinement.relation === Relation.Equal) return { lo: bound, hi: bound };
   if (refinement.relation === Relation.NotEqual) return { lo: min, hi: max, hole: bound };
@@ -20,6 +20,16 @@ function spanOf(refinement: Refinement, min: bigint, max: bigint): Span {
   if (refinement.relation === Relation.Greater) return { lo: bound + 1n, hi: max };
 
   return { lo: bound, hi: max };
+}
+
+/** The span with a hole at an end of the range taken off the range, so that a range of the base type alone describes it. */
+function spanOf(refinement: Refinement, min: bigint, max: bigint): Span {
+  const span = rawSpan(refinement, min, max);
+  if (span.hole === undefined) return span;
+  if (span.hole === span.lo) return { lo: span.lo + 1n, hi: span.hi };
+  if (span.hole === span.hi) return { lo: span.lo, hi: span.hi - 1n };
+
+  return span;
 }
 
 /** Whether every value of the base type that the given refinement keeps is one the wanted refinement keeps too. */

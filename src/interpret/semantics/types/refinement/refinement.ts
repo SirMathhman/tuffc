@@ -1,5 +1,5 @@
-// A refinement such as != 0 in I32 != 0: the values of the type that satisfy a comparison with a literal. A let checks its
-// value against the refinement, before the run when the value is a literal, and at run time otherwise.
+// A refinement such as != 0 in I32 != 0: the values of the type that satisfy a comparison with a literal. The static check of a
+// let's value is in checking/refinement/, and this file holds what the run checks: each number against the refinement.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { Relation, type Refinement, type SizedType } from "../../../syntax/ast.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";

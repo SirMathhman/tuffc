@@ -26,7 +26,12 @@ test.each<[string, string]>([
   ["let x : I32 > 0 = 0; x", "0 is not allowed by I32 > 0"],
   ["let x : I32 != 0 = if (true) 1 else 0; x", "0 is not allowed by I32 != 0"],
   ["let y = 5; let x : I32 != 0 = y; x", "is not refined"],
-  ["let x : I32 != 0 = { yield 0; 1 }; x", "0 is not allowed by I32 != 0"],
+  ["let x : I32 != 0 = { yield 0; 1 }; x", "a yield in the block"],
+  ["let y = 5; let x : I32 != 0 = { yield y; 1 }; x", "a yield in the block"],
+  ["let y = 0; fn f() : I32 => { let x : I32 != 0 = { if (y == 0) { yield y; } 1 }; x } f()", "a yield in the block"],
+  ["let x : I32 > 0 = 1; fn f() : I32 => { let y : I32 > 0 = match ([0I32]) { case [x] => x; }; y } f()", "is not refined"],
+  ["struct P { x : I32 } let x : I32 > 0 = 1; fn f() : I32 => { let y : I32 > 0 = match (P { x : 0I32 }) { case { x } => x; }; y } f()", "is not refined"],
+  ["let x : I32 != 0 = 5; let y : I32 > 0 = x; y", "does not imply"],
   ["type N = I32; let x : N != 0 = 0; x", "0 is not allowed by I32 != 0"],
   ["let x : U8 > -5 = 5; x", "outside the range of U8"],
   ["let x : U8 < 1000 = 5; x", "outside the range of U8"],
@@ -69,4 +74,13 @@ test.each<[string, string]>([
   const result = interpretAndCompileTuff(source);
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
+});
+
+test.each<[string, number]>([
+  ["let x : I32 > 0 = 1; let y : I32 > 0 = match (0) { case 0 => x; case _ => 1; }; y", 1],
+  ["let x : U8 != 0 = 1; let y : U8 > 0 = x; y", 1],
+  ["let x : U8 != 255 = 1; let y : U8 < 255 = x; y", 1],
+  ["let x : I32 > 5 = 6; let y : I32 != 0 = x; y", 6],
+])("%s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
 });
