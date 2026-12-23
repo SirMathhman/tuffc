@@ -3,6 +3,9 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { outOfRange } from "../../../../main/ts/core/semantics/arrays/evaluate-array.ts";
+import { emitProgram } from "../../../../main/ts/compile/js/emit.ts";
+import { frontEnd } from "../../../../main/ts/interpret/front-end.ts";
+import type { TypeTable } from "../../../../main/ts/core/semantics/query.ts";
 
 const IN_IF = "let a = [1I32, 2I32, 3I32]; let i = 2USize; if (i < a.length) {";
 
@@ -29,6 +32,15 @@ test.each<[string, number]>([
   ["fn g(a : [I32; 3], i : USize) : I32 => { if (i >= a.length) { return 0I32; } a[i] } g([1I32, 2I32, 3I32], 3USize)", 0],
 ])("an index proven by its check runs: %p", (source, value) => {
   expect(interpretAndCompileTuff(source)).toEqual(ok(value));
+});
+
+test("a proven array index is written without a run-time check", () => {
+  const types: TypeTable = new Map();
+  const tree = frontEnd("let a = [1I32, 2I32, 3I32]; let i = 2USize; if (i < a.length) { a[i] } else { a[2] }", [], undefined, types);
+  expect(tree.ok).toBe(true);
+  const body = tree.ok ? emitProgram(tree.value, types) : undefined;
+  expect(body).toMatchObject({ ok: true });
+  expect(JSON.stringify(body)).not.toContain("$.index");
 });
 
 test("the evaluator reports an array's index outside its length as a fault of tuffc", () => {

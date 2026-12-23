@@ -57,10 +57,8 @@ export interface Machine extends ViewChecks {
   /** The quotient, truncated toward zero. */
   div(left: number, right: number): number;
   divBig(left: bigint, right: bigint): bigint;
-  /** The position an index selects, which the array must have. */
   /** The arguments the program was given: a view of a view of the bytes of each. */
   readonly args: View;
-  index(array: readonly unknown[], position: number): number;
   /** Fails a write to a part of a name that was declared without mut. */
   immutable(): never;
   /** Fails a * that reaches an array, a struct, or a reference, none of which is read or written as a whole. */
@@ -133,9 +131,6 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     args: argsView(args),
     ...viewChecks(step),
     step,
-    index(array, position) {
-      return position >= 0 && position < array.length ? position : fail(InterpretTuffReason.InternalError, `index ${position} is outside the array, which has ${array.length} elements, although the checker proves every index of an array before the run`, "an index of an array is refused before the run unless it is proven below the length, so the compiled code should not reach this.", "report the source as a bug in tuffc.");
-    },
     copy: copyOf,
     host: (call) => callHost(hosts, step, call),
     immutable() {

@@ -62,9 +62,27 @@ export function arrayNameOf(target: Expr): string | undefined {
   return target.kind === ExprKind.Identifier && target.local !== true ? target.name : undefined;
 }
 
+/**
+ * The index expressions the checker proved below the length of an array that is not a slice. The compiled code writes such an element
+ * without a run-time check. A refused index is removed, so only an index that every check proved is marked.
+ */
+const provenIndexes = new WeakSet<Expr>();
+
+/** Whether the checker proved the index below the length of an array, so that the compiled code needs no run-time check for it. */
+export function isProvenIndex(index: Expr): boolean {
+  return provenIndexes.has(index);
+}
+
 /** The error for an index that is not proven in range, or undefined when it is, or when the check is a query of kinds. */
 export function indexProblem(source: string, array: Kind | undefined, arrayName: string | undefined, index: Expr, bound: Bound, kinds: NameKinds): InterpretTuffError | undefined {
-  if (isQuery() || proven(array, arrayName, index, bound, kinds)) return undefined;
+  if (isQuery()) return undefined;
+  if (proven(array, arrayName, index, bound, kinds)) {
+    if (bound === Bound.Below && array !== undefined && isArrayKind(array) && array.slice !== true) provenIndexes.add(index);
+
+    return undefined;
+  }
+
+  provenIndexes.delete(index);
 
   return interpretError(
     InterpretTuffReason.IndexOutOfRange,

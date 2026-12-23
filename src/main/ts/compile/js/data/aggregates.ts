@@ -1,5 +1,6 @@
 // Writes arrays and structs: their literals, the parts read and assigned, and the for loop over an array.
 import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isProvenIndex } from "../../../core/semantics/structs/index-proof.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { accessChain, isFresh, isTemporary } from "../../../core/syntax/access.ts";
@@ -92,10 +93,10 @@ function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expres
     if (!isArrayKind(kind)) return undefined;
 
     const index = position(writer, env, step.index, expression);
-    if (index === undefined) return undefined;
-
     const view = isViewKind(kind);
-    const at = hold(writer, view ? `$.at(${whole.js}, ${index})` : `$.index(${whole.js}, ${index})`, ValueKind.Number);
+    if (index === undefined || (!view && !isProvenIndex(step.index))) return undefined;
+
+    const at = hold(writer, view ? `$.at(${whole.js}, ${index})` : index, ValueKind.Number);
     return { whole: view ? `${whole.js}.o` : whole.js, at: at.js, kind: kind.element };
   }
   if (!isStructKind(kind)) return undefined;

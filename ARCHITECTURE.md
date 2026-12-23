@@ -288,6 +288,7 @@ Lint enforces the last three.
 
 - Each element read, write, or borrow `NAME[index]` must have its index proven below the array's length before the run, and each end of a range must be at most that length. A literal below the length proves it, and so does a name whose refinement implies it, or a name that an `if` narrowed by `i < NAME.length` when `i` is not `mut`. The else-branch of `i >= NAME.length` takes the complement.
 - An array with no known length, such as an element of mixed lengths or a generic length, is refused before the run. A slice has no length in its type, so its indexes are checked by the run, which reports an index out of range.
+- The checker marks each index it proves below the length of an array that is not a slice. A compiled file writes such an element with no run-time check, and an unmarked array index is refused rather than checked, so compiled code has no run-time check for an array index.
 
 ### Receivers
 
