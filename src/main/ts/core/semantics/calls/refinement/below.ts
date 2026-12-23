@@ -26,5 +26,5 @@ export function narrowBelow(kinds: NameKinds, condition: Expr, isThen: boolean, 
   const current = kinds.get(refinedKey(index));
   const refined = isRefinedLet(current) ? current.refined : [];
   const below = isRefinedLet(current) ? current.below ?? [] : [];
-  return new Map(kinds).set(refinedKey(index), { refined, below: [...below, right.target.name] });
+  return new Map(kinds).set(refinedKey(index), { ...(isRefinedLet(current) ? current : {}), refined, below: [...below, right.target.name] });
 }

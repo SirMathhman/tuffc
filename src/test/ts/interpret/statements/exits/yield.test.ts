@@ -2,11 +2,12 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../guards.ts";
 
 test.each<[string, number]>([
   ["let x = {\n  if (true) yield 100;\n  0\n};\nx", 100],
   ["let x = { yield 1; 2 }; x", 1],
-  ["fn f(b : Bool) : I32 => { if (b) yield 5; 6 }; f(true) + f(false)", 11],
+  ["fn f(b : Bool) : I32 => { if (b) yield 5; 6 }; plusI32(f(true), f(false))", 11],
   ["let mut n = 0; let x = { while (true) { n = n + 1; if (n == 3) yield n; } 0 }; x", 3],
   ["let x = { if (false) yield 1U8; 2 }; x", 2],
   // A move on a path that yields does not reach the statements after it.
@@ -19,7 +20,7 @@ test.each<[string, number]>([
   ["fn g() : I32 => { yield 7; 1 } g()", 7],
   ["fn g(a : &I32) : &I32 => { if (true) yield a; a } let z = 1I32; *g(&z)", 1],
 ])("interpretTuff(%p) returns %p (yield)", (input, value) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -39,7 +40,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let f = { let mut n = 1; yield () => n; () => 2 }; f()", InterpretTuffReason.ReferenceMisuse, "n"],
   ["fn g(a : &I32) : &I32 => { let y = 7I32; yield &y; a } let z = 1I32; *g(&z)", InterpretTuffReason.ReferenceMisuse, "y"],
 ])("interpretTuff(%p) fails with %p (yield)", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });
 
 test("a yield of an array copy leaves the array usable after a branch", () => {

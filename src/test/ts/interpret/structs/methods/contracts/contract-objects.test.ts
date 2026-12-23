@@ -2,16 +2,18 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../../guards.ts";
 
 const LIST = `
 fn SizedList<copy T, L : USize>(default : T) => {
+  fn plusUSize(a : USize, b : USize) : USize => { if (a <= USize::MAX - b) { return a + b; } 0USize }
   let mut array = [default; L];
   let mut count = 0USize;
 
   fn set(&mut this, index : USize, element : T) : Bool => {
     if (index >= array.length) return false;
     array[index] = element;
-    count = if (index >= count) index + 1 else count;
+    count = if (index >= count) plusUSize(index, 1) else count;
     true
   }
 
@@ -60,14 +62,14 @@ test.each<[string, number]>([
   [`${CELL} struct Holder { cell : mut Cell } let mut box = Box(); let holder = Holder { cell : Cell(&mut box) }; let mut cell = holder.cell; cell.put(5); cell.get()`, 5],
   // One parameter takes objects of different types, and each call runs that type's method.
   [`${CELL} fn Seven() => { out fn get() => 7I32; out fn put(&mut this, value : I32) : Bool => false; this } type Seven satisfies Cell;
-    fn read(cell : &Cell) : I32 => cell.get(); let box = Box(); let seven = Seven(); let a = Cell(&box); let b = Cell(&seven); read(&a) + read(&b)`, 7],
+    fn read(cell : &Cell) : I32 => cell.get(); let box = Box(); let seven = Seven(); let a = Cell(&box); let b = Cell(&seven); plusI32(read(&a), read(&b))`, 7],
   // (reviewer-provided)
   [`${CELL} fn H() => { out fn wrap(c : &Box) : Cell => Cell(c); this } let b = Box(); let h = H(); let o = h.wrap(&b); o.get()`, 0],
   [`${CELL} fn H() => { out fn wrap(c : &mut Box) : mut Cell => Cell(c); this } let mut b = Box(); let h = H(); let mut o = h.wrap(&mut b); o.put(2); b.get()`, 2],
   [`${CELL} fn f<L : Cell>(l : &L) : I32 => l.get(); let b = Box(); let o = Cell(&b); f(o)`, 0],
   [`contract G<T> { fn g() : T; } fn A() => { out fn g() => 3I32; this } type A satisfies G<I32>; fn f<T>(o : G<T>) : T => o.g(); let a = A(); f(G<I32>(&a))`, 3],
 ])("interpretTuff(%#) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -89,5 +91,5 @@ test.each<[string, InterpretTuffReason, string]>([
   [`fn S(r : &I32) => { let mut held = r; out fn put(&mut this, x : &I32) : Void => { held = x; } out fn get() : I32 => *held; this } let a = 1I32; let mut s = S(&a); { let local = 5I32; s.put(&local); } s.get()`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
   [`fn H(w : [&I32; 1]) => { out fn take() => w; this } let x = { let b = 1I32; let h = H([&b]); h.take() }; *x[0]`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
 ])("interpretTuff(%#) is a %s", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

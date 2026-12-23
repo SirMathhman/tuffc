@@ -5,7 +5,7 @@ import { Relation } from "../../../syntax/base/ast.ts";
 import { RANGES, literalKind } from "../base/kinds.ts";
 
 /** The values a refinement keeps: the range from lo to hi, inside the base type, without the value hole, when one is set. */
-interface Span {
+export interface Span {
   readonly lo: bigint;
   readonly hi: bigint;
   readonly hole?: bigint;
@@ -23,7 +23,7 @@ function rawSpan(refinement: Refinement, min: bigint, max: bigint): Span {
 }
 
 /** The span with a hole at an end of the range taken off the range, so that a range of the base type alone describes it. */
-function spanOf(refinement: Refinement, min: bigint, max: bigint): Span {
+export function spanOf(refinement: Refinement, min: bigint, max: bigint): Span {
   const span = rawSpan(refinement, min, max);
   if (span.hole === undefined) return span;
   if (span.hole === span.lo) return { lo: span.lo + 1n, hi: span.hi };

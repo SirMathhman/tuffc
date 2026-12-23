@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../guards.ts";
 
 const OPTION = `
 struct Some<T> { field : T }
@@ -30,24 +31,24 @@ const ONE = "fn ap(f : (I32) => I32) : I32 => f(2I32); ";
 const H = "fn ap(f : (I32) => I32, x : I32) : I32 => f(x); fn id(a : I32) : I32 => a; ";
 
 test.each<[string, number]>([
-  [`${OPTION} getSomeValue().map((param : I32) => param + 1).orElse(0)`, 2],
-  [`${OPTION} getSomeValue().map((param) => param + 1).orElse(0)`, 2],
-  [`${OPTION} getSomeValue().map(param => param + 1).orElse(0)`, 2],
-  [`${OPTION} getSomeValue().map(_ + 1).orElse(0)`, 2],
-  [`${TWO} ap((a, b) => a + b)`, 5],
-  [`${TWO} ap(_ * 10I32 + _)`, 23],
+  [`${OPTION} getSomeValue().map((param : I32) => plusI32(param, 1)).orElse(0)`, 2],
+  [`${OPTION} getSomeValue().map((param) => plusI32(param, 1)).orElse(0)`, 2],
+  [`${OPTION} getSomeValue().map(param => plusI32(param, 1)).orElse(0)`, 2],
+  [`${OPTION} getSomeValue().map(plusI32(_, 1)).orElse(0)`, 2],
+  [`${TWO} ap((a, b) => plusI32(a, b))`, 5],
+  [`${TWO} ap(_ * 10I32 - (0I32 - _))`, 23],
   [`${ONE} fn twice(x : I32) : I32 => x * 2I32; ap(twice(_))`, 4],
   [`${ONE} ap(x => x)`, 2],
   ["let x = 1; (x) + 1", 2],
   [`${H}id(match (1I32) { case 1 => 2I32; case _ => 3I32; })`, 2],
   ["struct S { _ : I32 } fn id(a : I32) : I32 => a; let s = S { _ : 1 }; id(s._)", 1],
-  [`${H}let _1 = 10I32; ap(_ + _1, 1I32)`, 11],
-  [`${H}id(ap(_ + 1I32, 2I32))`, 3],
-  [`${H}ap(x => ap(_ + 1I32, x), 2I32)`, 3],
-  ["fn ap<T>(x : T, f : (T) => T) : T => f(x); fn g<U>(u : U) : U => ap(u, v => v); g(1U8) + g(2U8)", 3],
-  ["fn ap2<A, B>(g : (B) => I32, f : (A) => B, a : A) : I32 => g(f(a)); ap2(y => y + 1I32, x => x + 1I32, 1I32)", 3],
+  [`${H}let _1 = 10I32; ap(plusI32(_, _1), 1I32)`, 11],
+  [`${H}id(ap(plusI32(_, 1I32), 2I32))`, 3],
+  [`${H}ap(x => ap(plusI32(_, 1I32), x), 2I32)`, 3],
+  ["fn ap<T>(x : T, f : (T) => T) : T => f(x); fn g<U>(u : U) : U => ap(u, v => v); plusU8(g(1U8), g(2U8))", 3],
+  ["fn ap2<A, B>(g : (B) => I32, f : (A) => B, a : A) : I32 => g(f(a)); ap2(y => plusI32(y, 1I32), x => plusI32(x, 1I32), 1I32)", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -56,7 +57,7 @@ test.each<[string, InterpretTuffReason]>([
   [`${ONE} ap(x => true)`, InterpretTuffReason.TypeMismatch],
   [`${OPTION} getSomeValue().map(p => p && true).orElse(0)`, InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -67,7 +68,7 @@ test.each<[string, InterpretTuffReason, string]>([
     "c",
   ],
 ])("interpretTuff(%p) is an error with reason %p naming %p", (input, reason, name) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(name) } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(name) } });
 });
 
 test("a message writes a placeholder as \"_\"", () => {

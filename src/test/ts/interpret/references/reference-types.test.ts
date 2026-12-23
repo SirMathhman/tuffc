@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../guards.ts";
 
 const HOLDER = "struct P { mut r : &I32 } ";
 
@@ -10,7 +11,7 @@ test.each<[string, number]>([
   ["let mut x = 1I32; let m: &mut I32 = &mut x; *m = 5I32; x", 5],
   ["let mut x = 1I32; let r: &I32 = &mut x; *r", 1],
   ["let x = 1I32; let r = &x; let s: &&I32 = &r; **s", 1],
-  ["fn get(p: &I32) : I32 => *p; let x = 3I32; let r = &x; get(r) + get(&x)", 6],
+  ["fn get(p: &I32) : I32 => *p; let x = 3I32; let r = &x; plusI32(get(r), get(&x))", 6],
   ["fn set(p: &mut I32) : I32 => { *p = 9I32; 0 }; let mut x = 1I32; let z = set(&mut x); x", 9],
   ["fn id(p: &I32) : &I32 => p; let x = 3I32; *id(&x)", 3],
   ["fn second(p: &[I32; 2]) : &I32 => &p[1]; let a = [1I32, 2I32]; *second(&a)", 2],
@@ -28,7 +29,7 @@ test.each<[string, number]>([
   ["let x = 5; let y = { &x }; *y", 5],
   ["struct Q { mut v : I32 } struct H { q : &mut Q } let mut q = Q { v : 1 }; let h = H { q : &mut q }; h.q.v = 8I32; q.v", 8],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -55,7 +56,7 @@ test.each<[string, InterpretTuffReason]>([
   ["let x = 1; let r = &x; match (r) { case _ => 1; }", InterpretTuffReason.ReferenceMisuse],
   ["let x = 1; &x", InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test("a reference inside an array reads the array it points to, and a copy of the array stays usable", () => {

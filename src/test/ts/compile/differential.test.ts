@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 import { declined } from "./declines.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
+import { guarded } from "../guards.ts";
 
 const PROGRAMS = 3000;
 
@@ -68,7 +69,12 @@ function expression(gen: Generator, visible: Visible, type: Num, depth: number):
   if (depth <= 0) return leaf(gen, visible, type);
 
   const choice = pick(gen, 8);
-  if (choice <= 1) return `(${expression(gen, visible, type, depth - 1)} ${["+", "+", "*", "-", "/"][pick(gen, 5)]} ${leaf(gen, visible, type)})`;
+  if (choice <= 1) {
+    const left = expression(gen, visible, type, depth - 1);
+    const op = ["+", "+", "*", "-", "/"][pick(gen, 5)];
+    const right = leaf(gen, visible, type);
+    return op === "+" ? `plus${type}(${left}, ${right})` : `(${left} ${op} ${right})`;
+  }
   if (choice === 2) return `(if (${condition(gen, visible, depth - 1)}) ${expression(gen, visible, type, depth - 1)} else ${expression(gen, visible, type, depth - 1)})`;
   if (choice === 3) {
     const fns = visible.fns.filter((fn) => fn.result === type);
@@ -108,7 +114,7 @@ function statement(gen: Generator, visible: Visible, depth: number): string {
   if (choice === 3) {
     // The counter is not among the variables, so no statement of the body assigns it.
     const counter = fresh(gen, "c");
-    return `let mut ${counter} = 0I32; while (${counter} < ${pick(gen, 4)}I32) { ${statement(gen, inner(visible), depth - 1)} ${counter} = ${counter} + 1I32; }`;
+    return `let mut ${counter} = 0I32; while (${counter} < ${pick(gen, 4)}I32) { ${statement(gen, inner(visible), depth - 1)} ${counter} = plusI32(${counter}, 1I32); }`;
   }
   if (choice === 4 && visible.returns !== undefined) return `if (${condition(gen, visible, depth - 1)}) { return ${expression(gen, visible, visible.returns, depth - 1)}; }`;
 
@@ -129,7 +135,7 @@ function fnStatement(gen: Generator, visible: Visible): string {
 function program(gen: Generator): string {
   const visible: Visible = { variables: [], fns: [] };
   const lines = Array.from({ length: pick(gen, 5) + 1 }, () => (pick(gen, 4) === 0 ? fnStatement(gen, visible) : statement(gen, visible, 2)));
-  return `${lines.join(" ")} ${expression(gen, visible, numType(gen), 2)}`;
+  return guarded(`${lines.join(" ")} ${expression(gen, visible, numType(gen), 2)}`);
 }
 
 test("the interpreter and the compiler agree on generated programs", () => {

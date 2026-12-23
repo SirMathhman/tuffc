@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
+import { guarded } from "../../guards.ts";
 
 test.each<[string, number]>([
   ["10I32 / 2I32", 5],
@@ -55,8 +56,8 @@ test("generated divisions with proven divisors give a number or a checker refusa
 
       return `let v${number} = { if (d != 0I32) { ${dividend} / d } else { 0I32 } };`;
     });
-    const sum = lines.map((_, number) => `v${number}`).join(" + ");
-    const source = `let d : I32 != 0 = ${1 + pick(9)}; let e : I32 != 0 = 7; ${lines.join(" ")} ${sum}`;
+    const sum = lines.map((_, number) => `v${number}`).reduce((total, name) => `plusI32(${total}, ${name})`);
+    const source = guarded(`let d : I32 != 0 = ${1 + pick(9)}; let e : I32 != 0 = 7; ${lines.join(" ")} ${sum}`);
     const result = interpretAndCompileTuff(source);
     if (result.ok) {
       ran += 1;

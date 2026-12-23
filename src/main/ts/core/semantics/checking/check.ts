@@ -10,7 +10,8 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../../syntax/base/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProblem } from "../calls/refinement/problem.ts";
-import { divisorKind } from "../calls/refinement/divisor.ts";
+import { provenRightKind } from "../calls/refinement/sum.ts";
+import { knownValue } from "../calls/refinement/range.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
 import { mutableKey, refinedKey } from "../calls/signature/name-keys.ts";
 import { checkEquality } from "./check-equality.ts";
@@ -296,7 +297,7 @@ function inferExpr(
     const left = inferKind(source, expr.left, kinds);
     if (!left.ok) return left;
 
-    const right = divisorKind(source, expr, kinds, inferKind);
+    const right = provenRightKind(source, expr, left.value, kinds, inferKind);
     if (!right.ok) return right;
 
     if ((expr.op === Operator.Equal || expr.op === Operator.NotEqual) && isText(left.value) && isText(right.value)) return ok(ValueKind.Boolean);
@@ -383,7 +384,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const kind = letValueKind(source, stmt.value, stmt.annotation, kinds, inferKind);
   if (!kind.ok) return kind;
   if (kind.value === ValueKind.Void) return err(voidValue(source, "the value of this let"));
-  if (stmt.annotation === undefined) return ok(bindInferred(kinds, stmt, kind.value));
+  if (stmt.annotation === undefined) return ok(knownValue(bindInferred(kinds, stmt, kind.value), stmt, kind.value, kinds));
 
   const declared = kindOfType(stmt.annotation);
   const problem = annotationMismatch(source, declared, kind.value);
@@ -399,7 +400,8 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const withCapture = stmt.captured === true ? bound.set(capturedKey(stmt.name), undefined) : bound;
   // A refined let records its refinement, which a later let may rely on. bindName has cleared any earlier one of the name.
   const annotation = stmt.annotation;
-  return ok(annotation.kind === TypeKind.Sized && annotation.refinement !== undefined ? withCapture.set(refinedKey(stmt.name), { refined: [annotation.refinement] }) : withCapture);
+  const recorded = annotation.kind === TypeKind.Sized && annotation.refinement !== undefined ? withCapture.set(refinedKey(stmt.name), { refined: [annotation.refinement] }) : withCapture;
+  return ok(knownValue(recorded, stmt, declared, kinds));
 }
 
 /**

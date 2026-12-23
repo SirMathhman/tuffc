@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../../guards.ts";
 
 const LIST = `
 fn SizedList<copy T, L : USize>(default : T) => {
+  fn plusUSize(a : USize, b : USize) : USize => { if (a <= USize::MAX - b) { return a + b; } 0USize }
   let mut array = [default; L];
   let mut count = 0USize;
 
@@ -14,7 +16,7 @@ fn SizedList<copy T, L : USize>(default : T) => {
     if (index >= array.length) return false;
 
     array[index] = element;
-    count = if (index >= count) index + 1
+    count = if (index >= count) plusUSize(index, 1)
             else count;
 
     true
@@ -53,7 +55,7 @@ test.each<[string, number]>([
   // A full list takes no more elements.
   [`${LIST} ${NEW} list.add(1); list.add(2); list.add(3); list.add(4); if (list.size() == 3USize) 1 else 0`, 1],
 ])("interpretTuff(%#) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -66,5 +68,5 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${LIST} ${NEW} list.set(0USize, 1); 1`, InterpretTuffReason.UnknownIdentifier, "list.set"],
   [`${LIST} ${NEW} list.count`, InterpretTuffReason.TypeMismatch, "private field"],
 ])("interpretTuff(%#) is an error with reason %p", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

@@ -116,7 +116,7 @@ function identifierProblem(source: string, type: SizedType, name: string, kinds:
   }
 
   const held = kinds.get(refinedKey(name));
-  if (!isRefinedLet(held)) {
+  if (!isRefinedLet(held) || held.refined.length === 0) {
     return interpretError(
       InterpretTuffReason.TypeMismatch,
       FILES.check,

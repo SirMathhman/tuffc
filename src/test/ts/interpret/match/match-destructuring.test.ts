@@ -2,14 +2,15 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../guards.ts";
 
 const POINT = "struct P { x : U8, y : U8 } let p = P { x : 1U8, y : 2U8 }; ";
 
 test.each<[string, number]>([
-  ["let arr = [1U8, 2U8]; match (arr) { case [a, b] => a + b; case _ => 0U8; }", 3],
+  ["let arr = [1U8, 2U8]; match (arr) { case [a, b] => plusU8(a, b); case _ => 0U8; }", 3],
   ["let arr = [1U8, 2U8, 3U8]; match (arr) { case [a, b, c] => c; case _ => 9U8; }", 3],
   ["let arr = [1U8, 2U8]; match (arr) { case [_, b] => b; case _ => 0U8; }", 2],
-  [`${POINT}match (p) { case { x, y } => x + y; }`, 3],
+  [`${POINT}match (p) { case { x, y } => plusU8(x, y); }`, 3],
   [`${POINT}match (p) { case { y } => y; }`, 2],
   [`${POINT}match (p) { case { x: a } => a; }`, 1],
   [`${POINT}let mut n = 0U8; match (p) { case { x, y } => { n = x; n }; }`, 1],
@@ -17,7 +18,7 @@ test.each<[string, number]>([
   ["let v = [1U8, 2U8]; match (v) { case [a, b] => a; case _ => 0U8; }", 1],
   ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; n", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -31,7 +32,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let v = [1U8, 2U8]; match (v) { case [_, _] => 1U8; case [a, b] => a; }", InterpretTuffReason.MalformedExpression, "can never run"],
   ["let v = [1U8, 2U8]; match (v) { case [a, b] => a; case [c, d] => d; }", InterpretTuffReason.MalformedExpression, "can never run"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

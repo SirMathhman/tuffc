@@ -2,11 +2,12 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../guards.ts";
 
 // Each drop appends its digit to n, so n shows which drops ran and in what order.
-const BASE = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; ";
+const BASE = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = plusI32(n * 10, B.this.id); }; ";
 const HOLDER = `${BASE}struct W { a : B, b : B } `;
-const OWN = `${HOLDER}fn drop(W.this) : Void => { n = n * 10 + 9; }; `;
+const OWN = `${HOLDER}fn drop(W.this) : Void => { n = plusI32(n * 10, 9); }; `;
 const PAIR = "W { a : B { id : 1 }, b : B { id : 2 } }";
 
 test.each<[string, number]>([
@@ -25,12 +26,12 @@ test.each<[string, number]>([
   // A parameter drops what its value holds.
   [`${HOLDER}fn take(w : W) : Void => {}; { take(${PAIR}); } n`, 21],
   // A fn named after drop ends the value, then what it holds is dropped, once.
-  [`${HOLDER}fn close(w : W) : Void => { n = n * 10 + 8; }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
-  [`${HOLDER}fn close(w : W) : Void => { n = n * 10 + 8; }; type A = W drop close; { close(${PAIR}); } n`, 821],
-  [`${HOLDER}fn close(w : W) : Void => { n = n * 10 + 8; let inner = w; }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
-  [`${BASE}fn close(v : [B; 1]) : Void => { n = n * 10 + 8; }; type A = [B; 1] drop close; { let v : A = [B { id : 1 }]; } n`, 81],
+  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(n * 10, 8); }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
+  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(n * 10, 8); }; type A = W drop close; { close(${PAIR}); } n`, 821],
+  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(n * 10, 8); let inner = w; }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
+  [`${BASE}fn close(v : [B; 1]) : Void => { n = plusI32(n * 10, 8); }; type A = [B; 1] drop close; { let v : A = [B { id : 1 }]; } n`, 81],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -45,5 +46,5 @@ test.each<[string, InterpretTuffReason]>([
   [`struct B {} let mut x = 0; fn drop(B.this) : Void => { x = 1; }; struct W { a : B } let r = &x; { let w = W { a : B {} }; } *r`, InterpretTuffReason.ReferenceMisuse],
   [`struct B {} let mut x = 0; fn drop(B.this) : Void => { x = 1; }; let mut v = [B {}]; let r = &x; v[0] = B {}; let y = *r; let k = v; y`, InterpretTuffReason.ReferenceMisuse],
 ])("interpretTuff(%p) fails", (input, reason) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
 });

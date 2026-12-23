@@ -288,6 +288,14 @@ Lint enforces the last three.
 
 - The right operand of `/` must be proven not to be 0 before the run: a literal that is not 0, or a name whose refinement implies `!= 0`, including one narrowed by an `if` when the name is not `mut`. Any other divisor is a static `division-by-zero`. Compiled code does not check a division for zero, since no divisor reaches it unproven. The evaluator's own guard reports an `internal-error`, since only a fault of tuffc can reach it.
 
+#### Sums
+
+- Every `+` of a sized integer type, `+=` included, must be proven to stay between the type's `MIN` and `MAX` before the run. An unproven one is a static `overflow`. A `+` of two plain numbers takes no proof.
+- The ranges of the operands may prove it: a literal, a name's refinements, and a nested `+` or `-`. A let that is not `mut` also keeps the range of its initializer, so `x + 1` is proven after `let x = 5U8`. That range is read by this proof only, and satisfies no written refinement.
+- A condition on two names that are not `mut` may prove it: `a <= T::MAX - b` gives the upper side, and `a >= T::MIN - b` the lower, with the names on either side of the comparison. The subtraction is checked by the run, so a condition that was evaluated is true of the numbers, whatever the sign of `b`.
+- A new binding of either name drops what a condition told of the pair.
+- An addition of values of a type parameter is not proven, since a parameter has no `MAX` to compare with. It is still checked by the run, as `-` and `*` are.
+
 #### Indexes
 
 - Each element read, write, or borrow `NAME[index]` must have its index proven below the array's length before the run, and each end of a range must be at most that length. A literal below the length proves it, and so does a name whose refinement implies it, or a name that an `if` narrowed by `i < NAME.length` when `i` is not `mut`. The else-branch of `i >= NAME.length` takes the complement.

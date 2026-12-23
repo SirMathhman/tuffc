@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
 import { ExprKind, type Expr } from "../../../main/ts/core/syntax/base/ast.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
+import { guarded } from "../guards.ts";
 
 const EXPRESSIONS: ReadonlySet<unknown> = new Set(Object.values(ExprKind));
 
@@ -33,17 +34,17 @@ function untyped(node: unknown, types: TypeTable, seen = new Set<unknown>()): st
 }
 
 test.each([
-  "let mut x = 1U8; x = x + 2U8; if (x > 2U8) { x = 1U8; } x",
-  "fn add(a : I32, b : I32) => a + b; let f = add; f(1I32, 2I32) + add(3I32, 4I32)",
+  "let mut x = 1U8; x = plusU8(x, 2U8); if (x > 2U8) { x = 1U8; } x",
+  "fn add(a : I32, b : I32) => plusI32(a, b); let f = add; plusI32(f(1I32, 2I32), add(3I32, 4I32))",
   "let mut i = 0; while (i < 3) { i += 1; } for (e in [1, 2]) { i += e; } i",
-  "let x: [I32; 2] = [1, 2]; let a: [[U8 | Bool; 1]; 2] = [[1U8], [true]]; x[1] + (if (a[1][0] is Bool) 1I32 else 0I32)",
-  "struct P { x : I32, y : I32 } let p = P { x : 3, y : 4 }; let r = &p; let rr = &r; (**rr).x + { yield p.y; 0I32 }",
-  "let c = 2I32; let g = (v : I32) => v + c; g(1I32)",
-  "fn A(v : I32) => { out fn get() => v; this } let a = A(4I32); let f = A::get; f(&a) + a.get()",
+  "let x: [I32; 2] = [1, 2]; let a: [[U8 | Bool; 1]; 2] = [[1U8], [true]]; plusI32(x[1], (if (a[1][0] is Bool) 1I32 else 0I32))",
+  "struct P { x : I32, y : I32 } let p = P { x : 3, y : 4 }; let r = &p; let rr = &r; plusI32((**rr).x, { yield p.y; 0I32 })",
+  "let c = 2I32; let g = (v : I32) => plusI32(v, c); g(1I32)",
+  "fn A(v : I32) => { out fn get() => v; this } let a = A(4I32); let f = A::get; plusI32(f(&a), a.get())",
   "struct Some<T> { field : T } struct None<T> {} type O = Some<I32> | None<I32>; let o : O = Some<I32> { field : 2I32 }; match (o) { case Some<I32> { field } => field; case None<I32> {} => 0I32; }",
 ])("every expression of %s has a type", (source) => {
   const types: TypeTable = new Map();
-  const tree = frontEnd(source, [], undefined, types);
+  const tree = frontEnd(guarded(source), [], undefined, types);
 
   expect(tree.ok ? untyped(tree.value, types) : tree.error.message).toEqual([]);
 });

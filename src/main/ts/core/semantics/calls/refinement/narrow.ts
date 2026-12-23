@@ -8,6 +8,7 @@ import { mutableKey, refinedKey } from "../signature/name-keys.ts";
 import { isRefinedLet, variableKind, type NameKinds } from "../signature/signature.ts";
 import { isScalarKind, isSizedKind, suffixOf } from "../../types/base/kinds.ts";
 import { narrowBelow } from "./below.ts";
+import { narrowSum } from "./sum.ts";
 
 /** The relation with its sides swapped, as in 0 < x, which is x > 0. */
 const FLIPPED: ReadonlyMap<Relation, Relation> = new Map([
@@ -43,6 +44,9 @@ export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean
   const below = narrowBelow(kinds, condition, isThen, original);
   if (below !== kinds) return below;
 
+  const summed = narrowSum(kinds, condition, isThen, original);
+  if (summed !== kinds) return summed;
+
   const found = conditionRefinement(condition, isThen);
   if (found === undefined) return kinds;
 
@@ -55,7 +59,7 @@ export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean
   // Each refinement that holds is kept, so && holds both, and a later let may rely on any of them.
   const current = kinds.get(refinedKey(name));
   const known = isRefinedLet(current) ? current.refined : [];
-  return new Map(kinds).set(refinedKey(name), { refined: [...known, refined] });
+  return new Map(kinds).set(refinedKey(name), { ...(isRefinedLet(current) ? current : {}), refined: [...known, refined] });
 }
 
 /**

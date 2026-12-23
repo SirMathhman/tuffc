@@ -2,14 +2,15 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../guards.ts";
 
 test.each<[string, number]>([
-  ["copy struct Point { x : I32, y : I32 } let pt = Point { x : 3, y : 4 }; let other = pt; pt.x + other.y", 7],
-  ["copy struct Point { mut x : I32, y : I32 } let mut pt = Point { x : 3, y : 4 }; let mut other = pt; other.x = 9; pt.x + other.x", 12],
-  ["copy struct P { x : I32 } fn f(p : P) : I32 => p.x; let q = P { x : 5 }; f(q) + q.x", 10],
+  ["copy struct Point { x : I32, y : I32 } let pt = Point { x : 3, y : 4 }; let other = pt; plusI32(pt.x, other.y)", 7],
+  ["copy struct Point { mut x : I32, y : I32 } let mut pt = Point { x : 3, y : 4 }; let mut other = pt; other.x = 9; plusI32(pt.x, other.x)", 12],
+  ["copy struct P { x : I32 } fn f(p : P) : I32 => p.x; let q = P { x : 5 }; plusI32(f(q), q.x)", 10],
   ["copy struct P { x : I32 } copy struct Q { p : P, y : Bool } let q = Q { p : P { x : 2 }, y : true }; let r = q; r.p.x", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -18,7 +19,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["copy struct R { r : &I32 } 1", InterpretTuffReason.MalformedExpression, "which is not copied"],
   ["struct P { x : I32 } copy struct Q { p : P } 1", InterpretTuffReason.MalformedExpression, "which is not copied"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -28,7 +29,7 @@ test.each<[string, number]>([
   ["copy struct G<T> { x : I32 } copy struct H { g : G<I32> } let h = H { g : G<I32> { x : 1 } }; let i = h; h.g.x", 1],
   ["copy struct P { x : I32 } namespace N { out copy struct Q { p : P } } let q = N::Q { p : P { x : 1 } }; let r = q; q.p.x", 1],
 ])("a copy struct stays copied in %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test("a namespace can declare a copy struct", () => {

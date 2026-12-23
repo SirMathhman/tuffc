@@ -2,15 +2,16 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../guards.ts";
 
 test.each<[string, number]>([
   ["fn get() => ({\n  if (true) return 100;\n  0\n} + 50);\n\nget()", 100],
   ["fn get() => {\n  if (true) return 100;\n  0\n} + 50;\n\nget()", 100],
   ["fn get() => ({\n  if (false) return 100;\n  0\n} + 50);\n\nget()", 50],
   ["fn f() => { let mut i = 0; while (true) { i = i + 1; if (i == 3) return i; } 0 }; f()", 3],
-  ["fn f() : I32 => { return 7; 0 }; f() + 1", 8],
+  ["fn f() : I32 => { return 7; 0 }; plusI32(f(), 1)", 8],
   ["fn f() => { if (true) { if (true) return 5; } 0 }; f()", 5],
-  ["fn f(x: I32) => x + 1; f(1)", 2],
+  ["fn f(x: I32) => plusI32(x, 1); f(1)", 2],
   ["fn f() : [I32; 2] => { return [1, 2]; [3, 4] }; f()[0]", 1],
   ["let x : [I32; 1] = { yield [5]; [0] }; x[0]", 5],
   ["fn P() => { out fn g() => { if (true) return 5; 0 }; this } P().g()", 5],
@@ -19,7 +20,7 @@ test.each<[string, number]>([
   [`fn f() => { if (false) return 1; ${"if (false) {} ".repeat(30)}0 }; f()`, 0],
   [`let x = { ${"while (false) { if (false) yield 1; ".repeat(14)}${"} ".repeat(14)}0 }; x`, 0],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -35,6 +36,6 @@ test.each<[string, InterpretTuffReason]>([
   ["let mut c = 0; struct W { f : I32 } fn drop(W.this) => { c = c + 1; }; let r = &c; let v = { let w = W { f : 1 }; yield 1; w.f }; *r", InterpretTuffReason.ReferenceMisuse],
   ["fn id<T>(a : T) => a; id(1)", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
   expect(result).toMatchObject({ ok: false, error: { reason } });
 });

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../guards.ts";
 
 const OPTION = `struct Some<T> {
   field : T
@@ -32,8 +33,8 @@ fn getSomeValue() : Option<I32> => Some<I32> {
 `;
 
 test.each<[string, number]>([
-  [`${OPTION}\ngetSomeValue()\n  .map((param : I32) : I32 => param + 1)\n  .orElse(0)`, 2],
-  [`${OPTION} fn getNone() : Option<I32> => None<I32>; getNone().map((p : I32) : I32 => p + 1).orElse(7)`, 7],
+  [`${OPTION}\ngetSomeValue()\n  .map((param : I32) : I32 => plusI32(param, 1))\n  .orElse(0)`, 2],
+  [`${OPTION} fn getNone() : Option<I32> => None<I32>; getNone().map((p : I32) : I32 => plusI32(p, 1)).orElse(7)`, 7],
   [`${OPTION} let o = getSomeValue(); o.orElse(0)`, 1],
   [`${OPTION} orElse(getSomeValue(), 0)`, 1],
   // A case of a generic fn names its struct with the fn's type parameter, which the call replaces.
@@ -44,7 +45,7 @@ test.each<[string, number]>([
   [`${OPTION} fn pick(b : Bool) : Option<I32> => if (b) Some<I32> { field : 1 } else None<I32>; pick(true).orElse(0)`, 1],
   ["struct S<T> {} type O<T>=S<T>; 1", 1],
 ])("interpretTuff(%p) returns %p (Option)", (input, value) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -54,12 +55,12 @@ test.each<[string, InterpretTuffReason, string]>([
   // Cases that give different structs give their union, which is not one of them.
   ["struct A { x : I32 } struct B { x : I32 } fn f(b : Bool) : B => match (b) { case true => B { x : 1 }; case false => A { x : 2 }; }; 1", InterpretTuffReason.TypeMismatch, "union"],
 ])("interpretTuff(%p) fails with %p (inference and unions)", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });
 
 test.each([
   "struct B { v : I32 } fn get(B.this) : I32 => 1; struct C { v : I32 } C { v : 1 }.get()",
   "struct B { v : I32 } fn get(B.this) : I32 => 1; 5.get()",
 ])("interpretTuff(%p) names no temporary", (input) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.not.stringContaining(" receiver ") } });
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { cause: expect.not.stringContaining(" receiver ") } });
 });

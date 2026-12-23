@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../guards.ts";
 
 const POINT = "struct P { x : U8, y : U8 } let p = P { x : 1U8, y : 2U8 }; ";
 
@@ -15,7 +16,7 @@ test.each<[string, number]>([
   ["let v = [1U8, 2U8]; let r = v is [a, b]; v[0]", 1],
   ["let v = [1U8, 2U8]; let w: [U8; 2] = v; w[0]", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -26,7 +27,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let v = 1U8; v is [a, b]", InterpretTuffReason.TypeMismatch, "takes the parts of an array"],
   [`${POINT}p is [a, b]`, InterpretTuffReason.TypeMismatch, "takes the parts of an array"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
@@ -35,8 +36,8 @@ test.each<[string, InterpretTuffReason, string]>([
 test.each<[string, number]>([
   ["let v = [1U8, 2U8]; let t = if (v is [a, b]) { a } else 0U8; v[0]", 1],
   ["let v = [[1U8], [2U8]]; let t = if (v is [p, q]) { p[0] } else 0U8; v[1][0]", 2],
-  ["let mut v = [1U8, 2U8]; let t = if (v is [mut a, b]) { a = 9U8; a } else 0U8; v[0] + t", 10],
+  ["let mut v = [1U8, 2U8]; let t = if (v is [mut a, b]) { a = 9U8; a } else 0U8; plusU8(v[0], t)", 10],
   ["let mut v = [1U8, 2U8]; let t = if (v is [mut a, b]) { a = 9U8; a } else 0U8; v[0]", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });

@@ -2,12 +2,13 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../guards.ts";
 
 test.each<[string, number]>([
   ["fn Wrapper() => { out fn get(&this) => 100; this } let wrapper = Wrapper(); wrapper.get()", 100],
   ["fn Wrapper() => { out let a = 1I32; out fn get(this) => Wrapper.this.a; this } let w = Wrapper(); w.get()", 1],
   ["fn Wrapper() => { out let mut a = 1I32; out fn set(&mut this) : Void => { Wrapper.this.a = 5I32; }; this } let mut w = Wrapper(); w.set(); w.a", 5],
-  ["fn Wrapper() => { out let a = 1I32; out fn add(&this, out n : I32) => Wrapper.this.a + n; this } let w = Wrapper(); w.add(2I32)", 3],
+  ["fn Wrapper() => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let a = 1I32; out fn add(&this, out n : I32) => plusI32(Wrapper.this.a, n); this } let w = Wrapper(); w.add(2I32)", 3],
   // Inside a method the name of its struct is a type. A bare this is the scope of the method, not the struct.
   ["fn Wrapper() => { out fn get(this) => Wrapper.this is Wrapper; this } let w = Wrapper(); w.get()", 1],
   ["fn Wrapper() => { out fn get(this) => this is Wrapper; this } let w = Wrapper(); w.get()", 0],
@@ -20,7 +21,7 @@ test.each<[string, number]>([
   ["fn Wrapper() => { out fn get(&mut this) => Wrapper.this is &Wrapper.this; this } let mut w = Wrapper(); w.get()", 1],
   ["fn Wrapper() => { out fn get(&mut this) => Wrapper.this is &mut Wrapper.this; this } let mut w = Wrapper(); w.get()", 1],
 ])("interpretTuff(%p) returns %p (a receiver shorthand)", (input, value) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
 });
 
 test("a receiver shorthand outside a struct fn is rejected", () => {
@@ -35,7 +36,7 @@ test.each<[string, number]>([
   // A parameter read through the receiver is a field of the struct.
   ["fn P(x : I32) => { out fn g(&this) => P.this.x; this } let p = P(3); p.g()", 3],
 ])("interpretTuff(%p) returns %p (a method with a written receiver)", (input, value) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
 });
 
 test("the path of a method that takes &mut this says that it changes the struct", () => {

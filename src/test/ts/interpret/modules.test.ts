@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuffModules, interpretTuff } from "../../../index.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../guards.ts";
 
 test('interpretAndCompileTuffModules("lib::Main", ...) returns the value of the entry module', () => {
   expect(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "let x = 100; x" })).toEqual(ok(100));
@@ -57,7 +58,7 @@ test("a module cannot close its block and declare another", () => {
 
 test("folders are ordered by what they reach, not by when they are first reached", () => {
   expect(
-    interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a + src::B.b", "src::A": "out let a = 1;", "src::B": "out let b = other::C.c;", "other::C": "out let c = 2;" }),
+    interpretAndCompileTuffModules("src::Main", { "src::Main": guarded("plusI32(src::A.a, src::B.b)"), "src::A": "out let a = 1;", "src::B": "out let b = other::C.c;", "other::C": "out let c = 2;" }),
   ).toEqual(ok(3));
 });
 

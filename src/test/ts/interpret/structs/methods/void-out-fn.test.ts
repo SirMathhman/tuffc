@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../guards.ts";
 
 test("a Void out fn changes the out let of the struct its caller's mut name holds", () => {
   const program = `fn Counter() => {
@@ -18,7 +19,7 @@ let mut counter = Counter();
 counter.increment();
 counter.increment();
 counter.amount`;
-  expect(interpretAndCompileTuff(program)).toEqual(ok(2));
+  expect(interpretAndCompileTuff(guarded(program))).toEqual(ok(2));
 });
 
 test("a Void out fn with a one-line body changes the struct", () => {
@@ -31,7 +32,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn C() => { out let mut amount = 0; out fn inc() : Void => { amount }; this } let mut c = C(); c.inc(); c.amount", InterpretTuffReason.TypeMismatch, "but its return type is Void"],
   ["fn C() => { out let mut amount = 0; out fn inc() : Void => { amount += 1; }; this } let mut c = C(); let x = c.inc(); 1", InterpretTuffReason.TypeMismatch, "gives Void, where a value is required"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -40,16 +41,16 @@ test.each<[string, number]>([
   ["1 + 2U8", 3],
   ["0I32 + 1", 1],
 ])("a plain number takes the sized type of the other operand in arithmetic: %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test("a Void out fn call writes its receiver, so a live shared reference to it is a misuse (reviewer-provided)", () => {
-  const result = interpretAndCompileTuff("fn Counter() => { out let mut amount = 0I32; out fn increment() : Void => { amount += 1I32; } this } let mut c = Counter(); let r = &c; c.increment(); r.amount");
+  const result = interpretAndCompileTuff("fn Counter() => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let mut amount = 0I32; out fn increment() : Void => { amount = plusI32(amount, 1I32); } this } let mut c = Counter(); let r = &c; c.increment(); r.amount");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
 });
 
 test("a reference taken after a Void out fn call is ordinary use (reviewer-provided)", () => {
-  expect(interpretAndCompileTuff("fn Counter() => { out let mut amount = 0I32; out fn increment() : Void => { amount += 1I32; } this } let mut c = Counter(); c.increment(); let r = &c; r.amount")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("fn Counter() => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let mut amount = 0I32; out fn increment() : Void => { amount = plusI32(amount, 1I32); } this } let mut c = Counter(); c.increment(); let r = &c; r.amount")).toEqual(ok(1));
 });
 
 test("a plain number assigned to an out let takes its sized type (reviewer-provided)", () => {

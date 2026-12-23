@@ -2,16 +2,17 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../../guards.ts";
 
 test.each<[string, number]>([
   ["fn Wrapper() => { out fn get() => 100; this } let wrapper : Wrapper = Wrapper(); wrapper.get()", 100],
-  ["fn W() => { out let x : I32 = 2; out fn add(out n: I32) => x + n; this } let w : W = W(); w.add(5)", 7],
+  ["fn W() => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let x : I32 = 2; out fn add(out n: I32) => plusI32(x, n); this } let w : W = W(); w.add(5)", 7],
   ["fn W() => { out let a = [1, 2]; out fn second() => a[1]; this } let w : W = W(); w.second()", 2],
-  ["fn W() => { out let x : I32 = 2; out fn add(out n: I32) => x + n; this } let w : W = W(); let n = w.add(5); n", 7],
-  ["fn W() => { out let x : I32 = 2; out fn add(n: I32) => x + n; this } let w : W = W(); w.add(5)", 7],
+  ["fn W() => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let x : I32 = 2; out fn add(out n: I32) => plusI32(x, n); this } let w : W = W(); let n = w.add(5); n", 7],
+  ["fn W() => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let x : I32 = 2; out fn add(n: I32) => plusI32(x, n); this } let w : W = W(); w.add(5)", 7],
   ["fn W() => { out fn get() : I32 => 100; this } let w : W = W(); w.get()", 100],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -23,7 +24,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn W() => { out let x = 2; out fn get() => y; this } let w : W = W(); w.get()", InterpretTuffReason.UnknownIdentifier, "no binding named \"y\""],
   ["fn W() => { out let x : I32 = 2; out fn r() => &x; this } let w : W = W(); w.r()", InterpretTuffReason.TypeMismatch, "is a reference, which a method cannot return"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

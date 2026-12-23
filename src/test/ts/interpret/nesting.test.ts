@@ -19,7 +19,7 @@ test("a long flat program within the size limit runs", () => {
 
 test("nesting that adds up across calls is a diagnostic, never a thrown error", () => {
   let source = "fn f0() : I32 => 1I32;";
-  for (let i = 1; i < 60; i++) source += `fn f${i}() : I32 => f${i - 1}()${"+1".repeat(500)};`;
+  for (let i = 1; i < 60; i++) source += `fn f${i}() : I32 => f${i - 1}()${"-1".repeat(500)};`;
 
   expect(interpretAndCompileTuff(`${source}f59()`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooDeep } });
 });

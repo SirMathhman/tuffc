@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../guards.ts";
 
-const COUNTER = "module Counter { out let mut amount = 1I32; out fn increment(a : I32) : Void => { amount += a; } out fn get() => amount; } ";
+const COUNTER = "module Counter { out fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let mut amount = 1I32; out fn increment(a : I32) : Void => { amount = plusI32(amount, a); } out fn get() => amount; } ";
 const NESTED = "namespace N { out module M { out let mut x = 1I32; this } } ";
-const BUMP = "module B { out let mut n = 0I32; out fn bump(by : I32) : I32 => { n += by; n } out fn read() => n; this } ";
+const BUMP = "module B { out fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let mut n = 0I32; out fn bump(by : I32) : I32 => { n = plusI32(n, by); n } out fn read() => n; this } ";
 
 test.each<[string, number]>([
   [`${COUNTER}let { amount } = Counter; amount`, 1],
@@ -13,7 +14,7 @@ test.each<[string, number]>([
   [`${COUNTER}let { get } = Counter; get()`, 1],
   [`${COUNTER}let { increment } = Counter; increment(2); Counter.amount`, 3],
   [`${COUNTER}let { get } = Counter; get(); Counter.amount`, 1],
-  [`${COUNTER}let &{ amount } = Counter; *amount + 1`, 2],
+  [`${COUNTER}let &{ amount } = Counter; plusI32(*amount, 1)`, 2],
   [`${COUNTER}let &{ get } = Counter; get()`, 1],
   [`${COUNTER}let &mut { amount } = Counter; *amount = 5; Counter.amount`, 5],
   [`${COUNTER}let &mut { amount, increment } = Counter; increment(3); *amount`, 4],
@@ -24,7 +25,7 @@ test.each<[string, number]>([
   // Method values of one module run side by side.
   [`${BUMP}let { bump, read } = B; bump(1I32); read()`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -39,7 +40,7 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${BUMP}let { bump } = B; let &{ n } = B; fn call(f : &mut (I32) => I32) : I32 => f(1I32); call(bump); *n`, InterpretTuffReason.ReferenceMisuse, "is written while n borrows it"],
   [`${BUMP}fn once() : I32 => { let { bump } = B; bump(1I32) } let &{ n } = B; once(); *n`, InterpretTuffReason.ReferenceMisuse, "is written while n borrows it"],
 ])("interpretTuff(%p) fails with %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

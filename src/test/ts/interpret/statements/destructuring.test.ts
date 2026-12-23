@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { guarded } from "../../guards.ts";
 
 const POINT = "struct P { x : U8, y : U8 } let p = P { x : 1U8, y : 2U8 }; ";
 
@@ -10,12 +11,12 @@ test.each<[string, number]>([
   ["let [a, _, c] = [1U8, 2U8, 3U8]; c", 3],
   ["let mut [a, b] = [1U8, 2U8]; a = 5U8; a", 5],
   ["let [mut a, b] = [1U8, 2U8]; a = 7U8; a", 7],
-  [`${POINT}let { x, y } = p; x + y`, 3],
+  [`${POINT}let { x, y } = p; plusU8(x, y)`, 3],
   [`${POINT}let { y: b } = p; b`, 2],
   [`${POINT}let { x } = p; x`, 1],
-  [`${POINT}let { mut x, y: mut z } = p; x = 9U8; x + z`, 11],
+  [`${POINT}let { mut x, y: mut z } = p; x = 9U8; plusU8(x, z)`, 11],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -29,7 +30,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let [a] = 1U8; a", InterpretTuffReason.TypeMismatch, "takes the parts of an array, but the value is a u8"],
   [`${POINT}let { x } = [1U8]; 1`, InterpretTuffReason.TypeMismatch, "takes the fields of a struct, but the value is an array of u8"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
@@ -40,7 +41,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let arr = [1U8, 2U8]; let [a, ] = arr; a", InterpretTuffReason.MalformedExpression, `found "]"`],
   ["let arr = [1U8, 2U8]; let [a, if] = arr; a", InterpretTuffReason.MalformedExpression, "at index 30, where a name is required in a pattern"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = interpretAndCompileTuff(guarded(input));
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
