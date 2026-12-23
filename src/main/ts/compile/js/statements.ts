@@ -1,32 +1,46 @@
 // Writes the JavaScript of statements. Each one spends a step before it runs, as in the interpreter.
 import { adoptedKind } from "../../core/semantics/adoption.ts";
-import { ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
-import { StatementKind, type IfStatement, type LetStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
+import { isArrayKind, isStructKind, ownedChainOf, ValueKind, withOwnedChain, type Kind } from "../../core/semantics/types/kinds.ts";
+import { isPlace } from "../../core/syntax/access.ts";
+import { sameChain, storedChain } from "../../core/syntax/types/owned-chain.ts";
+import { declaredNames, lastUse } from "../../core/semantics/drop/last-use.ts";
+import { ExprKind, StatementKind, type Expr, type IfStatement, type LetStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
 import { emitAssignElement, emitFor, stored, typed } from "./data/aggregates.ts";
 import { emitFn } from "./items/functions.ts";
 import { annotated } from "./base/kinds.ts";
 import { emitLetPattern } from "./data/matching.ts";
 import { emitAssignDeref } from "./data/references.ts";
 import { convert } from "./data/numbers.ts";
-import { declare, fresh, type EmitExpression, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
+import { emitDrop, emitDue, emitLeaving, needsDrop, own } from "./base/drops.ts";
+import { declare, fresh, hold, type EmitExpression, type EmitStatements, type Env, type Frame, type Writer } from "./base/writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
-export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression): Env | undefined {
-  let current = env;
-  for (const stmt of statements) {
+export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression, result: Expr = NO_RESULT): Env | undefined {
+  // The names these statements declare, which the caller ends with emitDue after the result of the block.
+  const frame: Frame = [];
+  let current: Env = { ...env, frames: [...env.frames, frame] };
+  for (const [index, stmt] of statements.entries()) {
     writer.lines.push("$.step();");
     const next = emitStatement(writer, current, stmt, expression);
     if (next === undefined) return undefined;
 
     current = next;
+    for (const name of declaredNames(stmt)) {
+      const local = current.locals.get(name);
+      if (local !== undefined) current = { ...current, locals: new Map(current.locals).set(name, own(writer, current.drops, frame, local, lastUse(name, statements, index, result))) };
+    }
+
+    emitDue(writer, frame, index);
   }
 
   return current;
 }
 
+const NO_RESULT: Expr = { kind: ExprKind.Void };
+
 function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: EmitExpression): Env | undefined {
   if (stmt.kind === StatementKind.Let) return emitLet(writer, env, stmt, expression);
-  if (stmt.kind === StatementKind.Expression) return expression(writer, env, stmt.value) === undefined ? undefined : env;
+  if (stmt.kind === StatementKind.Expression) return emitDiscarded(writer, env, stmt.value, expression);
   if (stmt.kind === StatementKind.Block) return emitScoped(writer, env, stmt.statements, expression) ? env : undefined;
   if (stmt.kind === StatementKind.If) return emitIf(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.While) return emitWhile(writer, env, stmt, expression);
@@ -38,7 +52,7 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
     return given === undefined ? undefined : stored(old, given);
   });
   if (stmt.kind === StatementKind.For) {
-    const statements: EmitStatements = (within, inside, list) => emitStatements(within, inside, list, expression);
+    const statements: EmitStatements = (within, inside, list, result) => emitStatements(within, inside, list, expression, result);
     return emitFor(writer, env, stmt, expression, statements);
   }
   if (stmt.kind === StatementKind.Assign) {
@@ -46,13 +60,22 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
     const value = local === undefined ? undefined : typed(writer, env, stmt.value, local.kind, expression);
     if (local === undefined || value === undefined) return undefined;
 
-    writer.lines.push(`${local.name} = ${stored(local.name, value)};`);
+    const given = hold(writer, stored(local.name, value), value.kind);
+    if (needsDrop(env.drops, local.kind)) {
+      // The old value is dropped before the new one is stored, unless a move has taken it out of the name.
+      writer.lines.push(local.moved === undefined ? "{" : `if (!${local.moved}) {`);
+      emitDrop(writer, env.drops, local.name, local.kind);
+      writer.lines.push("}", ...(local.moved === undefined ? [] : [`${local.moved} = false;`]));
+    }
+
+    writer.lines.push(`${local.name} = ${given.js};`);
     return env;
   }
   if (stmt.kind === StatementKind.Return) {
     const value = env.returns === undefined ? undefined : typed(writer, env, stmt.value, env.returns, expression);
     if (value === undefined) return undefined;
 
+    emitLeaving(writer, env, env.fnDepth);
     writer.lines.push("return " + value.js + ";");
     return env;
   }
@@ -61,16 +84,29 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
     const value = target === undefined ? undefined : typed(writer, env, stmt.value, target.kind, expression);
     if (target === undefined || value === undefined) return undefined;
 
-    writer.lines.push(`${target.name} = ${value.js};`, `break b${target.name};`);
+    writer.lines.push(`${target.name} = ${value.js};`);
+    emitLeaving(writer, env, target.depth);
+    writer.lines.push(`break b${target.name};`);
     return env;
   }
 
   return undefined;
 }
 
+/** An expression statement, whose value ends with it when no name holds it. */
+function emitDiscarded(writer: Writer, env: Env, expr: Expr, expression: EmitExpression): Env | undefined {
+  const value = expression(writer, env, expr);
+  if (value === undefined) return undefined;
+  if (!isPlace(expr)) emitDrop(writer, env.drops, value.js, value.kind);
+
+  return env;
+}
+
 function emitScoped(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression): boolean {
   writer.lines.push("{");
   const inner = emitStatements(writer, env, statements, expression);
+  if (inner !== undefined) emitLeaving(writer, inner, env.frames.length);
+
   writer.lines.push("}");
   return inner !== undefined;
 }
@@ -82,10 +118,18 @@ function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitE
   // A plain-number let without a type takes the sized type the checker found for it.
   const adopted = adoptedKind(stmt);
   const wanted = stmt.annotation !== undefined ? annotated(stmt.annotation) : adopted === undefined ? value.kind : typeof adopted === "string" ? adopted : undefined;
-  const held = wanted === undefined ? undefined : convert(writer, value, wanted);
+  const held = wanted === undefined ? undefined : convert(writer, value, keptOwned(wanted, value.kind));
   if (held === undefined) return undefined;
 
   return { ...env, locals: new Map(env.locals).set(stmt.name, declare(writer, stmt.name, held.js, held.kind, stmt.mutable)) };
+}
+
+/** The type a let gives, with the owned types of its value, which the value keeps. */
+function keptOwned(wanted: Kind, held: Kind): Kind {
+  if (typeof wanted === "string" || (!isArrayKind(wanted) && !isStructKind(wanted))) return wanted;
+
+  const chain = storedChain(ownedChainOf(wanted), ownedChainOf(held));
+  return sameChain(chain, ownedChainOf(wanted)) ? wanted : withOwnedChain(wanted, chain);
 }
 
 function emitIf(writer: Writer, env: Env, stmt: IfStatement, expression: EmitExpression): Env | undefined {

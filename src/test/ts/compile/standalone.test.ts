@@ -70,6 +70,9 @@ test.each<[string, number | InterpretTuffReason]>([
   ["fn apply(g : (I32) => I32) => g(4); let k = 2I32; apply((x) => x * k)", 8],
   ["fn twice(I32.this) => I32.this * 2I32; let n = 4I32; n.twice()", 8],
   ["struct P { mut x : I32 } fn set(&mut P.this) => { P.this.x = 5I32; 0 } let mut p = P { x : 1I32 }; p.set(); p.x", 5],
+  ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; { let a = B { id : 1 }; let b = B { id : 2 }; let c = a; } n", 21],
+  ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; fn one() : B => B { id : 1 }; fn f() : I32 => { let w = [one()][{ return 7I32; 0 }].id; 0I32 }; f(); n", 1],
+  ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; fn dropA(b : B) : Void => { n += 100; }; type A = B drop dropA; { let a : A = B { id : 1 }; let c : B = a; } n", 100],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);

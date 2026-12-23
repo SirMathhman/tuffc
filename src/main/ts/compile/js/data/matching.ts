@@ -3,10 +3,12 @@
 import { isArrayKind, isStructKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern } from "../../../core/syntax/ast.ts";
+import { isFresh } from "../../../core/syntax/access.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
 import { isCopied, isHeld } from "../base/kinds.ts";
+import { emitDrop, emitDue, needsDrop, own } from "../base/drops.ts";
 import { convert, literal } from "./numbers.ts";
-import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Local, type Writer } from "../base/writer.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Frame, type Local, type Writer } from "../base/writer.ts";
 
 /** The test of whether a value has the shape of a pattern, or undefined for a pattern this backend does not write. */
 function shapeTest(pattern: Pattern, value: Emitted): string | undefined {
@@ -34,6 +36,8 @@ function bind(writer: Writer, env: Env, pattern: Pattern, value: Emitted): Env |
     if (!isHeld(taken)) return undefined;
 
     locals.set(part.name, declare(writer, part.name, isCopied(taken) ? `$.copy(${value.js}[${at}])` : `${value.js}[${at}]`, taken, part.mutable));
+    // A struct or array that a name takes is gone from the value, which then does not drop it.
+    if (typeof taken !== "string" && !isCopied(taken) && needsDrop(env.drops, taken)) writer.lines.push(`${value.js}[${at}] = undefined;`);
   }
 
   return { ...env, locals };
@@ -46,7 +50,11 @@ export function emitLetPattern(writer: Writer, env: Env, stmt: LetPatternStateme
   // A lenient let is one that a pattern test adds to the branch it guards, where the value has the shape.
   if (stmt.lenient !== true && test !== "true") writer.lines.push(`if (!(${test})) $.unmatched();`);
 
-  return bind(writer, env, stmt.pattern, value);
+  const bound = bind(writer, env, stmt.pattern, value);
+  // A pattern test only reads its subject. Any other pattern ends what no name of it takes.
+  if (bound !== undefined && stmt.test !== true) emitDrop(writer, env.drops, value.js, value.kind);
+
+  return bound;
 }
 
 export function emitIsPattern(writer: Writer, env: Env, expr: IsPatternExpr, expression: EmitExpression): Emitted | undefined {
@@ -79,6 +87,8 @@ export function emitMatch(writer: Writer, env: Env, expr: MatchExpr, expression:
   const value = expression(writer, env, expr.scrutinee);
   if (value === undefined || !isHeld(kind)) return undefined;
 
+  // The match takes a new value, or one that a shape case moves out of its name, so what no name of the case takes ends here.
+  const takes = isFresh(expr.scrutinee) || expr.arms.some((arm) => arm.shape !== undefined && arm.shape.borrowed !== true);
   const result = fresh(writer, "v");
   writer.lines.push(`let ${result};`, `b${result}: {`);
   for (const arm of expr.arms) {
@@ -88,11 +98,26 @@ export function emitMatch(writer: Writer, env: Env, expr: MatchExpr, expression:
     if (test === "false") continue;
 
     writer.lines.push(`if (${test}) {`);
-    const inside = arm.shape === undefined ? env : bind(writer, env, arm.shape, value);
-    const given = inside === undefined ? undefined : arm.value === undefined ? undefined : emitArm(writer, inside, arm.value, kind, expression);
+    // The names of a case that takes its value apart own their parts, and end with the case.
+    const frame: Frame = [];
+    let inside = arm.shape === undefined ? env : bind(writer, env, arm.shape, value);
+    if (inside === undefined) return undefined;
+
+    if (takes && arm.shape === undefined) emitDrop(writer, env.drops, value.js, value.kind);
+    else if (takes) {
+      emitDrop(writer, env.drops, value.js, value.kind);
+      for (const name of arm.shape?.parts.flatMap((part) => part.name ?? []) ?? []) {
+        const local = inside.locals.get(name);
+        if (local !== undefined) inside = { ...inside, locals: new Map(inside.locals).set(name, own(writer, env.drops, frame, local, 0)) };
+      }
+    }
+
+    const given = arm.value === undefined ? undefined : emitArm(writer, { ...inside, frames: [...env.frames, frame] }, arm.value, kind, expression);
     if (given === undefined) return undefined;
 
-    writer.lines.push(`${result} = ${given.js};`, `break b${result};`, "}");
+    writer.lines.push(`${result} = ${given.js};`);
+    emitDue(writer, frame);
+    writer.lines.push(`break b${result};`, "}");
   }
 
   writer.lines.push("$.unmatched();", "}");

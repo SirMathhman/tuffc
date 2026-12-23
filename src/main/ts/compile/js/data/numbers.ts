@@ -1,6 +1,7 @@
 // How the standalone compiler holds numbers: up to 32 bits as a number, 64 bits as a bigint, a boolean as a boolean, and the
 // checks that keep each inside its type.
-import { isSizedKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { sameChain, storedChain } from "../../../core/syntax/types/owned-chain.ts";
+import { isSizedKind, ValueKind, type Kind, ownedChainOf } from "../../../core/semantics/types/kinds.ts";
 import { ARITHMETIC, arithmeticKind } from "../../../core/semantics/types/operate.ts";
 import { Operator } from "../../../core/syntax/tokenize.ts";
 import { sameForm } from "../base/kinds.ts";
@@ -21,7 +22,10 @@ const COMPARISONS: ReadonlyMap<Operator, string> = new Map([
  * The value as the type wanted. Only a plain number changes type, to a sized one that it must fit. Undefined for any other
  * change of type, which this backend does not write.
  */
-export function convert(writer: Writer, value: Emitted, wanted: Kind): Emitted | undefined {
+export function convert(writer: Writer, value: Emitted, wanted: Kind, consumed = false): Emitted | undefined {
+  // A value keeps the owned types it has, which choose its drop. A place whose type would forget them is not written.
+  const owned = ownedChainOf(value.kind);
+  if (!consumed && owned !== undefined && !sameChain(storedChain(ownedChainOf(wanted), owned), ownedChainOf(wanted))) return undefined;
   if (sameForm(value.kind, wanted)) return { js: value.js, kind: wanted };
   if (value.kind !== ValueKind.Number || typeof wanted !== "string" || !isSizedKind(wanted)) return undefined;
 

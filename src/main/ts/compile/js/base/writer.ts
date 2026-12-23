@@ -9,6 +9,8 @@ export interface Writer {
   readonly types: TypeTable;
   /** The names borrowed anywhere, which are boxed. */
   readonly borrowed: ReadonlySet<string>;
+  /** The fns that a drop of an owned type calls, which drop only the parts of what they take. */
+  readonly consumers: ReadonlySet<string>;
   names: number;
 }
 
@@ -21,6 +23,8 @@ export interface Local {
   readonly kind: Kind;
   /** Whether the parts of the value may be assigned. */
   readonly mutable: boolean;
+  /** The flag set when the value moves out of the name, for a name that owns a value with a drop. */
+  readonly moved?: string;
 }
 
 export interface Fn {
@@ -29,10 +33,32 @@ export interface Fn {
   readonly result: Kind;
 }
 
+/** A fn that drops: its JavaScript name, and the type it takes. */
+export interface Drop {
+  readonly name: string;
+  readonly kind: Kind;
+}
+
+export type Drops = ReadonlyMap<string, Drop>;
+
+/** A drop still due: the name that owns the value, the drops seen where it was declared, and the statement it follows. */
+export interface Pending {
+  readonly local: Local;
+  readonly drops: Drops;
+  readonly last: number;
+  /** True when only the parts of the value are dropped. */
+  readonly shallow?: boolean;
+}
+
+/** The drops that one block, or the parameters of one fn, still owe. */
+export type Frame = Pending[];
+
 /** The block expression a yield leaves: the name that holds its value, which also names its label. */
 export interface Target {
   readonly name: string;
   readonly kind: Kind;
+  /** How many frames are outside the block, which the yield does not leave. */
+  readonly depth: number;
 }
 
 export interface Env {
@@ -41,6 +67,10 @@ export interface Env {
   readonly yields?: Target;
   /** The type the fn being written returns. Absent outside any fn. */
   readonly returns?: Kind;
+  readonly drops: Drops;
+  readonly frames: readonly Frame[];
+  /** How many frames are outside the fn being written, which a return does not leave. */
+  readonly fnDepth: number;
 }
 
 /** The value of an expression: the JavaScript that reads it, which has no effect, and its type. */
@@ -77,4 +107,4 @@ export function hold(writer: Writer, js: string, kind: Kind): Emitted {
 export type EmitExpression = (writer: Writer, env: Env, expr: Expr) => Emitted | undefined;
 
 /** Emits statements in order, and gives the names they leave. Passed in as the expression emitter is. */
-export type EmitStatements = (writer: Writer, env: Env, statements: readonly Statement[]) => Env | undefined;
+export type EmitStatements = (writer: Writer, env: Env, statements: readonly Statement[], result?: Expr) => Env | undefined;

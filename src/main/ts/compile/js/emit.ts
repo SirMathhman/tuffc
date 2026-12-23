@@ -2,6 +2,7 @@
 import type { TypeTable } from "../../core/semantics/query.ts";
 import { ExprKind, type Expr } from "../../core/syntax/ast.ts";
 import { emitExpression } from "./expressions.ts";
+import { consumerNames, emitLeaving } from "./base/drops.ts";
 import { borrowedNames } from "./data/references.ts";
 import { emitStatements } from "./statements.ts";
 import { type EmitExpression, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
@@ -11,19 +12,20 @@ import { type EmitExpression, type EmitStatements, type Env, type Writer } from 
  * when the program uses something this compiler does not write yet.
  */
 export function emitProgram(tree: Expr, types: TypeTable): string | undefined {
-  const writer: Writer = { lines: [], types, borrowed: borrowedNames(tree), names: 0 };
+  const writer: Writer = { lines: [], types, borrowed: borrowedNames(tree), consumers: consumerNames(tree), names: 0 };
   const expression: EmitExpression = (within, env, expr) => emitExpression(within, env, expr, statements);
-  const statements: EmitStatements = (within, env, list) => emitStatements(within, env, list, expression);
+  const statements: EmitStatements = (within, env, list, result) => emitStatements(within, env, list, expression, result);
 
-  const root: Env = { locals: new Map(), fns: new Map() };
+  const root: Env = { locals: new Map(), fns: new Map(), drops: new Map(), frames: [], fnDepth: 0 };
   const program = tree.kind === ExprKind.Block ? tree : undefined;
-  const env = program === undefined ? root : statements(writer, root, program.statements);
+  const env = program === undefined ? root : statements(writer, root, program.statements, program.result);
   if (env === undefined) return undefined;
 
   // A program that ends with an array or a struct fails, which this backend does not write.
   const value = expression(writer, env, program === undefined ? tree : program.result);
   if (value === undefined || typeof value.kind !== "string") return undefined;
 
+  emitLeaving(writer, env, 0);
   writer.lines.push("return " + value.js + ";");
   return writer.lines.join("\n");
 }

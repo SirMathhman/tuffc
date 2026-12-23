@@ -1,12 +1,14 @@
 // Writes arrays and structs: their literals, the parts read and assigned, and the for loop over an array.
 import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { accessChain } from "../../../core/syntax/access.ts";
+import { movedReads } from "../../../core/semantics/types/move-reads.ts";
+import { accessChain, isFresh, isTemporary } from "../../../core/syntax/access.ts";
 import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr } from "../../../core/syntax/ast.ts";
 import { isCopied, isHeld } from "../base/kinds.ts";
+import { emitDrop, emitDue, emitLeaving, holding, needsDrop } from "../base/drops.ts";
 import { convert } from "./numbers.ts";
 import { followed } from "./references.ts";
-import { declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "../base/writer.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Frame, type Writer } from "../base/writer.ts";
 
 /** The value of an expression as the type wanted. */
 export function typed(writer: Writer, env: Env, expr: Expr, wanted: Kind, expression: EmitExpression): Emitted | undefined {
@@ -24,6 +26,7 @@ export function emitArray(writer: Writer, env: Env, expr: ArrayExpr, expression:
   if (!isHeld(kind) || typeof kind === "string" || !isArrayKind(kind)) return undefined;
 
   const { repeat } = expr;
+  if (repeat !== undefined && needsDrop(env.drops, kind.element)) return undefined;
   if (repeat !== undefined) {
     const [element] = expr.elements;
     const value = repeat.param !== undefined || repeat.count === 0n || element === undefined ? undefined : typed(writer, env, element, kind.element, expression);
@@ -31,10 +34,12 @@ export function emitArray(writer: Writer, env: Env, expr: ArrayExpr, expression:
   }
 
   const values: string[] = [];
+  const { inside, take } = holding(env);
   for (const element of expr.elements) {
-    const value = typed(writer, env, element, kind.element, expression);
+    const value = typed(writer, inside, element, kind.element, expression);
     if (value === undefined) return undefined;
 
+    take(value);
     values.push(value.js);
   }
 
@@ -47,11 +52,13 @@ export function emitStruct(writer: Writer, env: Env, expr: StructExpr, expressio
   if (!isHeld(kind) || typeof kind === "string" || !isStructKind(kind)) return undefined;
 
   const values = new Map<string, string>();
+  const { inside, take } = holding(env);
   for (const { name, value } of expr.fields) {
     const field = kind.struct.fields.find((declared) => declared.name === name);
-    const given = field === undefined ? undefined : typed(writer, env, value, kindOfType(field.type), expression);
+    const given = field === undefined ? undefined : typed(writer, inside, value, kindOfType(field.type), expression);
     if (given === undefined) return undefined;
 
+    take(given);
     values.set(name, given.js);
   }
 
@@ -118,6 +125,10 @@ export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr
 
   const local = root.kind === ExprKind.Identifier && root.local !== true ? env.locals.get(root.name) : undefined;
   let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier ? undefined : rootValue(writer, env, root, expression);
+  // A new value that the access starts from ends here, without the part that is moved out of it.
+  const temporary = isFresh(root) ? whole : undefined;
+  const { inside, take } = holding(env);
+  if (temporary !== undefined) take(temporary);
 
   for (const [index, step] of path.entries()) {
     while (whole !== undefined && typeof whole.kind !== "string" && isRefKind(whole.kind)) whole = followed(writer, whole);
@@ -127,12 +138,16 @@ export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr
       return index === path.length - 1 ? hold(writer, `BigInt(${whole.js}.length)`, ValueKind.USize) : undefined;
     }
 
-    const part = partOf(writer, env, whole, step, expression);
+    const part = partOf(writer, inside, whole, step, expression);
     if (part === undefined) return undefined;
 
     const js = `${part.whole}[${part.at}]`;
     whole = index === path.length - 1 ? read(writer, js, part.kind) : hold(writer, js, part.kind);
+    // A part that a move takes is gone from what held it, which then no longer drops it.
+    if (index === path.length - 1 && movedReads.has(expr) && !isCopied(part.kind) && needsDrop(env.drops, part.kind)) writer.lines.push(`${js} = undefined;`);
   }
+
+  if (temporary !== undefined) emitDrop(writer, env.drops, temporary.js, temporary.kind);
 
   return whole;
 }
@@ -173,7 +188,15 @@ export function emitAssignElement(writer: Writer, env: Env, stmt: AssignElementS
   const value = typed(writer, env, stmt.value, part.kind, expression);
   if (value === undefined) return undefined;
 
-  writer.lines.push(`${part.whole}[${part.at}] = ${stored(`${part.whole}[${part.at}]`, value)};`);
+  const slot = `${part.whole}[${part.at}]`;
+  const given = hold(writer, stored(slot, value), value.kind);
+  if (needsDrop(env.drops, part.kind)) {
+    writer.lines.push(`if (${slot} !== undefined) {`);
+    emitDrop(writer, env.drops, slot, part.kind);
+    writer.lines.push("}");
+  }
+
+  writer.lines.push(`${slot} = ${given.js};`);
   return env;
 }
 
@@ -185,13 +208,19 @@ export function emitFor(writer: Writer, env: Env, stmt: ForStatement, expression
 
   if (array === undefined || typeof array.kind === "string" || !isArrayKind(array.kind)) return undefined;
 
+  // A temporary array ends with its loop, also when a return or a yield leaves it.
+  const ending: Frame = [];
+  if (isTemporary(stmt.iterable) && needsDrop(env.drops, array.kind)) ending.push({ local: { name: array.js, kind: array.kind, mutable: false }, drops: env.drops, last: 0 });
+
   const index = fresh(writer, "n");
   const { element } = array.kind;
   writer.lines.push(`for (let ${index} = 0; ${index} < ${array.js}.length; ${index} += 1) {`, "$.step();");
   const local = declare(writer, stmt.name, isCopied(element) ? `$.copy(${array.js}[${index}])` : `${array.js}[${index}]`, element, false);
-  const inner = statements(writer, { ...env, locals: new Map(env.locals).set(stmt.name, local) }, stmt.body);
+  const inner = statements(writer, { ...env, frames: [...env.frames, ending], locals: new Map(env.locals).set(stmt.name, local) }, stmt.body);
   if (inner === undefined) return undefined;
 
+  emitLeaving(writer, inner, env.frames.length + 1);
   writer.lines.push("}");
+  emitDue(writer, ending);
   return env;
 }

@@ -1,4 +1,6 @@
 // Writes the JavaScript of fns and closures, which are JavaScript functions, and of the calls of them.
+import { movedReads } from "../../../core/semantics/types/move-reads.ts";
+import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { droppedBy } from "../../../core/semantics/types/drop-keys.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../../core/syntax/ast.ts";
@@ -6,7 +8,8 @@ import { FnMode } from "../../../core/syntax/ast-kinds.ts";
 import { typed } from "../data/aggregates.ts";
 import { annotated, isHeld } from "../base/kinds.ts";
 import { convert } from "../data/numbers.ts";
-import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Fn, type Writer } from "../base/writer.ts";
+import { emitDue, holding, needsDrop, own, structKey } from "../base/drops.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Writer } from "../base/writer.ts";
 
 /** The result type of a fn: the one it declares, or that of its body. */
 function resultKind(writer: Writer, stmt: FnStatement): Kind | undefined {
@@ -21,7 +24,9 @@ function resultKind(writer: Writer, stmt: FnStatement): Kind | undefined {
  * fn, and a fn that drops are not written yet.
  */
 export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
-  if (stmt.typeParams.length > 0 || stmt.thisResult === true || stmt.drops !== undefined || droppedBy(stmt) !== undefined) return undefined;
+  if (stmt.typeParams.length > 0 || stmt.thisResult === true) return undefined;
+
+  const dropped = droppedBy(stmt);
 
   const result = resultKind(writer, stmt);
   const locals = new Map(env.locals);
@@ -38,17 +43,29 @@ export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: 
 
   const fn: Fn = { name: fresh(writer, "f"), params, result };
   writer.lines.push(`const ${fn.name} = (${names.join(", ")}) => {`);
+  // A fn owns what it takes by value and drops it when it ends. A drop does not: it ends the value it is given.
+  const frame: Frame = [];
   for (const [index, param] of stmt.params.entries()) {
     const kind = params[index];
     const name = names[index];
-    if (kind !== undefined && name !== undefined) locals.set(param.name, declare(writer, param.name, name, kind, false));
+    if (kind === undefined || name === undefined) continue;
+
+    const local = declare(writer, param.name, name, kind, false);
+    locals.set(param.name, dropped === undefined ? own(writer, env.drops, frame, local, 0, writer.consumers.has(stmt.name)) : local);
   }
 
-  const value = typed(writer, { locals, fns: env.fns, returns: result }, stmt.body, result, expression);
+  const inside: Env = { locals, fns: env.fns, returns: result, drops: env.drops, frames: [...env.frames, frame], fnDepth: env.frames.length };
+  const value = typed(writer, inside, stmt.body, result, expression);
   if (value === undefined) return undefined;
 
+  emitDue(writer, frame);
   writer.lines.push("return " + value.js + ";", "};");
-  return { ...env, fns: new Map(env.fns).set(stmt.name, fn) };
+  const fns = new Map(env.fns).set(stmt.name, fn);
+  const [taken] = params;
+  if (dropped === undefined || taken === undefined) return { ...env, fns };
+
+  const key = stmt.drops === undefined ? structKey(dropped) : dropped;
+  return { ...env, fns, drops: new Map(env.drops).set(key, { name: fn.name, kind: taken }) };
 }
 
 /**
@@ -63,16 +80,18 @@ export function emitLambda(writer: Writer, env: Env, expr: LambdaExpr, expressio
   const names = expr.params.map(() => fresh(writer, "a"));
   const name = fresh(writer, "f");
   writer.lines.push(`const ${name} = (${names.join(", ")}) => {`);
+  const frame: Frame = [];
   for (const [index, param] of expr.params.entries()) {
     const wanted = kind.params[index];
     const given = names[index];
-    if (wanted !== undefined && given !== undefined) locals.set(param.name, declare(writer, param.name, given, wanted, false));
+    if (wanted !== undefined && given !== undefined) locals.set(param.name, own(writer, env.drops, frame, declare(writer, param.name, given, wanted, false), 0));
   }
 
-  const value = expression(writer, { locals, fns: env.fns }, expr.body);
+  const value = expression(writer, { locals, fns: env.fns, drops: env.drops, frames: [...env.frames, frame], fnDepth: env.frames.length }, expr.body);
   const typed = value === undefined ? undefined : convert(writer, value, kind.result);
   if (typed === undefined) return undefined;
 
+  emitDue(writer, frame);
   writer.lines.push("return " + typed.js + ";", "};");
   return { js: name, kind };
 }
@@ -109,19 +128,27 @@ function argumentsOf(env: Env, expr: CallExpr, fn: Fn): readonly Expr[] | undefi
 }
 
 /** A call of a fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
-export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: Expr) => Emitted | undefined): Emitted | undefined {
+export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: Expr, within: Env) => Emitted | undefined): Emitted | undefined {
   if (expr.typeArgs.length > 0 || expr.local === true) return undefined;
 
   const fn = expr.receiver === undefined ? callee(env, expr.name) : env.fns.get(expr.name);
   const args = fn === undefined ? undefined : argumentsOf(env, expr, fn);
   if (fn === undefined || args === undefined || args.length !== fn.params.length) return undefined;
 
+  // A drop called by name also ends the parts of what it takes, which is not written for parts with drops.
+  if ([...env.drops.values()].some((drop) => drop.name === fn.name && fn.params.some((param) => typeof param !== "string" && isStructKind(param) && param.struct.fields.some((field) => needsDrop(env.drops, kindOfType(field.type)))))) return undefined;
+
   writer.lines.push("$.step();");
+  const held = expr.receiver === undefined ? undefined : env.locals.get(expr.receiver);
+  if (held?.moved !== undefined && (movedReads.has(expr) || expr.takesReceiver === true)) writer.lines.push(`${held.moved} = true;`);
+
   const values: Emitted[] = [];
+  const { inside, take } = holding(env);
   for (const argument of args) {
-    const value = emit(argument);
+    const value = emit(argument, inside);
     if (value === undefined) return undefined;
 
+    take(value);
     values.push(value);
   }
 
@@ -129,7 +156,7 @@ export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: 
   const inputs: string[] = [];
   for (const [index, value] of values.entries()) {
     const wanted = fn.params[index];
-    const typed = wanted === undefined ? undefined : convert(writer, value, wanted);
+    const typed = wanted === undefined ? undefined : convert(writer, value, wanted, writer.consumers.has(expr.name));
     if (typed === undefined) return undefined;
 
     inputs.push(typed.js);

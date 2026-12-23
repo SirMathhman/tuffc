@@ -1,11 +1,14 @@
 // Writes the JavaScript of an expression. Each value is held in a name of its own as it is found, so later code cannot change
 // what an earlier operand read. Undefined for an expression this backend does not write yet.
 import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
+import { movedReads } from "../../core/semantics/types/move-reads.ts";
+import { isFresh } from "../../core/syntax/access.ts";
 import { ValueKind } from "../../core/semantics/types/kinds.ts";
 import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
 import { emitAccess, emitArray, emitStruct, position } from "./data/aggregates.ts";
 import { emitCall, emitLambda, fnValue } from "./items/functions.ts";
+import { emitLeaving } from "./base/drops.ts";
 import { isCopied, isHeld } from "./base/kinds.ts";
 import { emitIsPattern, emitMatch } from "./data/matching.ts";
 import { binary, convert, literal } from "./data/numbers.ts";
@@ -25,7 +28,10 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
     const local = expr.local === true ? undefined : env.locals.get(expr.name);
     if (local === undefined) return fnValue(env, expr);
 
-    return hold(writer, isCopied(local.kind) ? `$.copy(${local.name})` : local.name, local.kind);
+    const value = hold(writer, isCopied(local.kind) ? `$.copy(${local.name})` : local.name, local.kind);
+    if (local.moved !== undefined && movedReads.has(expr)) writer.lines.push(`${local.moved} = true;`);
+
+    return value;
   }
   if (expr.kind === ExprKind.Not) {
     const operand = emit(expr.operand);
@@ -40,6 +46,8 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Array) return emitArray(writer, env, expr, expression);
   if (expr.kind === ExprKind.Struct) return emitStruct(writer, env, expr, expression);
   if (expr.kind === ExprKind.Match) return emitMatch(writer, env, expr, expression);
+  // A new value that only a test reads ends with the test, which is not written for one with a drop.
+  if (expr.kind === ExprKind.IsPattern && isFresh(expr.operand) && env.drops.size > 0) return undefined;
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(writer, env, expr, expression);
   if (expr.kind === ExprKind.Ref) return emitRef(writer, env, expr, expression, (index) => position(writer, env, index, expression));
   if (expr.kind === ExprKind.Deref) return emitDeref(writer, env, expr, expression);
@@ -79,7 +87,7 @@ function emitBlock(writer: Writer, env: Env, expr: BlockExpr, statements: EmitSt
   const result = fresh(writer, "v");
   // The label is what a yield among the statements leaves.
   writer.lines.push(`let ${result};`, `b${result}: {`);
-  const inner = statements(writer, { ...env, yields: { name: result, kind } }, expr.statements);
+  const inner = statements(writer, { ...env, yields: { name: result, kind, depth: env.frames.length } }, expr.statements, expr.result);
   if (inner === undefined) return undefined;
 
   // The result of the block is outside it for a yield, which leaves the block around this one.
@@ -87,7 +95,9 @@ function emitBlock(writer: Writer, env: Env, expr: BlockExpr, statements: EmitSt
   const typed = value === undefined ? undefined : convert(writer, value, kind);
   if (typed === undefined) return undefined;
 
-  writer.lines.push(`${result} = ${typed.js};`, "}");
+  writer.lines.push(`${result} = ${typed.js};`);
+  emitLeaving(writer, inner, env.frames.length);
+  writer.lines.push("}");
   return { js: result, kind };
 }
 
