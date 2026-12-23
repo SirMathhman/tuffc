@@ -246,7 +246,7 @@ export function elementCell(
   if (!position.ok) return position;
 
   const element = cell.elements[Number(position.value)];
-  if (element === undefined) return err(outOfRange(source, position.value, cell.elements.length));
+  if (element === undefined) return err(outOfRange(source, position.value, cell.elements.length, cell.kind.slice === true));
 
   return elementCell(source, element, rest, scope, evaluateExpr);
 }
@@ -267,8 +267,22 @@ export function indexValue(source: string, value: Value): Result<bigint, Interpr
   return ok(value.value);
 }
 
-/** The error for an index outside the array. The positions run from 0 to one less than the length. */
-export function outOfRange(source: string, position: bigint, length: number): InterpretTuffError {
+/**
+ * The error for an index outside the array. The positions run from 0 to one less than the length. A slice's index is checked by the run.
+ * An array's index is proven before the run, so the evaluator reaching this error for an array is a fault of tuffc.
+ */
+export function outOfRange(source: string, position: bigint, length: number, slice: boolean): InterpretTuffError {
+  if (!slice) {
+    return interpretError(
+      InterpretTuffReason.InternalError,
+      FILES.evaluate,
+      echoInput(source),
+      `index ${position} is outside the array, which has ${length} elements, although the checker proves every index of an array before the run`,
+      "an index of an array is refused before the run unless it is proven below the length, so the evaluator should not reach this.",
+      "report the source as a bug in tuffc.",
+    );
+  }
+
   return interpretError(
     InterpretTuffReason.IndexOutOfRange,
     FILES.evaluate,

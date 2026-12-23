@@ -554,6 +554,8 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 - `check-for.ts`: the iterable and body of a `for` loop.
 - `calls/refinement/divisor.ts`: the proof that the divisor of `/` is not 0.
+- `calls/refinement/below.ts`: the narrowing of an index by `i < NAME.length`, and its complement in the else-branch.
+- `structs/index-proof.ts`: the proof that each index, and each end of a range, is below the length of its array before the run. It walks a path one step at a time, so nested indexes are each proven.
 - `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters, and the refusal of a refined fn as a value.
 - `calls/refinement/narrow.ts`: the refinements that the condition of an `if` gives a name in each branch.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
@@ -759,7 +761,6 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 Cells are garbage collected, so a hole in the checker would give a silently wrong answer, not a crash.
 
 - **Early-return drops:** a `return` out of an element block drops the parts of an array temporary built so far, and the borrow checker does not see that drop as a write to the name a reference borrows. `let r = &n; f(); *r`, where `f` returns early from `[one(), { return 1I32; one() }][0]` and its drop changes `n`, gives 1 rather than reference-misuse. A drop at the end of a block is checked.
-- **Unknown result lengths:** a call to a fn with no declared return type has no known length, so an index into its result is refused before the run. Declare the return type, such as `: [I32; 2]`.
 - **Conservative replay:** a call repeats every access, use, and store of the body on every path, so some safe programs are rejected.
 - **One walk per body:** a body is checked once, where declared. A move inside it does not leave the outer name moved.
 - **Loop cost:** each loop body is walked at least twice, so check time doubles per nesting level.
@@ -776,6 +777,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ### Static and runtime split
 
+- **Conservative ranges:** a range of an array is proven within the length before the run, and its start is at most its end only when both are literals. So `&a[i..3]` is refused even inside `if (i < a.length)`.
 - **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run, and a slice's index is checked at run time.
 - **Bare this numbers:** each plain number in scope is an I32 field, so one out of range makes every use of `this` overflow, even if unread.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
