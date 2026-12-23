@@ -17,7 +17,7 @@ import { narrowedAssignment } from "./narrow.ts";
 import { voidValue } from "../calls/call-errors.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../matching/match.ts";
-import { checkCondition, checkIf, checkStatementIf } from "./check-if.ts";
+import { checkCondition, checkIf, checkStatementIf, kindsAfterIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../adoption.ts";
 import { asQuery } from "../query.ts";
@@ -126,7 +126,7 @@ function checkStatement(
     const branches = checkStatementIf(source, stmt, kinds, inferKind, checkStatements);
     if (!branches.ok) return branches;
 
-    return ok(kinds);
+    return ok(kindsAfterIf(stmt, kinds));
   }
 
   const fieldProblem = stmt.kind === StatementKind.Assign || stmt.kind === StatementKind.AssignElement ? fieldWriteProblem(source, stmt.name, kinds) : undefined;

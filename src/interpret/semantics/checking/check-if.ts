@@ -1,7 +1,7 @@
 // Conditions and both forms of if, checked without running them.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import type { Expr, IfExpr, IfStatement, Statement } from "../../syntax/ast.ts";
+import { StatementKind, type Expr, type IfExpr, type IfStatement, type Statement } from "../../syntax/ast.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
 import type { InferKind, NameKinds } from "../calls/signature.ts";
 import { recordSized } from "../matching/joined.ts";
@@ -55,6 +55,18 @@ export function checkStatementIf(
   }
 
   return ok(undefined);
+}
+
+/**
+ * The names that the statements after an if see. An if without an else whose then-branch ends in a return or a yield leaves
+ * the block there, so the statements after it run only when the condition is false, and see the else-branch's narrowing.
+ */
+export function kindsAfterIf(stmt: IfStatement, kinds: NameKinds): NameKinds {
+  const last = stmt.thenBranch[stmt.thenBranch.length - 1];
+  const leaves = last?.kind === StatementKind.Return || last?.kind === StatementKind.Yield;
+  if (stmt.elseBranch !== undefined || !leaves) return kinds;
+
+  return narrowBranch(kinds, stmt.condition, false);
 }
 
 /**

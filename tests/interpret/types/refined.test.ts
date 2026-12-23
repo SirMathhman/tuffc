@@ -250,3 +250,22 @@ test("a run-time argument that breaks its parameter's refinement names the param
   expect(!result.ok && result.error.message.includes('0 is not allowed by I32 != 0 for the parameter "x"')).toBe(true);
 });
 
+test.each<[string, number]>([
+  // An if without an else whose then-branch returns or yields leaves the rest of the block with its else-branch's narrowing.
+  ["fn f(y : I32) : I32 => { if (y == 0I32) { return 0I32; } let x : I32 != 0 = y; x } f(3I32)", 3],
+  ["fn f(y : I32) : I32 => { if (y != 0I32) { return 1I32; } let x : I32 == 0 = y; x } f(0I32)", 0],
+  ["fn f(y : I32) : I32 => { let v = { if (y == 0I32) { yield 0I32; } let x : I32 != 0 = y; x }; v } f(4I32)", 4],
+])("%s gives %p after an early exit", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+test.each<[string, string]>([
+  // The narrowing ends with the fn: an outer name is not narrowed by it, and a mut name is never narrowed.
+  ["let y = 5I32; fn g(k : I32) : I32 => { if (y == 0I32) { return 0I32; } 1I32 } let z : I32 != 0 = y; 1I32", "is not refined"],
+  ["fn f(y : I32) : I32 => { let mut m : I32 = y; if (m == 0I32) { return 0I32; } let x : I32 != 0 = m; x } f(2I32)", "is not refined"],
+])("%s is refused: %p", (source, text) => {
+  const result = interpretAndCompileTuff(source);
+  expect(result.ok).toBe(false);
+  expect(!result.ok && result.error.message.includes(text)).toBe(true);
+});
+
