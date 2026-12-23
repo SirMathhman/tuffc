@@ -22,6 +22,8 @@ function parentOf(path: string): string {
   return slash === -1 ? "" : path.slice(0, slash);
 }
 
+export const MIN_TS_FILES = 2;
+
 /** Every directory above a path, from the top level down, which a path makes exist. */
 function ancestorsOf(path: string): readonly string[] {
   const parent = parentOf(path);
@@ -86,6 +88,34 @@ export function directoriesOnDisk(dir = "", found: string[] = []): string[] {
   return found;
 }
 
+export interface ThinFolder {
+  readonly directory: string;
+  readonly tsFiles: number;
+}
+
+/**
+ * The subdirectories that hold some .ts files, but fewer than minimum, counting those in their own subfolders.
+ * A subdirectory with no .ts file, such as one of docs or of Tuff sources, is not a TypeScript folder and is not checked.
+ * The top level is not a subdirectory, so it is never reported.
+ */
+export function thinFolders(paths: readonly string[], directories: readonly string[], minimum = MIN_TS_FILES): readonly ThinFolder[] {
+  return directories
+    .map((directory) => ({ directory, tsFiles: paths.filter((path) => path.endsWith(".ts") && path.startsWith(`${directory}/`)).length }))
+    .filter((folder) => folder.tsFiles > 0 && folder.tsFiles < minimum)
+    .sort((a, b) => a.directory.localeCompare(b.directory));
+}
+
+/** The message for one subdirectory with too few .ts files: what it is, its count, why the rule exists, and how to fix it. */
+export function thinMessage(folder: ThinFolder, minimum = MIN_TS_FILES): string {
+  const count = `${folder.tsFiles} .ts ${folder.tsFiles === 1 ? "file" : "files"}`;
+
+  return [
+    `"${folder.directory}/" holds ${count}, where at least ${minimum} are required.`,
+    "  Why: a subdirectory of one file adds a level to every path without grouping anything, so each subdirectory groups several modules.",
+    "  Fix: move the file into the folder above, or into a sibling folder it belongs with, or add the modules that belong there.",
+  ].join("\n");
+}
+
 /** The folders of the list that git ignores, which the limit does not count. git decides what is ignored, so .gitignore is the one rule. */
 function ignoredByGit(paths: readonly string[]): ReadonlySet<string> {
   const input = paths.map((path) => `${path}/`).join("\n");
@@ -112,7 +142,10 @@ async function main(): Promise<void> {
   const found = folderProblems(paths, directories);
   for (const problem of found) console.error(folderMessage(problem));
 
-  if (found.length === 0) console.log(`no folder over ${MAX_FILES} files or ${MAX_SUBDIRECTORIES} subdirectories among ${paths.length} files and ${directories.length} folders`);
+  const thin = thinFolders(paths, directories);
+  for (const folder of thin) console.error(thinMessage(folder));
+
+  if (found.length === 0 && thin.length === 0) console.log(`no folder over ${MAX_FILES} files or ${MAX_SUBDIRECTORIES} subdirectories among ${paths.length} files and ${directories.length} folders, and every subdirectory holds at least ${MIN_TS_FILES} .ts files`);
   else process.exitCode = 1;
 }
 

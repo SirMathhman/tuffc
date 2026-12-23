@@ -5,7 +5,7 @@ import { typeName } from "../../types/type-name.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { parseRefinement } from "../../types/parse-refinement.ts";
 import { parseTypeParams } from "./generics/parse-type-params.ts";
-import { RESERVED, describe, isFieldName, malformed, parsed, type Context, type Step } from "../../expressions/parse-expr.ts";
+import { RESERVED, describe, isFieldName, malformed, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
 
 /** The fix for a struct declaration that is not written in full. */
 const STRUCT_FIX = `write a struct as struct Name { x : I32, mut y : Bool }`;

@@ -2,7 +2,7 @@
 // passes in, so that this module does not import it.
 import { TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement } from "../../base/ast.ts";
-import type { Context, Step } from "../../expressions/parse-expr.ts";
+import type { Context, Step } from "../../forms/parse-expr.ts";
 import { malformed } from "../../base/parse-base.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { parseFn } from "./parse-fn.ts";

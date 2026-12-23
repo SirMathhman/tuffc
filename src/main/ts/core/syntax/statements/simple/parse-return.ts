@@ -1,7 +1,7 @@
 // The return statement, "return EXPR;": it leaves the fn that holds it with the value of EXPR, from inside any blocks and operands.
-import { parseExpression, parsed, type Context, type Step } from "../expressions/parse-expr.ts";
-import { StatementKind, type ReturnStatement } from "../base/ast.ts";
-import { expectSemicolon } from "./shared/parse-assign.ts";
+import { parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
+import { StatementKind, type ReturnStatement } from "../../base/ast.ts";
+import { expectSemicolon } from "./parse-assign.ts";
 
 /** The fix for a return whose value is not followed by a semicolon. */
 const SEMICOLON_FIX = `put ";" after the value of return, such as return 100;`;

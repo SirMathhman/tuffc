@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { tuffc } from "../../../main/ts/cli/tuffc.ts";
+import { tuffc } from "../../main/ts/cli/tuffc.ts";
 
 const roots: string[] = [];
 afterAll(() => {

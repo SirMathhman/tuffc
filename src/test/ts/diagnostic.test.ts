@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason, interpretError } from "../../../main/ts/core/diagnostics/diagnostic.ts";
+import { interpretAndCompileTuff } from "../../main/ts/interpret/interpret-tuff.ts";
+import { InterpretTuffReason, interpretError } from "../../main/ts/core/diagnostics/diagnostic.ts";
 
 test("interpretError keeps cause, why, and fix apart and joins them in the message", () => {
   const error = interpretError(

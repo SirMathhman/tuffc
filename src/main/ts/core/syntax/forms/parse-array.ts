@@ -3,7 +3,7 @@ import { ExprKind, TypeKind, type Expr } from "../base/ast.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { parseList } from "./parse-call.ts";
-import type { ExpressionParser } from "./parse-match.ts";
+import type { ExpressionParser } from "./match/parse-match.ts";
 
 /** Parses "[ element, ... ]". The opening bracket is at pos. */
 export function parseArray(ctx: Context, opener: Token, pos: number, parseExpression: ExpressionParser): Step<Expr> {

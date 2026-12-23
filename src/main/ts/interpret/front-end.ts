@@ -3,7 +3,7 @@
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError as TuffError, echoInput } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { check } from "../core/semantics/checking/check.ts";
-import { exitProblem } from "../core/semantics/checking/exit/exit-problem.ts";
+import { exitProblem } from "../core/semantics/checking/values/exit-problem.ts";
 import type { TypeTable } from "../core/semantics/state/query.ts";
 import { checkMoves } from "../core/semantics/borrow/moves.ts";
 import { ARGS, argsKind } from "../core/semantics/types/base/kinds.ts";

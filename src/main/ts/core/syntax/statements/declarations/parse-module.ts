@@ -3,7 +3,7 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../base/ast.ts";
-import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../expressions/parse-expr.ts";
+import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
 import { markOut } from "./parse-fn.ts";
 import { withPrivateMethods } from "./members.ts";
 

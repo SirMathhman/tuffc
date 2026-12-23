@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { folderMessage, folderProblems } from "../../../../scripts/folder-limits.ts";
+import { folderMessage, folderProblems, thinFolders, thinMessage } from "../../../../scripts/folder-limits.ts";
 
 const files = (folder: string, count: number): string[] => Array.from({ length: count }, (_, index) => `${folder}file${index}.ts`);
 const folders = (parent: string, count: number): string[] => Array.from({ length: count }, (_, index) => `${parent}dir${index}/only.ts`);
@@ -37,4 +37,29 @@ test("the message says what is over, why, and how to fix it", () => {
 test("an empty folder counts toward its parent, so 11 empty folders are reported", () => {
   const empty = Array.from({ length: 11 }, (_, index) => `empty${index}`);
   expect(folderProblems([], empty).map((problem) => [problem.directory, problem.subdirectories])).toEqual([["", 11]]);
+});
+
+test("a subdirectory with one .ts file is reported, counting files in its own subfolders", () => {
+  const paths = ["src/a/x.ts", "src/b/y.ts", "src/b/c/z.ts"];
+
+  expect(thinFolders(paths, ["src/a", "src/b", "src/b/c"])).toEqual([
+    { directory: "src/a", tsFiles: 1 },
+    { directory: "src/b/c", tsFiles: 1 },
+  ]);
+});
+
+test("a subdirectory with no .ts file, such as docs, is not a TypeScript folder", () => {
+  expect(thinFolders(["docs/readme.md"], ["docs"])).toEqual([]);
+});
+
+test("the top level is never a thin subdirectory", () => {
+  expect(thinFolders(["index.ts"], [])).toEqual([]);
+});
+
+test("the thin-subdirectory message says what is thin, why, and how to fix it", () => {
+  const message = thinMessage({ directory: "src/a", tsFiles: 1 });
+
+  expect(message).toStartWith('"src/a/" holds 1 .ts file, where at least 2 are required.');
+  expect(message).toContain("Why:");
+  expect(message).toContain("Fix:");
 });

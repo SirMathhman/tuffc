@@ -9,7 +9,7 @@ import {
   parsed,
   type Context,
   type Step,
-} from "../expressions/parse-expr.ts";
+} from "../forms/parse-expr.ts";
 import type { BlockParser } from "./parse-if.ts";
 
 /**

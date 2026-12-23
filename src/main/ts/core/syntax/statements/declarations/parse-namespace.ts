@@ -3,7 +3,7 @@ import { err } from "../../../diagnostics/result.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind } from "../../base/tokenize.ts";
 import { StatementKind, TypeKind, type NamespaceStatement, type Statement, type TypeExpr } from "../../base/ast.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../expressions/parse-expr.ts";
+import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
 import { moduleName } from "../../base/parse-base.ts";
 import { parseFn } from "./parse-fn.ts";
 import { parseOutFn } from "./parse-out-fn.ts";

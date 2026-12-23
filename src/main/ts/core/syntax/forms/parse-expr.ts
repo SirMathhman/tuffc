@@ -9,10 +9,10 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type PathToken, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type Statement } from "../base/ast.ts";
-import { parseMatch } from "../forms/parse-match.ts";
-import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "../forms/parse-struct-literal.ts";
-import { bareModule, callOnValue, parseMethodCall, parseNamedCall, parsePathValue, parseCallArgument, parseList } from "../forms/parse-call.ts";
-import { receiverOperand, typeReceiverOperand } from "../forms/receiver-name.ts";
+import { parseMatch } from "./match/parse-match.ts";
+import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
+import { bareModule, callOnValue, parseMethodCall, parseNamedCall, parsePathValue, parseCallArgument, parseList } from "./parse-call.ts";
+import { receiverOperand, typeReceiverOperand } from "./receiver-name.ts";
 import {
   describe,
   fail,
@@ -27,13 +27,13 @@ import {
   type Step,
 } from "../base/parse-base.ts";
 import { parseType, receiverType } from "../types/parse-type.ts";
-import { parseRef } from "../forms/parse-ref.ts";
+import { parseRef } from "./parse-ref.ts";
 import { placeholderName } from "../nodes/ast-kinds.ts";
-import { opensLambda, opensNamedLambda, parseLambda, parseNamedLambda } from "../forms/parse-lambda.ts";
-import { opensPattern, parseIsPattern, withTestValue } from "../forms/parse-pattern.ts";
-import { parseIf } from "../forms/parse-if.ts";
-import { parseArray } from "../forms/parse-array.ts";
-import { contractObjectOperand } from "../forms/parse-contract-object.ts";
+import { opensLambda, opensNamedLambda, parseLambda, parseNamedLambda } from "./parse-lambda.ts";
+import { opensPattern, parseIsPattern, withTestValue } from "./match/parse-pattern.ts";
+import { parseIf } from "./parse-if.ts";
+import { parseArray } from "./parse-array.ts";
+import { contractObjectOperand } from "./parse-contract-object.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "../base/parse-base.ts";
 

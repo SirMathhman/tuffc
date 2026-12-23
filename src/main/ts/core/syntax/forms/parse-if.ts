@@ -2,7 +2,7 @@
 import { malformed, describe, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { TokenKind } from "../base/tokenize.ts";
 import { ExprKind, type Expr } from "../base/ast.ts";
-import { withTestValue } from "./parse-pattern.ts";
+import { withTestValue } from "./match/parse-pattern.ts";
 import { err } from "../../diagnostics/result.ts";
 
 /** The operand parsers that an if uses, which live in parse-expr.ts. Passed in so the two modules do not import each other. */

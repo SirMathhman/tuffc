@@ -494,18 +494,18 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `nodes/fn-ast.ts`: fns, their parameters, out fns, and methods, generic over the type and expression nodes.
 - `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
-- `parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Suffixes live here.
+- `forms/parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Suffixes live here.
 - `parse-base.ts`: parser context and error helpers.
 - `nesting.ts`: the nesting limit, on tokens and on the tree, without recursion.
 - `access.ts`: the path of an assignment or read, shared with the checks.
 
 ### Syntax: forms
 
-`syntax/forms/` holds the forms that an expression is built from.
+`syntax/forms/` holds the forms that an expression is built from, and `parse-expr.ts`, which dispatches to them.
 
-- `parse-match.ts`, `parse-struct-literal.ts`: match and struct literals.
+- `match/parse-match.ts`, `parse-struct-literal.ts`: match and struct literals.
 - `parse-call.ts`: calls, with optional type arguments, their arguments and the `_` form of one, comma-separated lists, method calls on a value that is not a name, and values reached by a path.
-- `parse-pattern.ts`: let patterns, the `is` test, and their name checks.
+- `match/parse-pattern.ts`: let patterns, the `is` test, and their name checks.
 - `parse-ref.ts`: `&[mut] NAME[index]...`, where the last index may be a range.
 - `parse-array.ts`: `[element, ...]` and `[value; length]`.
 - `parse-contract-object.ts`: `List<I32>(value)`.
@@ -514,7 +514,8 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 ### Syntax: statements and types
 
-- `statements/`: blocks, assignments, `if`, `while`, `for`, `yield`, and `return`.
+- `statements/`: blocks, `if`, `while`, and `for`.
+- `statements/simple/`: assignments, `yield`, and `return`.
 - `statements/declarations/`: `fn`, `extern fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
 - `statements/declarations/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
@@ -565,14 +566,14 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `if`, union members and refinements, and assignment to narrowed names.
 
-- `checking/exit/exit-problem.ts`: the check of the kind a program ends with, run before the run, which the front end calls.
+- `checking/values/exit-problem.ts`: the check of the kind a program ends with, run before the run, which the front end calls.
 
 #### Values and scopes
 
 - `out-fn.ts`: checks an out fn.
 - `void-call.ts`: refuses a Void call wherever its value is used.
 - `scoped.ts`: blocks and namespaces, whose names end with them.
-- `literals/check-array.ts`: array literals, repeated arrays, and indexes.
+- `checking/values/check-array.ts`: array literals, repeated arrays, and indexes.
 
 `semantics/control/` holds the matching of cases, shared by checking and running.
 
@@ -676,7 +677,7 @@ Loans form a graph, so a change to what a holder borrows reaches everyone who bo
 
 ### Folders and tests
 
-Syntax modules live in `src/main/ts/core/syntax/` and semantic modules in `src/main/ts/core/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration and documents, and the public entry is `src/index.ts`. A folder never imports a file directly in its parent while that file imports back into it; `bun run lint:circular` checks this. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
+Syntax modules live in `src/main/ts/core/syntax/` and semantic modules in `src/main/ts/core/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration and documents, and the public entry is `src/index.ts`. A folder never imports a file directly in its parent while that file imports back into it; `bun run lint:circular` checks this. Each subdirectory holds at least 2 `.ts` files, counting those in its own subfolders; `bun run lint:folders` checks this. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
 
 The example project the command runs is `src/main/tuff/`, with its library in `src/main/ts/nativeLib.ts`. A library beside the compiler's folders belongs to that example, not to the compiler.
 

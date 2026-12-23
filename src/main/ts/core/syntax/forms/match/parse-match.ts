@@ -1,7 +1,7 @@
-import { err } from "../../diagnostics/result.ts";
-import { Operator, TokenKind } from "../base/tokenize.ts";
-import { ExprKind, type Expr, type MatchArm, type Pattern } from "../base/ast.ts";
-import { describe, malformed, parsed, isNameToken, type Context, type Step } from "../base/parse-base.ts";
+import { err } from "../../../diagnostics/result.ts";
+import { Operator, TokenKind } from "../../base/tokenize.ts";
+import { ExprKind, type Expr, type MatchArm, type Pattern } from "../../base/ast.ts";
+import { describe, malformed, parsed, isNameToken, type Context, type Step } from "../../base/parse-base.ts";
 import { namedPattern, parseAnyPattern, unitPattern } from "./parse-pattern.ts";
 
 /** The pattern or shape that starts a case, before the case's value. */

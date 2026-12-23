@@ -9,11 +9,11 @@ import {
   type IfStatement,
   type Statement,
 } from "../base/ast.ts";
-import { blockNode, describe, malformed, parseExpression, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../expressions/parse-expr.ts";
-import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./shared/parse-assign.ts";
-import { parseYield } from "./parse-yield.ts";
-import { parseReturn } from "./parse-return.ts";
-import { withTestBinding, withTestValue } from "../forms/parse-pattern.ts";
+import { blockNode, describe, malformed, parseExpression, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../forms/parse-expr.ts";
+import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./simple/parse-assign.ts";
+import { parseYield } from "./simple/parse-yield.ts";
+import { parseReturn } from "./simple/parse-return.ts";
+import { withTestBinding, withTestValue } from "../forms/match/parse-pattern.ts";
 
 /** Parses a braced body after its opening brace, as parseBody does in parse-block.ts. */
 export type BlockParser = (

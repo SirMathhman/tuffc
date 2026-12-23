@@ -19,7 +19,7 @@ import {
   continueExpression,
   type Context,
   type Step,
-} from "../expressions/parse-expr.ts";
+} from "../forms/parse-expr.ts";
 import {
   COMPOUND_VALUE_FIX,
   STATEMENT_SEMICOLON_FIX,
@@ -28,7 +28,7 @@ import {
   parseAssign,
   parseAssignDeref,
   parseAssignElement,
-} from "./shared/parse-assign.ts";
+} from "./simple/parse-assign.ts";
 import { opensNamespace } from "./declarations/parse-namespace.ts";
 import { parseAfterAlias, parseAfterFn, parseAfterModuleOrExtern, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
 import { opensStruct } from "./declarations/parse-struct.ts";
@@ -38,9 +38,9 @@ import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
 import { parseFor } from "./parse-for.ts";
-import { parseYield } from "./parse-yield.ts";
-import { parseReturn } from "./parse-return.ts";
-import { parseAnyPattern } from "../forms/parse-pattern.ts";
+import { parseYield } from "./simple/parse-yield.ts";
+import { parseReturn } from "./simple/parse-return.ts";
+import { parseAnyPattern } from "../forms/match/parse-pattern.ts";
 
 /**
  * Parses "let PATTERN = expression ;" for a pattern in brackets or braces, which takes no type. The

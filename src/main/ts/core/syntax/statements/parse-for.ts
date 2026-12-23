@@ -1,7 +1,7 @@
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "../base/tokenize.ts";
 import { StatementKind, type ForStatement, type Statement } from "../base/ast.ts";
-import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../expressions/parse-expr.ts";
+import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../forms/parse-expr.ts";
 import type { BlockParser } from "./parse-if.ts";
 
 /**

@@ -2,11 +2,11 @@ import type { InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import type { Token } from "./base/tokenize.ts";
 import { parseBody, parseBraced } from "./statements/parse-block.ts";
-import { blockNode } from "./expressions/parse-expr.ts";
+import { blockNode } from "./forms/parse-expr.ts";
 import { placeholderPosition } from "./nodes/ast-kinds.ts";
 import { freePlaceholders } from "./base/names.ts";
 import type { Expr } from "./base/ast.ts";
-import { malformed, type Context } from "./expressions/parse-expr.ts";
+import { malformed, type Context } from "./forms/parse-expr.ts";
 import type { NativeImport } from "./base/parse-base.ts";
 
 export type { Expr, Statement } from "./base/ast.ts";

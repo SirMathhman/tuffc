@@ -6,8 +6,8 @@ import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statem
 import { parseType } from "../../types/parse-type.ts";
 import { isObjectType } from "../../types/object-type.ts";
 import { moduleName } from "../../base/parse-base.ts";
-import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../expressions/parse-expr.ts";
-import { expectSemicolon } from "../shared/parse-assign.ts";
+import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
+import { expectSemicolon } from "../simple/parse-assign.ts";
 import { isReceiver, parseParams, parseThisFn, problem } from "./parse-fn.ts";
 import { changesStruct } from "./members.ts";
 

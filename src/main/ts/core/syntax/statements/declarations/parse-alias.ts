@@ -5,7 +5,7 @@ import { parseType } from "../../types/parse-type.ts";
 import { ownedEntry } from "../../types/owned-chain.ts";
 import { paramNames } from "../../types/same-type.ts";
 import { typeName } from "../../types/type-name.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../expressions/parse-expr.ts";
+import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
 import { parseTypeParams } from "./generics/parse-type-params.ts";
 
 /** The fix for a type alias that is not written in full. */

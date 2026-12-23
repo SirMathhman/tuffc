@@ -15,7 +15,7 @@ import {
   parsed,
   type Parsed,
   type Step,
-} from "../../expressions/parse-expr.ts";
+} from "../../forms/parse-expr.ts";
 
 /** The fix for an assignment statement that is not ended by ";". */
 export const STATEMENT_SEMICOLON_FIX = `end the assignment with ";", such as x += 2;`;

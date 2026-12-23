@@ -47,7 +47,7 @@ import {
   typeMismatch,
   withoutLengths,
 } from "../arrays/kind-lengths.ts";
-import { inferArray, inferIndex, inferRepeat, letValueKind } from "./literals/check-array.ts";
+import { inferArray, inferIndex, inferRepeat, letValueKind } from "./values/check-array.ts";
 import { checkAssignElement, checkIndexKinds } from "../structs/check-place.ts";
 import { checkStructLiteral, fieldKind } from "../structs/check-struct.ts";
 import {
