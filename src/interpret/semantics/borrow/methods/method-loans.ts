@@ -1,8 +1,9 @@
 // What a method call NAME.f(...) does to the loans of NAME and of its arguments, which the move check reads off the method's signature.
-import { TypeKind, type CallExpr } from "../../../syntax/ast.ts";
+import { ExprKind, TypeKind, type CallExpr } from "../../../syntax/ast.ts";
+import { FnMode } from "../../../syntax/ast-kinds.ts";
 import { isObjectType } from "../../../syntax/types/object-type.ts";
 import { variableKind } from "../../calls/signature.ts";
-import { isParamKind, isRefKind, isStructKind, reachedKind } from "../../types/kinds.ts";
+import { isFnKind, isParamKind, isRefKind, isStructKind, reachedKind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { EventKind } from "../borrow-conflicts.ts";
 import { accessAt, kindsOf, loansOf, storedIn, withEvent, type Flow } from "../flow.ts";
@@ -42,6 +43,34 @@ export function storedByMethod(expr: CallExpr, flow: Flow, loans: Loans): Flow {
 
   const owners = [called.entry.id, ...writableOwners(loansOf(flow, called.entry.id))];
   return storedIn(flow, owners.filter((owner) => mayHoldRef(flow, owner)), loans);
+}
+
+/**
+ * The flow after a call writes the modules of the method values it calls or passes on. A method value that changes its module
+ * writes it each time it runs. Its &mut borrowers see the write, as they are meant to, and so do the other method values, so
+ * only the & references to the module, or into it, conflict.
+ */
+export function writtenByMethodValues(expr: CallExpr, flow: Flow): Flow {
+  const passed = expr.args.flatMap((arg) => (arg.kind === ExprKind.Identifier ? [arg.name] : []));
+  const names = expr.receiver === undefined ? [expr.name, ...passed] : passed;
+  let current = flow;
+  for (const name of names) {
+    const entry = current.scope.get(name);
+    if (entry === undefined || !isFnKind(entry.kind) || entry.kind.ofModule !== true || entry.kind.mode !== FnMode.FnMut) continue;
+
+    for (const owner of loansOf(current, entry.id).keys()) {
+      const access = accessAt(current, current.holders.get(owner)?.name ?? name, owner, true, false);
+      const borrowers = access.borrowers.filter((borrower) => !borrower.writable && !holdsFn(current, borrower.id));
+      current = withEvent(current, { ...access, borrowers });
+    }
+  }
+
+  return current;
+}
+
+/** Whether the binding with this id is a function value. */
+function holdsFn(flow: Flow, id: number): boolean {
+  return [...flow.scope.values()].some((entry) => entry.id === id && isFnKind(entry.kind));
 }
 
 /**

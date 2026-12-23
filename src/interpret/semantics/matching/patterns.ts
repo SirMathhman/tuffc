@@ -10,7 +10,7 @@ import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { bindName } from "../functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { evaluateMethodCall } from "../calls/method-call.ts";
-import { aKind, isArrayKind, isRefKind, isScalarKind, isStructKind, isUnionKind, ValueKind, type FnKind, type Kind, type RefKind } from "../types/kinds.ts";
+import { aKind, isArrayKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type FnKind, type Kind, type RefKind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { booleanValue, type MutableCell, type Value } from "../types/operate.ts";
 import type { FnCall, FnValue, RefValue } from "../types/values.ts";
@@ -212,11 +212,6 @@ function writableNotModule(file: string, source: string, value: Kind): Interpret
   return mismatch(file, source, `a &mut pattern takes the fields of a module, but the value is ${aKind(value)}`, "a writable borrowing pattern writes through the fields of a module, and only a module has them to write.", "remove mut after &, such as let &{ x } = value;, or name a module as the value.");
 }
 
-/** Whether a field kind is copy, which a let by name copies: a number or boolean, or a copy struct. */
-function isCopyKind(kind: Kind): boolean {
-  return isScalarKind(kind) || (isStructKind(kind) && kind.struct.copy === true);
-}
-
 /** The names a module pattern can take: its fields that are not hidden, and its methods that are not private. */
 function moduleMembers(struct: StructType): readonly string[] {
   const fields = struct.fields.filter((field) => field.hidden !== true).map((field) => field.name);
@@ -227,7 +222,7 @@ function moduleMembers(struct: StructType): readonly string[] {
 
 /** The kind of a method value: its parameter kinds, its result kind, and FnMut when it writes the module. */
 function methodKind(method: MethodDecl): FnKind {
-  return { params: method.params.map((param) => kindOfType(param.type)), result: kindOfType(method.returnType), mode: method.mutates === true ? FnMode.FnMut : FnMode.Fn };
+  return { params: method.params.map((param) => kindOfType(param.type)), result: kindOfType(method.returnType), mode: method.mutates === true ? FnMode.FnMut : FnMode.Fn, ofModule: true };
 }
 
 /** The diagnostic for a module pattern that names a field or method the module does not declare. */
@@ -259,7 +254,7 @@ function moduleBound(file: string, source: string, pattern: Pattern, struct: Str
 
     if (field !== undefined) {
       const kind = kindOfType(field.type);
-      if (pattern.borrowed !== true && !isCopyKind(kind)) return err(notCopy(file, source, struct, name));
+      if (pattern.borrowed !== true && movesOnRead(kind)) return err(notCopy(file, source, struct, name));
 
       const bindingKind: Kind = pattern.borrowed === true ? { referent: kind, writable: pattern.writable === true } : kind;
       bound.push({ name: part.name, mutable: part.mutable, kind: bindingKind });

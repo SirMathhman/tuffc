@@ -55,7 +55,7 @@ function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Stat
 
   // A module is read whole only by a pattern, which takes its fields and methods and never moves it, so a module name is the value here.
   const named = ctx.tokens[pattern.value.next + 1];
-  if (named?.kind === TokenKind.Identifier && ctx.modules.has(named.text) && ctx.tokens[pattern.value.next + 2]?.kind === TokenKind.Semicolon) {
+  if ((named?.kind === TokenKind.Identifier || named?.kind === TokenKind.Path) && ctx.modules.has(named.text) && ctx.tokens[pattern.value.next + 2]?.kind === TokenKind.Semicolon) {
     const module: Pattern = { ...pattern.value.node, module: true };
     const moduleSemi = expectSemicolon(ctx, pattern.value.next + 2);
     if (!moduleSemi.ok) return moduleSemi;

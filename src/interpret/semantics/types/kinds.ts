@@ -158,6 +158,8 @@ export function isIntParam(kind: Kind | undefined): kind is ParamKind {
  * the body of a closure is not known before running.
  */
 export interface FnKind {
+  /** Set for a method taken out of a module by a pattern, which runs on the module. */
+  readonly ofModule?: boolean;
   readonly params: readonly Kind[];
   readonly result: Kind | undefined;
   readonly mode: FnMode;

@@ -20,7 +20,7 @@ import { captures } from "../fn-values/fn-mode.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
 import { writesThrough } from "../writes.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { writableOwners, mayHoldRef, storedByMethod, receiverMoves, methodResultLoans, writtenReceiver } from "./methods/method-loans.ts";
+import { writableOwners, mayHoldRef, storedByMethod, writtenByMethodValues, receiverMoves, methodResultLoans, writtenReceiver } from "./methods/method-loans.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type RefExpr } from "../../syntax/ast.ts";
 
 export type { Walk };
@@ -257,7 +257,7 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   const parts = walkParts(source, expr.args, receiver.value, walk);
   if (!parts.ok) return parts;
 
-  let current = storedByMethod(expr, parts.value.flow, unionLoans(parts.value.loans));
+  let current = writtenByMethodValues(expr, storedByMethod(expr, parts.value.flow, unionLoans(parts.value.loans)));
   const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
   if (declared?.signature === undefined && expr.receiver === undefined) {
     // Calling a function value reads it, which keeps its loans alive, and a FnOnce one is moved by the call.
