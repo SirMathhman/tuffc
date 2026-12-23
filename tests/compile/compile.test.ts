@@ -44,6 +44,12 @@ test.each<[string, bigint | string]>([
   // A plain-number let takes the sized type that a later assignment gives it.
   ["let mut x = 250; x = 3U8; x = x + 253; x", "overflow"],
   ["let x = 1; let x = x + 1; x", 2n],
+  ["if (1 < 2) 10 else 20", 10n],
+  ["let x : U8 = 1; let y = if (false) 2 else x; y + 255U8", "overflow"],
+  ["let mut x = 0; if (true) x = 1; else x = 2; x", 1n],
+  ["let mut i = 0; let mut sum = 0; while (i < 4) { sum = sum + i; i = i + 1; } sum", 6n],
+  ["let mut i = 0; while (true) { i = i + 1; } i", "loop-limit"],
+  ["if (1) 2 else 3", "type-mismatch"],
 ])("%s compiles to %p", (source, value) => {
   expect(compiled(source)).toBe(value);
 });

@@ -5,18 +5,21 @@ import { FILES } from "../../diagnostics/diagnostic.ts";
 import { sizedValue } from "../semantics/matching/joined.ts";
 import { unknownName, valueOf } from "../semantics/scope.ts";
 import { movedReads } from "../semantics/types/move-reads.ts";
+import { Operator } from "../syntax/tokenize.ts";
 import { operatorExpansion } from "../semantics/struct-equality.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type Expr } from "../syntax/ast.ts";
-import { emitStatements } from "./emit-statements.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../syntax/ast.ts";
+import { emitCondition, emitStatements } from "./emit-statements.ts";
 import { emitOperation, freshName, type Emitter } from "./emitter.ts";
 import type { Names } from "./names.ts";
 
 export function emitExpression(emitter: Emitter, names: Names, expr: Expr): string | undefined {
   const { source, scope } = emitter;
   if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean || expr.kind === ExprKind.Void) {
-    return emitOperation(emitter, () => evaluate(source, expr, scope));
+    // A literal gives the same value or the same error every time, and no operation changes a value, so it is built once.
+    const value = evaluate(source, expr, scope);
+    return emitOperation(emitter, () => value);
   }
   if (expr.kind === ExprKind.Not) {
     const operand = emitExpression(emitter, names, expr.operand);
@@ -24,6 +27,7 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   }
   if (expr.kind === ExprKind.Binary) return emitBinary(emitter, names, expr);
   if (expr.kind === ExprKind.Block) return emitBlock(emitter, names, expr);
+  if (expr.kind === ExprKind.If) return emitIf(emitter, names, expr);
   if (expr.kind === ExprKind.Identifier) return emitRead(emitter, names, expr.name, expr.local === true || movedReads.has(expr));
 
   return undefined;
@@ -54,6 +58,24 @@ function emitBlock(emitter: Emitter, names: Names, expr: BlockExpr): string | un
   return emitOperation(emitter, (given: Value) => sizedValue(source, expr, ok(given)), result);
 }
 
+function emitIf(emitter: Emitter, names: Names, expr: IfExpr): string | undefined {
+  const { source } = emitter;
+  const holds = emitCondition(emitter, names, "if", expr.condition, emitExpression);
+  if (holds === undefined) return undefined;
+
+  const result = freshName(emitter, "v");
+  emitter.lines.push(`let ${result};`, `if (${holds}) {`);
+  const thenValue = emitExpression(emitter, names, expr.thenBranch);
+  if (thenValue === undefined) return undefined;
+
+  emitter.lines.push(`${result} = ${thenValue};`, "} else {");
+  const elseValue = emitExpression(emitter, names, expr.elseBranch);
+  if (elseValue === undefined) return undefined;
+
+  emitter.lines.push(`${result} = ${elseValue};`, "}");
+  return emitOperation(emitter, (given: Value) => sizedValue(source, expr, ok(given)), result);
+}
+
 function emitBinary(emitter: Emitter, names: Names, expr: BinaryExpr): string | undefined {
   const { source } = emitter;
   if (operatorExpansion(expr) !== undefined) return undefined;
@@ -61,10 +83,11 @@ function emitBinary(emitter: Emitter, names: Names, expr: BinaryExpr): string | 
   const left = emitExpression(emitter, names, expr.left);
   if (left === undefined) return undefined;
 
-  // The right side runs only when the left one does not decide the result.
-  const decided = emitOperation(emitter, (value: Value) => ok(booleanValue(shortCircuits(expr.op, value))), left);
+  // The right side of && and || runs only when the left one does not decide the result.
+  const skips = expr.op === Operator.And || expr.op === Operator.Or;
+  const decided = skips ? emitOperation(emitter, (value: Value) => ok(booleanValue(shortCircuits(expr.op, value))), left) : undefined;
   const result = freshName(emitter, "v");
-  emitter.lines.push(`let ${result} = ${left};`, `if (${decided}.value !== 1n) {`);
+  emitter.lines.push(`let ${result} = ${left};`, decided === undefined ? "{" : `if (${decided}.value !== 1n) {`);
   const right = emitExpression(emitter, names, expr.right);
   if (right === undefined) return undefined;
 

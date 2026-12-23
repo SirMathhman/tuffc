@@ -2,12 +2,13 @@
 import { err, ok } from "../../diagnostics/result.ts";
 import { adoptedKind } from "../semantics/adoption.ts";
 import { assignmentProblem } from "../semantics/evaluate.ts";
+import { conditionTruth, loopLimit, MAX_LOOP_ITERATIONS } from "../semantics/drop/run-control.ts";
 import { spendStep, storeInto, toCell } from "../semantics/scope.ts";
 import { isSizedKind, ValueKind } from "../semantics/types/kinds.ts";
-import { fitKind, isTyped, type Value } from "../semantics/types/operate.ts";
+import { booleanValue, fitKind, isTyped, type Value } from "../semantics/types/operate.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
-import { StatementKind, TypeKind, type AssignStatement, type Expr, type LetStatement, type Statement, type TypeExpr } from "../syntax/ast.ts";
-import { emitOperation, type Emitter } from "./emitter.ts";
+import { StatementKind, TypeKind, type AssignStatement, type Expr, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../syntax/ast.ts";
+import { emitOperation, emitReturn, freshName, type Emitter } from "./emitter.ts";
 import type { Names } from "./names.ts";
 
 export type EmitExpression = (emitter: Emitter, names: Names, expr: Expr) => string | undefined;
@@ -33,9 +34,11 @@ export function emitStatements(emitter: Emitter, names: Names, statements: reado
 
 function emitStep(emitter: Emitter): void {
   const { source, scope } = emitter;
+  // Every step that is not the last gives one shared result, so a long loop allocates nothing for its steps.
+  const spentStep = ok({ kind: ValueKind.Void, value: 0n });
   emitOperation(emitter, () => {
     const spent = spendStep(source, scope);
-    return spent === undefined ? ok({ kind: ValueKind.Void, value: 0n }) : err(spent);
+    return spent === undefined ? spentStep : err(spent);
   });
 }
 
@@ -43,14 +46,63 @@ function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expressi
   if (stmt.kind === StatementKind.Let) return emitLet(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.Assign) return emitAssign(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.Expression) return expression(emitter, names, stmt.value) === undefined ? undefined : names;
-  if (stmt.kind === StatementKind.Block) {
-    emitter.lines.push("{");
-    const inner = emitStatements(emitter, names, stmt.statements, expression);
-    emitter.lines.push("}");
-    return inner === undefined ? undefined : names;
-  }
+  if (stmt.kind === StatementKind.Block) return emitScoped(emitter, names, stmt.statements, expression) ? names : undefined;
+  if (stmt.kind === StatementKind.If) return emitIf(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.While) return emitWhile(emitter, names, stmt, expression);
 
   return undefined;
+}
+
+/** Emits statements in a scope of their own. False when one is not compiled yet. */
+function emitScoped(emitter: Emitter, names: Names, statements: readonly Statement[], expression: EmitExpression): boolean {
+  emitter.lines.push("{");
+  const inner = emitStatements(emitter, names, statements, expression);
+  emitter.lines.push("}");
+  return inner !== undefined;
+}
+
+/** Emits a condition of keyword, and gives the JavaScript test of whether it holds. */
+export function emitCondition(emitter: Emitter, names: Names, keyword: string, condition: Expr, expression: EmitExpression): string | undefined {
+  const { source } = emitter;
+  const value = expression(emitter, names, condition);
+  if (value === undefined) return undefined;
+
+  const truth = emitOperation(
+    emitter,
+    (given: Value) => {
+      const holds = conditionTruth(source, keyword, given);
+      return holds.ok ? ok(booleanValue(holds.value)) : holds;
+    },
+    value,
+  );
+  return `${truth}.value === 1n`;
+}
+
+function emitIf(emitter: Emitter, names: Names, stmt: IfStatement, expression: EmitExpression): Names | undefined {
+  const holds = emitCondition(emitter, names, "if", stmt.condition, expression);
+  if (holds === undefined) return undefined;
+
+  emitter.lines.push(`if (${holds})`);
+  if (!emitScoped(emitter, names, stmt.thenBranch, expression)) return undefined;
+
+  emitter.lines.push("else");
+  return emitScoped(emitter, names, stmt.elseBranch ?? [], expression) ? names : undefined;
+}
+
+function emitWhile(emitter: Emitter, names: Names, stmt: WhileStatement, expression: EmitExpression): Names | undefined {
+  const { source } = emitter;
+  const runs = freshName(emitter, "n");
+  emitter.lines.push(`let ${runs} = 0;`, "while (true) {");
+  const holds = emitCondition(emitter, names, "while", stmt.condition, expression);
+  if (holds === undefined) return undefined;
+
+  emitter.lines.push(`if (!(${holds})) break;`, `if (${runs} === ${MAX_LOOP_ITERATIONS}) {`);
+  emitReturn(emitter, () => err(loopLimit(source)));
+  emitter.lines.push("}", `${runs} += 1;`);
+  if (!emitScoped(emitter, names, stmt.body, expression)) return undefined;
+
+  emitter.lines.push("}");
+  return names;
 }
 
 function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression: EmitExpression): Names | undefined {

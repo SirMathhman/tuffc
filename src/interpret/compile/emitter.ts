@@ -50,6 +50,6 @@ export function emitOperation(emitter: Emitter, operation: Operation, ...inputs:
 }
 
 /** Emits the return of the value named by input. */
-export function emitReturn(emitter: Emitter, operation: Operation, input: string): void {
-  emitter.lines.push(`return ${callOf(emitter, operation, [input])};`);
+export function emitReturn(emitter: Emitter, operation: Operation, ...inputs: string[]): void {
+  emitter.lines.push(`return ${callOf(emitter, operation, inputs)};`);
 }
