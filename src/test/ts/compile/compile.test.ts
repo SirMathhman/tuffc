@@ -1,19 +1,21 @@
 import { expect, test } from "bun:test";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
-import { compile, execute } from "../../../main/ts/compile/compile.ts";
+import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
+import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
+import { execute } from "../../../main/ts/runtime/run.ts";
 
 /** What the compiled side alone gives: its number, "declined", or the reason it failed with. */
 function compiled(source: string, args: readonly string[] = []): bigint | string {
-  const tree = frontEnd(source, args);
+  const types: TypeTable = new Map();
+  const tree = frontEnd(source, args, undefined, types);
   if (!tree.ok) return tree.error.reason;
 
-  const program = compile(source, tree.value);
-  if (program === undefined) return "declined";
+  const body = emitProgram(tree.value, types);
+  if (!body.ok) return "declined";
 
-  const value = execute(program, args);
-  if (!value.ok) return value.error.reason;
-
-  return "value" in value.value ? value.value.value : "not a number";
+  const program = new Function("$", body.value);
+  const outcome = execute("main", (machine) => program(machine), args);
+  return outcome.ok ? BigInt(outcome.value) : outcome.reason;
 }
 
 test.each<[string, bigint | string]>([

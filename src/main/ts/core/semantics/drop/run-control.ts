@@ -23,7 +23,7 @@ export interface ControlRun {
 export const VOID_RESULT: Expr = { kind: ExprKind.Void };
 
 /** The most times one while loop may run its body. A loop that reaches it stops with a loop-limit diagnostic. */
-export const MAX_LOOP_ITERATIONS = 10000;
+const MAX_LOOP_ITERATIONS = 10000;
 
 function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, why, fix);
@@ -46,7 +46,7 @@ export function conditionTruth(source: string, keyword: string, value: Value): R
 }
 
 /** The error for a while loop that runs its body more than the most times allowed. */
-export function loopLimit(source: string): InterpretTuffError {
+function loopLimit(source: string): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.LoopLimit,
     FILES.evaluate,
@@ -80,7 +80,7 @@ export function runWhile(run: ControlRun, source: string, stmt: WhileStatement, 
 }
 
 /** The error for a for loop whose value after "in" holds no elements. */
-export function notIterable(source: string): InterpretTuffError {
+function notIterable(source: string): InterpretTuffError {
   return typeMismatch(source, `the value after "in" in a for loop is not an array`, "a for loop goes through each element of an array.", "give the loop an array, such as for (element in array) { ... }.");
 }
 

@@ -3,8 +3,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
-import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
-import { compile } from "../../../main/ts/compile/compile.ts";
+import { declined } from "./declines.ts";
 
 const PROGRAMS = 800;
 
@@ -111,14 +110,6 @@ function statement(gen: Generator, depth: number): string {
     `{ let mut t = 0I32; let f = (z : I32) => { t = t + z; t }; f(${inner()}); n = f(${inner()}); }`,
     `n = { ${body()} if (n > 3I32) yield ${inner()}; ${inner()} };`,
   ]);
-}
-
-/** Whether the compiler declines a program that the front end accepts. */
-function declined(source: string): boolean {
-  const tree = frontEnd(source, []);
-  if (!tree.ok) return false;
-
-  return compile(source, tree.value) === undefined;
 }
 
 test("the interpreter and the compiler agree on programs that use arrays, references, structs and strings", () => {

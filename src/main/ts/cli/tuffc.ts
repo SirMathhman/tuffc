@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { emitTuffModules } from "../interpret/emit-modules.ts";
-import type { Natives } from "../interpret/emitted.ts";
+import type { Natives } from "../interpret/native-libraries.ts";
 import { interpretAndCompileTuffModules } from "../interpret/interpret-tuff.ts";
 import { PATH_SEPARATOR } from "../core/syntax/ast-kinds.ts";
 
@@ -18,9 +18,8 @@ const TUFF_EXTENSION = ".tuff";
 const NATIVE_EXTENSION = ".ts";
 const DEFAULT_ENTRY = "Main";
 
-/** The runtimes that a compiled file imports: of a standalone program, and of one that is compiled again when it runs. */
-const STANDALONE_RUNTIME = join(import.meta.dir, "..", "runtime", "run.ts");
-const EMITTED_RUNTIME = join(import.meta.dir, "..", "interpret", "emitted.ts");
+/** The runtime that a compiled file imports. */
+const RUNTIME = join(import.meta.dir, "..", "runtime", "run.ts");
 
 /** What the command prints and exits with. */
 export interface CommandResult {
@@ -62,7 +61,7 @@ function runtimeFrom(folder: string, runtime: string): string {
 function writeCompiled(root: string, entry: string, modules: Natives, natives: Natives): Result<string, InterpretTuffError> {
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
-  const code = emitTuffModules(entry, modules, natives, { standalone: runtimeFrom(dirname(file), STANDALONE_RUNTIME), emitted: runtimeFrom(dirname(file), EMITTED_RUNTIME) });
+  const code = emitTuffModules(entry, modules, natives, runtimeFrom(dirname(file), RUNTIME));
   if (!code.ok) return code;
 
   return onFiles(path, () => {

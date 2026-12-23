@@ -75,7 +75,7 @@ function evaluateReceiverCall(
 }
 
 /** The most calls that may nest, through each other or through function values, before the run is stopped. */
-export const MAX_CALL_DEPTH = 200;
+const MAX_CALL_DEPTH = 200;
 
 /**
  * Runs a fn's body with its arguments already evaluated, in a scope inside the one the fn was declared in. Each argument

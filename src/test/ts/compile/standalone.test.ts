@@ -14,9 +14,9 @@ function standalone(source: string, hosts: Hosts = {}): number | string {
   const types: TypeTable = new Map();
   const tree = frontEnd(source, [], undefined, types);
   const body = tree.ok ? emitProgram(tree.value, types) : undefined;
-  if (body === undefined) return "not written";
+  if (body?.ok !== true) return "not written";
 
-  const built = new Function("$", body);
+  const built = new Function("$", body.value);
   const outcome = execute("Main", (machine) => built(machine), [], () => hosts);
   return outcome.ok ? outcome.value : outcome.reason;
 }

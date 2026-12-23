@@ -1,5 +1,6 @@
 // Writes a generic fn as one JavaScript function for each set of type arguments it is called with. An instance is written when
 // its first call asks for it, but at the place where the generic is declared, so it sees the names that are declared there.
+import { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
 import { isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { bindTypes } from "../../../core/syntax/types/instantiate.ts";
@@ -38,7 +39,10 @@ export function declareGeneric(writer: Writer, env: Env, stmt: FnStatement, expr
     const key = keys.join(";");
     const found = written.get(key);
     if (found !== undefined) return found;
-    if (writer.instances >= INSTANCE_LIMIT) return undefined;
+    if (writer.instances >= INSTANCE_LIMIT) {
+      writer.refusal = { reason: InterpretTuffReason.TooLarge, cause: `the generic fns of the program are used with more than ${INSTANCE_LIMIT} different sets of type arguments`, why: "a compiled program holds one fn for each set of type arguments that a generic fn is used with, so their number is limited.", fix: "use the generic fns with fewer different types and lengths." };
+      return undefined;
+    }
 
     writer.instances += 1;
     const held = writer.bindings;

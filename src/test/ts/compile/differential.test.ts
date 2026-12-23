@@ -2,8 +2,7 @@
 // compiler adds its constructs here.
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
-import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
-import { compile } from "../../../main/ts/compile/compile.ts";
+import { declined } from "./declines.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 
 const PROGRAMS = 3000;
@@ -131,14 +130,6 @@ function program(gen: Generator): string {
   const visible: Visible = { variables: [], fns: [] };
   const lines = Array.from({ length: pick(gen, 5) + 1 }, () => (pick(gen, 4) === 0 ? fnStatement(gen, visible) : statement(gen, visible, 2)));
   return `${lines.join(" ")} ${expression(gen, visible, numType(gen), 2)}`;
-}
-
-/** Whether the compiler declines a program that the front end accepts. */
-function declined(source: string): boolean {
-  const tree = frontEnd(source, []);
-  if (!tree.ok) return false;
-
-  return compile(source, tree.value) === undefined;
 }
 
 test("the interpreter and the compiler agree on generated programs", () => {

@@ -1,14 +1,11 @@
 import { expect, test } from "bun:test";
-import { compile } from "../../../main/ts/compile/compile.ts";
-import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
+import { declined } from "./declines.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 
 const SOURCE = "extern fn next() : I32; next() + next() * 10I32";
 
 test("a program that calls an extern fn is compiled", () => {
-  const tree = frontEnd(SOURCE, []);
-
-  expect(tree.ok && compile(SOURCE, tree.value) !== undefined).toBe(true);
+  expect(declined(SOURCE)).toBe(false);
 });
 
 test("a host function runs once for each call, although the program runs on both sides", () => {

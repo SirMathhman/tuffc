@@ -3,10 +3,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { tuffc } from "../../../main/ts/cli/tuffc.ts";
-import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
-import { err } from "../../../main/ts/core/diagnostics/result.ts";
-import { runEmitted } from "../../../main/ts/interpret/emitted.ts";
-import { tooDeep } from "../../../main/ts/core/syntax/nesting.ts";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -83,11 +79,6 @@ test("tuffc reports a root without the Tuff folder", async () => {
   const result = await tuffc(join(tmpdir(), "tuffc-no-such-project"), []);
   expect(result.exitCode).toBe(1);
   expect(result.lines.join("\n")).toContain("src/main/tuff");
-});
-
-test("a compiled body from another runtime is a diagnostic, and is not run", () => {
-  const result = runEmitted("1", {}, () => err(tooDeep("", "the body ran")), "stale");
-  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.BackendMismatch } });
 });
 
 test("tuffc runs a project that has no native folder", async () => {

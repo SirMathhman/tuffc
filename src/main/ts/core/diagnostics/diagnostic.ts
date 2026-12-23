@@ -78,7 +78,6 @@ export interface StageFiles {
   readonly host: string;
   readonly nesting: string;
   readonly cli: string;
-  readonly emitted: string;
 }
 
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
@@ -94,5 +93,4 @@ export const FILES: StageFiles = {
   host: "src/main/ts/core/semantics/calls/host/host.ts",
   nesting: "src/main/ts/core/syntax/nesting.ts",
   cli: "src/main/ts/cli/tuffc.ts",
-  emitted: "src/main/ts/interpret/emitted.ts",
 };

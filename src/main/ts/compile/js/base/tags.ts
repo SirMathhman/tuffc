@@ -2,6 +2,7 @@
 // Only the type decides it: a struct is named by the order it is met in, not by the id the parser gave it.
 import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
+import { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
 import type { Writer } from "./writer.ts";
 
 /** The canonical text of a type. Undefined for a type that no member of a union holds. */
@@ -49,7 +50,10 @@ export function tagOf(writer: Writer, kind: Kind): number | undefined {
 
   const tag = hash(key);
   const held = writer.tags.get(tag);
-  if (held !== undefined && held !== key) return undefined;
+  if (held !== undefined && held !== key) {
+    writer.refusal = { reason: InterpretTuffReason.BackendMismatch, cause: `the types ${held} and ${key} hash to one tag`, why: "a union value is told apart by the hash of its member's type, and two types of this program hash the same.", fix: "declare the structs in another order, which changes their hashes." };
+    return undefined;
+  }
 
   writer.tags.set(tag, key);
   return tag;

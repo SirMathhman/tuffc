@@ -1,4 +1,6 @@
 // The standalone compiler: emits plain typed JavaScript for a checked program, from the types the check recorded.
+import { InterpretTuffReason } from "../../core/diagnostics/reason.ts";
+import { err, ok, type Result } from "../../core/diagnostics/result.ts";
 import type { TypeTable } from "../../core/semantics/query.ts";
 import { ExprKind, type Expr } from "../../core/syntax/ast.ts";
 import { emitExpression } from "./expressions.ts";
@@ -7,7 +9,7 @@ import { borrowedNames } from "./data/references.ts";
 import { boundKind } from "./base/bound.ts";
 import type { Kind } from "../../core/semantics/types/kinds.ts";
 import { emitStatements } from "./statements.ts";
-import { type EmitExpression, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
+import { type EmitExpression, type EmitStatements, type Env, type Refusal, type Writer } from "./base/writer.ts";
 
 /** The lines with the instances of each generic at its mark. */
 function placed(writer: Writer, lines: readonly string[]): readonly string[] {
@@ -17,11 +19,19 @@ function placed(writer: Writer, lines: readonly string[]): readonly string[] {
   });
 }
 
+/** The refusal of a program for which no more particular one is known. */
+const UNWRITTEN: Refusal = {
+  reason: InterpretTuffReason.BackendMismatch,
+  cause: "the compiler gave no code, since it does not compile a construct that the program uses",
+  why: "every program that the front end accepts is to be compiled, and this one was not.",
+  fix: "report the source as a bug in tuffc.",
+};
+
 /**
- * The body of a JavaScript function that takes the machine of a run as $ and gives the value the program ends with. Undefined
- * when the program uses something this compiler does not write yet.
+ * The body of a JavaScript function that takes the machine of a run as $ and gives the value the program ends with, or why the
+ * program has none.
  */
-export function emitProgram(tree: Expr, types: TypeTable): string | undefined {
+export function emitProgram(tree: Expr, types: TypeTable): Result<string, Refusal> {
   const writer: Writer = { lines: [], types: { get: (expr) => boundIn(types.get(expr)) }, bindings: new Map(), inserts: new Map(), instances: 0, ownedDrops: new Map(), unannotated: new WeakSet(), lets: new Map(), borrowed: borrowedNames(tree), consumers: consumerNames(tree), hasDrops: declaresDrop(tree), tags: new Map(), structs: new Map(), methods: new Map(), prelude: [], names: 0 };
   const boundIn = (kind: Kind | undefined): Kind | undefined => (kind === undefined ? undefined : boundKind(kind, writer.bindings));
   const expression: EmitExpression = (within, env, expr) => emitExpression(within, env, expr, statements);
@@ -30,13 +40,13 @@ export function emitProgram(tree: Expr, types: TypeTable): string | undefined {
   const root: Env = { locals: new Map(), fns: new Map(), drops: carriedDrops(tree), frames: [], fnDepth: 0 };
   const program = tree.kind === ExprKind.Block ? tree : undefined;
   const env = program === undefined ? root : statements(writer, root, program.statements, program.result);
-  if (env === undefined) return undefined;
+  if (env === undefined) return err(writer.refusal ?? UNWRITTEN);
 
   // A program that ends with anything but a number or a boolean fails when it is run.
   const value = expression(writer, env, program === undefined ? tree : program.result);
-  if (value === undefined) return undefined;
+  if (value === undefined) return err(writer.refusal ?? UNWRITTEN);
 
   emitLeaving(writer, env, 0);
   writer.lines.push("return " + value.js + ";");
-  return placed(writer, [...writer.prelude, ...writer.lines]).join("\n");
+  return ok(placed(writer, [...writer.prelude, ...writer.lines]).join("\n"));
 }

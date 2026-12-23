@@ -1,9 +1,12 @@
-// Runs a compiled program and gives the number it ends with. A compiled file imports this, so it must not reach the
-// interpreter's entry or the TypeScript transpiler.
+// The two results of a program: the number the interpreter's final value gives, and the outcome of the compiled JavaScript.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError as TuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
-import { execute, type Body, type Program } from "../compile/compile.ts";
-import type { HostRecord } from "../core/semantics/scope.ts";
+import { emitProgram } from "../compile/js/emit.ts";
+import { execute, type Outcome } from "../runtime/run.ts";
+import type { TypeTable } from "../core/semantics/query.ts";
+import type { Expr } from "../core/syntax/ast.ts";
+import type { Refusal } from "../compile/js/base/writer.ts";
+import type { HostFns } from "../core/semantics/scope.ts";
 import { aKind, isStructKind } from "../core/semantics/types/kinds.ts";
 import { isRefValue, isTyped, type Value } from "../core/semantics/types/operate.ts";
 import { thrownError } from "../core/syntax/nesting.ts";
@@ -23,27 +26,24 @@ export function mismatch(tuffSourceCode: string, cause: string): TuffError {
   );
 }
 
-/** The error for what compiled code threw: an overflow of the stack is depth, and anything else is a difference of the two runs. */
-export function compiledThrew(tuffSourceCode: string, thrown: unknown): TuffError {
-  if (thrown instanceof RangeError) return thrownError(tuffSourceCode, thrown);
-
-  return mismatch(tuffSourceCode, `the compiled code threw: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
-}
-
 /** The error for a program that the compiler gives no code for. */
-export function uncompiled(tuffSourceCode: string): TuffError {
-  return mismatch(tuffSourceCode, "the compiler gave no code, since it does not compile a construct that the program uses");
+export function refused(tuffSourceCode: string, refusal: Refusal): TuffError {
+  return interpretError(refusal.reason, FILES.interpretTuff, echoInput(tuffSourceCode), refusal.cause, refusal.why, refusal.fix);
 }
 
-/** Runs a compiled program, or body in place of its JavaScript, and gives the number it ends with. */
-export function runProgram(tuffSourceCode: string, program: Program, args: readonly string[], hostLog: readonly HostRecord[], body?: Body): Result<number, TuffError> {
+/** Compiles the program to JavaScript and runs it, calling the hosts. An error holds why no JavaScript was run to its end. */
+export function runCompiled(tuffSourceCode: string, tree: Expr, types: TypeTable, args: readonly string[], hosts: HostFns): Result<Outcome, TuffError> {
   try {
-    const value = execute(program, args, hostLog, body);
-    if (program.replay.length > 0 && value.ok) return err(mismatch(tuffSourceCode, "the compiled code made fewer calls of extern fns than the interpreter"));
+    const body = emitProgram(tree, types);
+    if (!body.ok) return err(refused(tuffSourceCode, body.error));
 
-    return value.ok ? toResult(tuffSourceCode, value.value) : value;
-  } catch (e) {
-    return err(compiledThrew(tuffSourceCode, e));
+    const program = new Function("$", body.value);
+    return ok(execute("main", (machine) => program(machine), args, () => hosts));
+  } catch (thrown) {
+    // The compiler walks the tree by calling itself, so a deep tree can overflow the stack while it is written.
+    if (thrown instanceof RangeError) return err(thrownError(tuffSourceCode, thrown));
+
+    return err(mismatch(tuffSourceCode, `the compiler threw: ${thrown instanceof Error ? thrown.message : String(thrown)}`));
   }
 }
 

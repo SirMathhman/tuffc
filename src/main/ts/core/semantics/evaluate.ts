@@ -256,7 +256,7 @@ function assignmentProblem(source: string, name: string, cell: MutableCell, valu
 }
 
 /** Runs NAME = expression ; for a binding of its own, after checking that it is mutable and that the kinds and lengths match. */
-export function runAssign(
+function runAssign(
   source: string,
   stmt: AssignStatement,
   scope: Scope,

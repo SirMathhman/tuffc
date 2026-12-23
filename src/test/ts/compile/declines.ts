@@ -1,0 +1,11 @@
+import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
+import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
+import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
+
+/** Whether the compiler declines a program that the front end accepts. */
+export function declined(source: string): boolean {
+  const types: TypeTable = new Map();
+  const tree = frontEnd(source, [], undefined, types);
+
+  return tree.ok && !emitProgram(tree.value, types).ok;
+}

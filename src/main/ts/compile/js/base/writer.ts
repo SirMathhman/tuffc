@@ -1,5 +1,6 @@
 // What the standalone compiler writes as it goes: the lines of JavaScript, and what each Tuff name is in them. Only names the
 // compiler makes, numbers, and its own strings are written, so no text of the source becomes code.
+import type { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
 import type { Bindings } from "../../../core/syntax/types/instantiate.ts";
 import type { Kind, ValueKind } from "../../../core/semantics/types/kinds.ts";
 import type { Expr, Statement, TypeExpr } from "../../../core/syntax/ast.ts";
@@ -7,6 +8,14 @@ import type { Expr, Statement, TypeExpr } from "../../../core/syntax/ast.ts";
 /** The kind of each expression, as the check recorded it. */
 export interface KindTable {
   get(expr: Expr): Kind | undefined;
+}
+
+/** Why a program is refused: the reason of the diagnostic, and what failed, why, and how to fix it. */
+export interface Refusal {
+  readonly reason: InterpretTuffReason;
+  readonly cause: string;
+  readonly why: string;
+  readonly fix: string;
 }
 
 export interface Writer {
@@ -17,6 +26,8 @@ export interface Writer {
   /** The lines of generic instances, by the line that marks where each goes. */
   readonly inserts: Map<string, string[]>;
   instances: number;
+  /** Why the program has no JavaScript, when more is known than that a construct of it is not written. */
+  refusal?: Refusal;
   /** The fn that drops each owned type, by its name, which a value that forgets the type carries. */
   readonly ownedDrops: Map<string, string>;
   /** The kinds of the fn values whose fn declares no result, which a fn value of the run does not carry. */

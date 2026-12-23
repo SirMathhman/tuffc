@@ -19,7 +19,7 @@ export function isTrap(thrown: unknown): thrown is Trap {
   return typeof thrown === "object" && thrown !== null && "trap" in thrown && thrown.trap === true;
 }
 
-/** Lets a failed check go on past code that catches what a host throws. */
-export function pass(trap: Trap): never {
-  throw trap;
+/** Lets what was thrown go on: a failed check past code that catches what a host throws, or a host's throw on replay. */
+export function pass(thrown: unknown): never {
+  throw thrown;
 }

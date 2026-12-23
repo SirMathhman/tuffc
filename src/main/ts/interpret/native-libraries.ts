@@ -1,7 +1,6 @@
 // Runs the native libraries that source modules import. A library is TypeScript given by the caller: it is turned into a
 // CommonJS script and run in this process, and its module.exports is the object its host functions are taken from. There is no
-// sandbox, so a caller must give only code it trusts as much as its own. A compiled file imports this, and it holds scripts that
-// were transpiled when it was written, so this module does not import the transpiler.
+// sandbox, so a caller must give only code it trusts as much as its own.
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import type { HostFns } from "../core/semantics/scope.ts";
@@ -18,6 +17,9 @@ export const nativeWhy = "a native library is TypeScript that is run as a Common
 export function nativeFix(library: string): string {
   return `correct the TypeScript given for "${echoInput(library)}", which must not import other modules or use top-level await.`;
 }
+
+/** The TypeScript of each native library, or in a compiled file its script, by the library's name. */
+export type Natives = Readonly<Record<string, string>>;
 
 /** The CommonJS script of a library's text. */
 export type ScriptOf = (library: string, text: string) => Result<string, InterpretTuffError>;
@@ -71,7 +73,7 @@ function hostOf(library: string, exports: unknown, name: string): Result<HostFn,
 }
 
 /** The host functions of the imports, each under its library's path, such as nativeLib::get. Each library is run once. */
-export function loadNatives(imports: readonly NativeImport[], natives: Readonly<Record<string, string>>, scriptOf: ScriptOf): Result<HostFns, InterpretTuffError> {
+export function loadNatives(imports: readonly NativeImport[], natives: Natives, scriptOf: ScriptOf): Result<HostFns, InterpretTuffError> {
   const loaded = new Map<string, unknown>();
   const hosts: [string, HostFn][] = [];
   for (const { name, library } of imports) {

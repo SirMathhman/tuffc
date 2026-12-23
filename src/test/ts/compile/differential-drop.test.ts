@@ -3,8 +3,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
-import { compile } from "../../../main/ts/compile/compile.ts";
-import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
+import { declined } from "./declines.ts";
 
 const PROGRAMS = 1500;
 
@@ -71,8 +70,7 @@ test("the interpreter and the compiler run drops at the same points", () => {
     if (result.ok) ran += 1;
 
     const mismatched = !result.ok && result.error.reason === InterpretTuffReason.BackendMismatch;
-    const tree = frontEnd(source, []);
-    if (mismatched || (tree.ok && compile(source, tree.value) === undefined)) failures.push(source);
+    if (mismatched || declined(source)) failures.push(source);
   }
 
   expect(failures.slice(0, 2)).toEqual([]);
