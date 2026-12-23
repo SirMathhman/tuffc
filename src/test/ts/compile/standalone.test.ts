@@ -66,6 +66,8 @@ test.each<[string, number | InterpretTuffReason]>([
   ["fn add(a : I32, b : I32) => a + b; let f = add; f(2, 3)", 5],
   ["fn one() : I32 => 1; fn apply(g : () => I32) => g(); apply(one)", 1],
   ["args.length == 0USize", 1],
+  ["let mut n = 1; let c = (x : I32) : I32 => { n += 1; x }; c(5) + c(5); n", 3],
+  ["fn apply(g : (I32) => I32) => g(4); let k = 2I32; apply((x) => x * k)", 8],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);

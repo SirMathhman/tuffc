@@ -1,16 +1,16 @@
 // Writes the JavaScript of an expression. Each value is held in a name of its own as it is found, so later code cannot change
 // what an earlier operand read. Undefined for an expression this backend does not write yet.
 import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
-import { isFnKind, ValueKind } from "../../core/semantics/types/kinds.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type CallExpr, type Expr, type IdentifierExpr, type IfExpr } from "../../core/syntax/ast.ts";
-import { FnMode } from "../../core/syntax/ast-kinds.ts";
+import { ValueKind } from "../../core/semantics/types/kinds.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
 import { emitAccess, emitArray, emitStruct, position } from "./aggregates.ts";
+import { emitCall, emitLambda, fnValue } from "./functions.ts";
 import { isCopied, isHeld } from "./kinds.ts";
 import { emitIsPattern, emitMatch } from "./matching.ts";
 import { binary, convert, literal } from "./numbers.ts";
 import { emitDeref, emitRef } from "./references.ts";
-import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Fn, type Writer } from "./writer.ts";
+import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
@@ -43,15 +43,10 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(writer, env, expr, expression);
   if (expr.kind === ExprKind.Ref) return emitRef(writer, env, expr, expression, (index) => position(writer, env, index, expression));
   if (expr.kind === ExprKind.Deref) return emitDeref(writer, env, expr, expression);
+  if (expr.kind === ExprKind.Lambda) return emitLambda(writer, env, expr, expression);
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return emitAccess(writer, env, expr, expression);
 
   return undefined;
-}
-
-/** The name of a declared fn read as a value, which is the JavaScript function itself. */
-function fnValue(env: Env, expr: IdentifierExpr): Emitted | undefined {
-  const fn = expr.local === true ? undefined : env.fns.get(expr.name);
-  return fn === undefined ? undefined : { js: fn.name, kind: { params: fn.params, result: fn.result, mode: FnMode.Fn } };
 }
 
 type Emit = (expr: Expr, within?: Env) => Emitted | undefined;
@@ -118,43 +113,4 @@ function emitIf(writer: Writer, expr: IfExpr, emit: Emit): Emitted | undefined {
 
   writer.lines.push("}");
   return { js: result, kind };
-}
-
-/** What a call by this name runs: a fn value a local holds, or else a declared fn. */
-function callee(env: Env, name: string): Fn | undefined {
-  const local = env.locals.get(name);
-  if (local === undefined) return env.fns.get(name);
-
-  const { kind } = local;
-  return typeof kind !== "string" && isFnKind(kind) && kind.result !== undefined ? { name: local.name, params: kind.params, result: kind.result } : undefined;
-}
-
-/** A call of a fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
-function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: Emit): Emitted | undefined {
-  const plain = expr.receiver === undefined && expr.typeArgs.length === 0 && expr.local !== true;
-  const fn = plain ? callee(env, expr.name) : undefined;
-  if (fn === undefined || expr.args.length !== fn.params.length) return undefined;
-
-  writer.lines.push("$.step();");
-  const values: Emitted[] = [];
-  for (const argument of expr.args) {
-    const value = emit(argument);
-    if (value === undefined) return undefined;
-
-    values.push(value);
-  }
-
-  writer.lines.push("$.enter();");
-  const inputs: string[] = [];
-  for (const [index, value] of values.entries()) {
-    const wanted = fn.params[index];
-    const typed = wanted === undefined ? undefined : convert(writer, value, wanted);
-    if (typed === undefined) return undefined;
-
-    inputs.push(typed.js);
-  }
-
-  const result = hold(writer, `${fn.name}(${inputs.join(", ")})`, fn.result);
-  writer.lines.push("$.leave();");
-  return result;
 }

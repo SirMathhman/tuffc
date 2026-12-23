@@ -1,0 +1,123 @@
+// Writes the JavaScript of fns and closures, which are JavaScript functions, and of the calls of them.
+import { droppedBy } from "../../core/semantics/types/drop-keys.ts";
+import { isFnKind, type Kind } from "../../core/semantics/types/kinds.ts";
+import { TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../core/syntax/ast.ts";
+import { FnMode } from "../../core/syntax/ast-kinds.ts";
+import { typed } from "./aggregates.ts";
+import { annotated, isHeld } from "./kinds.ts";
+import { convert } from "./numbers.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Fn, type Writer } from "./writer.ts";
+
+/** The result type of a fn: the one it declares, or that of its body. */
+function resultKind(writer: Writer, stmt: FnStatement): Kind | undefined {
+  const body = writer.types.get(stmt.body);
+  if (stmt.returnType.kind !== TypeKind.Inferred) return annotated(stmt.returnType);
+
+  return isHeld(body) ? body : undefined;
+}
+
+/**
+ * Emits a fn as a JavaScript function, whose body sees the names declared before it and never itself. A method, a generic
+ * fn, and a fn that drops are not written yet.
+ */
+export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
+  if (stmt.typeParams.length > 0 || stmt.thisResult === true || stmt.drops !== undefined || droppedBy(stmt) !== undefined) return undefined;
+
+  const result = resultKind(writer, stmt);
+  const locals = new Map(env.locals);
+  const params: Kind[] = [];
+  const names: string[] = [];
+  for (const param of stmt.params) {
+    const kind = param.out === true || param.name.endsWith(".this") ? undefined : annotated(param.type);
+    if (kind === undefined) return undefined;
+
+    params.push(kind);
+    names.push(fresh(writer, "a"));
+  }
+  if (result === undefined) return undefined;
+
+  const fn: Fn = { name: fresh(writer, "f"), params, result };
+  writer.lines.push(`const ${fn.name} = (${names.join(", ")}) => {`);
+  for (const [index, param] of stmt.params.entries()) {
+    const kind = params[index];
+    const name = names[index];
+    if (kind !== undefined && name !== undefined) locals.set(param.name, declare(writer, param.name, name, kind, false));
+  }
+
+  const value = typed(writer, { locals, fns: env.fns, returns: result }, stmt.body, result, expression);
+  if (value === undefined) return undefined;
+
+  writer.lines.push("return " + value.js + ";", "};");
+  return { ...env, fns: new Map(env.fns).set(stmt.name, fn) };
+}
+
+/**
+ * Emits a closure as a JavaScript function, which reads and writes the names around it as they are. Its types are those the
+ * check gave it, which covers a parameter written without one.
+ */
+export function emitLambda(writer: Writer, env: Env, expr: LambdaExpr, expression: EmitExpression): Emitted | undefined {
+  const kind = writer.types.get(expr);
+  if (!isHeld(kind) || typeof kind === "string" || !isFnKind(kind) || kind.result === undefined) return undefined;
+
+  const locals = new Map(env.locals);
+  const names = expr.params.map(() => fresh(writer, "a"));
+  const name = fresh(writer, "f");
+  writer.lines.push(`const ${name} = (${names.join(", ")}) => {`);
+  for (const [index, param] of expr.params.entries()) {
+    const wanted = kind.params[index];
+    const given = names[index];
+    if (wanted !== undefined && given !== undefined) locals.set(param.name, declare(writer, param.name, given, wanted, false));
+  }
+
+  const value = expression(writer, { locals, fns: env.fns }, expr.body);
+  const typed = value === undefined ? undefined : convert(writer, value, kind.result);
+  if (typed === undefined) return undefined;
+
+  writer.lines.push("return " + typed.js + ";", "};");
+  return { js: name, kind };
+}
+
+/** The name of a declared fn read as a value, which is the JavaScript function itself. */
+export function fnValue(env: Env, expr: IdentifierExpr): Emitted | undefined {
+  const fn = expr.local === true ? undefined : env.fns.get(expr.name);
+  return fn === undefined ? undefined : { js: fn.name, kind: { params: fn.params, result: fn.result, mode: FnMode.Fn } };
+}
+
+/** What a call by this name runs: a fn value a local holds, or else a declared fn. */
+function callee(env: Env, name: string): Fn | undefined {
+  const local = env.locals.get(name);
+  if (local === undefined) return env.fns.get(name);
+
+  const { kind } = local;
+  return typeof kind !== "string" && isFnKind(kind) && kind.result !== undefined ? { name: local.name, params: kind.params, result: kind.result } : undefined;
+}
+
+/** A call of a fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
+export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: Expr) => Emitted | undefined): Emitted | undefined {
+  const plain = expr.receiver === undefined && expr.typeArgs.length === 0 && expr.local !== true;
+  const fn = plain ? callee(env, expr.name) : undefined;
+  if (fn === undefined || expr.args.length !== fn.params.length) return undefined;
+
+  writer.lines.push("$.step();");
+  const values: Emitted[] = [];
+  for (const argument of expr.args) {
+    const value = emit(argument);
+    if (value === undefined) return undefined;
+
+    values.push(value);
+  }
+
+  writer.lines.push("$.enter();");
+  const inputs: string[] = [];
+  for (const [index, value] of values.entries()) {
+    const wanted = fn.params[index];
+    const typed = wanted === undefined ? undefined : convert(writer, value, wanted);
+    if (typed === undefined) return undefined;
+
+    inputs.push(typed.js);
+  }
+
+  const result = hold(writer, `${fn.name}(${inputs.join(", ")})`, fn.result);
+  writer.lines.push("$.leave();");
+  return result;
+}

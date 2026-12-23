@@ -1,15 +1,14 @@
 // Writes the JavaScript of statements. Each one spends a step before it runs, as in the interpreter.
 import { adoptedKind } from "../../core/semantics/adoption.ts";
-import { droppedBy } from "../../core/semantics/types/drop-keys.ts";
 import { ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
-import { kindOfType } from "../../core/semantics/types/type-test.ts";
-import { StatementKind, TypeKind, type FnStatement, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../../core/syntax/ast.ts";
+import { StatementKind, type IfStatement, type LetStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
 import { emitAssignElement, emitFor, stored, typed } from "./aggregates.ts";
-import { isHeld } from "./kinds.ts";
+import { emitFn } from "./functions.ts";
+import { annotated } from "./kinds.ts";
 import { emitLetPattern } from "./matching.ts";
 import { emitAssignDeref } from "./references.ts";
 import { convert } from "./numbers.ts";
-import { declare, fresh, type EmitExpression, type EmitStatements, type Env, type Fn, type Writer } from "./writer.ts";
+import { declare, fresh, type EmitExpression, type EmitStatements, type Env, type Writer } from "./writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
 export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression): Env | undefined {
@@ -76,12 +75,6 @@ function emitScoped(writer: Writer, env: Env, statements: readonly Statement[], 
   return inner !== undefined;
 }
 
-/** The type an annotation names, when this backend holds it. */
-function annotated(type: TypeExpr): Kind | undefined {
-  const kind = kindOfType(type);
-  return isHeld(kind) ? kind : undefined;
-}
-
 function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitExpression): Env | undefined {
   const value = expression(writer, env, stmt.value);
   if (value === undefined) return undefined;
@@ -117,47 +110,4 @@ function emitWhile(writer: Writer, env: Env, stmt: WhileStatement, expression: E
 
   writer.lines.push("}");
   return env;
-}
-
-/** The result type of a fn: the one it declares, or that of its body. */
-function resultKind(writer: Writer, stmt: FnStatement): Kind | undefined {
-  const body = writer.types.get(stmt.body);
-  if (stmt.returnType.kind !== TypeKind.Inferred) return annotated(stmt.returnType);
-
-  return isHeld(body) ? body : undefined;
-}
-
-/**
- * Emits a fn as a JavaScript function, whose body sees the names declared before it and never itself. A method, a generic
- * fn, and a fn that drops are not written yet.
- */
-function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
-  if (stmt.typeParams.length > 0 || stmt.thisResult === true || stmt.drops !== undefined || droppedBy(stmt) !== undefined) return undefined;
-
-  const result = resultKind(writer, stmt);
-  const locals = new Map(env.locals);
-  const params: Kind[] = [];
-  const names: string[] = [];
-  for (const param of stmt.params) {
-    const kind = param.out === true || param.name.endsWith(".this") ? undefined : annotated(param.type);
-    if (kind === undefined) return undefined;
-
-    params.push(kind);
-    names.push(fresh(writer, "a"));
-  }
-  if (result === undefined) return undefined;
-
-  const fn: Fn = { name: fresh(writer, "f"), params, result };
-  writer.lines.push(`const ${fn.name} = (${names.join(", ")}) => {`);
-  for (const [index, param] of stmt.params.entries()) {
-    const kind = params[index];
-    const name = names[index];
-    if (kind !== undefined && name !== undefined) locals.set(param.name, declare(writer, param.name, name, kind, false));
-  }
-
-  const value = typed(writer, { locals, fns: env.fns, returns: result }, stmt.body, result, expression);
-  if (value === undefined) return undefined;
-
-  writer.lines.push("return " + value.js + ";", "};");
-  return { ...env, fns: new Map(env.fns).set(stmt.name, fn) };
 }
