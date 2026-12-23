@@ -13,6 +13,8 @@ export function borrowedNames(node: unknown, names = new Set<string>(), seen = n
 
   seen.add(node);
   if ("kind" in node && node.kind === ExprKind.Ref && "name" in node && typeof node.name === "string") names.add(node.name);
+  // A call on a receiver may pass &NAME, which the tree does not write.
+  if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") names.add(node.receiver);
 
   for (const child of Object.values(node)) borrowedNames(child, names, seen);
 
