@@ -1,13 +1,13 @@
 // The compiler: emits plain typed JavaScript for a checked program, from the types the check recorded.
 import { InterpretTuffReason } from "../../core/diagnostics/reason.ts";
 import { err, ok, type Result } from "../../core/diagnostics/result.ts";
-import type { TypeTable } from "../../core/semantics/query.ts";
-import { ExprKind, type Expr } from "../../core/syntax/ast.ts";
+import type { TypeTable } from "../../core/semantics/state/query.ts";
+import { ExprKind, type Expr } from "../../core/syntax/base/ast.ts";
 import { emitExpression } from "./expressions.ts";
 import { carriedDrops, consumerNames, declaresDrop, emitLeaving } from "./base/drops.ts";
 import { borrowedNames } from "./data/references.ts";
 import { boundKind } from "./base/bound.ts";
-import { isUnionKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
+import { isUnionKind, ValueKind, type Kind } from "../../core/semantics/types/base/kinds.ts";
 import { tagOf } from "./base/tags.ts";
 import { emitStatements } from "./statements.ts";
 import { hold, type Emitted, type EmitExpression, type EmitStatements, type Env, type Refusal, type Writer } from "./base/writer.ts";

@@ -1,8 +1,8 @@
 // How a value looks through a shared path, as a method that does not take &mut this sees its struct's fields: every &mut in
 // it, at any depth, is only a &. A struct that loses a &mut this way is marked, so it is not taken as the declared struct.
-import { TypeKind, type StructType, type TypeExpr } from "../../syntax/ast.ts";
-import { FnMode } from "../../syntax/ast-kinds.ts";
-import { isArrayKind, isFnKind, isRefKind, isStructKind, isUnionKind, type Kind } from "./kinds.ts";
+import { TypeKind, type StructType, type TypeExpr } from "../../syntax/base/ast.ts";
+import { FnMode } from "../../syntax/nodes/ast-kinds.ts";
+import { isArrayKind, isFnKind, isRefKind, isStructKind, isUnionKind, type Kind } from "./base/kinds.ts";
 import { resolveStruct } from "./this-result.ts";
 import { kindOfType } from "./type-test.ts";
 

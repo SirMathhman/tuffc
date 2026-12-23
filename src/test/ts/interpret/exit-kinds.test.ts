@@ -4,7 +4,7 @@ import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnosti
 import { ok } from "../../../main/ts/core/diagnostics/result.ts";
 import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
-import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
+import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
 import { exitProblem } from "../../../main/ts/core/semantics/checking/exit/exit-problem.ts";
 
 test.each<[string]>([

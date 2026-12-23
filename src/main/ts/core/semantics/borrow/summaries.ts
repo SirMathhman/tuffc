@@ -6,9 +6,9 @@ import {
   accessAt,
   storedIn,
   withEvent,
-} from "./flow.ts";
-import { NO_LOANS, paramOfExternal, type Loans } from "./loans.ts";
-import { EventKind } from "./borrow-conflicts.ts";
+} from "./state/flow.ts";
+import { NO_LOANS, paramOfExternal, type Loans } from "./state/loans.ts";
+import { EventKind } from "./state/borrow-conflicts.ts";
 
 /** Whether an owner is declared by the function whose parameters begin at the mark, or stands for one of them. */
 export function isOwn(owner: number, mark: number): boolean {

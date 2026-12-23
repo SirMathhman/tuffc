@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretAndCompileTuffModules, interpretTuff } from "../../../../index.ts";
+import { interpretAndCompileTuffModules, interpretTuff } from "../../../index.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../main/ts/core/diagnostics/result.ts";
 

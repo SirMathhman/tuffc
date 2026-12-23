@@ -153,7 +153,7 @@ Lint enforces the last three.
 
 ### Numbers
 
-- One list in the syntax layer names each sized type's suffix, and one table in `types/kinds.ts` gives each its kind and range. The tokenizer, the reserved names, the kinds, and every message read them, and none spells a suffix from a kind's name.
+- One list in the syntax layer names each sized type's suffix, and one table in `types/base/kinds.ts` gives each its kind and range. The tokenizer, the reserved names, the kinds, and every message read them, and none spells a suffix from a kind's name.
 - Integers are computed as `bigint`, so a sized value is exact through its whole range. A plain number stays within the safe integer range.
 - A plain literal that the checker gives a sized type is evaluated in that type, so its range is the type's own.
 - A program whose result cannot be held exactly by the public entry's `number` gets a diagnostic. It is never rounded.
@@ -422,7 +422,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Top level
 
-- `index.ts`: public entry. Re-exports only.
+- `src/index.ts`: public entry. Re-exports only.
 - `src/main/ts/cli/`: the command. `main.ts` prints and exits, and `tuffc.ts` reads the project, writes the compiled file, and runs the program. A project with no native libraries needs no folder for them.
 - `src/main/ts/interpret/emit-modules.ts`: writes the text of a compiled file.
 - `src/main/ts/interpret/replay.ts`: records the host calls of the interpreter's run and replays them to the compiled run.
@@ -436,7 +436,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
 - `src/main/ts/compile/js/`: the compiler, which emits typed JavaScript from the tree and the recorded kinds. It imports `core/`, and the shapes of host values from `runtime/`.
 - `src/main/ts/runtime/`: what a compiled program calls, and its run.
-- `src/main/ts/core/semantics/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds.
+- `src/main/ts/core/semantics/state/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it.
 
 ### Source modules
@@ -550,8 +550,8 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `types/drop-keys.ts`: the name of each drop and drop family, shared by checking, running, and the borrow checker.
 - `types/returning.ts`: the signal of a `return` as it unwinds, told apart from a failure by each module that cleans up on the way out.
 - `plain-let.ts`: binds an unannotated `let` of a plain number, and records the sized type an assignment gives it.
-- `adoption.ts` (semantics): the record of each `let`'s adopted type, which the run reads when it creates the binding.
-- `query.ts` (semantics): marks a kind query, so the records of the check are not written during it.
+- `state/adoption.ts` (semantics): the record of each `let`'s adopted type, which the run reads when it creates the binding.
+- `state/query.ts` (semantics): marks a kind query, so the records of the check are not written during it.
 
 #### Constructs
 
@@ -574,7 +574,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `scoped.ts`: blocks and namespaces, whose names end with them.
 - `literals/check-array.ts`: array literals, repeated arrays, and indexes.
 
-`semantics/matching/` is shared by checking and running.
+`semantics/control/` holds the matching of cases, shared by checking and running.
 
 - `match.ts`: case rules, shape cases, and selection.
 - `patterns.ts`: the names a let pattern binds, with their kinds and run-time parts.
@@ -582,7 +582,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 ### Semantics: yield
 
-`semantics/yield/` holds what `yield` and `return` add, apart from the walk the borrow checker does itself.
+`semantics/control/` holds what `yield` and `return` add, apart from the walk the borrow checker does itself.
 
 - `check-yield.ts`: gathers the yields of each block and joins their kinds.
 - `run-yield.ts`: runs a `yield`, which completes the statement as a yield of its block.
@@ -591,7 +591,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 ### Semantics: calls
 
 - `functions.ts`: static and run-time rules for declarations: a fn body, its return type, and the names it sees.
-- `calls/signature.ts`: the signature a declaration gives a fn, and the names bound for its body.
+- `calls/signature/signature.ts`: the signature a declaration gives a fn, and the names bound for its body.
 - `calls/check-call.ts`: static rules for calls.
 - `calls/infer-type-args.ts`: the type arguments of a call, written or inferred, for every pass.
 - `calls/evaluate-call.ts`: runs a call.
@@ -606,7 +606,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `calls/lambda-params.ts`: the types of closure parameters, written or taken from the callee, which checking records and running reads.
 - `struct-equality.ts`: the record of which `==` and `!=` the checker read as another expression, read by every pass after the checker.
-- `calls/name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
+- `calls/signature/name-keys.ts`: the keys that mark names in the checker's name map. Imports nothing.
 
 ### Semantics: drop
 
@@ -630,7 +630,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 ### Semantics: function values
 
-`semantics/fn-values/` is shared by checking and running.
+`semantics/functions/` holds fn values and closures, shared by checking and running.
 
 - `fn-mode.ts`: the mode of a declared fn or closure.
 - `check-lambda.ts`: checks a closure.
@@ -638,9 +638,9 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 ### Semantics: types and parts
 
-- `types/kinds.ts`: kinds of values, the compatibility relation, and the join of two kinds.
-- `types/values.ts`: the values that evaluate produces and the cells that hold them.
-- `types/operate.ts`: operator meaning on values.
+- `types/base/kinds.ts`: kinds of values, the compatibility relation, and the join of two kinds.
+- `types/base/values.ts`: the values that evaluate produces and the cells that hold them.
+- `types/base/operate.ts`: operator meaning on values.
 - `types/type-test.ts`: type matching, annotation, and `is`.
 - `types/kind-type.ts`: the type that writes a kind, for inference and for fields read off a fn body.
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
@@ -676,7 +676,7 @@ Loans form a graph, so a change to what a holder borrows reaches everyone who bo
 
 ### Folders and tests
 
-Syntax modules live in `src/main/ts/core/syntax/` and semantic modules in `src/main/ts/core/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration, this document, and the public entry. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
+Syntax modules live in `src/main/ts/core/syntax/` and semantic modules in `src/main/ts/core/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration and documents, and the public entry is `src/index.ts`. A folder never imports a file directly in its parent while that file imports back into it; `bun run lint:circular` checks this. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
 
 The example project the command runs is `src/main/tuff/`, with its library in `src/main/ts/nativeLib.ts`. A library beside the compiler's folders belongs to that example, not to the compiler.
 

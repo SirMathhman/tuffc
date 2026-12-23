@@ -3,13 +3,13 @@
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
 import { endValues, reachableFamilies } from "./drops/drop-effects.ts";
-import { accessChain, isTemporary } from "../../syntax/access.ts";
-import { ExprKind, type Expr, type ForStatement, type Statement, type WhileStatement } from "../../syntax/ast.ts";
-import { arrayOf, type Kind } from "../types/kinds.ts";
-import { EventKind, LOOP_BORROWER } from "./borrow-conflicts.ts";
-import { NO_LOANS, loansOfKind } from "./loans.ts";
-import { asViews, declare, leave, settled, withEvent, withHolder, withResult, type Flow } from "./flow.ts";
-import { joinPaths } from "./walk-yield.ts";
+import { accessChain, isTemporary } from "../../syntax/base/access.ts";
+import { ExprKind, type Expr, type ForStatement, type Statement, type WhileStatement } from "../../syntax/base/ast.ts";
+import { arrayOf, type Kind } from "../types/base/kinds.ts";
+import { EventKind, LOOP_BORROWER } from "./state/borrow-conflicts.ts";
+import { NO_LOANS, loansOfKind } from "./state/loans.ts";
+import { asViews, declare, leave, settled, withEvent, withHolder, withResult, type Flow } from "./state/flow.ts";
+import { joinPaths } from "./state/walk-yield.ts";
 import { walkRef, type Walk } from "./walk-borrows.ts";
 
 /** The walks of the move check that loops use. They are passed in, so this module does not import the move check. */

@@ -1,13 +1,13 @@
 // The conversion of values between Tuff and the JS of a host function.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { spendStep, type Scope } from "../../scope.ts";
-import { TypeKind, type TypeExpr } from "../../../syntax/ast.ts";
-import { isArrayKind, isScalarKind, isStructKind, ValueKind, type ArrayKind, type Kind, type StructKind } from "../../types/kinds.ts";
-import { booleanValue, fitKind } from "../../types/operate.ts";
+import { spendStep, type Scope } from "../../state/scope.ts";
+import { TypeKind, type TypeExpr } from "../../../syntax/base/ast.ts";
+import { isArrayKind, isScalarKind, isStructKind, ValueKind, type ArrayKind, type Kind, type StructKind } from "../../types/base/kinds.ts";
+import { booleanValue, fitKind } from "../../types/base/operate.ts";
 import { runtimeRefinement } from "../../types/refinement/refinement.ts";
 import { kindOfType } from "../../types/type-test.ts";
-import { isTyped, type Value } from "../../types/values.ts";
+import { isTyped, type Value } from "../../types/base/values.ts";
 
 /** One call of a host function: the program, the scope of the call, and the name of the extern fn. */
 export interface HostCall {

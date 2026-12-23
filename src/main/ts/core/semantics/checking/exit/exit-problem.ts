@@ -1,5 +1,5 @@
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
-import { aKind, isUnionKind, ValueKind, type Kind } from "../../types/kinds.ts";
+import { aKind, isUnionKind, ValueKind, type Kind } from "../../types/base/kinds.ts";
 
 /** The kinds a program may end with: each is written as a single JavaScript number (a boolean or char as 1/0 or its code). */
 const EXIT_KINDS: ReadonlySet<ValueKind> = new Set<ValueKind>([ValueKind.Number, ValueKind.Boolean, ValueKind.Char, ValueKind.Void, ValueKind.U8, ValueKind.U16, ValueKind.U32, ValueKind.I8, ValueKind.I16, ValueKind.I32]);

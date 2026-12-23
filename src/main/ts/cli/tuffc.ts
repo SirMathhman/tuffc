@@ -7,7 +7,7 @@ import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { emitTuffModules } from "../interpret/emit-modules.ts";
 import type { Natives } from "../interpret/native-libraries.ts";
 import { interpretAndCompileTuffModules } from "../interpret/interpret-tuff.ts";
-import { PATH_SEPARATOR } from "../core/syntax/ast-kinds.ts";
+import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
 
 /** The folders of a project, from its root. */
 const TUFF_FOLDER = "src/main/tuff";

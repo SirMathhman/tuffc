@@ -2,8 +2,8 @@
 // compiler makes, numbers, and its own strings are written, so no text of the source becomes code.
 import type { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
 import type { Bindings } from "../../../core/syntax/types/instantiate.ts";
-import type { Kind, ValueKind } from "../../../core/semantics/types/kinds.ts";
-import type { Expr, Statement, TypeExpr } from "../../../core/syntax/ast.ts";
+import type { Kind, ValueKind } from "../../../core/semantics/types/base/kinds.ts";
+import type { Expr, Statement, TypeExpr } from "../../../core/syntax/base/ast.ts";
 
 /** The kind of each expression, as the check recorded it. */
 export interface KindTable {

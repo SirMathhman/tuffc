@@ -3,14 +3,14 @@
 // refinement implies it, or a name that an if narrowed by i < NAME.length. Any other index is refused before the run.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, Relation, type Accessor, type Expr, type Refinement, type SliceRange } from "../../syntax/ast.ts";
+import { ExprKind, Relation, type Accessor, type Expr, type Refinement, type SliceRange } from "../../syntax/base/ast.ts";
 import { referentOf } from "../arrays/kind-lengths.ts";
-import { refinedKey } from "../calls/name-keys.ts";
-import { isRefinedLet, variableKind, type NameKinds } from "../calls/signature.ts";
+import { refinedKey } from "../calls/signature/name-keys.ts";
+import { isRefinedLet, variableKind, type NameKinds } from "../calls/signature/signature.ts";
 import { fieldKind } from "./check-struct.ts";
-import { isArrayKind, isScalarKind, isSizedKind, suffixOf, type ArrayKind, type Kind } from "../types/kinds.ts";
+import { isArrayKind, isScalarKind, isSizedKind, suffixOf, type ArrayKind, type Kind } from "../types/base/kinds.ts";
 import { impliesRefinement } from "../types/refinement/implies.ts";
-import { isQuery } from "../query.ts";
+import { isQuery } from "../state/query.ts";
 
 /** What a proof must show: that the index is below the length, or that an end of a range is at most the length. */
 export enum Bound {

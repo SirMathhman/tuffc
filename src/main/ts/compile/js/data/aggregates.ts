@@ -1,10 +1,10 @@
 // Writes arrays and structs: their literals, the parts read and assigned, and the for loop over an array.
-import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { isProvenIndex } from "../../../core/semantics/structs/index-proof.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
-import { accessChain, isFresh, isTemporary } from "../../../core/syntax/access.ts";
-import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr, TypeKind } from "../../../core/syntax/ast.ts";
+import { accessChain, isFresh, isTemporary } from "../../../core/syntax/base/access.ts";
+import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr, TypeKind } from "../../../core/syntax/base/ast.ts";
 import { isCopied, isHeld, isViewKind } from "../base/kinds.ts";
 import { emitDrop, emitDue, emitLeaving, holding, needsDrop } from "../base/drops.ts";
 import { convert } from "./numbers.ts";

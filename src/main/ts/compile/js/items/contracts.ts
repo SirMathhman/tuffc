@@ -1,10 +1,10 @@
 // Writes contract objects. An object is the reference it is made from, with the methods of its struct in the order the
 // contract declares them, so a call through it needs no name of the source.
-import { isParamKind, isRefKind, isStructKind, type Kind, type ParamKind, type RefKind } from "../../../core/semantics/types/kinds.ts";
+import { isParamKind, isRefKind, isStructKind, type Kind, type ParamKind, type RefKind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { objectType } from "../../../core/syntax/types/object-type.ts";
 import { bindTypes, substitute } from "../../../core/syntax/types/instantiate.ts";
-import { type CallExpr, type Contract, type ContractObjectExpr } from "../../../core/syntax/ast.ts";
+import { type CallExpr, type Contract, type ContractObjectExpr } from "../../../core/syntax/base/ast.ts";
 import { boundKind, typeIn } from "../base/bound.ts";
 import { holding } from "../base/drops.ts";
 import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";

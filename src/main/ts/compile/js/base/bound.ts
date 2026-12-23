@@ -1,8 +1,8 @@
 // Inside an instance of a generic, reads the types the check recorded with each type parameter replaced by what is bound to it.
-import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, sameKind, type ArrayKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, sameKind, type ArrayKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { instantiate, substitute, substituteStruct, type Bindings } from "../../../core/syntax/types/instantiate.ts";
-import { TypeKind, type StructType, type TypeExpr } from "../../../core/syntax/ast.ts";
+import { TypeKind, type StructType, type TypeExpr } from "../../../core/syntax/base/ast.ts";
 import type { Writer } from "./writer.ts";
 
 /** The type with the parameters of the instance being written replaced. */

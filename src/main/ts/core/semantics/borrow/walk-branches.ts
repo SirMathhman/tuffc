@@ -2,18 +2,18 @@
 // and the paths join after it, so a name moved on one path is moved after the branch.
 import { FILES, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
-import { boundNames, borrowedSubject } from "../matching/patterns.ts";
-import { armKind } from "../matching/match.ts";
-import { type Flow, asViews, declare, merge, withResult } from "./flow.ts";
-import { NO_LOANS, loansOfKind } from "./loans.ts";
+import { boundNames, borrowedSubject } from "../control/patterns.ts";
+import { armKind } from "../control/match.ts";
+import { type Flow, asViews, declare, merge, withResult } from "./state/flow.ts";
+import { NO_LOANS, loansOfKind } from "./state/loans.ts";
 import { endValues, reachableFamilies, restFamilies } from "./drops/drop-effects.ts";
 import { pendingDrop, replayDrops, replayOnExits } from "./drops/drop-points.ts";
-import { isFresh } from "../../syntax/access.ts";
+import { isFresh } from "../../syntax/base/access.ts";
 import { walkRef } from "./walk-borrows.ts";
-import { joinExits, joinPaths } from "./walk-yield.ts";
+import { joinExits, joinPaths } from "./state/walk-yield.ts";
 import type { LoopWalk } from "./walk-loops.ts";
-import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type MatchArm, type MatchExpr } from "../../syntax/ast.ts";
-import type { Kind } from "../types/kinds.ts";
+import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type MatchArm, type MatchExpr } from "../../syntax/base/ast.ts";
+import type { Kind } from "../types/base/kinds.ts";
 
 /** The walks a branch needs. They are passed in, so this module does not import the move check. */
 export type BranchWalk = LoopWalk;

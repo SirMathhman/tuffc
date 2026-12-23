@@ -1,10 +1,10 @@
-import { PATH_SEPARATOR, memberPath } from "../../ast-kinds.ts";
+import { PATH_SEPARATOR, memberPath } from "../../nodes/ast-kinds.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
-import { TokenKind } from "../../tokenize.ts";
-import { StatementKind, TypeKind, type NamespaceStatement, type Statement, type TypeExpr } from "../../ast.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
-import { moduleName } from "../../parse-base.ts";
+import { TokenKind } from "../../base/tokenize.ts";
+import { StatementKind, TypeKind, type NamespaceStatement, type Statement, type TypeExpr } from "../../base/ast.ts";
+import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../expressions/parse-expr.ts";
+import { moduleName } from "../../base/parse-base.ts";
 import { parseFn } from "./parse-fn.ts";
 import { parseOutFn } from "./parse-out-fn.ts";
 import { declareMethods } from "./members.ts";

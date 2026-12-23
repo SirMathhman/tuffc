@@ -1,12 +1,12 @@
 // Conditions and both forms of if, checked without running them.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type Statement } from "../../syntax/ast.ts";
-import { mutableKey } from "../calls/name-keys.ts";
+import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type Statement } from "../../syntax/base/ast.ts";
+import { mutableKey } from "../calls/signature/name-keys.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
-import type { InferKind, NameKinds } from "../calls/signature.ts";
-import { recordSized } from "../matching/joined.ts";
-import { aKind, joinKind, structUnion, ValueKind, type Kind } from "../types/kinds.ts";
+import type { InferKind, NameKinds } from "../calls/signature/signature.ts";
+import { recordSized } from "../control/joined.ts";
+import { aKind, joinKind, structUnion, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { narrowBranch } from "./narrow.ts";
 
 /** Checks statements in order, as checkStatements does in check.ts. Passed in so the two modules do not import each other. */

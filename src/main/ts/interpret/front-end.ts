@@ -4,14 +4,14 @@ import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError as 
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { check } from "../core/semantics/checking/check.ts";
 import { exitProblem } from "../core/semantics/checking/exit/exit-problem.ts";
-import type { TypeTable } from "../core/semantics/query.ts";
+import type { TypeTable } from "../core/semantics/state/query.ts";
 import { checkMoves } from "../core/semantics/borrow/moves.ts";
-import { ARGS, argsKind } from "../core/semantics/types/kinds.ts";
-import type { Expr } from "../core/syntax/ast.ts";
+import { ARGS, argsKind } from "../core/semantics/types/base/kinds.ts";
+import type { Expr } from "../core/syntax/base/ast.ts";
 import { parse } from "../core/syntax/parse.ts";
-import type { NativeImport } from "../core/syntax/parse-base.ts";
-import { bracketProblem, thrownError, treeProblem } from "../core/syntax/nesting.ts";
-import { tokenize, type Token } from "../core/syntax/tokenize.ts";
+import type { NativeImport } from "../core/syntax/base/parse-base.ts";
+import { bracketProblem, thrownError, treeProblem } from "../core/syntax/base/nesting.ts";
+import { tokenize, type Token } from "../core/syntax/base/tokenize.ts";
 
 export { ARGS };
 

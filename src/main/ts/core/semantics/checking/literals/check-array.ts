@@ -1,11 +1,11 @@
 // The static rules for array literals, repeated arrays, and indexes.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { ExprKind, TypeKind, type ArrayExpr, type ArrayType, type Expr, type IndexExpr, type RepeatCount, type TypeExpr } from "../../../syntax/ast.ts";
-import type { InferKind, NameKinds } from "../../calls/signature.ts";
-import { recordKind } from "../../query.ts";
+import { ExprKind, TypeKind, type ArrayExpr, type ArrayType, type Expr, type IndexExpr, type RepeatCount, type TypeExpr } from "../../../syntax/base/ast.ts";
+import type { InferKind, NameKinds } from "../../calls/signature/signature.ts";
+import { recordKind } from "../../state/query.ts";
 import { Bound, arrayNameOf, indexProblem } from "../../structs/index-proof.ts";
-import { aKind, isArrayKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/kinds.ts";
+import { aKind, isArrayKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { annotationMismatch, referentOf, sameLengths, typeMismatch, withoutLengths } from "../../arrays/kind-lengths.ts";
 

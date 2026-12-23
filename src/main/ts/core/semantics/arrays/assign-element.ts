@@ -6,8 +6,8 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { isStructKind, kindName, type Kind } from "../types/kinds.ts";
-import { type Value } from "../types/operate.ts";
+import { isStructKind, kindName, type Kind } from "../types/base/kinds.ts";
+import { type Value } from "../types/base/operate.ts";
 import { annotate } from "../types/type-test.ts";
 import { fieldCell } from "./field-cell.ts";
 import { elementCell, type DropReplaced, type EvaluateExpr } from "./evaluate-array.ts";
@@ -20,8 +20,8 @@ import {
   type Binding,
   type MutableCell,
   type Scope,
-} from "../scope.ts";
-import type { Accessor, AssignElementStatement, FieldDecl } from "../../syntax/ast.ts";
+} from "../state/scope.ts";
+import type { Accessor, AssignElementStatement, FieldDecl } from "../../syntax/base/ast.ts";
 
 /** The words for a value and its parts: a struct has fields, and an array has elements. */
 interface Words {

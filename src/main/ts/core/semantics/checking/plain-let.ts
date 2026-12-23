@@ -1,16 +1,16 @@
 // A let without an annotation whose value is a plain number takes the sized type that the assignments to it give it. The
 // checker records that type on the let (see adoption.ts), and this file binds the names and adopts the types as it goes.
-import { capturedKey } from "../calls/name-keys.ts";
+import { capturedKey } from "../calls/signature/name-keys.ts";
 import { FILES, echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { LetStatement } from "../../syntax/ast.ts";
-import { adoptableKind, adoptedKind, recordAdoption, type Adopted } from "../adoption.ts";
-import { bindName } from "../functions.ts";
-import { variableKind } from "../calls/signature.ts";
-import { isPlainLet, type NameKind, type NameKinds } from "../calls/signature.ts";
-import { plainKey } from "../calls/name-keys.ts";
+import type { LetStatement } from "../../syntax/base/ast.ts";
+import { adoptableKind, adoptedKind, recordAdoption, type Adopted } from "../state/adoption.ts";
+import { bindName } from "../functions/functions.ts";
+import { variableKind } from "../calls/signature/signature.ts";
+import { isPlainLet, type NameKind, type NameKinds } from "../calls/signature/signature.ts";
+import { plainKey } from "../calls/signature/name-keys.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
-import { aKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, ValueKind, type Kind } from "../types/base/kinds.ts";
 
 type Kinds = NameKinds;
 

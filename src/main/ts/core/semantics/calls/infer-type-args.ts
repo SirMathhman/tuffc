@@ -1,9 +1,9 @@
 // The type arguments of a call that writes none, taken from the kinds of its arguments.
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { TypeKind, type CallExpr, type TypeExpr } from "../../syntax/ast.ts";
-import { isQuery } from "../query.ts";
+import { TypeKind, type CallExpr, type TypeExpr } from "../../syntax/base/ast.ts";
+import { isQuery } from "../state/query.ts";
 import { typeOfKind } from "../types/kind-type.ts";
-import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind } from "../types/base/kinds.ts";
 
 /** The arguments the checker inferred, by the empty list of a call, which the call shares with the plain call it stands for. */
 const inferred = new WeakMap<readonly TypeExpr[], readonly TypeExpr[]>();

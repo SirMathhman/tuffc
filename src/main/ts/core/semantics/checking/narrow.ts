@@ -1,10 +1,10 @@
 import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { ExprKind, TypeKind, type CallExpr, type Expr } from "../../syntax/ast.ts";
-import { variableKind } from "../calls/signature.ts";
-import { isSignature, signatureKey, type NameKinds } from "../calls/signature.ts";
-import { narrowedKey } from "../calls/name-keys.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr } from "../../syntax/base/ast.ts";
+import { variableKind } from "../calls/signature/signature.ts";
+import { isSignature, signatureKey, type NameKinds } from "../calls/signature/signature.ts";
+import { narrowedKey } from "../calls/signature/name-keys.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { isUnionKind, sameKind, type Kind } from "../types/kinds.ts";
+import { isUnionKind, sameKind, type Kind } from "../types/base/kinds.ts";
 import { narrowRefined } from "../calls/refinement/narrow.ts";
 
 /**

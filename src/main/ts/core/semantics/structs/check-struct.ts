@@ -2,14 +2,14 @@
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { FILES, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { Expr, FieldDecl, StructExpr } from "../../syntax/ast.ts";
-import { compatibleKinds } from "../types/kinds.ts";
+import type { Expr, FieldDecl, StructExpr } from "../../syntax/base/ast.ts";
+import { compatibleKinds } from "../types/base/kinds.ts";
 import {
   typeMismatch,
 } from "../arrays/kind-lengths.ts";
-import type { InferKind, NameKinds } from "../calls/signature.ts";
-import { privateKey } from "../calls/name-keys.ts";
-import { aKind, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../types/kinds.ts";
+import type { InferKind, NameKinds } from "../calls/signature/signature.ts";
+import { privateKey } from "../calls/signature/name-keys.ts";
+import { aKind, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { findField, privateField } from "../arrays/field-cell.ts";
 

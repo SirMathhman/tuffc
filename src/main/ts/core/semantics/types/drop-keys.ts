@@ -1,6 +1,6 @@
 // The names under which drops are stored, which every pass shares so that none of them decides again what a fn drops.
-import { TypeKind, type FnParam } from "../../syntax/ast.ts";
-import { isArrayKind, isScalarKind, isStructKind, ownedChainOf, type Kind } from "./kinds.ts";
+import { TypeKind, type FnParam } from "../../syntax/base/ast.ts";
+import { isArrayKind, isScalarKind, isStructKind, ownedChainOf, type Kind } from "./base/kinds.ts";
 
 /** The parts of a fn that say whether it is a drop. */
 export interface DropShape {

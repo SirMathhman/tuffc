@@ -2,10 +2,10 @@
 import type { InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { emitProgram } from "../compile/js/emit.ts";
-import type { TypeTable } from "../core/semantics/query.ts";
-import type { Expr } from "../core/syntax/ast.ts";
-import type { NativeImport } from "../core/syntax/parse-base.ts";
-import { thrownError } from "../core/syntax/nesting.ts";
+import type { TypeTable } from "../core/semantics/state/query.ts";
+import type { Expr } from "../core/syntax/base/ast.ts";
+import type { NativeImport } from "../core/syntax/base/parse-base.ts";
+import { thrownError } from "../core/syntax/base/nesting.ts";
 import { frontEnd } from "./front-end.ts";
 import { restated } from "./interpret-tuff.ts";
 import type { Natives } from "./native-libraries.ts";

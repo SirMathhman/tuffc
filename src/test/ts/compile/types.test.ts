@@ -1,8 +1,8 @@
 // The compiler emits typed JavaScript from the table of types the check records, so every expression a compiled program runs
 // must have one.
 import { expect, test } from "bun:test";
-import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
-import { ExprKind, type Expr } from "../../../main/ts/core/syntax/ast.ts";
+import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
+import { ExprKind, type Expr } from "../../../main/ts/core/syntax/base/ast.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 
 const EXPRESSIONS: ReadonlySet<unknown> = new Set(Object.values(ExprKind));

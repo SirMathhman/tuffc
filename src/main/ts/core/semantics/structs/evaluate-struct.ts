@@ -1,11 +1,11 @@
 // Runs a struct literal.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
-import type { StructExpr } from "../../syntax/ast.ts";
+import type { StructExpr } from "../../syntax/base/ast.ts";
 import { substituteStruct } from "../../syntax/types/instantiate.ts";
 import { abandon, type DropReplaced, type EvaluateExpr } from "../arrays/evaluate-array.ts";
-import type { Scope } from "../scope.ts";
-import type { Value } from "../types/operate.ts";
+import type { Scope } from "../state/scope.ts";
+import type { Value } from "../types/base/operate.ts";
 import { annotate } from "../types/type-test.ts";
 
 /** Evaluates the fields in the order they are written, and stores them in the order they are declared. */

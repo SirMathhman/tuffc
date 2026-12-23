@@ -1,7 +1,7 @@
-import { ExprKind, TypeKind, type CallExpr, type Expr, type TypeExpr } from "../../syntax/ast.ts";
-import { isRefValue } from "../types/operate.ts";
-import { lookup, lookupFunction, valueOf, type Scope } from "../scope.ts";
-import { compatibleKinds, isStructKind, type Kind } from "../types/kinds.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type TypeExpr } from "../../syntax/base/ast.ts";
+import { isRefValue } from "../types/base/operate.ts";
+import { lookup, lookupFunction, valueOf, type Scope } from "../state/scope.ts";
+import { compatibleKinds, isStructKind, type Kind } from "../types/base/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { receiverParam } from "./infer-type-args.ts";
 

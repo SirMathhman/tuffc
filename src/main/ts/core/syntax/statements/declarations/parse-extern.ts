@@ -1,9 +1,9 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err } from "../../../diagnostics/result.ts";
-import { describe, malformed, moduleName, parsed, RESERVED, type Context, type Step } from "../../parse-base.ts";
-import { TokenKind, type IdentifierToken, type Token } from "../../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../../ast.ts";
-import { PATH_SEPARATOR } from "../../ast-kinds.ts";
+import { describe, malformed, moduleName, parsed, RESERVED, type Context, type Step } from "../../base/parse-base.ts";
+import { TokenKind, type IdentifierToken, type Token } from "../../base/tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../../base/ast.ts";
+import { PATH_SEPARATOR } from "../../nodes/ast-kinds.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { opensVoid, parseParams } from "./parse-fn.ts";
 

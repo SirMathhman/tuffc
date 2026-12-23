@@ -1,14 +1,14 @@
 // The static check of a refined let's value, which reads the names the checker holds. The value is checked before the run, so a
 // name may only give its refinement when the let that declared it refined it.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Pattern, type SizedType, type Statement, type StructExpr } from "../../../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Pattern, type SizedType, type Statement, type StructExpr } from "../../../syntax/base/ast.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";
-import { refinedKey } from "../name-keys.ts";
-import { isRefinedLet, type FnSignature, type NameKinds } from "../signature.ts";
-import { inRange, literalKind } from "../../types/kinds.ts";
+import { refinedKey } from "../signature/name-keys.ts";
+import { isRefinedLet, type FnSignature, type NameKinds } from "../signature/signature.ts";
+import { inRange, literalKind } from "../../types/base/kinds.ts";
 import { impliesRefinement } from "../../types/refinement/implies.ts";
 import { boundProblem, refinementHolds } from "../../types/refinement/refinement.ts";
-import { isQuery } from "../../query.ts";
+import { isQuery } from "../../state/query.ts";
 import { narrowRefined } from "./narrow.ts";
 
 /**

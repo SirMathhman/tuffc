@@ -1,23 +1,23 @@
 import { FILES, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, TypeKind, type CallExpr, type Contract, type MethodDecl } from "../../syntax/ast.ts";
-import { compatibleKinds, isFnKind, isParamKind, isStructKind, reachedKind, type FnKind } from "../types/kinds.ts";
+import { ExprKind, TypeKind, type CallExpr, type Contract, type MethodDecl } from "../../syntax/base/ast.ts";
+import { compatibleKinds, isFnKind, isParamKind, isStructKind, reachedKind, type FnKind } from "../types/base/kinds.ts";
 import { containsParam } from "../../syntax/types/same-type.ts";
 import { holdsWritable } from "../types/shared-view.ts";
-import type { StructType } from "../../syntax/ast.ts";
-import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
+import type { StructType } from "../../syntax/base/ast.ts";
+import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./signature/name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, writtenDrop, typeArityMismatch, unknownFunction } from "./call-errors.ts";
-import { modeOfWrites } from "../writes.ts";
+import { modeOfWrites } from "../state/writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
 import { inferBindings, receiverParam, recordTypeArgs, typeArgsOf } from "./infer-type-args.ts";
 import { isUntypedClosure, lambdaParams, typeClosure } from "./lambda-params.ts";
-import { unknownName } from "../scope.ts";
-import { aKind, type Kind } from "../types/kinds.ts";
+import { unknownName } from "../state/scope.ts";
+import { aKind, type Kind } from "../types/base/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
-import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature.ts";
+import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature/signature.ts";
 import { refinementProblem } from "./refinement/problem.ts";
 
 /** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */

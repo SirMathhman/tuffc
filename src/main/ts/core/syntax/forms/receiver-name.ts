@@ -1,8 +1,8 @@
 // A receiver is a type followed by .this, such as Point.this, I32.this, [I32; 3].this, B<I32>.this, or N::P.this. Its name is the
 // same wherever it is written, in a declaration, a reference, or an operand, so every form reads the name through this file.
-import { TokenKind } from "../tokenize.ts";
-import { ExprKind, type Expr, type TypeExpr } from "../ast.ts";
-import { RESERVED, parsed, type Context, type Step } from "../parse-base.ts";
+import { TokenKind } from "../base/tokenize.ts";
+import { ExprKind, type Expr, type TypeExpr } from "../base/ast.ts";
+import { RESERVED, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { parseType } from "../types/parse-type.ts";
 import { typeName } from "../types/type-name.ts";
 

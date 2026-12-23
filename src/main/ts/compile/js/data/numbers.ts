@@ -2,9 +2,9 @@
 // checks that keep each inside its type.
 import { wrap } from "./unions.ts";
 import { sameChain, storedChain } from "../../../core/syntax/types/owned-chain.ts";
-import { isSizedKind, ValueKind, type Kind, isArrayKind, isRefKind, isUnionKind, ownedChainOf } from "../../../core/semantics/types/kinds.ts";
-import { ARITHMETIC, arithmeticKind } from "../../../core/semantics/types/operate.ts";
-import { Operator } from "../../../core/syntax/tokenize.ts";
+import { isSizedKind, ValueKind, type Kind, isArrayKind, isRefKind, isUnionKind, ownedChainOf } from "../../../core/semantics/types/base/kinds.ts";
+import { ARITHMETIC, arithmeticKind } from "../../../core/semantics/types/base/operate.ts";
+import { Operator } from "../../../core/syntax/base/tokenize.ts";
 import { isViewKind, sameForm } from "../base/kinds.ts";
 import { hold, type Emitted, type Writer } from "../base/writer.ts";
 

@@ -86,7 +86,7 @@ test.each(["", "-3"])(
 
 test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
   expect(expectInterpretError("#", InterpretTuffReason.UnknownCharacter).message).toMatch(
-    /src\/main\/ts\/core\/syntax\/tokenize\.ts.*Cause: found "#" at index 0.*Fix:/,
+    /src\/main\/ts\/core\/syntax\/base\/tokenize\.ts.*Cause: found "#" at index 0.*Fix:/,
   );
 });
 

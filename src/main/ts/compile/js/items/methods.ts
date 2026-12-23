@@ -1,8 +1,8 @@
 // Writes the methods of structs and bare this. A method sees only its struct's fields, its parameters, and the methods declared
 // before it, so each is one function (self, ...args) written ahead of the program, at the first call that needs it.
-import { isArrayKind, isRefKind, isStructKind, ValueKind, ARGS, type Kind, type StructKind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isRefKind, isStructKind, ValueKind, ARGS, type Kind, type StructKind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { ExprKind, TypeKind, type CallExpr, type Expr, type FnParam, type MethodDecl, type ThisScopeExpr } from "../../../core/syntax/ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type FnParam, type MethodDecl, type ThisScopeExpr } from "../../../core/syntax/base/ast.ts";
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { emitDue, holding, needsDrop, own } from "../base/drops.ts";
 import { annotated, isCopied, isHeld, resultKind } from "../base/kinds.ts";

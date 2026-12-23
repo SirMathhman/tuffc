@@ -2,12 +2,12 @@
 // its path. Its out structs and types are names of the parser only, so nothing of them is left to do here.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
-import { StatementKind, type BlockStatement, type NamespaceStatement, type Statement } from "../../syntax/ast.ts";
-import { bindName } from "../functions.ts";
-import { signatureKey, type NameKinds } from "../calls/signature.ts";
-import { mutableKey } from "../calls/name-keys.ts";
-import { exportedMembers } from "../export-members.ts";
-import type { Scope } from "../scope.ts";
+import { StatementKind, type BlockStatement, type NamespaceStatement, type Statement } from "../../syntax/base/ast.ts";
+import { bindName } from "../functions/functions.ts";
+import { signatureKey, type NameKinds } from "../calls/signature/signature.ts";
+import { mutableKey } from "../calls/signature/name-keys.ts";
+import { exportedMembers } from "../state/export-members.ts";
+import type { Scope } from "../state/scope.ts";
 
 /** Checks statements in order, as checkStatements does in check.ts. Passed in so the two modules do not import each other. */
 type CheckStatements = (source: string, statements: readonly Statement[], kinds: NameKinds) => Result<NameKinds, InterpretTuffError>;

@@ -2,8 +2,8 @@
 import { dropNames, droppedBy } from "../../types/drop-keys.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, err, type Result } from "../../../diagnostics/result.ts";
-import type { Expr, FnStatement, Statement } from "../../../syntax/ast.ts";
-import type { Flow } from "../flow.ts";
+import type { Expr, FnStatement, Statement } from "../../../syntax/base/ast.ts";
+import type { Flow } from "../state/flow.ts";
 import { endValues, hasDrop, ownFamilies, partTaken, reachableFamilies, SOME_ELEMENT, WHOLE } from "./drop-effects.ts";
 
 /** A let whose value may have a drop, and the statement position after which its value is dropped. */

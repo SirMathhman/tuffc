@@ -1,9 +1,9 @@
 // Finds the storage of one field of a struct.
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { TypeKind, type FieldDecl } from "../../syntax/ast.ts";
-import { isAggregateCell, toCell, type MutableCell } from "../scope.ts";
-import { aKind, isArrayKind, isStructKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { TypeKind, type FieldDecl } from "../../syntax/base/ast.ts";
+import { isAggregateCell, toCell, type MutableCell } from "../state/scope.ts";
+import { aKind, isArrayKind, isStructKind, ValueKind, type Kind } from "../types/base/kinds.ts";
 
 /** A field of a struct: its declaration and its position among the fields. */
 export interface FoundField {

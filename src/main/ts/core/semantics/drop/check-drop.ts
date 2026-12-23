@@ -2,9 +2,9 @@
 import { ownedName } from "../../syntax/types/owned-chain.ts";
 import { droppedBy } from "../types/drop-keys.ts";
 import { echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TypeKind, type FnStatement } from "../../syntax/ast.ts";
+import { TypeKind, type FnStatement } from "../../syntax/base/ast.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
-import { aKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, ValueKind, type Kind } from "../types/base/kinds.ts";
 
 /** The owned type that a fn named drop takes by value as its receiver, by name. Undefined for any other fn. */
 function ownedReceiver(stmt: FnStatement): string | undefined {

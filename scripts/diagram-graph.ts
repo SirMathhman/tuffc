@@ -1,4 +1,4 @@
-// Reads the module dependency graph of index.ts and src/main/ts/.
+// Reads the module dependency graph of src/index.ts and the folders given.
 import { join, posix } from "node:path";
 import ts from "typescript";
 
@@ -63,11 +63,11 @@ export async function readTypeImports(graph: Graph, root = "."): Promise<Graph> 
   return new Map(await Promise.all(entries));
 }
 
-/** The graph of index.ts and the folders of the project in the root directory. Module paths are relative to it. */
-export async function readGraph(root = ".", folders: Readonly<readonly string[]> = ["src"]): Promise<Graph> {
+/** The graph of the entry file and the folders of the project in the root directory. Module paths are relative to it. */
+export async function readGraph(root = ".", folders: Readonly<readonly string[]> = ["src"], entry = "src/index.ts"): Promise<Graph> {
   const scans = folders.map((folder) => Array.fromAsync(new Bun.Glob(`${folder}/**/*.ts`).scan({ cwd: root })));
   const found = (await Promise.all(scans)).flat();
-  const files = ["index.ts", ...found.map((file) => file.replaceAll("\\", "/"))].sort();
+  const files = [...new Set([entry, ...found.map((file) => file.replaceAll("\\", "/"))])].sort();
 
   const entries = files.map(async (file): Promise<readonly [string, readonly string[]]> => [file, await importsOf(root, file)]);
 

@@ -1,9 +1,9 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, type Result } from "../../../diagnostics/result.ts";
-import type { HostExpr } from "../../../syntax/ast.ts";
-import { lookup, valueOf, type Scope } from "../../scope.ts";
+import type { HostExpr } from "../../../syntax/base/ast.ts";
+import { lookup, valueOf, type Scope } from "../../state/scope.ts";
 import { kindOfType } from "../../types/type-test.ts";
-import type { Value } from "../../types/values.ts";
+import type { Value } from "../../types/base/values.ts";
 import { fromJs, toJs, type HostCall } from "./convert.ts";
 
 /** The failure of a host call, which names the extern fn, the host function, and what went wrong. */

@@ -1,6 +1,6 @@
 // Writes diagrams/modules.svg: the module dependency graph, drawn as nested folders, top to bottom, with orthogonal edges.
 // An import cycle is still drawn, with the imports that close it pointing up. Only unresolved imports stop the drawing.
-// With --check it writes nothing: it reports each group of modules that import each other in index.ts, src/main/ts/ and scripts/,
+// With --check it writes nothing: it reports each group of modules that import each other in src/index.ts, src/ and scripts/,
 // once, by one of its shortest cycles, and fails if there is one.
 import { findCycles } from "./diagram-cycles.ts";
 import { readGraph, readTypeImports, typeProblem, unresolvedProblem } from "./diagram-graph.ts";
@@ -29,10 +29,10 @@ async function check(): Promise<void> {
   const say = (message: string): void => {
     console.log(`[${((performance.now() - started) / 1000).toFixed(2)}s] ${message}`);
   };
-  say("checking for import cycles in index.ts, src/main/ts/ and scripts/");
+  say("checking for import cycles in src/index.ts, src/ and scripts/");
 
   say("reading modules...");
-  const graph = await readGraph(".", ["src/main/ts", "scripts"]);
+  const graph = await readGraph(".", ["src", "scripts"]);
   say(`read ${graph.size} modules`);
 
   say("checking that every import resolves...");

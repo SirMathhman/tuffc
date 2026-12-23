@@ -1,5 +1,5 @@
 import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
-import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
+import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 
 /** Whether the compiler declines a program that the front end accepts. */

@@ -1,7 +1,7 @@
 // Where a block drops the value of a name: the last statement or result that refers to the name.
-import { ExprKind, StatementKind, type Expr, type Statement } from "../../syntax/ast.ts";
-import { collectNames } from "../../syntax/names.ts";
-import { collectWrites } from "../writes.ts";
+import { ExprKind, StatementKind, type Expr, type Statement } from "../../syntax/base/ast.ts";
+import { collectNames } from "../../syntax/base/names.ts";
+import { collectWrites } from "../state/writes.ts";
 
 /**
  * The position at which a block drops the value of a name that its let at index gives: the index of the last statement

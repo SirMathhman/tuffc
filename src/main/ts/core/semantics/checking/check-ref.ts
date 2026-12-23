@@ -2,15 +2,15 @@
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths.ts";
-import { resolveName } from "../functions.ts";
-import { type InferKind, type NameKinds } from "../calls/signature.ts";
-import { recordKind } from "../query.ts";
+import { resolveName } from "../functions/functions.ts";
+import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
+import { recordKind } from "../state/query.ts";
 import { checkIndexKinds } from "../structs/check-place.ts";
 import { provenPath, rangeProblem } from "../structs/index-proof.ts";
-import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind, sliceKind } from "../types/kinds.ts";
-import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/ast.ts";
-import { placeText } from "../../syntax/access.ts";
-import { isReceiverName } from "../../syntax/ast-kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind, sliceKind } from "../types/base/kinds.ts";
+import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/base/ast.ts";
+import { placeText } from "../../syntax/base/access.ts";
+import { isReceiverName } from "../../syntax/nodes/ast-kinds.ts";
 
 /** What a * chain reaches: its kind, and whether the last reference passed through is &mut. */
 interface Reached {

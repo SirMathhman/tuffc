@@ -1,11 +1,11 @@
 // Narrows an index by the condition i < NAME.length of an if. In the then-branch the index is below the length of NAME, which is
 // fixed by its type, so an access NAME[i] is in range. The else-branch of i >= NAME.length has the same fact, which is what an if
 // that returns early leaves for the rest of its block. Only an index that is not mut takes the fact, since nothing assigns it again.
-import { ExprKind, type Expr } from "../../../syntax/ast.ts";
-import { Operator } from "../../../syntax/tokenize.ts";
-import { mutableKey, refinedKey } from "../name-keys.ts";
-import { isRefinedLet, variableKind, type NameKinds } from "../signature.ts";
-import { ValueKind } from "../../types/kinds.ts";
+import { ExprKind, type Expr } from "../../../syntax/base/ast.ts";
+import { Operator } from "../../../syntax/base/tokenize.ts";
+import { mutableKey, refinedKey } from "../signature/name-keys.ts";
+import { isRefinedLet, variableKind, type NameKinds } from "../signature/signature.ts";
+import { ValueKind } from "../../types/base/kinds.ts";
 
 /**
  * The kinds in the branch of an if whose condition is i < NAME.length, or i >= NAME.length in the else-branch, with NAME recorded as

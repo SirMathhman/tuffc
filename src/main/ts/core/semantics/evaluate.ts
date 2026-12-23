@@ -1,6 +1,6 @@
-import type { LiteralExpr } from "../syntax/ast.ts";
+import type { LiteralExpr } from "../syntax/base/ast.ts";
 import { compareText, textValue } from "./arrays/text.ts";
-import { isFresh, isPlace } from "../syntax/access.ts";
+import { isFresh, isPlace } from "../syntax/base/access.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -9,8 +9,8 @@ import {
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import { aKind, isArrayKind, isParamKind, isSizedKind, kindName, ValueKind, literalKind } from "./types/kinds.ts";
-import { applyBinary, applyNot, booleanValue, checked, isElements, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/operate.ts";
+import { aKind, isArrayKind, isParamKind, isSizedKind, kindName, ValueKind, literalKind } from "./types/base/kinds.ts";
+import { applyBinary, applyNot, booleanValue, checked, isElements, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/base/operate.ts";
 import { annotate, kindOfType, matchesType, typedLiteralKind } from "./types/type-test.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
 import {
@@ -32,29 +32,29 @@ import {
   spendStep,
   declareFunction,
   lookupFunction,
-} from "./scope.ts";
+} from "./state/scope.ts";
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat, type DropReplaced, type EvaluateExpr } from "./arrays/evaluate-array.ts";
-import { evaluateMatch } from "./matching/match.ts";
-import { sizedValue } from "./matching/joined.ts";
-import type { LetStatement } from "../syntax/ast.ts";
-import { adoptedKind } from "./adoption.ts";
-import { lookupLocal, thisValue } from "./this-scope.ts";
+import { evaluateMatch } from "./control/match.ts";
+import { sizedValue } from "./control/joined.ts";
+import type { LetStatement } from "../syntax/base/ast.ts";
+import { adoptedKind } from "./state/adoption.ts";
+import { lookupLocal, thisValue } from "./functions/this-scope.ts";
 import { evaluateStruct } from "./structs/evaluate-struct.ts";
 import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
 import { carryOn, completionOf, type Completion } from "./drop/completion.ts";
-import { runYield } from "./yield/run-yield.ts";
-import { runReturn } from "./yield/run-return.ts";
+import { runYield } from "./control/run-yield.ts";
+import { runReturn } from "./control/run-return.ts";
 import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./drop/run-control.ts";
 import { dropOwnerOf, dropCell } from "./drop/owner.ts";
 import { movedReads } from "./types/move-reads.ts";
-import { exportMembers } from "./export-members.ts";
+import { exportMembers } from "./state/export-members.ts";
 
-import { fnValueOf, lambdaValue } from "./fn-values/fn-value.ts";
-import { operatorExpansion } from "./struct-equality.ts";
+import { fnValueOf, lambdaValue } from "./functions/fn-value.ts";
+import { operatorExpansion } from "./state/struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
-import { runIsPattern, runLetPattern } from "./matching/patterns.ts";
+import { runIsPattern, runLetPattern } from "./control/patterns.ts";
 import { evaluateHost } from "./calls/host/host.ts";
 import {
   ExprKind,
@@ -70,7 +70,7 @@ import {
   type Expr,
   type Statement,
   TypeKind,
-} from "../syntax/ast.ts";
+} from "../syntax/base/ast.ts";
 
 /** What the blocks of this module run with: its statements, its expressions, and the body of a fn. */
 const BLOCK_RUNNER: BlockRunner = { statement: runStatement, evaluate, call: runFn };

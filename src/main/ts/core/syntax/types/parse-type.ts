@@ -1,10 +1,10 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { scanReceiver } from "../scan-receiver.ts";
+import { scanReceiver } from "../base/scan-receiver.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
-import { FnMode, TEXT_NAME } from "../ast-kinds.ts";
-import { TypeKind, type Contract, type FnType, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
-import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
+import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../base/tokenize.ts";
+import { FnMode, TEXT_NAME } from "../nodes/ast-kinds.ts";
+import { TypeKind, type Contract, type FnType, type LengthType, type StructType, type TypeExpr } from "../base/ast.ts";
+import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
 import { bindTypes, instantiate, substitute } from "./instantiate.ts";
 import { isObjectType, objectType } from "./object-type.ts";

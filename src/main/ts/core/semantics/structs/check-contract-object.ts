@@ -2,13 +2,13 @@
 // the reference's mutability and forgets the type.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { Contract, ContractObjectExpr } from "../../syntax/ast.ts";
+import type { Contract, ContractObjectExpr } from "../../syntax/base/ast.ts";
 import { objectType } from "../../syntax/types/object-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { meets } from "../calls/type-bounds.ts";
-import type { InferKind, NameKinds } from "../calls/signature.ts";
+import type { InferKind, NameKinds } from "../calls/signature/signature.ts";
 import { typeOfKind } from "../types/kind-type.ts";
-import { aKind, isRefKind, type Kind } from "../types/kinds.ts";
+import { aKind, isRefKind, type Kind } from "../types/base/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 
 export function inferContractObject(source: string, expr: ContractObjectExpr, kinds: NameKinds, inferKind: InferKind): Result<Kind | undefined, InterpretTuffError> {

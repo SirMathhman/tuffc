@@ -1,8 +1,8 @@
 // The receiver of an out fn: &NAME.this, &mut NAME.this, or NAME.this, where NAME. may be left out.
 import { err } from "../../../diagnostics/result.ts";
-import { TypeKind, type FnParam, type TypeExpr } from "../../ast.ts";
-import { scanReceiver, type ReceiverScan } from "../../scan-receiver.ts";
-import { describe, malformed, parsed, type Context, type Step } from "../../parse-base.ts";
+import { TypeKind, type FnParam, type TypeExpr } from "../../base/ast.ts";
+import { scanReceiver, type ReceiverScan } from "../../base/scan-receiver.ts";
+import { describe, malformed, parsed, type Context, type Step } from "../../base/parse-base.ts";
 
 const RECEIVER_FIX = `write the receiver as &NAME.this, &mut NAME.this, or NAME.this, such as out fn get(&this) => 100;.`;
 

@@ -1,8 +1,8 @@
 // Writes a let of a module pattern. The module is read in place and never moved: a field named by value is copied, a borrowed
 // one is a reference to it, and a method is a fn value that runs it on the module.
-import { FnMode } from "../../../core/syntax/ast-kinds.ts";
-import { ExprKind, type LetPatternStatement } from "../../../core/syntax/ast.ts";
-import { isStructKind, type StructKind } from "../../../core/semantics/types/kinds.ts";
+import { FnMode } from "../../../core/syntax/nodes/ast-kinds.ts";
+import { ExprKind, type LetPatternStatement } from "../../../core/syntax/base/ast.ts";
+import { isStructKind, type StructKind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { isCopied, isHeld } from "../base/kinds.ts";
 import { declare, fresh, type EmitExpression, type Env, type Local, type Writer } from "../base/writer.ts";

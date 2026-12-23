@@ -1,7 +1,7 @@
 // Writes unions: a value of one is { t, v }, the tag of its member and the member's value. Also writes the is test.
-import { acceptsKind, isArrayKind, isFnKind, isRefKind, isSizedKind, isStructKind, isUnionKind, literalKind, RANGES, sameKind, ValueKind, type Kind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
+import { acceptsKind, isArrayKind, isFnKind, isRefKind, isSizedKind, isStructKind, isUnionKind, literalKind, RANGES, sameKind, ValueKind, type Kind, type UnionKind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { TypeKind, type Expr, type Refinement, type SizedType, type TypeExpr } from "../../../core/syntax/ast.ts";
+import { TypeKind, type Expr, type Refinement, type SizedType, type TypeExpr } from "../../../core/syntax/base/ast.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
 import { typeIn } from "../base/bound.ts";
 import { isViewKind, sameForm } from "../base/kinds.ts";

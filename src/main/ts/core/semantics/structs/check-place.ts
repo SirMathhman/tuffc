@@ -1,14 +1,14 @@
 // The static rules for assigning to a part of a value: NAME followed by [index] and .field steps.
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { indexesOf } from "../../syntax/access.ts";
-import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/ast.ts";
+import { indexesOf } from "../../syntax/base/access.ts";
+import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/base/ast.ts";
 import { receiverWrite, sharedWrite } from "../calls/call-errors.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { provenPath } from "./index-proof.ts";
-import { variableKind } from "../calls/signature.ts";
-import { type InferKind, type NameKinds } from "../calls/signature.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
+import { variableKind } from "../calls/signature/signature.ts";
+import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue, reachesPrivate } from "./check-struct.ts";
 import { findField, privateField } from "../arrays/field-cell.ts";

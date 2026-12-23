@@ -1,6 +1,6 @@
-import { TokenKind } from "../tokenize.ts";
-import { ExprKind, type Expr, type SliceRange } from "../ast.ts";
-import { describe, fail, parsed, type Context, type Step } from "../parse-base.ts";
+import { TokenKind } from "../base/tokenize.ts";
+import { ExprKind, type Expr, type SliceRange } from "../base/ast.ts";
+import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { parseType } from "../types/parse-type.ts";
 import { receiverNameOf } from "./receiver-name.ts";
 

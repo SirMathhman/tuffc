@@ -1,7 +1,7 @@
 // Parses List<I32>(&x), which makes a contract object from a reference.
-import { ExprKind, type Expr } from "../ast.ts";
-import { TokenKind, Operator } from "../tokenize.ts";
-import { describe, fail, parsed, type Context, type Step } from "../parse-base.ts";
+import { ExprKind, type Expr } from "../base/ast.ts";
+import { TokenKind, Operator } from "../base/tokenize.ts";
+import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { parseContractRef } from "../types/parse-type.ts";
 import type { ExpressionParser } from "./parse-match.ts";
 

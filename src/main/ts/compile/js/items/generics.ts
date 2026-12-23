@@ -1,10 +1,10 @@
 // Writes a generic fn as one JavaScript function for each set of type arguments it is called with. An instance is written when
 // its first call asks for it, but at the place where the generic is declared, so it sees the names that are declared there.
 import { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
-import { isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { bindTypes } from "../../../core/syntax/types/instantiate.ts";
-import { TypeKind, type FnStatement, type TypeExpr } from "../../../core/syntax/ast.ts";
+import { TypeKind, type FnStatement, type TypeExpr } from "../../../core/syntax/base/ast.ts";
 import { emitFn } from "./functions.ts";
 import { keyOf } from "../base/tags.ts";
 import { fresh, type EmitExpression, type Drops, type Env, type Fn, type Writer } from "../base/writer.ts";

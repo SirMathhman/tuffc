@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
-import type { HostFns } from "../../../main/ts/core/semantics/scope.ts";
+import type { HostFns } from "../../../main/ts/core/semantics/state/scope.ts";
 
 /** What both sides give: the number they agree on, or the reason of the error. */
 function run(source: string, hosts: HostFns = {}): number | string {

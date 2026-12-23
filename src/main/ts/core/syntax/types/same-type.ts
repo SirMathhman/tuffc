@@ -1,4 +1,4 @@
-import { TypeKind, type StructType, type TypeExpr } from "../ast.ts";
+import { TypeKind, type StructType, type TypeExpr } from "../base/ast.ts";
 
 /** Whether a type still has a type parameter in it, which no checked type may have. */
 /** The names of the type parameters that a type uses, one for each use. */

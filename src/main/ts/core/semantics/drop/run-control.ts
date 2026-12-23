@@ -1,17 +1,17 @@
 // Runs the control statements: if, while and for. Each runs its bodies as blocks, and a body that yields ends the loop or branch with that
 // completion. The evaluator and the block runner are passed in, so this module does not import the evaluator.
-import { isTemporary } from "../../syntax/access.ts";
+import { isTemporary } from "../../syntax/base/access.ts";
 import { dropCell } from "./owner.ts";
 import { RETURNING } from "../types/returning.ts";
-import type { Kind } from "../types/kinds.ts";
+import type { Kind } from "../types/base/kinds.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { aKind, isArrayKind, ValueKind } from "../types/kinds.ts";
-import { isElements, isRefValue, isTyped, type Value } from "../types/operate.ts";
-import { childScope, spendStep, toCell, valueOf, type Binding, type Scope } from "../scope.ts";
+import { aKind, isArrayKind, ValueKind } from "../types/base/kinds.ts";
+import { isElements, isRefValue, isTyped, type Value } from "../types/base/operate.ts";
+import { childScope, spendStep, toCell, valueOf, type Binding, type Scope } from "../state/scope.ts";
 import { carryOn, completionOf, type Completion } from "./completion.ts";
 import { runBlock, type BlockRunner } from "./run-block.ts";
-import { ExprKind, type Expr, type ForStatement, type IfStatement, type WhileStatement } from "../../syntax/ast.ts";
+import { ExprKind, type Expr, type ForStatement, type IfStatement, type WhileStatement } from "../../syntax/base/ast.ts";
 
 /** The walks a control statement needs: the evaluator of its conditions and iterables, and the runner of its bodies. */
 export interface ControlRun {

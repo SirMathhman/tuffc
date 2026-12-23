@@ -1,12 +1,12 @@
 import { err } from "../../diagnostics/result.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
-import { RESERVED, fail, malformed, moduleName, parsed, describe, type Context, type Step } from "../parse-base.ts";
-import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "../tokenize.ts";
-import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr, type LambdaExpr } from "../ast.ts";
+import { RESERVED, fail, malformed, moduleName, parsed, describe, type Context, type Step } from "../base/parse-base.ts";
+import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "../base/tokenize.ts";
+import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr, type LambdaExpr } from "../base/ast.ts";
 import { parseTypeArguments } from "../types/parse-type.ts";
-import { PATH_SEPARATOR, isPlaceholder } from "../ast-kinds.ts";
-import { freePlaceholders } from "../names.ts";
+import { PATH_SEPARATOR, isPlaceholder } from "../nodes/ast-kinds.ts";
+import { freePlaceholders } from "../base/names.ts";
 
 /** Parses a list of expressions after "(", through the ")". Passed in so the two modules do not import each other. */
 type ElementsParser = (ctx: Context, pos: number) => Step<readonly Expr[]>;

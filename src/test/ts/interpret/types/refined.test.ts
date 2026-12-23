@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
-import { Relation, TypeKind, type SizedType } from "../../../../main/ts/core/syntax/ast.ts";
-import { annotateArgument } from "../../../../main/ts/core/semantics/scope.ts";
-import { literalKind } from "../../../../main/ts/core/semantics/types/kinds.ts";
+import { Relation, TypeKind, type SizedType } from "../../../../main/ts/core/syntax/base/ast.ts";
+import { annotateArgument } from "../../../../main/ts/core/semantics/state/scope.ts";
+import { literalKind } from "../../../../main/ts/core/semantics/types/base/kinds.ts";
 import { parameterHolder } from "../../../../main/ts/core/semantics/types/refinement/refinement.ts";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
-import type { HostFns } from "../../../../main/ts/core/semantics/scope.ts";
+import type { HostFns } from "../../../../main/ts/core/semantics/state/scope.ts";
 
 test("a let with a refinement gives its literal value", () => {
   expect(interpretAndCompileTuff("let x : I32 != 0 = 100; x")).toEqual({ ok: true, value: 100 });

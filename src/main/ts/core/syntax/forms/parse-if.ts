@@ -1,7 +1,7 @@
 // The if expression: a condition, a then branch and an else branch.
-import { malformed, describe, parsed, type Context, type Step } from "../parse-base.ts";
-import { TokenKind } from "../tokenize.ts";
-import { ExprKind, type Expr } from "../ast.ts";
+import { malformed, describe, parsed, type Context, type Step } from "../base/parse-base.ts";
+import { TokenKind } from "../base/tokenize.ts";
+import { ExprKind, type Expr } from "../base/ast.ts";
 import { withTestValue } from "./parse-pattern.ts";
 import { err } from "../../diagnostics/result.ts";
 

@@ -6,19 +6,19 @@ import {
   echoInput,
 } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
-import type { Expr } from "../core/syntax/ast.ts";
+import type { Expr } from "../core/syntax/base/ast.ts";
 import { evaluate } from "../core/semantics/evaluate.ts";
-import type { TypeTable } from "../core/semantics/query.ts";
+import type { TypeTable } from "../core/semantics/state/query.ts";
 import { ARGS, frontEnd } from "./front-end.ts";
-import { rootScope, toCell, type HostFns } from "../core/semantics/scope.ts";
+import { rootScope, toCell, type HostFns } from "../core/semantics/state/scope.ts";
 import { argsValue } from "../core/semantics/arrays/text.ts";
 import { linkSourceModules } from "./source-modules.ts";
-import type { NativeImport } from "../core/syntax/parse-base.ts";
+import type { NativeImport } from "../core/syntax/base/parse-base.ts";
 import { loadNatives, type Natives } from "./native-libraries.ts";
 import { recording } from "./replay.ts";
 import { transpileNative } from "./native-transpile.ts";
 import { mismatch, runCompiled, toResult } from "./run-program.ts";
-import { thrownError } from "../core/syntax/nesting.ts";
+import { thrownError } from "../core/syntax/base/nesting.ts";
 
 export { MAX_ARGS, MAX_ARGS_BYTES, MAX_SOURCE_LENGTH } from "./front-end.ts";
 

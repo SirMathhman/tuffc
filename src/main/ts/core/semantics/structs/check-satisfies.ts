@@ -1,14 +1,14 @@
 // type NAME satisfies CONTRACT;: each method of the contract must be an out fn of the struct, with the same signature.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TypeKind, type MethodDecl, type SatisfiesStatement, type ContractMethod } from "../../syntax/ast.ts";
+import { TypeKind, type MethodDecl, type SatisfiesStatement, type ContractMethod } from "../../syntax/base/ast.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { sameType } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { resolveStruct } from "../types/this-result.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { CLOSURE_KEY } from "../calls/name-keys.ts";
-import { FIRST_PASS_KEY } from "../functions.ts";
-import { SCOPE_MARK, signatureKey, type NameKinds } from "../calls/signature.ts";
+import { CLOSURE_KEY } from "../calls/signature/name-keys.ts";
+import { FIRST_PASS_KEY } from "../functions/functions.ts";
+import { SCOPE_MARK, signatureKey, type NameKinds } from "../calls/signature/signature.ts";
 
 /** Checks the declaration, which adds no name. The first check of an enclosing body only finds its struct, so it waits. */
 export function checkSatisfies(source: string, stmt: SatisfiesStatement, kinds: NameKinds): Result<NameKinds, InterpretTuffError> {

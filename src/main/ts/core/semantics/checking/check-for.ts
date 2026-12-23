@@ -1,9 +1,9 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { ForStatement, Statement } from "../../syntax/ast.ts";
-import { bindName } from "../functions.ts";
-import { type InferKind, type NameKinds } from "../calls/signature.ts";
-import { arrayOf } from "../types/kinds.ts";
+import type { ForStatement, Statement } from "../../syntax/base/ast.ts";
+import { bindName } from "../functions/functions.ts";
+import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
+import { arrayOf } from "../types/base/kinds.ts";
 
 /**
  * Checks a for loop: its iterable must be an array, and its body sees the name bound to one element, read-only.

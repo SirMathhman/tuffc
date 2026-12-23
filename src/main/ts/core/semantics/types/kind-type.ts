@@ -1,7 +1,7 @@
 // The type that writes a kind, where one does.
-import { TypeKind, type TypeExpr } from "../../syntax/ast.ts";
+import { TypeKind, type TypeExpr } from "../../syntax/base/ast.ts";
 import { arrayType } from "../../syntax/types/array-type.ts";
-import { isArrayKind, isParamKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind } from "./kinds.ts";
+import { isArrayKind, isParamKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind } from "./base/kinds.ts";
 
 /**
  * The type of a value of this kind, or undefined when the kind does not name a type, such as an array

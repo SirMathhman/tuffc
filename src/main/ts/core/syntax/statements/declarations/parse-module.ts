@@ -1,9 +1,9 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
-import { TokenKind, type Token } from "../../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../ast.ts";
-import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
+import { TokenKind, type Token } from "../../base/tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../base/ast.ts";
+import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../expressions/parse-expr.ts";
 import { markOut } from "./parse-fn.ts";
 import { withPrivateMethods } from "./members.ts";
 

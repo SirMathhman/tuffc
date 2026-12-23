@@ -2,13 +2,13 @@
 // implies != 0, which a refined let or a narrowing by an if gives it. Any other divisor is refused before the run.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, type Result } from "../../../diagnostics/result.ts";
-import { ExprKind, Relation, type BinaryExpr, type Expr, type Refinement } from "../../../syntax/ast.ts";
-import { Operator } from "../../../syntax/tokenize.ts";
-import { refinedKey } from "../name-keys.ts";
-import { isRefinedLet, type InferKind, type NameKinds } from "../signature.ts";
-import { isScalarKind, isSizedKind, suffixOf, type Kind } from "../../types/kinds.ts";
+import { ExprKind, Relation, type BinaryExpr, type Expr, type Refinement } from "../../../syntax/base/ast.ts";
+import { Operator } from "../../../syntax/base/tokenize.ts";
+import { refinedKey } from "../signature/name-keys.ts";
+import { isRefinedLet, type InferKind, type NameKinds } from "../signature/signature.ts";
+import { isScalarKind, isSizedKind, suffixOf, type Kind } from "../../types/base/kinds.ts";
 import { impliesRefinement } from "../../types/refinement/implies.ts";
-import { isQuery } from "../../query.ts";
+import { isQuery } from "../../state/query.ts";
 
 /** The refinement that every proven divisor satisfies. */
 const NOT_ZERO: Refinement = { relation: Relation.NotEqual, value: 0n };

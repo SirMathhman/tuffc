@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { tokenize, TokenKind } from "../../../main/ts/core/syntax/tokenize.ts";
+import { tokenize, TokenKind } from "../../../main/ts/core/syntax/base/tokenize.ts";
 
 test.each<[string, TokenKind]>([
   ["=", TokenKind.Equals],

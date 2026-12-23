@@ -1,11 +1,11 @@
 // Text at run time: the value of a string literal, and == and != on the bytes of two strings.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { TextExpr } from "../../syntax/ast.ts";
-import { Operator } from "../../syntax/tokenize.ts";
-import { spendStep, toCell, valueOf, type Scope } from "../scope.ts";
-import { argsKind, textKind, textSliceKind, ValueKind } from "../types/kinds.ts";
-import { booleanValue, isElements, isRefValue, type Typed, type Value } from "../types/operate.ts";
+import type { TextExpr } from "../../syntax/base/ast.ts";
+import { Operator } from "../../syntax/base/tokenize.ts";
+import { spendStep, toCell, valueOf, type Scope } from "../state/scope.ts";
+import { argsKind, textKind, textSliceKind, ValueKind } from "../types/base/kinds.ts";
+import { booleanValue, isElements, isRefValue, type Typed, type Value } from "../types/base/operate.ts";
 
 const literals = new WeakMap<TextExpr, Value>();
 

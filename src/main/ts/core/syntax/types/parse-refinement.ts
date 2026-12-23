@@ -1,8 +1,8 @@
 // Parses the refinement that a let annotation may end with, such as != 0 in I32 != 0. Only a sized type takes one, and only a
 // plain number literal may follow the comparison.
-import { TokenKind, Operator, NUMBER_SUFFIXES } from "../tokenize.ts";
-import { Relation, TypeKind, type TypeExpr } from "../ast.ts";
-import { describe, fail, parsed, type Context, type Step } from "../parse-base.ts";
+import { TokenKind, Operator, NUMBER_SUFFIXES } from "../base/tokenize.ts";
+import { Relation, TypeKind, type TypeExpr } from "../base/ast.ts";
+import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
 
 export const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
   [Operator.Equal, Relation.Equal],

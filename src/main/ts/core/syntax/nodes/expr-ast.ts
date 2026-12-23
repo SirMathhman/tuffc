@@ -1,4 +1,4 @@
-import { ExprKind } from "../ast-kinds.ts";
+import { ExprKind } from "./ast-kinds.ts";
 
 // The expression nodes that refer to no other node. The rest refer to each other, so they stay in ast.ts, which re-exports these.
 

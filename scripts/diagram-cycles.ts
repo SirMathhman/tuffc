@@ -133,9 +133,50 @@ function foldersOf(graph: Graph): readonly string[] {
   return [...new Set(["", ...folders])].sort();
 }
 
+/** The folder that directly holds a folder, ending in "/", with "" for the project root. */
+function parentOf(folder: string): string {
+  const parts = folder.split("/").slice(0, -2);
+
+  return parts.length === 0 ? "" : `${parts.join("/")}/`;
+}
+
+/** The first import from a file in one place to a file in another, as "from imports to", or undefined when there is none. */
+function importBetween(graph: Graph, from: (file: string) => boolean, to: (file: string) => boolean): string | undefined {
+  for (const [file, imports] of graph) {
+    if (!from(file)) continue;
+
+    const imported = imports.find(to);
+    if (imported !== undefined) return `${file} imports ${imported}`;
+  }
+
+  return undefined;
+}
+
+/**
+ * A message for every folder that imports a file directly in its parent folder while such a file imports back into it.
+ * Such a pair is not a cycle among the children of either folder, so tanglesOf does not find it.
+ */
+function parentPairs(graph: Graph): readonly string[] {
+  return foldersOf(graph)
+    .filter((folder) => folder !== "")
+    .flatMap((folder) => {
+      const parent = parentOf(folder);
+      const inside = (file: string): boolean => file.startsWith(folder);
+      // The parent's own files, not those of its other folders: a sibling pair is a tangle, reported already.
+      const parentFile = (file: string): boolean => file.startsWith(parent) && !file.slice(parent.length).includes("/");
+      const down = importBetween(graph, inside, parentFile);
+      const up = importBetween(graph, parentFile, inside);
+      if (down === undefined || up === undefined) return [];
+
+      const where = parent === "" ? "the project root" : parent;
+      return [`diagram: import cycle between ${folder} and ${where}: ${down}, and ${up}. Move code so that the imports between these run one way.`];
+    });
+}
+
 /**
  * A message for every tangle. A tangle of files alone is reported once, with full paths.
  * A tangle through a folder is reported for the folder whose direct children form it.
+ * A folder that imports its parent folder, while the parent imports back into it, is reported for the pair.
  * log, when given, receives a line as each stage starts and finishes.
  */
 export function findCycles(graph: Graph, log: (message: string) => void = () => {}): readonly string[] {
@@ -152,5 +193,8 @@ export function findCycles(graph: Graph, log: (message: string) => void = () => 
     return tangles;
   });
 
-  return [...files, ...folders];
+  const pairs = parentPairs(graph);
+  log(`found ${pairs.length} folder(s) importing their parent that imports back`);
+
+  return [...files, ...folders, ...pairs];
 }

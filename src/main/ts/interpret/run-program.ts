@@ -3,13 +3,13 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { emitProgram } from "../compile/js/emit.ts";
 import { execute, type Outcome } from "../runtime/run.ts";
-import type { TypeTable } from "../core/semantics/query.ts";
-import type { Expr } from "../core/syntax/ast.ts";
+import type { TypeTable } from "../core/semantics/state/query.ts";
+import type { Expr } from "../core/syntax/base/ast.ts";
 import type { Refusal } from "../compile/js/base/writer.ts";
-import type { HostFns } from "../core/semantics/scope.ts";
-import { aKind, isStructKind } from "../core/semantics/types/kinds.ts";
-import { isRefValue, isTyped, type Value } from "../core/semantics/types/operate.ts";
-import { thrownError } from "../core/syntax/nesting.ts";
+import type { HostFns } from "../core/semantics/state/scope.ts";
+import { aKind, isStructKind } from "../core/semantics/types/base/kinds.ts";
+import { isRefValue, isTyped, type Value } from "../core/semantics/types/base/operate.ts";
+import { thrownError } from "../core/syntax/base/nesting.ts";
 
 /** The largest magnitude a result may have to be returned exactly as a number. */
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);

@@ -1,13 +1,13 @@
 // What a method call NAME.f(...) does to the loans of NAME and of its arguments, which the move check reads off the method's signature.
-import { ExprKind, TypeKind, type CallExpr } from "../../../syntax/ast.ts";
-import { FnMode } from "../../../syntax/ast-kinds.ts";
+import { ExprKind, TypeKind, type CallExpr } from "../../../syntax/base/ast.ts";
+import { FnMode } from "../../../syntax/nodes/ast-kinds.ts";
 import { isObjectType } from "../../../syntax/types/object-type.ts";
-import { variableKind } from "../../calls/signature.ts";
-import { isFnKind, isParamKind, isRefKind, isStructKind, reachedKind } from "../../types/kinds.ts";
+import { variableKind } from "../../calls/signature/signature.ts";
+import { isFnKind, isParamKind, isRefKind, isStructKind, reachedKind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
-import { EventKind } from "../borrow-conflicts.ts";
-import { accessAt, kindsOf, loansOf, storedIn, withEvent, type Flow } from "../flow.ts";
-import { holdsRef, loansOfKind, NO_LOANS, type Loans } from "../loans.ts";
+import { EventKind } from "../state/borrow-conflicts.ts";
+import { accessAt, kindsOf, loansOf, storedIn, withEvent, type Flow } from "../state/flow.ts";
+import { holdsRef, loansOfKind, NO_LOANS, type Loans } from "../state/loans.ts";
 
 /** The writable owners among the loans: the holders that a write through a &mut reference can reach. */
 export function writableOwners(loans: Loans): readonly number[] {

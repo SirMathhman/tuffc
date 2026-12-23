@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TokenKind } from "../tokenize.ts";
-import { StatementKind, type Statement, type WhileStatement } from "../ast.ts";
+import { TokenKind } from "../base/tokenize.ts";
+import { StatementKind, type Statement, type WhileStatement } from "../base/ast.ts";
 import {
   describe,
   malformed,
@@ -9,7 +9,7 @@ import {
   parsed,
   type Context,
   type Step,
-} from "../parse-expr.ts";
+} from "../expressions/parse-expr.ts";
 import type { BlockParser } from "./parse-if.ts";
 
 /**

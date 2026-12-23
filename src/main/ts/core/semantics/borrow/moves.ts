@@ -1,6 +1,6 @@
 import { FILES, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import type { MatchArm } from "../../syntax/ast.ts";
-import { armKind } from "../matching/match.ts";
+import type { MatchArm } from "../../syntax/base/ast.ts";
+import { armKind } from "../control/match.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { kindOf } from "../checking/check.ts";
 import {
@@ -24,11 +24,11 @@ import {
   leave,
   merge,
   usable,
-} from "./flow.ts";
+} from "./state/flow.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { operatorExpansion } from "../struct-equality.ts";
-import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
-import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
+import { operatorExpansion } from "../state/struct-equality.ts";
+import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./state/loans.ts";
+import { EventKind, borrowConflicts, outlives, useAfterMove } from "./state/borrow-conflicts.ts";
 import { movedReads } from "../types/move-reads.ts";
 import { copyValues, receiverMoved, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
 import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drops/drop-points.ts";
@@ -45,13 +45,13 @@ import {
   walkRef,
 } from "./walk-borrows.ts";
 import { walkOutFn } from "./methods/walk-method.ts";
-import { isRefKind, type Kind } from "../types/kinds.ts";
+import { isRefKind, type Kind } from "../types/base/kinds.ts";
 import { walkDiscarded, walkLetPattern } from "./walk-patterns.ts";
 import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
-import { walkYield } from "./walk-yield.ts";
+import { walkYield } from "./state/walk-yield.ts";
 import { endBlock, walkIf, walkIfStatement, walkMatch } from "./walk-branches.ts";
 import { declaredNames, lastUse } from "../drop/last-use.ts";
-import { accessChain, indexesOf, isFresh, isPlace } from "../../syntax/access.ts";
+import { accessChain, indexesOf, isFresh, isPlace } from "../../syntax/base/access.ts";
 import {
   ExprKind,
   StatementKind,
@@ -66,7 +66,7 @@ import {
   type IndexExpr,
   type MatchExpr,
   type Statement,
-} from "../../syntax/ast.ts";
+} from "../../syntax/base/ast.ts";
 
 /** The moved path of a chain, such as "0.x", or undefined when an index is not a literal. */
 function literalPath(path: readonly Accessor[]): string | undefined {

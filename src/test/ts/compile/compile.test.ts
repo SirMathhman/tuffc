@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
-import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
+import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
 import { execute } from "../../../main/ts/runtime/run.ts";
 
 /** What the compiled side alone gives: its number, "declined", or the reason it failed with. */

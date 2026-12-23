@@ -1,8 +1,8 @@
 // A closure, parsed where a value is expected: (x : T, ...) => body, the untyped (x, y) => body and x => body, and a call argument
 // written with "_", such as _ + 1, which is a closure with one parameter for each "_".
-import { TokenKind, type Token } from "../tokenize.ts";
-import { ExprKind, type Expr, type LambdaExpr, type LambdaParam, type TypeExpr } from "../ast.ts";
-import { RESERVED, describe, fail, parsed, type Context, type Step } from "../parse-base.ts";
+import { TokenKind, type Token } from "../base/tokenize.ts";
+import { ExprKind, type Expr, type LambdaExpr, type LambdaParam, type TypeExpr } from "../base/ast.ts";
+import { RESERVED, describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { parseType } from "../types/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */

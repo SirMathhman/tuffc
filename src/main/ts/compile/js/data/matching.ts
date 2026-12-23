@@ -1,8 +1,8 @@
 // Writes match, the let of a pattern, and the test of a pattern.
-import { isArrayKind, isStructKind, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isStructKind, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../../core/syntax/ast.ts";
-import { isFresh } from "../../../core/syntax/access.ts";
+import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../../core/syntax/base/ast.ts";
+import { isFresh } from "../../../core/syntax/base/access.ts";
 import { substituteStruct } from "../../../core/syntax/types/instantiate.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
 import { isCopied, isHeld } from "../base/kinds.ts";

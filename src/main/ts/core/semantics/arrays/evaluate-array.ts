@@ -8,8 +8,8 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { aKind, isArrayKind, joinKind, type Kind, ValueKind } from "../types/kinds.ts";
-import { isRefValue, isTyped, type Value } from "../types/operate.ts";
+import { aKind, isArrayKind, joinKind, type Kind, ValueKind } from "../types/base/kinds.ts";
+import { isRefValue, isTyped, type Value } from "../types/base/operate.ts";
 import {
   isAggregateCell,
   isRefCell,
@@ -20,10 +20,10 @@ import {
   valueOf,
   type MutableCell,
   type Scope,
-} from "../scope.ts";
-import { ExprKind, TypeKind, type Accessor, type ArrayExpr, type ArrayType, type Expr, type RepeatCount, type FieldExpr, type IndexExpr } from "../../syntax/ast.ts";
+} from "../state/scope.ts";
+import { ExprKind, TypeKind, type Accessor, type ArrayExpr, type ArrayType, type Expr, type RepeatCount, type FieldExpr, type IndexExpr } from "../../syntax/base/ast.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { accessChain, isFresh } from "../../syntax/access.ts";
+import { accessChain, isFresh } from "../../syntax/base/access.ts";
 import { fieldCell } from "./field-cell.ts";
 
 /** Drops what a cell holds as its value ends, such as one that an assignment replaces. Passed in so this module does not import the drops. */

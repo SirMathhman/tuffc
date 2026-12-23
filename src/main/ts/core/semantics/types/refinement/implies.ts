@@ -1,8 +1,8 @@
 // Whether one refinement implies another: every value of the base type that satisfies the first satisfies the second. Each
 // refinement is a range of the base type with at most one value taken out, so the check compares ranges and that value.
-import type { Refinement } from "../../../syntax/ast.ts";
-import { Relation } from "../../../syntax/ast.ts";
-import { RANGES, literalKind } from "../kinds.ts";
+import type { Refinement } from "../../../syntax/base/ast.ts";
+import { Relation } from "../../../syntax/base/ast.ts";
+import { RANGES, literalKind } from "../base/kinds.ts";
 
 /** The values a refinement keeps: the range from lo to hi, inside the base type, without the value hole, when one is set. */
 interface Span {

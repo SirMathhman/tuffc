@@ -7,25 +7,25 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 
 import { plainCallOnHeld } from "../calls/check-call.ts";
-import { signatureKey, signatureOf, type FnSignature } from "../calls/signature.ts";
-import { type Entry, type Flow, accessAt, asViews, declare, declareEntry, withEffects, FN_VALUE, type Effects, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn, takenBefore } from "./flow.ts";
-import { walkBody, type Walk } from "./walk-yield.ts";
+import { signatureKey, signatureOf, type FnSignature } from "../calls/signature/signature.ts";
+import { type Entry, type Flow, accessAt, asViews, declare, declareEntry, withEffects, FN_VALUE, type Effects, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn, takenBefore } from "./state/flow.ts";
+import { walkBody, type Walk } from "./state/walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { eqStructOf, structEqKey } from "../struct-equality.ts";
-import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
-import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
+import { eqStructOf, structEqKey } from "../state/struct-equality.ts";
+import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./state/loans.ts";
+import { EventKind, borrowConflicts, outlives, useAfterMove } from "./state/borrow-conflicts.ts";
 import { familyOfDrop } from "../types/drop-keys.ts";
 import { declareDrop, forCall, endValue, endValues, partTaken, reachableFamilies, replayValues, takeOuter, takenWithDrop, takenFamilies, takesOutside } from "./drops/drop-effects.ts";
 import { containsParam } from "../../syntax/types/same-type.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
-import { isFnKind, isRefKind, isStructKind, reachedKind, type Kind } from "../types/kinds.ts";
-import { FnMode } from "../../syntax/ast-kinds.ts";
-import { captures } from "../fn-values/fn-mode.ts";
+import { isFnKind, isRefKind, isStructKind, reachedKind, type Kind } from "../types/base/kinds.ts";
+import { FnMode } from "../../syntax/nodes/ast-kinds.ts";
+import { captures } from "../functions/fn-mode.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
-import { writesThrough } from "../writes.ts";
+import { writesThrough } from "../state/writes.ts";
 import { movedReads } from "../types/move-reads.ts";
 import { writableOwners, mayHoldRef, storedByMethod, writtenByMethodValues, receiverMoves, methodResultLoans, writtenReceiver, calledMethod } from "./methods/method-loans.ts";
-import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type RefExpr } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type RefExpr } from "../../syntax/base/ast.ts";
 
 export type { Walk };
 

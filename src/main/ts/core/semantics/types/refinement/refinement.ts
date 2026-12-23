@@ -1,10 +1,10 @@
 // A refinement such as != 0 in I32 != 0: the values of the type that satisfy a comparison with a literal. The static check of a
 // let's value is in calls/refinement/, and this file holds what the run checks: each number against the refinement.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { Relation, type Refinement, type SizedType } from "../../../syntax/ast.ts";
+import { Relation, type Refinement, type SizedType } from "../../../syntax/base/ast.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";
-import { inRange, literalKind, ValueKind } from "../kinds.ts";
-import { isTyped, type Value } from "../operate.ts";
+import { inRange, literalKind, ValueKind } from "../base/kinds.ts";
+import { isTyped, type Value } from "../base/operate.ts";
 
 const HOLDS: ReadonlyMap<Relation, (value: bigint, bound: bigint) => boolean> = new Map([
   [Relation.Equal, (value, bound) => value === bound],

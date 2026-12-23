@@ -1,10 +1,10 @@
 // The members of a struct-fn that its methods reach: the lets and parameters they read become fields of the struct, and the fns
 // they call become methods of it. Those that are not declared out are private: only the methods see them.
 import { isObjectType } from "../../types/object-type.ts";
-import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type InferredType, type OutFnStatement, type Statement, type TypeExpr } from "../../ast.ts";
-import { memberPath, PATH_SEPARATOR, RECEIVER_SUFFIX } from "../../ast-kinds.ts";
-import { collectFieldReads } from "../../names.ts";
-import type { Context } from "../../parse-base.ts";
+import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type InferredType, type OutFnStatement, type Statement, type TypeExpr } from "../../base/ast.ts";
+import { memberPath, PATH_SEPARATOR, RECEIVER_SUFFIX } from "../../nodes/ast-kinds.ts";
+import { collectFieldReads } from "../../base/names.ts";
+import type { Context } from "../../base/parse-base.ts";
 
 /** What a walk of a tree has found: the names it reads or writes and the fns it calls. seen holds the objects already visited. */
 interface Uses {

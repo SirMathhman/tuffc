@@ -1,15 +1,15 @@
 // What ending a value does: the drops of its family, which may be declared after the fn that ends it.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import type { Accessor, FnStatement, Pattern } from "../../../syntax/ast.ts";
+import type { Accessor, FnStatement, Pattern } from "../../../syntax/base/ast.ts";
 import type { Bindings } from "../../../syntax/types/instantiate.ts";
-import { signatureKey } from "../../calls/signature.ts";
+import { signatureKey } from "../../calls/signature/signature.ts";
 import { dropFamilyKey, familyOfDrop } from "../../types/drop-keys.ts";
-import { isArrayKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../types/kinds.ts";
+import { isArrayKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
-import { EventKind, useAfterMove } from "../borrow-conflicts.ts";
-import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Effects, type Flow, type Summary, type Take, withMoved, withTake } from "../flow.ts";
-import { unionLoans, type Loans } from "../loans.ts";
+import { EventKind, useAfterMove } from "../state/borrow-conflicts.ts";
+import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Effects, type Flow, type Summary, type Take, withMoved, withTake } from "../state/flow.ts";
+import { unionLoans, type Loans } from "../state/loans.ts";
 
 /** The drop families of a value of this kind: its own, or one for each member of a union. */
 /** The path that marks a whole value as moved, and the one that marks an element at an index not known before running. */

@@ -1,4 +1,4 @@
-// Regenerates diagrams/modules.svg whenever a file under src/main/ts/ or index.ts changes.
+// Regenerates diagrams/modules.svg whenever a file under src/main/ts/ or src/index.ts changes.
 import { spawnSync } from "node:child_process";
 import { watch } from "node:fs";
 
@@ -22,6 +22,6 @@ function schedule(): void {
 
 regenerate();
 watch("src/main/ts", { recursive: true }, schedule);
-watch("index.ts", schedule);
+watch("src/index.ts", schedule);
 
-console.log("watching src/main/ts/ and index.ts; press Ctrl+C to stop");
+console.log("watching src/main/ts/ and src/index.ts; press Ctrl+C to stop");

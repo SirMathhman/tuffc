@@ -1,8 +1,8 @@
 // The parameter types of each closure. A parameter written without a type takes it from the function type of the parameter that
 // the closure is passed to: the checker records it here, and the run reads it.
-import { ExprKind, TypeKind, type Expr, type FnParam, type LambdaExpr, type TypeExpr } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type Expr, type FnParam, type LambdaExpr, type TypeExpr } from "../../syntax/base/ast.ts";
 import { paramNames } from "../../syntax/types/same-type.ts";
-import { isQuery } from "../query.ts";
+import { isQuery } from "../state/query.ts";
 
 /** The types the checker gave the parameters of closures that leave some unwritten. */
 const recorded = new WeakMap<LambdaExpr, readonly FnParam[]>();

@@ -1,6 +1,6 @@
 // Records the calls of extern fns that the interpreter makes, and gives the compiled run hosts that replay them, so that a host
 // function runs once although the program runs twice.
-import type { HostFns } from "../core/semantics/scope.ts";
+import type { HostFns } from "../core/semantics/state/scope.ts";
 import { pass } from "../runtime/trap.ts";
 
 type HostFn = HostFns[string];

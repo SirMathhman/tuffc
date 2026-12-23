@@ -3,9 +3,9 @@
 // sandbox, so a caller must give only code it trusts as much as its own.
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
-import type { HostFns } from "../core/semantics/scope.ts";
-import { PATH_SEPARATOR } from "../core/syntax/ast-kinds.ts";
-import type { NativeImport } from "../core/syntax/parse-base.ts";
+import type { HostFns } from "../core/semantics/state/scope.ts";
+import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
+import type { NativeImport } from "../core/syntax/base/parse-base.ts";
 
 /** The object a CommonJS module puts what it exports on. */
 interface CommonJsModule {

@@ -1,8 +1,8 @@
 // Which types the standalone compiler holds, and how: a number, a bigint, or a boolean for a single value, and a JavaScript
 // array for an array, or for a struct, with its fields in the order they are declared.
-import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { TypeKind, type Expr, type InferredType, type TypeExpr } from "../../../core/syntax/ast.ts";
+import { TypeKind, type Expr, type InferredType, type TypeExpr } from "../../../core/syntax/base/ast.ts";
 import { typeName } from "../../../core/syntax/types/type-name.ts";
 import { typeIn } from "./bound.ts";
 import type { Writer } from "./writer.ts";

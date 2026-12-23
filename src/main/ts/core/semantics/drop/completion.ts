@@ -1,7 +1,7 @@
 // How a statement completes: carried on to the statements after it in its scope, or yielded with a value. A yield ends every
 // statement and loop between it and the braced block that holds it, and that block leaves with the value (see drop/run-block.ts).
-import type { Scope } from "../scope.ts";
-import type { Value } from "../types/operate.ts";
+import type { Scope } from "../state/scope.ts";
+import type { Value } from "../types/base/operate.ts";
 
 /** A statement that completed, so the statements after it run in its scope. */
 export interface CarriedOn {

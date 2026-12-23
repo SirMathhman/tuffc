@@ -5,7 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
-import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, structUnion, compatibleKinds, kindName, suffixOf, ValueKind, type Kind, arrayLike } from "../types/kinds.ts";
+import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, structUnion, compatibleKinds, kindName, suffixOf, ValueKind, type Kind, arrayLike } from "../types/base/kinds.ts";
 
 export function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(

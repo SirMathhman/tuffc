@@ -2,12 +2,12 @@
 // drops of its parts run there.
 import { FILES, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, type Expr, type LetPatternStatement } from "../../syntax/ast.ts";
-import { isPlace } from "../../syntax/access.ts";
-import { borrowedSubject, boundNames } from "../matching/patterns.ts";
-import { movesOnRead } from "../types/kinds.ts";
-import { asViews, declare, type Flow } from "./flow.ts";
-import { loansOfKind } from "./loans.ts";
+import { ExprKind, type Expr, type LetPatternStatement } from "../../syntax/base/ast.ts";
+import { isPlace } from "../../syntax/base/access.ts";
+import { borrowedSubject, boundNames } from "../control/patterns.ts";
+import { movesOnRead } from "../types/base/kinds.ts";
+import { asViews, declare, type Flow } from "./state/flow.ts";
+import { loansOfKind } from "./state/loans.ts";
 import { endValues, ownFamilies, reachableFamilies, restFamilies, takeParts } from "./drops/drop-effects.ts";
 import { walkRef } from "./walk-borrows.ts";
 import { walkBorrowed } from "./walk-branches.ts";

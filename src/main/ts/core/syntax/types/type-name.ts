@@ -1,6 +1,6 @@
 import { ownedName } from "./owned-chain.ts";
-import { FnMode, TEXT_NAME } from "../ast-kinds.ts";
-import { TypeKind, type TypeExpr } from "../ast.ts";
+import { FnMode, TEXT_NAME } from "../nodes/ast-kinds.ts";
+import { TypeKind, type TypeExpr } from "../base/ast.ts";
 
 /**
  * The name of a declared type for a message, such as U8, Bool, [I32; 2], or Box<U8> for a struct

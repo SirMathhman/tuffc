@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
-import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
+import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 import type { Hosts } from "../../../main/ts/runtime/natives.ts";

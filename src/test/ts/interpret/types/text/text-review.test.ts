@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { textValue } from "../../../../../main/ts/core/semantics/arrays/text.ts";
-import { ExprKind, type TextExpr } from "../../../../../main/ts/core/syntax/ast.ts";
+import { ExprKind, type TextExpr } from "../../../../../main/ts/core/syntax/base/ast.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 

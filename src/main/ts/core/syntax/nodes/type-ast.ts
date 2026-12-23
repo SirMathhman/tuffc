@@ -1,4 +1,4 @@
-import { TypeKind } from "../ast-kinds.ts";
+import { TypeKind } from "./ast-kinds.ts";
 
 // The type nodes that refer to no other type, moved out of ast.ts so it stays under the file limit. ast.ts re-exports them.
 

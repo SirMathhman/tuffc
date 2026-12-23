@@ -1,8 +1,8 @@
 // Writes the drops of values: a value's own drop, and then its parts, last first, as dropCell of the interpreter does. A name
 // that owns a value has a flag, set when the value moves, and the blocks around each point hold the drops still due there.
-import { isArrayKind, isRefKind, isStructKind, isUnionKind, ownedChainOf, sameKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isRefKind, isStructKind, isUnionKind, ownedChainOf, sameKind, ValueKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { ExprKind, TypeKind } from "../../../core/syntax/ast.ts";
+import { ExprKind, TypeKind } from "../../../core/syntax/base/ast.ts";
 import { tagOf } from "./tags.ts";
 import { fresh, type Drop, type Drops, type Emitted, type Env, type Frame, type Local, type Writer } from "./writer.ts";
 

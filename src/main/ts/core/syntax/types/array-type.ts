@@ -1,5 +1,5 @@
 // Builds an array type from another, so a rebuilt type keeps what marks it, such as that it is text.
-import { TypeKind, type ArrayType, type TypeExpr } from "../ast.ts";
+import { TypeKind, type ArrayType, type TypeExpr } from "../base/ast.ts";
 
 /** What an array, as a type or as the kind of a value, says of itself besides its element and length. */
 export interface ArrayMarks {

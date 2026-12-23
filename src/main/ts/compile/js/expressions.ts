@@ -1,11 +1,11 @@
 // Writes the JavaScript of an expression. Each value is held in a name of its own as it is found, so later code cannot change
 // what an earlier operand read. Undefined for an expression that is not written.
-import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
+import { operatorExpansion } from "../../core/semantics/state/struct-equality.ts";
 import { movedReads } from "../../core/semantics/types/move-reads.ts";
-import { isFresh } from "../../core/syntax/access.ts";
-import { ARGS, argsKind, isRefKind, isText, textKind, ValueKind } from "../../core/semantics/types/kinds.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type LiteralExpr } from "../../core/syntax/ast.ts";
-import { Operator } from "../../core/syntax/tokenize.ts";
+import { isFresh } from "../../core/syntax/base/access.ts";
+import { ARGS, argsKind, isRefKind, isText, textKind, ValueKind } from "../../core/semantics/types/base/kinds.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type LiteralExpr } from "../../core/syntax/base/ast.ts";
+import { Operator } from "../../core/syntax/base/tokenize.ts";
 import { emitAccess, emitArray, emitStruct, position } from "./data/aggregates.ts";
 import { emitMethodCall, emitThis, isMethodCall } from "./items/methods.ts";
 import { emitCall, emitLambda, fnValue } from "./items/functions.ts";

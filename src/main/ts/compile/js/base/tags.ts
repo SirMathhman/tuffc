@@ -1,6 +1,6 @@
 // The runtime tag of a member of a union: a hash of the type, so a value keeps its tag in any union that holds its member.
 // Only the type decides it: a struct is named by the order it is met in, not by the id the parser gave it.
-import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
 import type { Writer } from "./writer.ts";

@@ -1,5 +1,5 @@
 import { arrayType } from "./array-type.ts";
-import { TypeKind, type ArrayType, type StructType, type TypeExpr } from "../ast.ts";
+import { TypeKind, type ArrayType, type StructType, type TypeExpr } from "../base/ast.ts";
 import { objectType } from "./object-type.ts";
 
 /** The type that each type parameter stands for, by its name. */

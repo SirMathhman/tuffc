@@ -1,14 +1,14 @@
 // The owner of a struct value with a drop, and the drop that runs for it.
-import { TypeKind } from "../../syntax/ast.ts";
+import { TypeKind } from "../../syntax/base/ast.ts";
 import type { Bindings } from "../../syntax/types/instantiate.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
-import { isAggregateCell, lookupFunction, valueOf, type Binding, type DropOwner, type FunctionDef, type Scope } from "../scope.ts";
-import type { MutableCell } from "../types/values.ts";
+import { isAggregateCell, lookupFunction, valueOf, type Binding, type DropOwner, type FunctionDef, type Scope } from "../state/scope.ts";
+import type { MutableCell } from "../types/base/values.ts";
 import { dropNames, structDropKey } from "../types/drop-keys.ts";
-import { sameKind, ownedChainOf, withOwnedChain, type Kind } from "../types/kinds.ts";
-import { isElements, type Value } from "../types/operate.ts";
+import { sameKind, ownedChainOf, withOwnedChain, type Kind } from "../types/base/kinds.ts";
+import { isElements, type Value } from "../types/base/operate.ts";
 import { kindOfType } from "../types/type-test.ts";
 
 /** Runs a fn's body with evaluated arguments, as runFn in calls/evaluate-call.ts does. Passed in so this module does not import the calls. */

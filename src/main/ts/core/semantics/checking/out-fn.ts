@@ -2,18 +2,18 @@
 // that fn and its own params as the only names it sees, since those are the fields and params a method call gives it.
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/ast.ts";
+import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/base/ast.ts";
 import { holdsSharedView, sharedKind } from "../types/shared-view.ts";
 import { isObjectType } from "../../syntax/types/object-type.ts";
-import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
-import { capturedKey, mutableKey, outFieldKey, MEMBER_KEY, MUTATING_KEY, PRIVATE_PREFIX } from "../calls/name-keys.ts";
-import { mutOutKey, bindName, bindParams, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions.ts";
-import { SCOPE_MARK, signatureKey } from "../calls/signature.ts";
-import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKind, type NameKinds } from "../calls/signature.ts";
-import { outFields, outProblem } from "../this-scope.ts";
-import { checkReturnsDeclared, inFnBody, joinReturns } from "../check-return.ts";
-import { recordSized } from "../matching/joined.ts";
+import { capturedKey, mutableKey, outFieldKey, MEMBER_KEY, MUTATING_KEY, PRIVATE_PREFIX } from "../calls/signature/name-keys.ts";
+import { mutOutKey, bindName, bindParams, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions/functions.ts";
+import { SCOPE_MARK, signatureKey } from "../calls/signature/signature.ts";
+import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKind, type NameKinds } from "../calls/signature/signature.ts";
+import { outFields, outProblem } from "../functions/this-scope.ts";
+import { checkReturnsDeclared, inFnBody, joinReturns } from "../functions/check-return.ts";
+import { recordSized } from "../control/joined.ts";
 import { typeOfKind } from "../types/kind-type.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../calls/call-errors.ts";

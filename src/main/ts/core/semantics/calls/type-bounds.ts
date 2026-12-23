@@ -2,14 +2,14 @@
 // A length, such as 3 in computeSum<I32, 3>(), is a type argument for a length parameter, such as L in [T; L].
 import { typeArgsOf } from "./infer-type-args.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TypeKind, type CallExpr, type Contract, type TypeBound, type TypeExpr } from "../../syntax/ast.ts";
-import { COPY_BOUND } from "../../syntax/ast-kinds.ts";
+import { TypeKind, type CallExpr, type Contract, type TypeBound, type TypeExpr } from "../../syntax/base/ast.ts";
+import { COPY_BOUND } from "../../syntax/nodes/ast-kinds.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { isObjectType } from "../../syntax/types/object-type.ts";
 import { sameType } from "../../syntax/types/same-type.ts";
 import { receiverMismatch } from "./call-errors.ts";
-import { isCopyBound, type Kind } from "../types/kinds.ts";
+import { isCopyBound, type Kind } from "../types/base/kinds.ts";
 import { argumentLengthMismatch } from "../arrays/kind-lengths.ts";
 import { kindOfType } from "../types/type-test.ts";
 

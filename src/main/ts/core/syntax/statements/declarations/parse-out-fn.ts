@@ -1,13 +1,13 @@
 // An out fn declaration: a method of the struct that the fn whose body holds it returns.
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok } from "../../../diagnostics/result.ts";
-import { TokenKind, type Token } from "../../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type TypeExpr } from "../../ast.ts";
+import { TokenKind, type Token } from "../../base/tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type TypeExpr } from "../../base/ast.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { isObjectType } from "../../types/object-type.ts";
-import { moduleName } from "../../parse-base.ts";
-import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
-import { expectSemicolon } from "../parse-assign.ts";
+import { moduleName } from "../../base/parse-base.ts";
+import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../expressions/parse-expr.ts";
+import { expectSemicolon } from "../shared/parse-assign.ts";
 import { isReceiver, parseParams, parseThisFn, problem } from "./parse-fn.ts";
 import { changesStruct } from "./members.ts";
 

@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TokenKind, Operator, type Token } from "../tokenize.ts";
+import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
 import {
   ExprKind,
   StatementKind,
@@ -8,9 +8,9 @@ import {
   type Expr,
   type IfStatement,
   type Statement,
-} from "../ast.ts";
-import { blockNode, describe, malformed, parseExpression, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../parse-expr.ts";
-import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./parse-assign.ts";
+} from "../base/ast.ts";
+import { blockNode, describe, malformed, parseExpression, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../expressions/parse-expr.ts";
+import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./shared/parse-assign.ts";
 import { parseYield } from "./parse-yield.ts";
 import { parseReturn } from "./parse-return.ts";
 import { withTestBinding, withTestValue } from "../forms/parse-pattern.ts";

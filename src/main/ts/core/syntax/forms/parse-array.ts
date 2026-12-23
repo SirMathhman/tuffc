@@ -1,7 +1,7 @@
 // Parses the array literals: [element, ...] and [value; length].
-import { ExprKind, TypeKind, type Expr } from "../ast.ts";
-import { TokenKind, type Token } from "../tokenize.ts";
-import { describe, fail, parsed, type Context, type Step } from "../parse-base.ts";
+import { ExprKind, TypeKind, type Expr } from "../base/ast.ts";
+import { TokenKind, type Token } from "../base/tokenize.ts";
+import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { parseList } from "./parse-call.ts";
 import type { ExpressionParser } from "./parse-match.ts";
 

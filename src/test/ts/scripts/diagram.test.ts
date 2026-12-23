@@ -73,7 +73,7 @@ test("an import without its extension is reported as unresolved", async () => {
   try {
     await Bun.write(join(root, "index.ts"), 'import { a } from "./src/a";\n');
     await Bun.write(join(root, "src/a.ts"), "export const a = 1;\n");
-    const graph = await readGraph(root);
+    const graph = await readGraph(root, ["src"], "index.ts");
 
     expect(unresolvedProblem(graph)).toStartWith('diagram: unresolved import in index.ts: "src/a"');
   } finally {
@@ -170,7 +170,7 @@ test("readTypeImports lists the modules imported only for their types", async ()
     await Bun.write(join(root, "index.ts"), index.join("\n"));
     for (const name of ["a", "b", "c"]) await Bun.write(join(root, `src/${name}.ts`), "export const c = 1;\n");
 
-    const types = await readTypeImports(await readGraph(root), root);
+    const types = await readTypeImports(await readGraph(root, ["src"], "index.ts"), root);
 
     expect(types.get("index.ts")).toEqual(["src/a.ts", "src/b.ts"]);
   } finally {
@@ -213,7 +213,7 @@ async function withProject(files: Readonly<Record<string, string>>, check: (grap
   try {
     for (const [name, source] of Object.entries(files)) await Bun.write(join(root, name), source);
 
-    const graph = await readGraph(root);
+    const graph = await readGraph(root, ["src"], "index.ts");
     check(graph, await readTypeImports(graph, root));
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -314,6 +314,18 @@ test("findCycles reports a cycle between folders whose files have none", () => {
 
   expect(findCycles(graph)).toEqual([
     "diagram: import cycle in src/: a/ -> b/ -> a/, because a/x.ts imports b/y.ts, and b/w.ts imports a/z.ts. Move code so that the imports between these run one way.",
+  ]);
+});
+
+test("findCycles reports a folder that imports its parent while the parent imports back into it", () => {
+  const graph: Graph = new Map([
+    ["src/types/refinement/r.ts", ["src/types/kinds.ts"]],
+    ["src/types/kinds.ts", []],
+    ["src/types/t.ts", ["src/types/refinement/r.ts"]],
+  ]);
+
+  expect(findCycles(graph)).toEqual([
+    "diagram: import cycle between src/types/refinement/ and src/types/: src/types/refinement/r.ts imports src/types/kinds.ts, and src/types/t.ts imports src/types/refinement/r.ts. Move code so that the imports between these run one way.",
   ]);
 });
 

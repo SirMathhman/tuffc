@@ -1,15 +1,15 @@
 // The move check's walk of a method, and what the methods after it do when they call it by name.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { TypeKind, type OutFnStatement } from "../../../syntax/ast.ts";
-import { signatureKey, type FnSignature } from "../../calls/signature.ts";
-import { isStructKind } from "../../types/kinds.ts";
+import { TypeKind, type OutFnStatement } from "../../../syntax/base/ast.ts";
+import { signatureKey, type FnSignature } from "../../calls/signature/signature.ts";
+import { isStructKind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
-import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
-import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary, withEffects, takenBefore } from "../flow.ts";
+import { borrowConflicts, EventKind } from "../state/borrow-conflicts.ts";
+import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary, withEffects, takenBefore } from "../state/flow.ts";
 import { endValues, hasDrop, reachableFamilies, takenWithDrop, takenFamilies, takesOutside } from "../drops/drop-effects.ts";
-import { NO_LOANS } from "../loans.ts";
-import { walkBody, type Walk } from "../walk-yield.ts";
+import { NO_LOANS } from "../state/loans.ts";
+import { walkBody, type Walk } from "../state/walk-yield.ts";
 
 /** A field that a method body moved, and the families of its drops. */
 interface MovedField {

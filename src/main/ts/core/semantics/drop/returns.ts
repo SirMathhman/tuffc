@@ -3,8 +3,8 @@
 // run in yield/run-return.ts.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
-import type { ReturnSlot } from "../scope.ts";
-import type { Value } from "../types/operate.ts";
+import type { ReturnSlot } from "../state/scope.ts";
+import type { Value } from "../types/base/operate.ts";
 import { RETURNING } from "../types/returning.ts";
 
 /** The value of a fn body: its final value, or the value that a return left in the slot when the body returned. */

@@ -1,12 +1,12 @@
 // Narrows a plain integer name by the condition of an if. In the then-branch the condition holds, so a comparison of the name with
 // a literal, or an is test with a refinement, refines the name; in the else-branch its complement does. Only a name that is not
 // mut takes a refinement, since nothing assigns it again.
-import { ExprKind, Relation, TypeKind, type Expr, type Refinement } from "../../../syntax/ast.ts";
-import { Operator } from "../../../syntax/tokenize.ts";
+import { ExprKind, Relation, TypeKind, type Expr, type Refinement } from "../../../syntax/base/ast.ts";
+import { Operator } from "../../../syntax/base/tokenize.ts";
 import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
-import { mutableKey, refinedKey } from "../name-keys.ts";
-import { isRefinedLet, variableKind, type NameKinds } from "../signature.ts";
-import { isScalarKind, isSizedKind, suffixOf } from "../../types/kinds.ts";
+import { mutableKey, refinedKey } from "../signature/name-keys.ts";
+import { isRefinedLet, variableKind, type NameKinds } from "../signature/signature.ts";
+import { isScalarKind, isSizedKind, suffixOf } from "../../types/base/kinds.ts";
 import { narrowBelow } from "./below.ts";
 
 /** The relation with its sides swapped, as in 0 < x, which is x > 0. */

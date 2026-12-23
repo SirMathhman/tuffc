@@ -1,6 +1,6 @@
 // The type of a contract object, such as List<I32>: a reference to some type that satisfies the contract. Which type that is
 // is not known, so what it refers to is written as a type parameter bounded by the contract.
-import { TypeKind, type Contract, type ParamType, type RefType, type TypeExpr } from "../ast.ts";
+import { TypeKind, type Contract, type ParamType, type RefType, type TypeExpr } from "../base/ast.ts";
 import { typeName } from "./type-name.ts";
 
 /** What a contract object refers to. Its name carries the type arguments, so objects of List<I32> and List<U8> differ. */

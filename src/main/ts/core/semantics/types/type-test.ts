@@ -1,5 +1,5 @@
-import type { ArrayType } from "../../syntax/ast.ts";
-import type { ArrayKind } from "./kinds.ts";
+import type { ArrayType } from "../../syntax/base/ast.ts";
+import type { ArrayKind } from "./base/kinds.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import {
   FILES,
@@ -8,14 +8,14 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
-import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "../../syntax/base/ast.ts";
 import { resolveStruct } from "./this-result.ts";
 import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { sameChain, storedChain } from "../../syntax/types/owned-chain.ts";
-import { acceptsKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
+import { acceptsKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./base/kinds.ts";
 import { LET_HOLDER, refinementHolds, runtimeRefinement, type Holder } from "./refinement/refinement.ts";
-import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
+import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./base/operate.ts";
 
 /**
  * Whether a value has the type named after "is". A suffixed value has only its own sized

@@ -5,7 +5,7 @@ import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { outOfRange } from "../../../../main/ts/core/semantics/arrays/evaluate-array.ts";
 import { emitProgram } from "../../../../main/ts/compile/js/emit.ts";
 import { frontEnd } from "../../../../main/ts/interpret/front-end.ts";
-import type { TypeTable } from "../../../../main/ts/core/semantics/query.ts";
+import type { TypeTable } from "../../../../main/ts/core/semantics/state/query.ts";
 
 const IN_IF = "let a = [1I32, 2I32, 3I32]; let i = 2USize; if (i < a.length) {";
 

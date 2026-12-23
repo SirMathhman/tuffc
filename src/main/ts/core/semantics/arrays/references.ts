@@ -7,8 +7,8 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { elementCell, indexValue, type DropReplaced, type EvaluateExpr } from "./evaluate-array.ts";
-import { isArrayKind, isStructKind, kindName, sliceKind } from "../types/kinds.ts";
-import { isRefValue, type RefValue, type Value } from "../types/operate.ts";
+import { isArrayKind, isStructKind, kindName, sliceKind } from "../types/base/kinds.ts";
+import { isRefValue, type RefValue, type Value } from "../types/base/operate.ts";
 import {
   isAggregateCell,
   isRefCell,
@@ -23,10 +23,10 @@ import {
   valueOf,
   type MutableCell,
   type Scope,
-} from "../scope.ts";
-import type { AssignDerefStatement, DerefExpr, Expr, RefExpr, SliceRange } from "../../syntax/ast.ts";
-import { placeText } from "../../syntax/access.ts";
-import { isReceiverName } from "../../syntax/ast-kinds.ts";
+} from "../state/scope.ts";
+import type { AssignDerefStatement, DerefExpr, Expr, RefExpr, SliceRange } from "../../syntax/base/ast.ts";
+import { placeText } from "../../syntax/base/access.ts";
+import { isReceiverName } from "../../syntax/nodes/ast-kinds.ts";
 
 /** A cell and whether it may be written through the way it was reached. */
 interface Place {

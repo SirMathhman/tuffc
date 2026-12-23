@@ -1,10 +1,10 @@
 // Writes references. A reference is an object that names a place: a container o and a key k in it, so o[k] reads and writes
 // the place. A name that is borrowed anywhere is held in a box of one element, which its references share.
-import { isArrayKind, isRefKind, sliceKind, type Kind, type RefKind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isRefKind, sliceKind, type Kind, type RefKind } from "../../../core/semantics/types/base/kinds.ts";
 import { isProvenIndex } from "../../../core/semantics/structs/index-proof.ts";
-import { operatorExpansion } from "../../../core/semantics/struct-equality.ts";
-import { isReceiverName, PATH_SEPARATOR } from "../../../core/syntax/ast-kinds.ts";
-import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/ast.ts";
+import { operatorExpansion } from "../../../core/semantics/state/struct-equality.ts";
+import { isReceiverName, PATH_SEPARATOR } from "../../../core/syntax/nodes/ast-kinds.ts";
+import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/base/ast.ts";
 import { isHeld, isViewKind } from "../base/kinds.ts";
 import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 

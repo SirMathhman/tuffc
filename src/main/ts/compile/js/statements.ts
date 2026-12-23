@@ -1,12 +1,12 @@
 // Writes the JavaScript of statements. Each one spends a step before it runs, as in the interpreter.
-import { adoptedKind } from "../../core/semantics/adoption.ts";
-import { isArrayKind, isStructKind, ownedChainOf, ValueKind, withOwnedChain, type Kind } from "../../core/semantics/types/kinds.ts";
+import { adoptedKind } from "../../core/semantics/state/adoption.ts";
+import { isArrayKind, isStructKind, ownedChainOf, ValueKind, withOwnedChain, type Kind } from "../../core/semantics/types/base/kinds.ts";
 import { droppedBy } from "../../core/semantics/types/drop-keys.ts";
-import { exportedMembers } from "../../core/semantics/export-members.ts";
-import { isPlace } from "../../core/syntax/access.ts";
+import { exportedMembers } from "../../core/semantics/state/export-members.ts";
+import { isPlace } from "../../core/syntax/base/access.ts";
 import { sameChain, storedChain } from "../../core/syntax/types/owned-chain.ts";
 import { declaredNames, lastUse } from "../../core/semantics/drop/last-use.ts";
-import { ExprKind, StatementKind, type Expr, type FnStatement, type IfStatement, type LetStatement, type NamespaceStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
+import { ExprKind, StatementKind, type Expr, type FnStatement, type IfStatement, type LetStatement, type NamespaceStatement, type Statement, type WhileStatement } from "../../core/syntax/base/ast.ts";
 import { emitAssignElement, emitFor, stored, typed } from "./data/aggregates.ts";
 import { emitFn } from "./items/functions.ts";
 import { declareGeneric, declareGenericDrop } from "./items/generics.ts";

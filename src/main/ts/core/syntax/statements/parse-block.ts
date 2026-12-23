@@ -1,10 +1,10 @@
 import { typeReceiverOperand } from "../forms/receiver-name.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
-import { moduleName } from "../parse-base.ts";
+import { moduleName } from "../base/parse-base.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { TokenKind, Operator, type Token } from "../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../ast.ts";
+import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../base/ast.ts";
 import { parseType } from "../types/parse-type.ts";
 import { parseRefinement } from "../types/parse-refinement.ts";
 import {
@@ -19,7 +19,7 @@ import {
   continueExpression,
   type Context,
   type Step,
-} from "../parse-expr.ts";
+} from "../expressions/parse-expr.ts";
 import {
   COMPOUND_VALUE_FIX,
   STATEMENT_SEMICOLON_FIX,
@@ -28,7 +28,7 @@ import {
   parseAssign,
   parseAssignDeref,
   parseAssignElement,
-} from "./parse-assign.ts";
+} from "./shared/parse-assign.ts";
 import { opensNamespace } from "./declarations/parse-namespace.ts";
 import { parseAfterAlias, parseAfterFn, parseAfterModuleOrExtern, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
 import { opensStruct } from "./declarations/parse-struct.ts";

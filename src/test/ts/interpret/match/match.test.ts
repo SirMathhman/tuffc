@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
-import { ExprKind, type MatchExpr } from "../../../../main/ts/core/syntax/ast.ts";
+import { ExprKind, type MatchExpr } from "../../../../main/ts/core/syntax/base/ast.ts";
 import { evaluate } from "../../../../main/ts/core/semantics/evaluate.ts";
-import { evaluateMatch } from "../../../../main/ts/core/semantics/matching/match.ts";
-import { rootScope } from "../../../../main/ts/core/semantics/scope.ts";
+import { evaluateMatch } from "../../../../main/ts/core/semantics/control/match.ts";
+import { rootScope } from "../../../../main/ts/core/semantics/state/scope.ts";
 
 test.each<[string, number]>([
   ["let x = match (true) { case true => 1; case _ => 2; }; x", 1],

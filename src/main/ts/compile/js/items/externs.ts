@@ -1,9 +1,9 @@
 // Writes the body of an extern fn: a call of its host function, with the shape of each value that crosses to it and back.
-import { isArrayKind, isScalarKind, isStructKind, isUnionKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isScalarKind, isStructKind, isUnionKind, ValueKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { typeName } from "../../../core/syntax/types/type-name.ts";
-import { TypeKind, type HostExpr, type TypeExpr } from "../../../core/syntax/ast.ts";
-import { literalKind } from "../../../core/semantics/types/kinds.ts";
+import { TypeKind, type HostExpr, type TypeExpr } from "../../../core/syntax/base/ast.ts";
+import { literalKind } from "../../../core/semantics/types/base/kinds.ts";
 import { ShapeKind } from "../../../runtime/natives.ts";
 import { typeIn } from "../base/bound.ts";
 import { isHeld } from "../base/kinds.ts";

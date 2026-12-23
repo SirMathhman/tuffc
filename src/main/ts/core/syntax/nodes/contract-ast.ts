@@ -1,4 +1,4 @@
-import type { StatementKind } from "../ast-kinds.ts";
+import type { StatementKind } from "./ast-kinds.ts";
 
 // The nodes of contracts. Each takes the type of a type node as Type, so this file refers to no other node. ast.ts fills it in.
 

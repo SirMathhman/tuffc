@@ -1,4 +1,4 @@
-import type { StatementKind } from "../ast-kinds.ts";
+import type { StatementKind } from "./ast-kinds.ts";
 import type { TypeBoundOf } from "./contract-ast.ts";
 import type { InferredType } from "./type-ast.ts";
 

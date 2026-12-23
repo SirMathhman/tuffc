@@ -3,7 +3,7 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { MAX_SOURCE_LENGTH } from "./front-end.ts";
-import { TokenKind, tokenize, type Token } from "../core/syntax/tokenize.ts";
+import { TokenKind, tokenize, type Token } from "../core/syntax/base/tokenize.ts";
 
 /** The separator of the parts of a module name, as in lib::Main. */
 const SEPARATOR = "::";

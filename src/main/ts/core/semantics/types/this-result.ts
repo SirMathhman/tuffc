@@ -1,7 +1,7 @@
 // The struct that a fn without a return type returns. Its name is a placeholder until the checker reads the body.
-import { TypeKind, type StructType, type TypeExpr } from "../../syntax/ast.ts";
-import { isStructKind, type StructKind } from "./kinds.ts";
-import type { Value } from "./operate.ts";
+import { TypeKind, type StructType, type TypeExpr } from "../../syntax/base/ast.ts";
+import { isStructKind, type StructKind } from "./base/kinds.ts";
+import type { Value } from "./base/operate.ts";
 import { instantiate } from "../../syntax/types/instantiate.ts";
 
 /** Records the struct that a placeholder stands for, which the checker takes from the body of its fn. */
