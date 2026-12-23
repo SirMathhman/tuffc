@@ -5,7 +5,7 @@ import { RESERVED, fail, malformed, moduleName, parsed, describe, type Context, 
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr, type LambdaExpr } from "../base/ast.ts";
 import { parseTypeArguments } from "../types/parse-type.ts";
-import { PATH_SEPARATOR, isPlaceholder } from "../nodes/ast-kinds.ts";
+import { PATH_SEPARATOR, isPlaceholder, sizedBound } from "../nodes/ast-kinds.ts";
 import { freePlaceholders } from "../base/names.ts";
 
 /** Parses a list of expressions after "(", through the ")". Passed in so the two modules do not import each other. */
@@ -123,6 +123,9 @@ interface PathParsers {
 
 /** Parses a path into a namespace, which calls a function or builds a struct. A path is not a value by itself. */
 export function parsePathValue(ctx: Context, token: PathToken, pos: number, parsers: PathParsers): Step<Expr> {
+  // A sized type's bound, such as I32::MAX, is a typed number, which needs no namespace.
+  const bound = sizedBound(token.text);
+  if (bound !== undefined) return parsed({ kind: ExprKind.Literal, value: bound.value, suffix: bound.suffix }, pos + 1);
   // A method that changes its struct is called on a value, so its path has no value and no call.
   if (ctx.mutatingPaths?.has(token.text)) {
     return err(

@@ -2,7 +2,7 @@
 import { ownedName } from "../../../syntax/types/owned-chain.ts";
 import type { Contract } from "../../../syntax/base/ast.ts";
 import type { StructType } from "../../../syntax/base/ast.ts";
-import { CHAR_SUFFIX, COPY_BOUND, FnMode, Suffix, TEXT_NAME } from "../../../syntax/nodes/ast-kinds.ts";
+import { CHAR_SUFFIX, COPY_BOUND, FnMode, SUFFIX_RANGES, Suffix, TEXT_NAME } from "../../../syntax/nodes/ast-kinds.ts";
 import { sameStruct } from "../../../syntax/types/same-type.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";
 
@@ -39,18 +39,23 @@ interface SizedType {
   readonly max: bigint;
 }
 
-/** The sized integer types. USize and ISize are 64 bits wide, the same as U64 and I64. */
+/** The sized integer types, with the ranges that the syntax layer gives each suffix. */
+function sized(kind: ValueKind, suffix: Suffix): SizedType {
+  const [min, max] = SUFFIX_RANGES[suffix];
+  return { kind, suffix, min, max };
+}
+
 const SIZED_TYPES: readonly SizedType[] = [
-  { kind: ValueKind.U8, suffix: Suffix.U8, min: 0n, max: 255n },
-  { kind: ValueKind.U16, suffix: Suffix.U16, min: 0n, max: 65535n },
-  { kind: ValueKind.U32, suffix: Suffix.U32, min: 0n, max: 4294967295n },
-  { kind: ValueKind.U64, suffix: Suffix.U64, min: 0n, max: 18446744073709551615n },
-  { kind: ValueKind.I8, suffix: Suffix.I8, min: -128n, max: 127n },
-  { kind: ValueKind.I16, suffix: Suffix.I16, min: -32768n, max: 32767n },
-  { kind: ValueKind.I32, suffix: Suffix.I32, min: -2147483648n, max: 2147483647n },
-  { kind: ValueKind.I64, suffix: Suffix.I64, min: -9223372036854775808n, max: 9223372036854775807n },
-  { kind: ValueKind.USize, suffix: Suffix.USize, min: 0n, max: 18446744073709551615n },
-  { kind: ValueKind.ISize, suffix: Suffix.ISize, min: -9223372036854775808n, max: 9223372036854775807n },
+  sized(ValueKind.U8, Suffix.U8),
+  sized(ValueKind.U16, Suffix.U16),
+  sized(ValueKind.U32, Suffix.U32),
+  sized(ValueKind.U64, Suffix.U64),
+  sized(ValueKind.I8, Suffix.I8),
+  sized(ValueKind.I16, Suffix.I16),
+  sized(ValueKind.I32, Suffix.I32),
+  sized(ValueKind.I64, Suffix.I64),
+  sized(ValueKind.USize, Suffix.USize),
+  sized(ValueKind.ISize, Suffix.ISize),
 ];
 
 /** The smallest and largest value of each sized integer type. */

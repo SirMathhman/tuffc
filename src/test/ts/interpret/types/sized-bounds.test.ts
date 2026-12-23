@@ -1,0 +1,25 @@
+import { expect, test } from "bun:test";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
+
+// TYPE::MAX and TYPE::MIN stand for the largest and smallest value of a sized integer type, and have that type.
+test.each<[string, number]>([
+  ["I32::MAX", 2147483647],
+  ["I32::MIN", -2147483648],
+  ["U8::MAX", 255],
+  ["I8::MIN", -128],
+  ["let x = I8::MIN; x", -128],
+  ["I32::MAX - I32::MAX", 0],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason]>([
+  ["I32::MIN - 1I32", InterpretTuffReason.Overflow],
+  ["I32::MAX + 1I32", InterpretTuffReason.Overflow],
+  ["let x : U8 = I32::MAX; 0", InterpretTuffReason.TypeMismatch],
+  ["I32::FOO", InterpretTuffReason.MalformedExpression],
+])("interpretTuff(%p) is a %p error", (input, reason) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});

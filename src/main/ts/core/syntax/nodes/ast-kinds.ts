@@ -33,6 +33,45 @@ export enum Suffix {
   ISize = "ISize",
 }
 
+/**
+ * The smallest and largest value of each sized integer type, by its suffix. USize and ISize are 64 bits wide, the same as U64 and I64.
+ * The one table of these ranges: the checker, the run, and the parser of TYPE::MAX and TYPE::MIN all read it.
+ */
+export const SUFFIX_RANGES: Readonly<Record<Suffix, readonly [bigint, bigint]>> = {
+  [Suffix.U8]: [0n, 255n],
+  [Suffix.U16]: [0n, 65535n],
+  [Suffix.U32]: [0n, 4294967295n],
+  [Suffix.U64]: [0n, 18446744073709551615n],
+  [Suffix.I8]: [-128n, 127n],
+  [Suffix.I16]: [-32768n, 32767n],
+  [Suffix.I32]: [-2147483648n, 2147483647n],
+  [Suffix.I64]: [-9223372036854775808n, 9223372036854775807n],
+  [Suffix.USize]: [0n, 18446744073709551615n],
+  [Suffix.ISize]: [-9223372036854775808n, 9223372036854775807n],
+};
+
+/** A sized type's bound, such as I32::MAX: the value and the suffix that gives its type. */
+export interface SizedBound {
+  readonly suffix: Suffix;
+  readonly value: bigint;
+}
+
+/**
+ * The value that a name such as I32::MAX or I32::MIN stands for: a sized type's largest or smallest value, with that type's suffix.
+ * Any other name gives undefined.
+ */
+export function sizedBound(name: string): SizedBound | undefined {
+  const at = name.indexOf(PATH_SEPARATOR);
+  if (at < 0) return undefined;
+
+  const suffix = Object.values(Suffix).find((candidate) => candidate === name.slice(0, at));
+  const member = name.slice(at + PATH_SEPARATOR.length);
+  if (suffix === undefined || (member !== "MAX" && member !== "MIN")) return undefined;
+
+  const [min, max] = SUFFIX_RANGES[suffix];
+  return { suffix, value: member === "MAX" ? max : min };
+}
+
 /** The suffix that makes a number literal a Char, which a quoted character such as 'a' is read as. No source can write it after a number. */
 export const CHAR_SUFFIX = "Char";
 

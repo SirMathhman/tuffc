@@ -153,7 +153,8 @@ Lint enforces the last three.
 
 ### Numbers
 
-- One list in the syntax layer names each sized type's suffix, and one table in `types/base/kinds.ts` gives each its kind and range. The tokenizer, the reserved names, the kinds, and every message read them, and none spells a suffix from a kind's name.
+- One list in the syntax layer names each sized type's suffix, and one table there, `SUFFIX_RANGES`, gives each its range. `types/base/kinds.ts` maps each suffix to its kind. The tokenizer, the reserved names, the kinds, and every message read them, and none spells a suffix from a kind's name.
+- `TYPE::MAX` and `TYPE::MIN`, for any sized type's suffix, such as `I32::MAX`, are that type's largest and smallest values. The parser gives each as a literal with the type's suffix, so the checker, the run, and the compiler need no rule for them.
 - Integers are computed as `bigint`, so a sized value is exact through its whole range. A plain number stays within the safe integer range.
 - A plain literal that the checker gives a sized type is evaluated in that type, so its range is the type's own.
 - A program whose result cannot be held exactly by the public entry's `number` gets a diagnostic. It is never rounded.

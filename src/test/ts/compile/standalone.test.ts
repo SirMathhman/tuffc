@@ -67,6 +67,7 @@ test.each<[string, number | InterpretTuffReason]>([
   ["struct P { x : I32 } let p = P { x : 4 }; let r = &p; let rr = &r; (**rr).x", 4],
   ["let x = 1; let r = &mut x; 0", InterpretTuffReason.ImmutableAssignment],
   ["let mut a = [1]; let r = &mut a; *r = [2]; 0", 0],
+  ["I32::MAX - 1I32", 2147483646], ["let x = I8::MIN; x", -128],
   // Reviewer-provided (architectural review of e2c4ec3): a * read of a copy array copies every level, in both backends.
   ["let mut a = [[1]]; let r = &a; let mut b = *r; b[0][0] = 2; a[0][0]", 1],
   ["let mut a = [1]; let r = &a; let mut b = *r; b[0] = 2; a[0] + b[0]", 3],
