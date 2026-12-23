@@ -7,14 +7,15 @@ import { runAssignDeref } from "../semantics/arrays/references.ts";
 import { runAssign } from "../semantics/evaluate.ts";
 import { conditionTruth, loopLimit, MAX_LOOP_ITERATIONS, notIterable } from "../semantics/drop/run-control.ts";
 import { spendStep, toCell, valueOf } from "../semantics/scope.ts";
-import { isArrayKind, isSizedKind, ValueKind, type Kind } from "../semantics/types/kinds.ts";
+import { isArrayKind, isParamKind, isSizedKind, ValueKind, type Kind } from "../semantics/types/kinds.ts";
 import { booleanValue, fitKind, isElements, isRefValue, isTyped, type Value } from "../semantics/types/operate.ts";
 import { RETURNING } from "../semantics/types/returning.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
 import { indexesOf } from "../syntax/access.ts";
-import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement, type YieldStatement, type NamespaceStatement } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement, type YieldStatement, type NamespaceStatement, type TypeExpr } from "../syntax/ast.ts";
 import { emitAnnotatedArray, emitLibrary, dropNothing, viewOf } from "./emit-library.ts";
 import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
+import { substitute } from "../syntax/types/instantiate.ts";
 import { exportedMembers } from "../semantics/export-members.ts";
 import { emitLetPattern } from "./emit-patterns.ts";
 import { sizedValue } from "../semantics/matching/joined.ts";
@@ -117,7 +118,7 @@ function emitWhile(emitter: Emitter, names: Names, stmt: WhileStatement, express
  * names declared before it, never itself, so no fn is running twice and one slot per parameter is enough.
  */
 function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: EmitExpression): Names | undefined {
-  const plain = stmt.typeParams.length === 0 && stmt.drops === undefined && stmt.name !== "drop" && stmt.methodValue !== true && stmt.thisResult !== true;
+  const plain = stmt.drops === undefined && stmt.name !== "drop" && stmt.methodValue !== true && stmt.thisResult !== true;
   const values = stmt.params.every((param) => isValueType(param.type)) && (stmt.returnType.kind === TypeKind.Inferred || isValueType(stmt.returnType));
   if (!plain || !values) return undefined;
 
@@ -272,15 +273,20 @@ function emitFor(emitter: Emitter, names: Names, stmt: ForStatement, expression:
   return names;
 }
 
+/** The number kind that a type argument gives, or undefined when it gives none. */
+function argumentKind(argument: TypeExpr | undefined): ValueKind | undefined {
+  const kind = argument === undefined ? undefined : kindOfType(argument);
+  return typeof kind === "string" ? kind : undefined;
+}
+
 /** The names of let and the values it binds. */
 function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression: EmitExpression): Names | undefined {
   const { source } = emitter;
   const { annotation } = stmt;
   if (annotation !== undefined && !isValueType(annotation)) return undefined;
 
-  // The sized type a plain-number let takes, as the checker found. A type parameter is taken only in a generic fn.
-  const sized = adoptedKind(stmt);
-  if (sized !== undefined && typeof sized !== "string") return undefined;
+  // The sized type a plain-number let takes, as the checker found. A type parameter stands for the type of the running call.
+  const adopted = adoptedKind(stmt);
 
   const value = annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array && stmt.value.repeat === undefined
     ? emitAnnotatedArray(emitter, names, stmt.value.elements, annotation, expression)
@@ -291,15 +297,17 @@ function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression:
   emitOperation(
     emitter,
     (given: Value) => {
-      const adopted = annotation === undefined && sized !== undefined && isSizedKind(sized) && isTyped(given) && given.kind === ValueKind.Number;
-      const fit = adopted ? fitKind(sized, given.value, source) : undefined;
+      const sized = adopted === undefined || !isParamKind(adopted) ? adopted : argumentKind(emitter.typeArgs.get(adopted.param));
+      const takes = annotation === undefined && sized !== undefined && isSizedKind(sized) && isTyped(given) && given.kind === ValueKind.Number;
+      const fit = takes ? fitKind(sized, given.value, source) : undefined;
       if (fit !== undefined && !fit.ok) return fit;
 
       const typed = fit === undefined || sized === undefined ? given : { kind: sized, value: fit.value };
-      const annotated = annotation === undefined ? ok(typed) : annotate(source, annotation, typed);
+      const type = annotation === undefined ? undefined : substitute(annotation, emitter.typeArgs);
+      const annotated = type === undefined ? ok(typed) : annotate(source, type, typed);
       if (!annotated.ok) return annotated;
 
-      emitter.slots[slot] = toCell(annotated.value, annotation === undefined ? undefined : kindOfType(annotation));
+      emitter.slots[slot] = toCell(annotated.value, type === undefined ? undefined : kindOfType(type));
       return annotated;
     },
     value,

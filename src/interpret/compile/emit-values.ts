@@ -34,12 +34,13 @@ export function emitLambda(emitter: Emitter, names: Names, expr: LambdaExpr, exp
 export function emitFnValue(emitter: Emitter, names: Names, name: string, fn: CompiledFn): string {
   emitter.reentrant = true;
   const view = viewOf(emitter, names, [...names.variables.keys()]);
-  const call = callOfFn(emitter, fn);
-
   return emitLibraryCall(
     emitter,
     (body) => {
       const captured = emitter.slots.slice();
+      // The fn keeps the type arguments of the call that made the value.
+      const { typeArgs } = emitter;
+      const call = callOfFn(emitter, fn, () => typeArgs);
       const scope = valueScope(view(), names);
       const declared = scope.functions.get(name);
       if (body === undefined || declared === undefined) return ok({ kind: ValueKind.Void, value: 0n });

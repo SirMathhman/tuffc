@@ -17,6 +17,7 @@ const PRELUDE =
   "struct Q { v : I32 | Bool } " +
   "fn early(v : I32) : I32 => { let b = [v, if (v > 2I32) { return v; 0I32 } else 1I32]; let q = P { x : if (v > 1I32) { return 8I32; 0I32 } else b[1], y : 2I32 }; a[if (v > 0I32) { return 9I32; 0USize } else 0USize] + q.x } " +
   "fn put(s : &mut [I32], i : USize, v : I32) => { s[i] = v; v } " +
+  "fn same<T : Int>(v : T) : T => { let mut m = 1; m = v; if (v is I32) m + 1 else v } " +
   "fn first(s : &[I32]) => s[0]; fn set(r : &mut I32, v : I32) => { *r = v; v } fn total(q : P) => q.x + q.y;";
 
 interface Generator {
@@ -51,6 +52,8 @@ function value(gen: Generator, depth: number): string {
     `h(${inner()})`,
     `apply(h, ${inner()})`,
     `early(${inner()})`,
+    `same(${inner()})`,
+    `(same(2U8) + same(${pick(gen, ["1U8", "254U8"])}))`,
     `apply((z) => z + ${inner()}, ${inner()})`,
     `apply((z : I32) => apply(h, z), ${inner()})`,
   ]);

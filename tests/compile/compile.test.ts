@@ -78,6 +78,9 @@ test.each<[string, string[], bigint | string]>([
   ["let x = { let y = 1; if (y > 0) yield y + 4; 0 }; x", [], 5n],
   ["let k = 10I32; let f = (x : I32) => x + k; f(1I32)", [], 11n],
   ["namespace N { out fn f() => 1I32; } N::f()", [], 1n],
+  ["fn id<T>(x : T) : T => x; id<I32>(3I32) + id(4I32)", [], 7n],
+  ["fn z<T : Int, L : USize>(v : T) : USize => { let a = [v; L]; a.length } z<I32, 3>(1I32)", [], 3n],
+  ["fn f<T : Int>(x : T) : T => { let mut n = 1; n = x; n + 254 } f(1U8)", [], 255n],
   ["fn add(a : I32, b : I32) => a + b; let f = add; f(1I32, 2I32)", [], 3n],
   ["fn twice(g : &(I32) => I32, x : I32) => g(x) + x; let h = (y : I32) => twice((z : I32) => z, y + 1I32); twice(h, 1I32)", [], 5n],
 ])("%s with args %p compiles to %p", (source, args, value) => {

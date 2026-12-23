@@ -11,6 +11,7 @@ import { operatorExpansion } from "../semantics/struct-equality.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
 import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr, type IsPatternExpr } from "../syntax/ast.ts";
+import { substitute } from "../syntax/types/instantiate.ts";
 import { emitCall } from "./emit-call.ts";
 import { emitHeld } from "./emit-library.ts";
 import { emitFnValue, emitLambda } from "./emit-values.ts";
@@ -48,13 +49,12 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
 
 function emitIs(emitter: Emitter, names: Names, expr: IsExpr): string | undefined {
   const operand = emitExpression(emitter, names, expr.operand);
-  return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesType(value, expr.type))), operand);
+  return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesType(value, substitute(expr.type, emitter.typeArgs)))), operand);
 }
 
 function emitIsPattern(emitter: Emitter, names: Names, expr: IsPatternExpr): string | undefined {
-  const { typeArgs } = emitter.scope;
   const operand = emitExpression(emitter, names, expr.operand);
-  return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesPattern(expr.pattern, value, typeArgs))), operand);
+  return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesPattern(expr.pattern, value, emitter.typeArgs))), operand);
 }
 
 /** Emits the value of a name: a let, or a declared fn used as a value. */

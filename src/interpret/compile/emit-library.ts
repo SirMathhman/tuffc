@@ -11,6 +11,7 @@ import { evaluateStruct } from "../semantics/structs/evaluate-struct.ts";
 import type { Value } from "../semantics/types/operate.ts";
 import { accessChain, indexesOf } from "../syntax/access.ts";
 import { ExprKind, TypeKind, type ArrayType, type Expr, type FieldExpr, type IndexExpr, type RefExpr } from "../syntax/ast.ts";
+import { substitute } from "../syntax/types/instantiate.ts";
 import { RETURNING } from "../semantics/types/returning.ts";
 import { emitLibraryCall, emitReturn, freshName, withSlots, type Emitter } from "./emitter.ts";
 import type { EmitExpression, Names, Variable } from "./names.ts";
@@ -60,9 +61,12 @@ export function emitLibrary(emitter: Emitter, names: Names, construct: Construct
       if (own === undefined) return thunk();
 
       return withSlots(emitter, captured, () => {
+        const outer = emitter.typeArgs;
+        emitter.typeArgs = scope.typeArgs;
         for (const [name, { slot }] of own) emitter.slots[slot] = scope.bindings.get(name)?.cell;
 
         const ran = thunk();
+        emitter.typeArgs = outer;
         // A return out of the body of a closure leaves its value where the call of the closure looks for it.
         if (!ran.ok && ran.error === RETURNING && scope.returns !== undefined) scope.returns.value = emitter.returned;
 
@@ -98,7 +102,7 @@ export function viewOf(emitter: Emitter, names: Names, reads: readonly string[])
   let scope: Scope | undefined;
 
   return () => {
-    if (scope !== undefined && read.every(([, { slot }], index) => emitter.slots[slot] === held[index])) return scope;
+    if (scope !== undefined && scope.typeArgs === emitter.typeArgs && read.every(([, { slot }], index) => emitter.slots[slot] === held[index])) return scope;
 
     held = read.map(([, { slot }]) => emitter.slots[slot]);
     const bindings = new Map<string, Binding>();
@@ -107,7 +111,7 @@ export function viewOf(emitter: Emitter, names: Names, reads: readonly string[])
       if (cell !== undefined) bindings.set(name, { mutable, cell });
     }
 
-    scope = { ...emitter.scope, bindings };
+    scope = { ...emitter.scope, typeArgs: emitter.typeArgs, bindings };
     return scope;
   };
 }
@@ -117,7 +121,7 @@ export function emitHeld(emitter: Emitter, names: Names, expr: Expr, expression:
   const { source } = emitter;
   if (expr.kind === ExprKind.Array) {
     const { repeat } = expr;
-    if (repeat !== undefined && (repeat.param !== undefined || repeat.count === 0n)) return undefined;
+    if (repeat !== undefined && repeat.param === undefined && repeat.count === 0n) return undefined;
 
     const run: LibraryRun = (evaluate, scope) => (repeat === undefined ? evaluateArray(source, expr.elements, scope, evaluate, dropNothing) : evaluateRepeat(source, expr, repeat, scope, evaluate));
     return emitLibrary(emitter, names, { parts: expr.elements, reads: [], run }, expression);
@@ -159,7 +163,13 @@ function leavesOf(elements: readonly Expr[], type: ArrayType): readonly Expr[] {
   return elements.flatMap((element) => (element.kind === ExprKind.Array && element.repeat === undefined && type.element.kind === TypeKind.Array ? leavesOf(element.elements, type.element) : [element]));
 }
 
+/** The annotation with the type arguments of the running call in it. */
+function substituteArray(type: ArrayType, scope: Scope): ArrayType {
+  const substituted = substitute(type, scope.typeArgs);
+  return substituted.kind === TypeKind.Array ? substituted : type;
+}
+
 export function emitAnnotatedArray(emitter: Emitter, names: Names, elements: readonly Expr[], type: ArrayType, expression: EmitExpression): string | undefined {
   const { source } = emitter;
-  return emitLibrary(emitter, names, { parts: leavesOf(elements, type), reads: [], run: (evaluate, scope) => evaluateAnnotatedArray(source, elements, type, scope, evaluate, dropNothing) }, expression);
+  return emitLibrary(emitter, names, { parts: leavesOf(elements, type), reads: [], run: (evaluate, scope) => evaluateAnnotatedArray(source, elements, substituteArray(type, scope), scope, evaluate, dropNothing) }, expression);
 }

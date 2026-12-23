@@ -2,6 +2,7 @@
 // names the compiler makes and calls of those operations, so no text of the source or of a caller ever becomes code.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
+import type { Bindings } from "../syntax/types/instantiate.ts";
 import { rootScope, spendStep, type MutableCell, type Scope } from "../semantics/scope.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
 import type { Value } from "../semantics/types/operate.ts";
@@ -37,6 +38,8 @@ export interface Emitter {
   readonly libraries: Library[];
   /** True once the program makes a closure or a fn value, which can call a fn that is already running. */
   reentrant: boolean;
+  /** The type arguments of the call that is running, which the types its body names stand for. */
+  typeArgs: Bindings;
   /** The value a return carries to the call of its fn. */
   returned: Value | undefined;
   names: number;
@@ -45,7 +48,7 @@ export interface Emitter {
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], returned: undefined, reentrant: false, names: 0, slots: [undefined] };
+  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined] };
 }
 
 /** Runs run with the slots holding cells, and then puts back what they held before. */
