@@ -1,4 +1,4 @@
-import { typeArgsOf } from "./infer-type-args.ts";
+import { inferBindings, typeArgsOf } from "./infer-type-args.ts";
 import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
@@ -12,7 +12,7 @@ import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupL
 import { RETURNING, bodyValue } from "../drop/returns.ts";
 import { type Value } from "../types/operate.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { dropOwnerOf, invokeDrop, keepDrop } from "../drop/owner.ts";
+import { dropOwnerOf, invokeDrop } from "../drop/owner.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
 
 /**
@@ -43,7 +43,7 @@ export function evaluateCall(
     const value = evaluateExpr(source, argument, scope);
     if (!value.ok) return leaveArguments(source, scope, values, value.error, evaluateExpr);
 
-    values.push(keepDrop(scope, value.value));
+    values.push(value.value);
   }
 
   return runFn(source, declared, values, typeArgs, evaluateExpr);
@@ -90,17 +90,19 @@ export function runFn(
   const budget = def.scope.budget;
   if (budget.depth >= MAX_CALL_DEPTH) return err(tooDeepCalls(source, MAX_CALL_DEPTH));
 
+  // Only a drop owns no arguments. The drop of a generic owned type takes its type arguments from the value it ends.
+  const bound = ownsArguments ? typeArgs : new Map([...typeArgs, ...inferBindings(def.typeParams, def.params.map((param) => param.type), args.map((arg) => arg.kind))]);
   const bindings = new Map<string, Binding>();
   const owned: Binding[] = [];
   for (const [index, param] of def.params.entries()) {
     const value = args[index];
     if (value === undefined) continue;
 
-    const type = substitute(param.type, typeArgs);
+    const type = substitute(param.type, bound);
     const given = annotateArgument(source, type, value);
     if (!given.ok) return given;
 
-    const owner = ownsArguments ? dropOwnerOf(def.scope, given.value) : undefined;
+    const owner = ownsArguments && !budget.consumers.has(def.body) ? dropOwnerOf(def.scope, given.value) : undefined;
     const binding: Binding = { mutable: false, cell: toCell(given.value, kindOfType(type)), owner };
     bindings.set(param.name, binding);
     if (owner !== undefined) owned.push(binding);
@@ -108,7 +110,7 @@ export function runFn(
 
   const slot: ReturnSlot = { value: undefined };
   budget.depth += 1;
-  const body = evaluateExpr(source, def.body, { ...childScope(def.scope), bindings, typeArgs, fnScope: true, returns: slot });
+  const body = evaluateExpr(source, def.body, { ...childScope(def.scope), bindings, typeArgs: bound, fnScope: true, returns: slot });
   budget.depth -= 1;
   // A return leaves the body with its value in the slot, and the parameters that the body owns are still dropped.
   const returned = bodyValue(body, slot);
@@ -123,8 +125,8 @@ export function runFn(
   // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
   if (def.returnType.kind === TypeKind.Inferred) return ok(returned.value);
 
-  const result = def.thisResult === true ? labelResult(returned.value, substitute(def.returnType, typeArgs)) : returned.value;
-  return annotate(source, substitute(def.returnType, typeArgs), result);
+  const result = def.thisResult === true ? labelResult(returned.value, substitute(def.returnType, bound)) : returned.value;
+  return annotate(source, substitute(def.returnType, bound), result);
 }
 
 /**
@@ -159,7 +161,7 @@ function callFnValue(source: string, expr: CallExpr, scope: Scope, evaluateExpr:
     const value = evaluateExpr(source, argument, scope);
     if (!value.ok) return leaveArguments(source, scope, args, value.error, evaluateExpr);
 
-    args.push(keepDrop(scope, value.value));
+    args.push(value.value);
   }
 
   return cell.call(source, args);

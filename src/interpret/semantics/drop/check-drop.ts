@@ -1,18 +1,43 @@
 // The rules that a fn drop must keep: one parameter, the struct itself; a Void result; and a struct that is not copy.
+import { ownedName } from "../../syntax/types/owned-chain.ts";
+import { droppedBy } from "../types/drop-keys.ts";
 import { echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TypeKind, type FnStatement } from "../../syntax/ast.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
-import { droppedStructOf } from "../struct-equality.ts";
 import { aKind, ValueKind, type Kind } from "../types/kinds.ts";
+
+/** The owned type that a fn named drop takes by value as its receiver, by name. Undefined for any other fn. */
+function ownedReceiver(stmt: FnStatement): string | undefined {
+  const receiver = stmt.params[0];
+  if (stmt.name !== "drop" || receiver === undefined || !receiver.name.endsWith(".this")) return undefined;
+
+  const type = receiver.type;
+  const owned = type.kind === TypeKind.Struct || type.kind === TypeKind.Array ? type.owned?.[0] : undefined;
+  return owned === undefined ? undefined : ownedName(owned);
+}
 
 /**
  * The problem with a fn that drops a struct, given the kind its body or declared return type gives. Undefined when the
  * fn is not a drop, or when it keeps the rules.
  */
 export function dropProblem(source: string, stmt: FnStatement, result: Kind | undefined): InterpretTuffError | undefined {
-  const dropped = droppedStructOf(stmt.name, stmt.params);
   const receiver = stmt.params[0];
-  if (dropped === undefined || receiver === undefined) return undefined;
+  if (receiver === undefined) return undefined;
+
+  const written = stmt.drops === undefined ? ownedReceiver(stmt) : undefined;
+  if (written !== undefined) {
+    return typeMismatch(
+      source,
+      `"fn drop(${echoInput(receiver.name)})" declares a drop for the owned type "${echoInput(written)}"`,
+      "an owned type is dropped by the fn that its declaration names, so a second drop would leave it unclear which one runs.",
+      `remove this fn, and name the fn that drops it in the type, such as type ${echoInput(written)} = Base drop f;.`,
+    );
+  }
+
+  const entry = droppedBy(stmt);
+  if (entry === undefined) return undefined;
+
+  const dropped = ownedName(entry);
 
   if (stmt.params.length !== 1) {
     return typeMismatch(

@@ -1,10 +1,10 @@
 // The drops that a block runs, replayed in the borrow walk after the statement at which each one runs.
+import { dropFamilyKey, dropNames, droppedBy } from "../types/drop-keys.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, err, type Result } from "../../../diagnostics/result.ts";
 import type { Expr, FnStatement, LetStatement, Statement } from "../../syntax/ast.ts";
 import { lastUse } from "../drop/last-use.ts";
 import { signatureKey } from "../calls/signature.ts";
-import { dropFamilyKey, dropNames, droppedStructOf } from "../struct-equality.ts";
 import { usable, withResult, type Flow } from "./flow.ts";
 import { walkFnName } from "./walk-borrows.ts";
 
@@ -69,7 +69,9 @@ export function replayDrops(source: string, pending: readonly PendingDrop[], pos
  * inside is the flow that declares the parameters. A drop does not drop its own receiver.
  */
 export function replayParamDrops(source: string, stmt: FnStatement, inside: Flow, ended: Flow): Result<Flow, InterpretTuffError> {
-  const own = droppedStructOf(stmt.name, stmt.params);
+  if (stmt.drops !== undefined) return ok(ended);
+
+  const own = droppedBy(stmt);
   const pending = stmt.params.flatMap((param) => {
     const entry = inside.scope.get(param.name);
     const kind = entry?.kind;

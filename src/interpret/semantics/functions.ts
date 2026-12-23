@@ -1,3 +1,4 @@
+import { familyOfDrop, droppedBy, structDropKey } from "./types/drop-keys.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -24,7 +25,7 @@ import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch,
 import { plainCall, plainCallOnValue, takesReceiver } from "./calls/receiver-call.ts";
 import { boundProblem, firstParam, receiverProblem } from "./calls/type-bounds.ts";
 import { evaluateMethodCall } from "./calls/method-call.ts";
-import { declaredDrop, droppedStructOf, eqStructOf, operatorExpansion, structDropKey, structEqKey } from "./struct-equality.ts";
+import { eqStructOf, operatorExpansion, structEqKey } from "./struct-equality.ts";
 import { dropProblem } from "./drop/check-drop.ts";
 import { annotateArgument, childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
@@ -246,7 +247,7 @@ export function checkFn(
   const inferred = declared || stmt.typeParams.length > 0 ? undefined : bodyKind;
   const signature = signatureOf(stmt, kinds, inferred);
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
-  const dropped = droppedStructOf(stmt.name, stmt.params);
+  const dropped = droppedBy(stmt);
   const bound = bindName(kinds, signatureKey(stmt.name), signature);
   const withEq = struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature);
   return ok(dropped === undefined ? withEq : bindDrop(withEq, stmt, dropped, signature));
@@ -255,10 +256,10 @@ export function checkFn(
 /** The names with a drop declared: under its own name, and in what the drops of its family write. */
 function bindDrop(kinds: NameKinds, stmt: FnStatement, dropped: string, signature: FnSignature): NameKinds {
   const named = bindName(kinds, signatureKey(structDropKey(dropped)), signature);
-  const drop = declaredDrop(stmt.name, stmt.params);
-  if (drop === undefined) return named;
+  const family = familyOfDrop(stmt);
+  if (family === undefined) return named;
 
-  const key = signatureKey(drop.family);
+  const key = signatureKey(family);
   const earlier = named.get(key);
   const assigns = new Set([...(isSignature(earlier) ? earlier.assigns : []), ...signature.assigns]);
   return bindName(named, key, { ...signature, assigns });

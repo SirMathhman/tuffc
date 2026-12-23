@@ -1,4 +1,5 @@
 // The types of values, and the one relation that says which type fits where.
+import { ownedName } from "../../syntax/types/owned-chain.ts";
 import type { Contract } from "../../syntax/ast.ts";
 import type { StructType } from "../../syntax/ast.ts";
 import { COPY_BOUND, FnMode, Suffix } from "../../syntax/ast-kinds.ts";
@@ -352,7 +353,7 @@ export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;
   if (isParamKind(kind)) return kind.param;
   if (isStructKind(kind)) return typeName(kind.struct);
-  if (isArrayKind(kind) && kind.owned?.[0] !== undefined) return kind.owned[0];
+  if (isArrayKind(kind) && kind.owned?.[0] !== undefined) return ownedName(kind.owned[0]);
   // An object is named by its contract, with how it was made, which decides what it can call.
   if (isObjectKind(kind) && kind.referent !== undefined) return `${kind.writable ? "mut " : ""}${kindName(kind.referent)}`;
   // &mut List<I32> reaches a writable object, so mut is written once, and an object made from & is marked.

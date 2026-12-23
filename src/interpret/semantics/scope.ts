@@ -1,3 +1,4 @@
+import { droppedBy, structDropKey } from "./types/drop-keys.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -6,9 +7,9 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { tokenize, TokenKind } from "../syntax/tokenize.ts";
-import { TypeKind, type Expr, type FnParam, type FnStatement, type ReturnTypeExpr, type TypeExpr } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type FnStatement, type ReturnTypeExpr, type TypeExpr } from "../syntax/ast.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
-import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "./struct-equality.ts";
+import { eqStructOf, structEqKey } from "./struct-equality.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, compatibleKinds, isArrayKind, isSliceKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, sameKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
@@ -158,6 +159,10 @@ export interface StepBudget {
   readonly hosts: HostFns;
   /** The calls running now, which a run stops at a fixed depth. */
   depth: number;
+  /** The drop of each owned type declared so far, by its chain entry. A value may reach a fn that its drop was declared after. */
+  readonly drops: Map<string, FunctionDef>;
+  /** The bodies of the fns named after drop. Such a fn ends the value it takes, so its parameters are not dropped. */
+  readonly consumers: Set<Expr>;
 }
 
 /** A declared fn: what a call needs to run its body. scope is the scope the fn was declared in. */
@@ -198,7 +203,7 @@ export function rootScope(hosts: HostFns = {}): Scope {
     bindings: new Map(),
     functions: new Map(),
     typeArgs: new Map(),
-    budget: { remaining: MAX_PROGRAM_STEPS, depth: 0, hosts },
+    budget: { remaining: MAX_PROGRAM_STEPS, depth: 0, hosts, drops: new Map(), consumers: new Set() },
   };
 }
 
@@ -415,13 +420,22 @@ export function misuse(
   );
 }
 
+/** Records the drop of an owned type for the run, and that the fn it calls ends the value it takes. */
+function registerOwnedDrop(scope: Scope, owned: string, body: Expr, definition: FunctionDef): void {
+  scope.budget.drops.set(owned, definition);
+  const statement = body.kind === ExprKind.Block ? body.statements[0] : undefined;
+  const call = statement?.kind === StatementKind.Expression ? statement.value : undefined;
+  const called = call?.kind === ExprKind.Call ? lookupFunction(scope, call.name) : undefined;
+  if (called !== undefined) scope.budget.consumers.add(called.body);
+}
+
 /**
  * The scope after a declaration. The function keeps the scope from before the declaration,
  * so its body sees the names declared earlier and never itself.
  */
 export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
-  const dropped = droppedStructOf(stmt.name, stmt.params);
+  const dropped = droppedBy(stmt);
   const definition = {
     typeParams: stmt.typeParams,
     params: stmt.params,
@@ -432,7 +446,8 @@ export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
   };
   const functions = new Map(scope.functions).set(stmt.name, definition);
   if (struct !== undefined) functions.set(structEqKey(struct), definition);
-  if (dropped !== undefined) functions.set(structDropKey(dropped), definition);
+  if (dropped !== undefined && stmt.drops === undefined) functions.set(structDropKey(dropped), definition);
+  if (stmt.drops !== undefined) registerOwnedDrop(scope, stmt.drops, stmt.body, definition);
 
   return { ...scope, functions };
 }

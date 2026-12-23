@@ -2,6 +2,7 @@ import { err } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../tokenize.ts";
 import { TypeKind, type TypeExpr } from "../../ast.ts";
 import { parseType } from "../../types/parse-type.ts";
+import { ownedEntry } from "../../types/owned-chain.ts";
 import { paramNames } from "../../types/same-type.ts";
 import { typeName } from "../../types/type-name.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
@@ -13,11 +14,19 @@ const ALIAS_FIX = `write a type alias as type Byte = U8;`;
 /** The parameters of an alias that takes none. */
 const NO_PARAMS: readonly string[] = [];
 
+/** The drop that a type declaration names: the fn that ends a value, and the owned type that the declaration makes. */
+export interface DropDecl {
+  readonly fn: string;
+  readonly base: TypeExpr;
+  readonly owned: string;
+}
+
 /** The name, the type parameters, and the type of one alias declaration. */
 export interface AliasDecl {
   readonly name: string;
   readonly params: readonly string[];
   readonly type: TypeExpr;
+  readonly drop?: DropDecl;
 }
 
 /**
@@ -25,10 +34,9 @@ export interface AliasDecl {
  * so an alias cannot name itself. An alias is transparent: NAME stands for exactly TYPE, with each
  * parameter replaced by its argument at each use. Each parameter must be used by TYPE.
  *
- * With owned, the declaration is "owned type NAME = TYPE;", where TYPE is a struct or array and NAME stands for TYPE as a
- * owned type of it.
+ * "type NAME = TYPE drop f;", where TYPE is a struct or array, makes NAME an owned type of TYPE, which f drops.
  */
-export function parseAlias(ctx: Context, pos: number, owned = false): Step<AliasDecl> {
+export function parseAlias(ctx: Context, pos: number): Step<AliasDecl> {
   const name = ctx.tokens[pos + 1];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return err(malformed(ctx.source, `${describe(ctx.source, name)}, where a name is required after "type"`, "an alias is declared by a plain name, and the token after type is not one.", ALIAS_FIX));
@@ -71,21 +79,32 @@ export function parseAlias(ctx: Context, pos: number, owned = false): Step<Alias
     );
   }
 
-  const semi = ctx.tokens[type.value.next];
+  const word = ctx.tokens[type.value.next];
+  const dropWord = word?.kind === TokenKind.Identifier && word.text === "drop";
+  const fn = ctx.tokens[type.value.next + 1];
+  if (dropWord && (fn?.kind !== TokenKind.Identifier || RESERVED.has(fn.text))) {
+    return err(malformed(ctx.source, `${describe(ctx.source, fn)}, where the name of a fn is required after "drop"`, "an owned type is dropped by a fn that is named after drop.", `name a fn that takes ${typeName(type.value.node)}, such as type ${name.text} = ${typeName(type.value.node)} drop close;`));
+  }
+
+  const end = dropWord ? type.value.next + 2 : type.value.next;
+  const semi = ctx.tokens[end];
   if (semi?.kind !== TokenKind.Semicolon) {
     return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after a type alias`, "an alias ends with a semicolon, and the token after its type is not one.", ALIAS_FIX));
   }
 
-  const named = owned ? asOwnedType(ctx, name.text, type.value.node) : parsed(type.value.node, 0);
+  if (!dropWord || fn?.kind !== TokenKind.Identifier) return parsed({ name: name.text, params: params.value.node, type: type.value.node }, end + 1);
+
+  const owned = ownedEntry(name.text, name.index);
+  const named = asOwnedType(ctx, name.text, owned, type.value.node);
   if (!named.ok) return named;
 
-  return parsed({ name: name.text, params: params.value.node, type: named.value.node }, type.value.next + 1);
+  return parsed({ name: name.text, params: params.value.node, type: named.value.node, drop: { fn: fn.text, base: type.value.node, owned } }, end + 1);
 }
 
-/** The base type with name added to its chain. Only a struct or an array moves, so only they can have a drop of their own. */
-function asOwnedType(ctx: Context, name: string, base: TypeExpr): Step<TypeExpr> {
+/** The base type with the entry added to its chain. Only a struct or an array moves, so only they can have a drop of their own. */
+function asOwnedType(ctx: Context, name: string, entry: string, base: TypeExpr): Step<TypeExpr> {
   if ((base.kind === TypeKind.Struct && base.copy !== true) || (base.kind === TypeKind.Array && base.slice !== true)) {
-    return parsed({ ...base, owned: [name, ...(base.owned ?? [])] }, 0);
+    return parsed({ ...base, owned: [entry, ...(base.owned ?? [])] }, 0);
   }
 
   return err(
@@ -93,7 +112,7 @@ function asOwnedType(ctx: Context, name: string, base: TypeExpr): Step<TypeExpr>
       ctx.source,
       `the base of the owned type "${name}" is ${typeName(base)}, which is not a struct that moves or an array`,
       "an owned type has its own drop, and only an array or a struct that is not copy is moved, so only they can be dropped once.",
-      `use a struct or an array as the base, such as owned type ${name} = [I32; 2];, or write type ${name} = ${typeName(base)}; for an alias.`,
+      `use a struct or an array as the base, such as type ${name} = [I32; 2] drop f;, or write type ${name} = ${typeName(base)}; for an alias.`,
     ),
   );
 }

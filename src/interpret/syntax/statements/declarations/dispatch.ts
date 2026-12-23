@@ -1,14 +1,14 @@
 // The declarations that a block reads, and the rest of the block after each one. Each takes parseBody, which parse-block.ts
 // passes in, so that this module does not import it.
 import { TokenKind, type Token } from "../../tokenize.ts";
-import { StatementKind, TypeKind, type Body, type Statement } from "../../ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement } from "../../ast.ts";
 import type { Context, Step } from "../../parse-expr.ts";
 import { malformed } from "../../parse-base.ts";
 import { err } from "../../../../diagnostics/result.ts";
 import { parseFn } from "./parse-fn.ts";
 import { parseOutFn } from "./parse-out-fn.ts";
 import { declareMethods } from "./members.ts";
-import { parseAlias } from "./parse-alias.ts";
+import { parseAlias, type DropDecl } from "./parse-alias.ts";
 import { opensSatisfies, parseContract, parseSatisfies } from "./generics/parse-contract.ts";
 import { parseStructDeclaration } from "./parse-struct.ts";
 import { parseNamespace } from "./parse-namespace.ts";
@@ -112,35 +112,28 @@ export function parseAfterAlias(
     return stated.ok ? parseBody(ctx, opener, stated.value.next, [...statements, stated.value.node]) : stated;
   }
 
-  // "owned type" is read as an alias from its "type" word.
-  const owned = word?.kind === TokenKind.Identifier && word.text === "owned";
-  const declared = parseAlias(ctx, owned ? pos + 1 : pos, owned);
+  const declared = parseAlias(ctx, pos);
   if (!declared.ok) return declared;
 
-  const { name, params, type } = declared.value.node;
+  const { name, params, type, drop } = declared.value.node;
   const types = new Map(ctx.types).set(name, type);
   const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
+  const added = drop === undefined ? statements : [...statements, dropStatement(name, params, drop)];
 
-  const rest = parseBody({ ...ctx, types, aliasParams }, opener, declared.value.next, statements);
-  if (!rest.ok || !owned || dropsType(rest.value.node.statements[statements.length], name)) return rest;
-
-  return err(
-    malformed(
-      ctx.source,
-      `the owned type "${name}" at index ${ctx.tokens[pos]?.index ?? 0} is not followed by its drop`,
-      "a value of an owned type must be cleaned up, so its drop is declared before anything can make one.",
-      `declare the drop directly after the type, such as owned type ${name} = ...; fn drop(${name}.this) : Void => { ... };`,
-    ),
-  );
+  return parseBody({ ...ctx, types, aliasParams }, opener, declared.value.next, added);
 }
 
-/** Whether a statement declares the drop of the owned type name: a fn drop that takes it by value as its receiver. */
-function dropsType(stmt: Statement | undefined, name: string): boolean {
-  if (stmt?.kind !== StatementKind.Fn || stmt.name !== "drop" || stmt.params.length !== 1) return false;
+/**
+ * The fn that drops the owned type name: it takes the value as its base type and passes it to the fn named after drop. The
+ * space in its name keeps it out of the names a program can write.
+ */
+function dropStatement(name: string, typeParams: readonly string[], drop: DropDecl): Statement {
+  const receiver = `${name}.this`;
+  const value: Expr = { kind: ExprKind.Identifier, name: receiver, alias: false };
+  const call: Expr = { kind: ExprKind.Call, name: drop.fn, typeArgs: [], args: [value] };
+  const body: Expr = { kind: ExprKind.Block, statements: [{ kind: StatementKind.Expression, value: call }], result: { kind: ExprKind.Void } };
 
-  const receiver = stmt.params[0];
-  const type = receiver?.type;
-  return receiver?.name.endsWith(".this") === true && (type?.kind === TypeKind.Struct || type?.kind === TypeKind.Array) && type.owned?.[0] === name;
+  return { kind: StatementKind.Fn, name: `drop ${drop.owned}`, typeParams, params: [{ name: receiver, type: drop.base }], returnType: { kind: TypeKind.Void }, body, drops: drop.owned };
 }
 
 /** Parses a contract and then the rest of the sequence, which can name it. A contract leaves no statement behind. */

@@ -180,7 +180,11 @@ function parseAliasMember(members: Members, pos: number, out: boolean): Step<Mem
   const declared = parseAlias(ctx, pos);
   if (!declared.ok) return declared;
 
-  const { name, params, type } = declared.value.node;
+  const { name, params, type, drop } = declared.value.node;
+  if (drop !== undefined) {
+    return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at index ${ctx.tokens[pos]?.index ?? 0} is declared in a namespace`, "a namespace declares types and fns that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the namespace.`));
+  }
+
   const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
   const inside = { ...ctx, types: new Map(ctx.types).set(name, type), aliasParams };
   if (!out) return parsed({ ...members, inside }, declared.value.next);

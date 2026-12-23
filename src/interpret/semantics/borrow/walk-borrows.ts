@@ -1,4 +1,5 @@
 // The move check's walk of the expressions that create or pass on references.
+import { familyOfDrop, dropFamilyKey, droppedBy, structDropKey } from "../types/drop-keys.ts";
 import { typeArgsOf } from "../calls/infer-type-args.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
@@ -10,7 +11,7 @@ import { signatureKey, signatureOf } from "../calls/signature.ts";
 import { type Entry, type Flow, accessAt, declare, declareEntry, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn } from "./flow.ts";
 import { walkBody, type Walk } from "./walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { declaredDrop, dropFamilyKey, droppedStructOf, eqStructOf, structDropKey, ownedDropKey, structEqKey } from "../struct-equality.ts";
+import { eqStructOf, structEqKey } from "../struct-equality.ts";
 import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
@@ -257,10 +258,7 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   const parts = walkParts(source, expr.args, receiver.value, walk);
   if (!parts.ok) return parts;
 
-  const taken = dropTaken(source, expr, parts.value.flow);
-  if (!taken.ok) return taken;
-
-  let current = writtenByMethodValues(expr, storedByMethod(expr, taken.value, unionLoans(parts.value.loans)));
+  let current = writtenByMethodValues(expr, storedByMethod(expr, parts.value.flow, unionLoans(parts.value.loans)));
   const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
   if (declared?.signature === undefined && expr.receiver === undefined) {
     // Calling a function value reads it, which keeps its loans alive, and a FnOnce one is moved by the call.
@@ -386,60 +384,20 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const declared = declareEntry(outer, signatureKey(stmt.name), entry, captured);
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
   const withEq = struct === undefined ? declared : declareEntry(declared, signatureKey(structEqKey(struct)), entry, captured);
-  const dropped = droppedStructOf(stmt.name, stmt.params);
+  const dropped = droppedBy(stmt);
 
   if (dropped === undefined) return ok(withEq);
 
   return ok(declareDrop(declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured), stmt, entry, captured));
 }
 
-/** The kinds of the parameters that a call passes its arguments to: of a declared fn or a function value. */
-function paramKinds(expr: CallExpr, flow: Flow): readonly Kind[] {
-  // The parameters of a method drop nothing.
-  if (expr.receiver !== undefined) return [];
-
-  const signature = flow.scope.get(signatureKey(expr.name))?.signature;
-  if (signature !== undefined) {
-    const typeArgs = bindTypes(signature.typeParams, typeArgsOf(expr));
-    return signature.params.map((type) => kindOfType(substitute(type, typeArgs)));
-  }
-
-  const value = flow.scope.get(expr.name)?.kind;
-  return isFnKind(value) ? value.params : [];
-}
-
-/**
- * The flow after the drops that a call may run for the values it takes. A value of an owned type keeps its drop when it moves into a
- * fn declared before that drop, so what the fn is known to do leaves it out, and it is replayed where the value is passed.
- */
-function dropTaken(source: string, expr: CallExpr, flow: Flow): Result<Flow, InterpretTuffError> {
-  let current = flow;
-  for (const kind of paramKinds(expr, flow)) {
-    const family = dropFamilyKey(kind);
-    if (family === undefined || !current.scope.has(signatureKey(ownedDropKey(family)))) continue;
-
-    const dropped = walkFnName(source, family, current);
-    if (!dropped.ok) return dropped;
-
-    current = dropped.value;
-  }
-
-  return ok(current);
-}
-
-/**
- * The flow after a drop is declared, with what it does added to what the drops of its family do. A value may have been given
- * any of them, so the borrow check runs them all.
- */
+/** The flow after a drop is declared, with what it does added to what the drops of its family do. A value may have been given any of them, so the borrow check runs them all. */
 function declareDrop(flow: Flow, stmt: FnStatement, entry: Entry, captured: Loans): Flow {
-  const drop = declaredDrop(stmt.name, stmt.params);
+  const drop = familyOfDrop(stmt);
   const summary = entry.summary;
   if (drop === undefined || summary === undefined) return flow;
 
-  const key = signatureKey(drop.family);
+  const key = signatureKey(drop);
   const accesses = [...(flow.scope.get(key)?.summary?.accesses ?? []), ...summary.accesses];
-  const family: Entry = { ...entry, id: flow.next, summary: { ...summary, accesses } };
-  const declared = declareEntry(flow, key, family, captured);
-
-  return drop.owned ? declareEntry(declared, signatureKey(ownedDropKey(drop.family)), { ...family, id: declared.next }, captured) : declared;
+  return declareEntry(flow, key, { ...entry, id: flow.next, summary: { ...summary, accesses } }, captured);
 }

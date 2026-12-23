@@ -313,3 +313,15 @@ export function unseenSibling(source: string, name: string): InterpretTuffError 
 export function mutatingInShared(source: string, name: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.ImmutableAssignment, FILES.check, echoInput(source), `"${echoInput(name)}" changes the struct, and it is called in a method that does not`, "a method changes the struct only when it takes &mut this and declares its result type or gives no value.", "declare the calling method with &mut this and a result type, such as out fn f(&mut this) : Bool => ...;");
 }
+
+/** The error for a call that the program writes to a drop, which runs by itself. */
+export function writtenDrop(source: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    "drop is called by name, but a drop runs by itself",
+    "a value is dropped after its last use, so a written call would run its drop a second time.",
+    "remove the call, and let the value be dropped after its last use.",
+  );
+}

@@ -374,7 +374,7 @@ An alias is just another spelling of the same type. It follows the same scope ru
 
 ### Owned types
 
-`owned type A = B;` declares `A` as an owned type over `B`, where `B` is an array or a struct that is not `copy`. The two hold the same data and can be used in place of each other. What sets `A` apart is that it has a `drop` of its own (see [Moves and borrows](#11-moves-and-borrows)):
+`type A = B drop f;` declares `A` as an owned type over `B`, where `B` is an array or a struct that is not `copy`. The two hold the same data and can be used in place of each other. What sets `A` apart is that `f` ends its values, in place of any `drop` of `B` (see [Moves and borrows](#11-moves-and-borrows)). `f` is declared first and takes a `B`:
 
 <!-- expect: 100 -->
 ```tuff
@@ -383,24 +383,24 @@ let mut n = 0;
 fn drop(Handle.this) : Void => {
   n += 1;
 };
-owned type File = Handle;
-fn drop(File.this) : Void => {
+fn closeFile(handle : Handle) : Void => {
   n += 100;
 };
+type File = Handle drop closeFile;
 {
   let file : File = Handle { id : 3 };
 }
 n
 ```
 
-- The `drop` is required, and it is the statement directly after the declaration.
 - A value becomes an `A` where `A` is declared: a `let`, a parameter, or a result of that type.
-- Once it is an `A`, it stays one. Passing it where a `B` is expected keeps the drop of `A`.
+- Once it is an `A`, it stays one. Passing it where a `B` is expected keeps `f` as its drop.
 - Everything else, such as `==` and receiver functions, comes from `B`.
-- Inside the drop of `A`, the receiver counts as a `B` again, so moving it into another name runs the drop of `B`.
+- A function named after `drop` ends whatever it is given, so the drop of `B` does not run after it, also when you call it yourself.
+- What `f` gives is ignored.
 - A struct literal uses the struct's own name, not the owned type's.
 
-An owned type may be generic, as in `owned type Boxed<T> = Pair<T>;`, and may have an owned type of its own. Numbers, booleans, and references cannot be the base yet.
+An owned type may be generic, as in `type Boxed<T> = Pair<T> drop closePair;`, and may be the base of another. Numbers, booleans, and references cannot be the base yet, and an owned type cannot be declared in a namespace.
 
 ## 10. References
 

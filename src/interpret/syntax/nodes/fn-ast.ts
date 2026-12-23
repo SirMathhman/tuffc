@@ -26,6 +26,8 @@ export interface FnStatementOf<Type, Value> {
   readonly params: readonly FnParamOf<Type>[];
   readonly returnType: Type | InferredType;
   readonly body: Value;
+  /** Set for the drop that "type NAME = BASE drop f;" declares: the owned type it drops, as its chain holds it. */
+  readonly drops?: string;
   /** True for a fn without a return type, whose body ends in this: returnType is then the struct the name stands for. */
   readonly thisResult?: boolean;
 }

@@ -8,7 +8,7 @@ import type { StructType } from "../../syntax/ast.ts";
 import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, writtenDrop, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
@@ -81,9 +81,17 @@ export function checkCall(
     return err(kinds.has(MEMBER_KEY) ? unseenSibling(source, expr.name) : unknownFunction(FILES.check, source, expr.name));
   }
 
+  if (expr.name === "drop" && takesByValue(signature)) return err(writtenDrop(source));
+
   if (kinds.has(MEMBER_KEY) && signature.method?.mutates === true && !kinds.has(MUTATING_KEY)) return err(mutatingInShared(source, expr.name));
 
   return checkSignedCall(source, expr, signature, kinds, inferKind);
+}
+
+/** Whether the signature takes a struct or an array by value as its receiver, which makes a fn named drop a drop. */
+function takesByValue(signature: FnSignature): boolean {
+  const receiver = signature.receiver ? signature.params[0] : undefined;
+  return receiver?.kind === TypeKind.Struct || receiver?.kind === TypeKind.Array;
 }
 
 /**

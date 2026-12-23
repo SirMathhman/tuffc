@@ -1,9 +1,9 @@
 // The move check's walk of a method, and what the methods after it do when they call it by name.
+import { dropFamilyKey } from "../../types/drop-keys.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../../diagnostics/result.ts";
 import type { OutFnStatement } from "../../../syntax/ast.ts";
 import { signatureKey, type FnSignature } from "../../calls/signature.ts";
-import { dropFamilyKey } from "../../struct-equality.ts";
 import { isStructKind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";

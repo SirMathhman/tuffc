@@ -1,3 +1,4 @@
+import { ownedName } from "../types/owned-chain.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { TokenKind } from "../tokenize.ts";
 import { ExprKind, TypeKind, type Expr, type FieldValue, type StructType, type TypeExpr } from "../ast.ts";
@@ -83,7 +84,7 @@ function example(type: StructType): string {
 /** Parses "NAME { field : expression, ... }", which gives every field of the struct once. The name is at pos. */
 export function parseStructLiteral(ctx: Context, name: string, pos: number, expression: ExpressionParser): Step<Expr> {
   const declared = plainType(ctx, name);
-  if (declared?.kind === TypeKind.Struct && declared.owned?.[0] === name) return ownedLiteral(ctx, name, declared);
+  if (declared?.kind === TypeKind.Struct && declared.owned?.[0] !== undefined && ownedName(declared.owned[0]) === name) return ownedLiteral(ctx, name, declared);
   if (isAlias(ctx, name)) return aliasLiteral(ctx, name, declared);
 
   if (declared?.kind !== TypeKind.Struct) {

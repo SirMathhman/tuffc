@@ -42,7 +42,7 @@ import { carryOn, completionOf, type Completion } from "./drop/completion.ts";
 import { runYield } from "./yield/run-yield.ts";
 import { runReturn } from "./yield/run-return.ts";
 import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./drop/run-control.ts";
-import { dropOwnerOf, keepDrop, invokeDrop } from "./drop/owner.ts";
+import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
 import { movedReads } from "./drop/move-reads.ts";
 import { exportMembers } from "./export-members.ts";
 
@@ -158,7 +158,7 @@ function runCarried(
       mutable: stmt.mutable,
       out: stmt.out === true,
       hidden: stmt.captured === true,
-      cell: toCell(keepDrop(scope, given.value), annotation === undefined ? undefined : kindOfType(annotation)),
+      cell: toCell(given.value, annotation === undefined ? undefined : kindOfType(annotation)),
       owner: dropOwnerOf(scope, given.value),
     });
     return ok({ ...scope, bindings });
