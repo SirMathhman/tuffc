@@ -16,7 +16,7 @@ import { inferBindings, receiverParam, recordTypeArgs, typeArgsOf } from "./infe
 import { isUntypedClosure, lambdaParams, typeClosure } from "./lambda-params.ts";
 import { unknownName } from "../state/scope.ts";
 import { aKind, type Kind } from "../types/base/kinds.ts";
-import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
+import { checkLiteralFits, memberProblem, kindOfType } from "../types/type-test.ts";
 import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature/signature.ts";
 import { refinementProblem } from "./refinement/problem.ts";
 
@@ -323,6 +323,9 @@ function checkFnValueCall(
         ),
       );
     }
+
+    const member = memberProblem(source, argument, wanted);
+    if (member !== undefined) return err(member);
   }
 
   return ok(held.result);

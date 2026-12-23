@@ -1,14 +1,16 @@
 // Writes unions: a value of one is { t, v }, the tag of its member and the member's value. Also writes the is test.
+
+import { SAFE, soleMember } from "../../../core/semantics/types/base/plain.ts";
 import { acceptsKind, isArrayKind, isFnKind, isRefKind, isSizedKind, isStructKind, isUnionKind, literalKind, RANGES, sameKind, ValueKind, type Kind, type UnionKind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { TypeKind, type Expr, type Refinement, type SizedType, type TypeExpr } from "../../../core/syntax/base/ast.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
 import { typeIn } from "../base/bound.ts";
-import { isViewKind, sameForm } from "../base/kinds.ts";
+import { BIG, isViewKind, sameForm } from "../base/kinds.ts";
 import { tagOf } from "../base/tags.ts";
-import { hold, type Emitted, type Writer } from "../base/writer.ts";
+import { CHECKED_MEMBER, hold, type Emitted, type Writer } from "../base/writer.ts";
 
-/** A value as a member of the union. A plain number takes the one sized member that holds it, which the run finds. */
+/** A value as a member of the union. A plain number takes the one sized member that holds its whole range. */
 export function wrap(writer: Writer, value: Emitted, wanted: UnionKind): Emitted | undefined {
   const { kind } = value;
   if (typeof kind !== "string" && isUnionKind(kind)) {
@@ -23,8 +25,14 @@ export function wrap(writer: Writer, value: Emitted, wanted: UnionKind): Emitted
   }
   if (kind !== ValueKind.Number) return undefined;
 
-  const sized = wanted.members.flatMap((candidate) => (typeof candidate === "string" && isSizedKind(candidate) ? [`[${tagOf(writer, candidate)}, "${candidate}"]`] : []));
-  return hold(writer, `$.member(${value.js}, [${sized.join(", ")}])`, wanted);
+  const only = soleMember(value.range ?? SAFE, wanted.members);
+  if (only === undefined) {
+    writer.refusal = CHECKED_MEMBER;
+    return undefined;
+  }
+
+  const tag = tagOf(writer, only);
+  return tag === undefined ? undefined : hold(writer, `{ t: ${tag}, v: ${BIG.has(only) ? `BigInt(${value.js})` : value.js} }`, wanted);
 }
 
 /** A union read where the check narrowed it to one member is that member's value. */

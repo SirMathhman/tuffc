@@ -1,5 +1,7 @@
 // Writes the JavaScript of an expression. Each value is held in a name of its own as it is found, so later code cannot change
 // what an earlier operand read. Undefined for an expression that is not written.
+import { plainRange } from "../../core/semantics/types/base/plain.ts";
+import { provenSafe } from "../../core/semantics/calls/refinement/range.ts";
 import { operatorExpansion } from "../../core/semantics/state/struct-equality.ts";
 import { movedReads } from "../../core/semantics/types/move-reads.ts";
 import { isFresh } from "../../core/syntax/base/access.ts";
@@ -21,6 +23,13 @@ import { emitDeref, emitRef, followed } from "./data/references.ts";
 import { CHECKED_DEREF, CHECKED_NOT, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
+  const value = emitForm(writer, env, expr, statements);
+  const range = plainRange(expr);
+  return value === undefined || value.kind !== ValueKind.Number || range === undefined ? value : { ...value, range };
+}
+
+/** The JavaScript of one expression, without the range of a plain number, which emitExpression adds. */
+function emitForm(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
   if (expr.kind === ExprKind.Boolean) return { js: `${expr.value}`, kind: ValueKind.Boolean };
   if (expr.kind === ExprKind.Host) return emitHost(writer, env, expr);
@@ -114,7 +123,7 @@ function emitBinary(writer: Writer, expr: BinaryExpr, emit: Emit): Emitted | und
     const right = emit(expr.right);
     if (right === undefined) return undefined;
 
-    return isText(left.kind) ? compareText(writer, expr.op, left, right) : binary(writer, expr.op, left, right);
+    return isText(left.kind) ? compareText(writer, expr.op, left, right) : binary(writer, expr.op, left, right, provenSafe(expr));
   }
   if (left.kind !== ValueKind.Boolean) return undefined;
 

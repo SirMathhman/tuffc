@@ -2,17 +2,18 @@
 // for the one quotient that is out of range, MIN / -1. What is known of the operands, which literals, refinements and initializers
 // give, may prove each side. For + and -, a condition such as a <= T::MAX - b or a <= T::MAX + b may prove a side too. Arithmetic
 // is checked, so a condition that was evaluated is true of the numbers.
+import { SAFE, type Range } from "../../types/base/plain.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, type BinaryExpr } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { refinedKey } from "../signature/name-keys.ts";
-import { isNameFacts, type InferKind, type NameKinds, type Range } from "../signature/signature.ts";
+import { isNameFacts, type InferKind, type NameKinds } from "../signature/signature.ts";
 import { RANGES, suffixOf, ValueKind, type Kind } from "../../types/base/kinds.ts";
 import { isQuery } from "../../state/query.ts";
 import { operandKind } from "./facts.ts";
 import { divisorKind } from "./divisor.ts";
-import { combined, rangeOf } from "./range.ts";
+import { combined, plainSpan, rangeOf } from "./range.ts";
 
 /** A fact a condition may tell about two names: the field of NameFacts that records it. The sum of the names, or their difference. */
 enum Side {
@@ -91,8 +92,25 @@ function divideProblem(source: string, expr: BinaryExpr, kind: ValueKind, whole:
   return unprovenError(source, Operator.Divide, kind, `${suffixOf(kind)}::MIN / -1`, true);
 }
 
+/** The error for plain arithmetic whose every result is outside the safe integer range. One that may be inside it is checked by the run. */
+function outOfSafeRange(source: string, expr: BinaryExpr): InterpretTuffError | undefined {
+  const span = PROVEN.has(expr.op) ? plainSpan(expr) : undefined;
+  if (span === undefined || (span.lo <= SAFE.hi && span.hi >= SAFE.lo)) return undefined;
+
+  return interpretError(
+    InterpretTuffReason.TooLarge,
+    FILES.check,
+    echoInput(source),
+    `a plain ${PROVEN.get(expr.op) ?? "operation"} gives a result outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`,
+    "a plain number is computed exactly only within the safe integer range, and the checker sees that this result is outside it.",
+    "keep every intermediate result within the range, or give a large number a sized suffix, such as USize.",
+  );
+}
+
 /** The error for an operation that is not proven to stay within its type. A query of kinds gives no error, since the check has already decided. */
 function arithmeticProblem(source: string, expr: BinaryExpr, left: Kind | undefined, right: Kind | undefined, kinds: NameKinds): InterpretTuffError | undefined {
+  if (!isQuery() && left === ValueKind.Number && right === ValueKind.Number) return outOfSafeRange(source, expr);
+
   const kind = operandKind(left, right);
   const bounds = kind === undefined ? undefined : RANGES.get(kind);
   if (isQuery() || kind === undefined || bounds === undefined || !PROVEN.has(expr.op)) return undefined;

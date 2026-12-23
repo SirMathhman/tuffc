@@ -82,3 +82,6 @@ export function resultKind(writer: Writer, stmt: ResultShape): Kind | undefined 
 
   return isHeld(body) ? body : undefined;
 }
+
+/** The 64-bit kinds, whose values are bigint in JavaScript. */
+export const BIG: ReadonlySet<ValueKind> = new Set([ValueKind.U64, ValueKind.I64, ValueKind.USize, ValueKind.ISize]);

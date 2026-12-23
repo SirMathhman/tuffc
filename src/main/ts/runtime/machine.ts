@@ -52,8 +52,6 @@ export interface Machine extends ViewOps {
   /** An array of plain numbers, or of such arrays, with each number fitted to the type. */
   fitAll(value: unknown, type: string): unknown;
   fitBig(value: bigint, type: string): bigint;
-  /** A plain number as a member of a union: the one sized type among members whose range holds it. */
-  member(value: number, members: readonly (readonly [number, string])[]): Tagged;
   /** The quotient, truncated toward zero. */
   div(left: number, right: number): number;
   divBig(left: bigint, right: bigint): bigint;
@@ -145,16 +143,6 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     fitBig(value, type) {
       const [low, high] = BIG_RANGES.get(type) ?? [0n, 0n];
       return value >= low && value <= high ? value : overflow(value, type, low, high);
-    },
-    member(value, members) {
-      const holding = members.filter(([, type]) => {
-        const [low, high] = RANGES.get(type) ?? BIG_RANGES.get(type) ?? [0, -1];
-        return value >= low && value <= high;
-      });
-      const [only] = holding;
-      if (holding.length !== 1 || only === undefined) return fail(InterpretTuffReason.TypeMismatch, `the plain number ${value} fits ${holding.length} members of its union`, "a plain number takes a member of a union only when exactly one member holds it.", "write the number with the suffix of its member.");
-
-      return { t: only[0], v: BIG_RANGES.has(only[1]) ? BigInt(value) : value };
     },
     div(left, right) {
       // The remainder is exact, so taking it away first leaves an exact division.

@@ -1,3 +1,4 @@
+import { plainRange, soleMember } from "./base/plain.ts";
 import type { ArrayType } from "../../syntax/base/ast.ts";
 import type { ArrayKind } from "./base/kinds.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
@@ -13,7 +14,7 @@ import { resolveStruct } from "./this-result.ts";
 import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { sameChain, storedChain } from "../../syntax/types/owned-chain.ts";
-import { acceptsKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./base/kinds.ts";
+import { acceptsKind, aKind, isUnionKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./base/kinds.ts";
 import { LET_HOLDER, refinementHolds, runtimeRefinement, type Holder } from "./refinement/refinement.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./base/operate.ts";
 
@@ -231,6 +232,11 @@ export function typedLiteralKind(expr: Expr): ValueKind | undefined {
 }
 
 export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Result<undefined, InterpretTuffError> {
+  // A plain number that is not a literal is checked by its range, as a whole.
+  if (expr.kind !== ExprKind.Literal && type.kind === TypeKind.Union && plainRange(expr) !== undefined) {
+    const problem = memberProblem(source, expr, kindOfType(type));
+    return problem === undefined ? ok(undefined) : err(problem);
+  }
   if (expr.kind === ExprKind.Literal) {
     // A plain number in a union must fit exactly one member, as checked when it is stored.
     if (expr.suffix === "" && type.kind === TypeKind.Union) {
@@ -301,5 +307,29 @@ function unionMismatch(source: string, value: Value, type: UnionType): Interpret
     `the value does not have any member of the union ${typeName(type)}`,
     "a union holds only values of its members, and the value is none of them.",
     `give the value one of the members of ${typeName(type)}, or change the annotation.`,
+  );
+}
+
+/**
+ * The error for a plain number that goes to a union with no single member that takes it, such as a number of unknown value going to
+ * U8 | U16. The compiled code picks no member at run time. An array literal is checked element by element.
+ */
+export function memberProblem(source: string, expr: Expr, wanted: Kind | undefined): InterpretTuffError | undefined {
+  if (wanted === undefined) return undefined;
+  if (expr.kind === ExprKind.Array && isArrayKind(wanted)) return expr.elements.map((element) => memberProblem(source, element, wanted.element)).find((problem) => problem !== undefined);
+
+  if (!isUnionKind(wanted)) return undefined;
+
+  const range = plainRange(expr);
+  if (range === undefined || soleMember(range, wanted.members) !== undefined) return undefined;
+
+  const value = range.lo === range.hi ? `the plain number ${range.lo}` : `a plain number between ${range.lo} and ${range.hi}`;
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `${value} goes to ${aKind(wanted)}, and no single member is known to take it`,
+    "a plain number takes a member of a union only when the checker sees that exactly one member holds it.",
+    "write the number with the suffix of its member, such as 1U8, or keep it in a let without mut whose value the checker sees.",
   );
 }

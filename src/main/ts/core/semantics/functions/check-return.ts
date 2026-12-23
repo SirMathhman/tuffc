@@ -1,5 +1,6 @@
 // The checker's pass over return statements. A fn body that may return gathers its returns: a declared result checks each return
 // against it, and an inferred result is the join of its final value and what each return gives, as a block's is for its yields.
+import { memberProblem } from "../types/type-test.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, type Expr, type ReturnStatement } from "../../syntax/base/ast.ts";
@@ -80,7 +81,7 @@ export function checkReturnsDeclared(source: string, returns: readonly Returned[
       );
     }
 
-    const problem = record(item.expr, wanted, [item.expr], source);
+    const problem = (item.expr === undefined ? undefined : memberProblem(source, item.expr, wanted)) ?? record(item.expr, wanted, [item.expr], source);
     if (problem !== undefined) return err(problem);
   }
 

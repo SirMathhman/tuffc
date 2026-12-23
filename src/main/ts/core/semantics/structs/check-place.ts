@@ -1,4 +1,5 @@
 // The static rules for assigning to a part of a value: NAME followed by [index] and .field steps.
+import { memberProblem } from "../types/type-test.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { indexesOf } from "../../syntax/base/access.ts";
@@ -214,6 +215,9 @@ export function checkAssignElement(
 
   const lengths = lengthMismatch(source, `an element of ${stmt.name}`, kind, value.value);
   if (lengths !== undefined) return err(lengths);
+
+  const member = memberProblem(source, stmt.value, kind);
+  if (member !== undefined) return err(member);
 
   return ok(undefined);
 }

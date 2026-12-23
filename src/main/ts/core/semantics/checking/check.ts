@@ -10,6 +10,9 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../../syntax/base/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProblem } from "../calls/refinement/problem.ts";
+import { recordPlain } from "../calls/refinement/range.ts";
+import { memberProblem } from "../types/type-test.ts";
+import { notProblem } from "./values/check-not.ts";
 import { knownLength } from "../calls/refinement/lengths.ts";
 import { provenRightKind } from "../calls/refinement/bounds.ts";
 import { knownValue } from "../calls/refinement/range.ts";
@@ -75,7 +78,7 @@ import {
 import { aliasAsValue, immutableName, misuse, unknownName } from "../state/scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { inferContractObject } from "../structs/check-contract-object.ts";
-import { assignableKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind, type RefKind } from "../types/base/kinds.ts";
+import { assignableKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind } from "../types/base/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/base/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
@@ -180,8 +183,8 @@ function checkStatement(
       );
     }
 
-    const lengths = lengthMismatch(source, stmt.name, target, value.value);
-    if (lengths !== undefined) return err(lengths);
+    const problem = lengthMismatch(source, stmt.name, target, value.value) ?? memberProblem(source, stmt.value, target);
+    if (problem !== undefined) return err(problem);
 
     return ok(kinds);
   }
@@ -259,7 +262,10 @@ function inferKind(
   kinds: Kinds,
 ): Result<Kind | undefined, InterpretTuffError> {
   const kind = inferExpr(source, expr, kinds);
-  if (kind.ok) recordKind(expr, kind.value);
+  if (kind.ok) {
+    recordKind(expr, kind.value);
+    recordPlain(expr, kind.value, kinds);
+  }
 
   return kind;
 }
@@ -353,27 +359,6 @@ function inferExpr(
   if (expr.kind === ExprKind.Lambda) return checkLambda(source, expr, kinds, inferKind);
 
   return checkIf(source, expr, kinds, inferKind);
-}
-
-/** The error for a ! of a value that is not a boolean, which the checker refuses before the run, or none for a boolean or an unknown value. */
-function notProblem(source: string, value: Kind | undefined): InterpretTuffError | undefined {
-  if (value === undefined || value === ValueKind.Boolean) return undefined;
-  if (isRefKind(value)) return notBooleanReference(source, value);
-  if (isUnionKind(value)) {
-    return typeMismatch(
-      source,
-      `! is used with ${aKind(value)}, where a boolean is required`,
-      "a union value may hold any one of its members, so ! cannot know which type to use.",
-      "test the value with is inside an if first, such as if (x is Bool) !x else false.",
-    );
-  }
-
-  return typeMismatch(source, `! is used with ${aKind(value)}, where a boolean is required`, "! inverts a boolean, and this value is not one.", "use ! on a boolean, such as !true or !(1 < 2).");
-}
-
-/** The error for a ! on a reference: a reference is not a boolean, so the value must be read with * first. */
-function notBooleanReference(source: string, kind: RefKind): InterpretTuffError {
-  return misuse(FILES.check, source, `! is used with ${aKind(kind)}, where a boolean is required`, "a ! reads a boolean, and a reference is not one.", "read the value it refers to with *, such as !*r.");
 }
 
 /** Checks a struct literal: its fields have their declared kinds, and each refined field takes a value that satisfies it. */

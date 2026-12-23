@@ -1,3 +1,4 @@
+import type { Range } from "../../types/base/plain.ts";
 import { type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { type Result } from "../../../diagnostics/result.ts";
 import { type Expr, type FnStatement, type MethodDecl, type Refinement, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../../syntax/base/ast.ts";
@@ -28,12 +29,6 @@ export interface FnSignature {
 /** A plain-number let, kept under plainKey(name). It lets an assignment of a sized value give the let its sized type. */
 export interface PlainLet {
   readonly let: LetStatement;
-}
-
-/** The smallest and largest value an expression may have. */
-export interface Range {
-  readonly lo: bigint;
-  readonly hi: bigint;
 }
 
 /** What is known of a name beyond its kind, from its let or an if, kept under refinedKey(name), such as each refinement its value satisfies. */

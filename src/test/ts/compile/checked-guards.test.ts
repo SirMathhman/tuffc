@@ -158,3 +158,65 @@ test.each<[string]>([
 ])("a slice access that is not proven is refused before the run: %p", (source) => {
   expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, cause: expect.stringContaining("not proven") } });
 });
+
+const MAX_SAFE = "9007199254740991";
+
+// The checker picks the member of a union that takes a plain number from the range of the number, so the compiled code does not.
+test.each<[string]>([
+  ["let n = 300; let x : U8 | U16 = n; x is U16"],
+  ["let n = 100 * 3; let x : U8 | U16 = n; x is U16"],
+  ["let n = 600 / 2; let x : U8 | U16 = n; x is U16"],
+  ["let x : U8 | Bool = { let a = 1; a }; x is U8"],
+  ["let x : U8 | Bool = match (1) { case 1 => 1; case _ => 2; }; x is U8"],
+  ["let mut n = 1; let x : I64 | Bool = n; x is I64"],
+  ["fn f(x : U8 | Bool) => x is U8; f(1)"],
+])("a plain number with one member to take it goes to the union with no run-time choice: %p", (source) => {
+  expect(compiled(source)).not.toContain("$.member(");
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 1 });
+});
+
+test.each<[string]>([
+  ["let mut n = 1; let x : U8 | Bool = n; 0"],
+  ["let c = true; let x : U8 | U16 = if (c) 1 else 300; 0"],
+  ["let x : U8 | Bool = { if (true) yield 1; 2 }; 0"],
+  ["let mut n = 1; fn f(x : U8 | Bool) => x is U8; f(n)"],
+  ["let mut n = 1; let f = (x : U8 | Bool) => x is U8; f(n)"],
+  ["let mut n = 1; fn f() : U8 | Bool => n; 0"],
+  ["let mut n = 1; fn f() : U8 | Bool => { if (true) { return n; } true } 0"],
+  ["struct S { v : U8 | Bool } let mut n = 1; S { v : n }; 0"],
+  ["struct S { mut v : U8 | Bool } let mut n = 1; let mut s = S { v : true }; s.v = n; 0"],
+  ["let mut n = 1; let a : [U8 | Bool; 1] = [n]; 0"],
+  ["let mut n = 1; let mut a : [U8 | Bool; 1] = [true]; a[0] = n; 0"],
+  ["let mut n = 1; let mut x : U8 | Bool = true; x = n; 0"],
+  ["let mut x : U8 | U16 = 1U8; x = 1; 0"],
+])("a plain number with no known member is refused before the run: %p", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+});
+
+test.each<[string]>([
+  [`${MAX_SAFE} + 1`],
+  [`let a = ${MAX_SAFE}; let b = a + 1; 0`],
+  [`if (false) { let y = ${MAX_SAFE} * 2; } 0`],
+])("plain arithmetic known to leave the safe integer range is refused before the run: %p", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge, cause: expect.stringContaining("a plain ") } });
+});
+
+test.each<[string, number]>([
+  ["let a = 2; a * 3 + 4", 10],
+  ["let a = 7; let b = a / 2; b - a", -4],
+  ["let a = 0; a * (0 - 1)", 0],
+])("plain arithmetic proven in range is written with no run-time check: %p", (source, value) => {
+  expect(compiled(source)).not.toContain("$.safe(");
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+// The value of a mut name is not known, so the run still checks it.
+test.each<[string]>([
+  [`let mut n = ${MAX_SAFE}; n + 1`],
+  [`let a = ${MAX_SAFE}; let mut n = 1; a + n`],
+  [`let n = 5; { let mut n = ${MAX_SAFE}; n + n }`],
+  ["let a = 9007199254740993; a - a"],
+])("plain arithmetic not proven in range keeps its run-time check: %p", (source) => {
+  expect(compiled(source)).toContain("$.safe(");
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge } });
+});

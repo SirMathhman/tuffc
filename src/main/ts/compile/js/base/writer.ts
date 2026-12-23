@@ -1,5 +1,7 @@
 // What the standalone compiler writes as it goes: the lines of JavaScript, and what each Tuff name is in them. Only names the
 // compiler makes, numbers, and its own strings are written, so no text of the source becomes code.
+
+import { type Range } from "../../../core/semantics/types/base/plain.ts";
 import { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
 import type { Bindings } from "../../../core/syntax/types/instantiate.ts";
 import type { Kind, ValueKind } from "../../../core/semantics/types/base/kinds.ts";
@@ -59,6 +61,14 @@ export const CHECKED_MATCH: Refusal = {
   reason: InterpretTuffReason.InternalError,
   cause: "a let of a pattern does not take its value, which the checker refuses before the run, so the compiler was asked to write code for it",
   why: "the checker refuses every let whose pattern does not take the value, before the run.",
+  fix: "report the source as a bug in tuffc.",
+};
+
+/** The refusal of a plain number that goes to a union with no single member to take it, which the checker refuses before the run. */
+export const CHECKED_MEMBER: Refusal = {
+  reason: InterpretTuffReason.InternalError,
+  cause: "a plain number goes to a union with no single member that takes it, so the compiler was asked to write code for a value the checker should have refused",
+  why: "the checker refuses every plain number that goes to a union unless one member takes it, before the run.",
   fix: "report the source as a bug in tuffc.",
 };
 
@@ -166,6 +176,8 @@ export interface Env {
 export interface Emitted {
   readonly js: string;
   readonly kind: Kind;
+  /** The range of a plain number, as the check found it. */
+  readonly range?: Range;
 }
 
 export function fresh(writer: Writer, prefix: string): string {

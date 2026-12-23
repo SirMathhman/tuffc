@@ -5,10 +5,9 @@ import { sameChain, storedChain } from "../../../core/syntax/types/owned-chain.t
 import { isSizedKind, ValueKind, type Kind, isArrayKind, isRefKind, isUnionKind, ownedChainOf } from "../../../core/semantics/types/base/kinds.ts";
 import { ARITHMETIC, arithmeticKind } from "../../../core/semantics/types/base/operate.ts";
 import { Operator } from "../../../core/syntax/base/tokenize.ts";
-import { isViewKind, sameForm } from "../base/kinds.ts";
+import { BIG, isViewKind, sameForm } from "../base/kinds.ts";
 import { hold, type Emitted, type Writer } from "../base/writer.ts";
 
-const BIG: ReadonlySet<ValueKind> = new Set([ValueKind.U64, ValueKind.I64, ValueKind.USize, ValueKind.ISize]);
 
 const COMPARISONS: ReadonlyMap<Operator, string> = new Map([
   [Operator.Equal, "==="],
@@ -86,18 +85,19 @@ export function literal(value: bigint, kind: ValueKind): string | undefined {
   return value <= BigInt(Number.MAX_SAFE_INTEGER) ? `${value}` : undefined;
 }
 
-function arithmetic(op: Operator, a: string, b: string, kind: ValueKind): string | undefined {
+function arithmetic(op: Operator, a: string, b: string, kind: ValueKind, safe: boolean): string | undefined {
   const big = BIG.has(kind);
   if (kind === ValueKind.Boolean || kind === ValueKind.Char || kind === ValueKind.Void) return undefined;
 
   const raw = op === Operator.Plus ? `${a} + ${b}` : op === Operator.Minus ? `${a} - ${b}` : op === Operator.Times ? `${a} * ${b}` : `$.${big ? "divBig" : "div"}(${a}, ${b})`;
-  if (kind === ValueKind.Number) return `$.safe(${raw})`;
+  // Adding 0 turns -0 into 0, which the check of the range does too.
+  if (kind === ValueKind.Number) return safe ? `(${raw} + 0)` : `$.safe(${raw})`;
 
   return `$.${big ? "fitBig" : "fit"}(${raw}, "${kind}")`;
 }
 
 /** An arithmetic or comparison of two values already emitted. && and || are written by the caller, which skips a side. */
-export function binary(writer: Writer, op: Operator, left: Emitted, right: Emitted): Emitted | undefined {
+export function binary(writer: Writer, op: Operator, left: Emitted, right: Emitted, safe = false): Emitted | undefined {
   if (typeof left.kind !== "string" || typeof right.kind !== "string") return undefined;
 
   const adopted = arithmeticKind(op, left.kind, right.kind);
@@ -107,7 +107,7 @@ export function binary(writer: Writer, op: Operator, left: Emitted, right: Emitt
   if (a === undefined || b === undefined || typeof kind !== "string" || kind !== b.kind) return undefined;
 
   if (ARITHMETIC.has(op)) {
-    const js = arithmetic(op, a.js, b.js, kind);
+    const js = arithmetic(op, a.js, b.js, kind, safe);
     return js === undefined ? undefined : hold(writer, js, kind);
   }
 
