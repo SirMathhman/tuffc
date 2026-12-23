@@ -90,3 +90,11 @@ test('interpretAndCompileTuffModules("src::Main", ...) destructures a reference 
 test('interpretAndCompileTuffModules("src::Main", ...) calls an out fn bound by destructuring a reached module', () => {
   expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "let &{ get } = src::Lib; get()", "src::Lib": "out fn get() => 100;" })).toEqual(ok(100));
 });
+
+test("a module reads another in its own folder by its full path", () => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a", "src::A": "out let a = src::B.b;", "src::B": "out let b = 1;" })).toEqual(ok(1));
+});
+
+test("a module reads another by a full path that shares only an outer folder", () => {
+  expect(interpretAndCompileTuffModules("a::Main", { "a::Main": "a::x::A.a", "a::x::A": "out let a = a::y::B.b;", "a::y::B": "out let b = 1;" })).toEqual(ok(1));
+});

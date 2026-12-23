@@ -199,6 +199,44 @@ function reachFrom(entry: string, modules: Readonly<Record<string, string>>): Re
   return ok({ order, reaches });
 }
 
+/**
+ * A path without the leading folders that it shares with the folders of the module that holds it, since a module is declared
+ * inside those folders and cannot name them. The last segment is always kept.
+ */
+function relativePath(path: string, folders: readonly string[]): string {
+  const parts = path.split(SEPARATOR);
+  const shared = parts.findIndex((part, index) => index >= folders.length || index >= parts.length - 1 || part !== folders[index]);
+  const skipped = shared === -1 ? Math.min(folders.length, parts.length - 1) : shared;
+
+  return parts.slice(skipped).join(SEPARATOR);
+}
+
+/** The source of a reached module, with each path that reaches a module written relative to the folders the module is in. */
+function linkedSource(name: string, source: string, names: readonly string[]): Result<string, InterpretTuffError> {
+  const folders = name.split(SEPARATOR).slice(0, -1);
+  const tokens = tokenize(source);
+  if (!tokens.ok) return err(relabel(tokens.error, name));
+
+  const edits = tokens.value.flatMap((token) => (token.kind === TokenKind.Path && namesReachedBy(token.text, names).length > 0 ? [token] : []));
+
+  return ok(
+    edits.reduceRight((text, token) => `${text.slice(0, token.index)}${relativePath(token.text, folders)}${text.slice(token.index + token.text.length)}`, source),
+  );
+}
+
+/** The linked source of each reached module, by name. */
+function linkedSources(order: readonly string[], modules: Readonly<Record<string, string>>, names: readonly string[]): Result<Record<string, string>, InterpretTuffError> {
+  const entries: [string, string][] = [];
+  for (const name of order) {
+    const linked = linkedSource(name, modules[name] ?? "", names);
+    if (!linked.ok) return linked;
+
+    entries.push([name, linked.value]);
+  }
+
+  return ok(Object.fromEntries(entries));
+}
+
 /** Declares each reached module at its folder's place in a tree, in the order the modules were reached. */
 function treeOf(order: readonly string[], modules: Readonly<Record<string, string>>): Result<Map<string, Member>, InterpretTuffError> {
   const root = new Map<string, Member>();
@@ -335,7 +373,10 @@ export function linkSourceModules(entry: string, modules: Readonly<Record<string
   const reached = reachFrom(entry, modules);
   if (!reached.ok) return reached;
 
-  const tree = treeOf(reached.value.order, modules);
+  const sources = linkedSources(reached.value.order, modules, Object.keys(modules));
+  if (!sources.ok) return sources;
+
+  const tree = treeOf(reached.value.order, sources.value);
   if (!tree.ok) return tree;
 
   const ordered = orderMembers(tree.value, "", siblingEdges(reached.value.reaches, entry));
