@@ -121,6 +121,18 @@ export function checkAssignDeref(
   return lengths === undefined ? ok(undefined) : err(lengths);
 }
 
+/** The kind of &[mut] NAME[index]...[start..end]: a reference to a slice of the array the indexes reach. */
+function sliceRef(source: string, expr: RefExpr, held: Kind | undefined): Result<Kind | undefined, InterpretTuffError> {
+  let kind = referentOf(held);
+  for (let step = 0; step < expr.indexes.length && kind !== undefined && isArrayKind(kind); step++) kind = referentOf(kind.element);
+  if (kind === undefined) return ok(undefined);
+  if (!isArrayKind(kind)) {
+    return err(typeMismatch(source, `a range of "${echoInput(expr.name)}" needs an array, but the value is ${aKind(kind)}`, "a slice is part of an array, and this value is not one.", "take a range of an array, such as let a = [1, 2, 3]; &a[0..2]."));
+  }
+
+  return ok({ referent: { element: kind.element, slice: true }, writable: expr.writable });
+}
+
 /** The kind of &[mut] NAME[index]...: a reference to the name's kind, or to the element the indexes reach. */
 export function inferRef(
   source: string,
@@ -131,10 +143,12 @@ export function inferRef(
   const found = resolveName(source, kinds, expr.name);
   if (!found.ok) return found;
 
-  const indexes = checkIndexKinds(source, expr.indexes, kinds, inferKind);
+  const ends = [expr.range?.start, expr.range?.end].filter((end) => end !== undefined);
+  const indexes = checkIndexKinds(source, [...expr.indexes, ...ends], kinds, inferKind);
   if (!indexes.ok) return indexes;
 
   // A write through &mut could change the member of a union name, which an is test narrowed, so a union name is borrowed only with &.
+  if (expr.range !== undefined) return sliceRef(source, expr, found.value);
   if (expr.writable && expr.indexes.length === 0 && found.value !== undefined && isUnionKind(found.value)) {
     return err(
       interpretError(

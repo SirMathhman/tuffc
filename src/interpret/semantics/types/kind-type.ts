@@ -17,6 +17,7 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
   if (isParamKind(kind)) return { kind: TypeKind.Param, name: kind.param, bound: kind.bound, contract: kind.contract, object: kind.object };
   if (isArrayKind(kind)) {
     const element = typeOfKind(kind.element);
+    if (element !== undefined && kind.slice === true) return { kind: TypeKind.Array, element, length: 0n, slice: true };
     if (element !== undefined && kind.lengthParam !== undefined) return { kind: TypeKind.Array, element, length: 0n, lengthParam: kind.lengthParam };
     if (element === undefined || kind.length === undefined) return undefined;
 

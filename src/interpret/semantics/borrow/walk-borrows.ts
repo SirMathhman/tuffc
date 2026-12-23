@@ -122,13 +122,15 @@ export function walkRef(source: string, expr: RefExpr, flow: Flow, walk: Walk): 
   const problem = accessProblem(source, expr.name, entry, flow);
   if (problem !== undefined) return err(problem);
 
-  const indexed = walkIndexes(source, expr.indexes, flow, walk);
+  const ends = [expr.range?.start, expr.range?.end].filter((end) => end !== undefined);
+  const indexed = walkIndexes(source, [...expr.indexes, ...ends], flow, walk);
   if (!indexed.ok) return indexed;
 
   const current = withEvent(indexed.value, { kind: EventKind.Use, id: entry.id });
   const seen = withEvent(current, accessAt(current, expr.name, entry.id, false, false, expr.writable));
   const held = loansOf(seen, entry.id);
-  const through = expr.indexes.length > 0 && entry.kind !== undefined && isRefKind(entry.kind);
+  // A slice borrows the whole array, so two ranges of one array are not told apart.
+  const through = (expr.indexes.length > 0 || expr.range !== undefined) && entry.kind !== undefined && isRefKind(entry.kind);
 
   return ok(withResult(seen, through ? held : unionLoans([new Map([[entry.id, expr.writable]]), held])));
 }

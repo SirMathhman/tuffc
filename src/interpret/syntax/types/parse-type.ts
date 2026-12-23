@@ -303,7 +303,7 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
       malformed(
         ctx.source,
         `${describe(ctx.source, semicolon)}, where ";" is required after the element type of an array type`,
-        "an array type is written [T; N], and the element type is not followed by a semicolon.",
+        "an array type is written [T; N], and the element type is not followed by a semicolon. A slice [T], which has no length, is written only behind &, as in &[T].",
         LENGTH_FIX,
       ),
     );
@@ -394,11 +394,22 @@ export function receiverType(ctx: Context, pos: number): Step<TypeExpr> | undefi
   return parsed(scan.reference ? { kind: TypeKind.Ref, referent: struct, writable: scan.writable } : struct, scan.form.next);
 }
 
+/** The slice type [T] at pos, which is written only behind a reference. Undefined when the tokens are not one. */
+function sliceType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
+  if (ctx.tokens[pos]?.kind !== TokenKind.OpenBracket) return undefined;
+
+  const element = parseType(ctx, pos + 1);
+  if (!element.ok || ctx.tokens[element.value.next]?.kind !== TokenKind.CloseBracket) return undefined;
+
+  return parsed({ kind: TypeKind.Array, element: element.value.node, length: 0n, slice: true }, element.value.next + 1);
+}
+
 /** Parses "[mut] T" after the "&" of a reference type. */
 function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
   const word = ctx.tokens[pos];
   const writable = word?.kind === TokenKind.Identifier && word.text === "mut";
-  const referent = parseSingleType(ctx, writable ? pos + 1 : pos);
+  const at = writable ? pos + 1 : pos;
+  const referent = sliceType(ctx, at) ?? parseSingleType(ctx, at);
   if (!referent.ok) return referent;
 
   // &mut List<I32> reaches an object that was itself made from &mut, since its methods may change what it refers to.

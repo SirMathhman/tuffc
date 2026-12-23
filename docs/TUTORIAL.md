@@ -398,6 +398,36 @@ A pattern can borrow instead of taking: `let &[a, b] = arr;` gives references to
 
 Write `a && (&x == y)` with care: `&&x` is read as the `&&` operator.
 
+### Slices
+
+A **slice** is a reference to part of an array, or to a whole array of any length. Its type is `&[T]`, or `&mut [T]` to write through it:
+
+<!-- expect: 35 -->
+```tuff
+fn total(values : &[I32]) : I32 => {
+  let mut sum = 0I32;
+  let mut at = 0USize;
+  while (at < values.length) {
+    sum += values[at];
+    at += 1USize;
+  }
+  sum
+}
+
+let mut a = [1I32, 2I32, 3I32, 4I32];
+{
+  let middle = &mut a[1..3];
+  middle[0] = 20I32;
+}
+total(&a) + total(&a[2..])
+```
+
+- `&a[start..end]` holds the elements from `start` up to, not including, `end`. Either end may be left out: `&a[1..]`, `&a[..2]`, `&a[..]`.
+- A slice shares the array's elements, so a write through `&mut a[1..3]` changes `a`. It may be empty.
+- A slice borrows the whole array, so two slices of one array cannot both be written, even when their ranges do not overlap.
+- A range outside the array is an error when the program runs.
+- A range is only borrowed: `a[1..3]` without `&` is an error.
+
 ## 11. Moves and borrows
 
 Arrays and structs **move**, unless the struct is declared `copy`. After `let b = a;`, `a` is gone:
@@ -633,7 +663,8 @@ Each contract method must be an `out fn` with the same parameter and return type
 
 A bound picks the method when the program is checked. A **contract object** picks it while the program runs, so one variable or parameter can hold any type that satisfies the contract. `List<I32>(&mut x)` makes an object that borrows `x`:
 
-```
+<!-- expect: 5 -->
+```tuff
 fn Box() => {
   let mut held = 0I32;
   out fn get() => held;
@@ -653,7 +684,7 @@ fn fill(cell : &mut Cell) => { cell.put(5); }
 let mut box = Box();
 let mut cell = Cell(&mut box);
 fill(&mut cell);
-cell.get() // => 5
+cell.get()
 ```
 
 - `Cell(&x)` makes a read-only object, which calls only the methods that do not take `&mut this`.

@@ -44,7 +44,7 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
   if (type.kind !== TypeKind.Array) return false;
 
   return (
-    BigInt(value.elements.length) === type.length &&
+    (type.slice === true || BigInt(value.elements.length) === type.length) &&
     value.elements.every((element) => matchesType(element, type.element))
   );
 }
@@ -83,7 +83,7 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
   return (
     "elements" in cell &&
     isArrayKind(cell.kind) &&
-    BigInt(cell.elements.length) === type.length &&
+    (type.slice === true || BigInt(cell.elements.length) === type.length) &&
     cell.elements.every((element) => holdsType(element, type.element, invariant))
   );
 }
@@ -104,6 +104,7 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Length) return ValueKind.Number;
 
   // A length parameter is not known until its type argument is given, so the kind names it instead of a length.
+  if (type.slice === true) return { element: kindOfType(type.element), slice: true };
   if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam };
 
   return { element: kindOfType(type.element), length: Number(type.length) };
@@ -130,7 +131,7 @@ function retag(value: Value, type: TypeExpr): Value {
   if (type.kind !== TypeKind.Array || !isElements(value)) return value;
 
   return {
-    kind: { element: kindOfType(type.element) },
+    kind: { element: kindOfType(type.element), slice: type.slice },
     elements: value.elements.map((element) => retag(element, type.element)),
   };
 }

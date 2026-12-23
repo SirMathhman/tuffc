@@ -6,10 +6,11 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
-import { isStructKind, kindName } from "../types/kinds.ts";
+import { elementCell, indexValue, type EvaluateExpr } from "./evaluate-array.ts";
+import { isArrayKind, isStructKind, kindName } from "../types/kinds.ts";
 import { isRefValue, type RefValue, type Value } from "../types/operate.ts";
 import {
+  isAggregateCell,
   isRefCell,
   isScalarCell,
   lengthMismatchInto,
@@ -22,7 +23,7 @@ import {
   type MutableCell,
   type Scope,
 } from "../scope.ts";
-import type { AssignDerefStatement, DerefExpr, Expr, RefExpr } from "../../syntax/ast.ts";
+import type { AssignDerefStatement, DerefExpr, Expr, RefExpr, SliceRange } from "../../syntax/ast.ts";
 import { placeText } from "../../syntax/access.ts";
 import { isReceiverName } from "../../syntax/ast-kinds.ts";
 
@@ -57,6 +58,51 @@ function placeOf(source: string, expr: RefExpr, scope: Scope, evaluateExpr: Eval
   return ok({ cell, writable });
 }
 
+/**
+ * The slice of the array at a place: a view that shares the cells of the elements in the range, so a write through it changes
+ * the array. It is writable when the place is.
+ */
+function sliceOf(source: string, place: Place, range: SliceRange, scope: Scope, evaluateExpr: EvaluateExpr): Result<Place, InterpretTuffError> {
+  let { cell, writable } = place;
+  while (isRefCell(cell)) {
+    writable = cell.kind.writable;
+    cell = cell.target;
+  }
+  if (!isAggregateCell(cell) || !isArrayKind(cell.kind)) {
+    return err(misuse(FILES.evaluate, source, `a range is taken of ${kindName(cell.kind)}, which is not an array`, "a slice is part of an array.", "take a range of an array, such as &a[0..2]."));
+  }
+
+  const length = BigInt(cell.elements.length);
+  const start = rangeEnd(source, range.start, 0n, scope, evaluateExpr);
+  if (!start.ok) return start;
+
+  const end = rangeEnd(source, range.end, length, scope, evaluateExpr);
+  if (!end.ok) return end;
+  if (start.value < 0n || start.value > end.value || end.value > length) {
+    return err(
+      interpretError(
+        InterpretTuffReason.IndexOutOfRange,
+        FILES.evaluate,
+        echoInput(source),
+        `the range ${start.value}..${end.value} is outside the array, which has ${length} elements`,
+        "a range starts no later than it ends, and ends no later than the array does.",
+        `use a range within 0..${length}, such as a[0..${length}].`,
+      ),
+    );
+  }
+
+  const elements = cell.elements.slice(Number(start.value), Number(end.value));
+  return ok({ cell: { kind: { element: cell.kind.element, slice: true }, elements }, writable });
+}
+
+/** The position an end of a range gives, or the default when it is not written. */
+function rangeEnd(source: string, end: Expr | undefined, missing: bigint, scope: Scope, evaluateExpr: EvaluateExpr): Result<bigint, InterpretTuffError> {
+  if (end === undefined) return ok(missing);
+
+  const value = evaluateExpr(source, end, scope);
+  return value.ok ? indexValue(source, value.value) : value;
+}
+
 /** Evaluates &[mut] NAME[index]... to a reference to that place. */
 export function evaluateRef(
   source: string,
@@ -74,7 +120,10 @@ export function evaluateRef(
   const place = placeOf(source, expr, scope, evaluateExpr);
   if (!place.ok) return place;
 
-  const { cell, writable } = place.value;
+  const sliced = expr.range === undefined ? ok(place.value) : sliceOf(source, place.value, expr.range, scope, evaluateExpr);
+  if (!sliced.ok) return sliced;
+
+  const { cell, writable } = sliced.value;
   if (expr.writable && !writable) {
     return err(
       interpretError(

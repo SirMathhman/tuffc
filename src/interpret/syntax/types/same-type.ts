@@ -54,7 +54,7 @@ export function sameType(a: TypeExpr, b: TypeExpr): boolean {
     return a.writable === b.writable && sameType(a.referent, b.referent);
   }
   if (a.kind === TypeKind.Array && b.kind === TypeKind.Array) {
-    return a.length === b.length && sameType(a.element, b.element);
+    return a.length === b.length && a.slice === b.slice && sameType(a.element, b.element);
   }
   if (a.kind === TypeKind.Union && b.kind === TypeKind.Union) {
     return a.members.every((member) => b.members.some((other) => sameType(member, other))) &&

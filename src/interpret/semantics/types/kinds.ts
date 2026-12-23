@@ -86,6 +86,8 @@ export function literalKind(suffix: string): ValueKind {
 export interface ArrayKind {
   readonly element: Kind;
   readonly length?: number;
+  /** True for a slice [T], whose length is not part of its type. An array fits a slice, and a slice fits no array of a length. */
+  readonly slice?: boolean;
   /** The length parameter that names the length, such as L in [T; L]. Two arrays agree on length only when they name the same one. */
   readonly lengthParam?: string;
 }
@@ -230,7 +232,7 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
     return fits(target.referent, value.referent, inner);
   }
   if (isArrayKind(target)) {
-    if (!isArrayKind(value)) return false;
+    if (!isArrayKind(value) || (value.slice === true && target.slice !== true)) return false;
 
     const agree = lengthOf(target) === undefined || lengthOf(value) === undefined || lengthOf(target) === lengthOf(value);
     return (!rule.lengths || agree) && fits(target.element, value.element, rule);
@@ -338,7 +340,7 @@ export function kindName(kind: Kind): string {
   if (isUnionKind(kind)) return kind.members.map(kindName).join(" | ");
   if (isFnKind(kind)) return fnName(kind);
 
-  return `array of ${kindName(kind.element)}`;
+  return `${kind.slice === true ? "slice" : "array"} of ${kindName(kind.element)}`;
 }
 
 /** A function type as a message shows it, such as &(I32, I32) => I32. */
@@ -359,7 +361,7 @@ export function aKind(kind: Kind): string {
   if (isUnionKind(kind)) return `a union of ${kindName(kind)}`;
   if (isFnKind(kind)) return `a function ${kindName(kind)}`;
 
-  return `an ${kindName(kind)}`;
+  return `${isArrayKind(kind) && kind.slice === true ? "a" : "an"} ${kindName(kind)}`;
 }
 
 /** Whether a value of this kind is moved rather than copied: an array or a struct. */

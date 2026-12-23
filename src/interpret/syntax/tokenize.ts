@@ -43,6 +43,8 @@ export enum TokenKind {
   CloseBracket = "close-bracket",
   Comma = "comma",
   Dot = "dot",
+  /** ".." between the ends of a range, such as a[1..3]. */
+  DotDot = "dot-dot",
   Ampersand = "ampersand",
   Not = "not",
   Pipe = "pipe",
@@ -86,7 +88,7 @@ export interface PunctuationToken {
     | TokenKind.OpenBracket
     | TokenKind.CloseBracket
     | TokenKind.Comma
-    | TokenKind.Dot
+    | TokenKind.Dot | TokenKind.DotDot
     | TokenKind.Ampersand
     | TokenKind.Not
     | TokenKind.Pipe;
@@ -304,9 +306,9 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (c === ",") {
       tokens.push({ kind: TokenKind.Comma, index: i });
       i++;
-    } else if (c === "." && isLetter(source.charAt(i + 1))) {
-      tokens.push({ kind: TokenKind.Dot, index: i });
-      i++;
+    } else if (c === "." && (source.charAt(i + 1) === "." || isLetter(source.charAt(i + 1)))) {
+      tokens.push({ kind: source.charAt(i + 1) === "." ? TokenKind.DotDot : TokenKind.Dot, index: i });
+      i += source.charAt(i + 1) === "." ? 2 : 1;
     } else {
       return err(
         interpretError(

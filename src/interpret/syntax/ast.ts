@@ -187,6 +187,14 @@ export interface RefExpr {
   readonly name: string;
   readonly indexes: readonly Expr[];
   readonly writable: boolean;
+  /** The range of &NAME[index]...[start..end], which makes a reference to a slice of what the indexes reach. */
+  readonly range?: SliceRange;
+}
+
+/** The ends of a range, such as 1..3. start is included and end is not. A missing end is the first or last element. */
+export interface SliceRange {
+  readonly start?: Expr;
+  readonly end?: Expr;
 }
 
 export interface ArrayType {
@@ -194,6 +202,8 @@ export interface ArrayType {
   readonly element: TypeExpr;
   /** The length, when it is a number. It is 0n when lengthParam names the length instead. */
   readonly length: bigint;
+  /** True for [T], a slice: an array of any length, which is only ever behind a reference. */
+  readonly slice?: boolean;
   /** The length parameter, such as L in [T; L], which a type argument gives. Undefined when the length is a number. */
   readonly lengthParam?: string;
 }

@@ -90,7 +90,7 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
       continue;
     }
 
-    const index = parseExpression(ctx, next + 1);
+    const index = parseIndex(ctx, next + 1);
     if (!index.ok) return index;
 
     const close = ctx.tokens[index.value.next];
@@ -103,6 +103,16 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   }
 
   return parsed(blockNode(holds, node), next);
+}
+
+/** Parses the index of a value, with pos just after "[". A range is not one: only a reference borrows part of an array. */
+function parseIndex(ctx: Context, pos: number): Step<Expr> {
+  const open = ctx.tokens[pos]?.kind === TokenKind.DotDot;
+  const index = open ? undefined : parseExpression(ctx, pos);
+  if (index !== undefined && (!index.ok || ctx.tokens[index.value.next]?.kind !== TokenKind.DotDot)) return index;
+
+  const dots = ctx.tokens[index === undefined ? pos : index.value.next];
+  return err(malformed(ctx.source, `${describe(ctx.source, dots)}, where an index is required, and a range is not an index`, "a range takes a slice of an array, which is only ever borrowed.", "borrow the slice with &, such as &a[0..2] or &mut a[1..]."));
 }
 
 /**

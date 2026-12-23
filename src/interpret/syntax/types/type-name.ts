@@ -26,5 +26,5 @@ export function typeName(type: TypeExpr): string {
   }
   if (type.kind !== TypeKind.Array) return type.name;
 
-  return `[${typeName(type.element)}; ${type.lengthParam ?? type.length}]`;
+  return type.slice === true ? `[${typeName(type.element)}]` : `[${typeName(type.element)}; ${type.lengthParam ?? type.length}]`;
 }
