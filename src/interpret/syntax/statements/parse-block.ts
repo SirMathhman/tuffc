@@ -114,7 +114,7 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   if (annotated !== undefined && !annotated.ok) return annotated;
 
   // A let annotation may end with a refinement, such as != 0 in I32 != 0.
-  const refined = annotated?.ok ? parseRefinement(ctx, annotated.value.next, annotated.value.node) : undefined;
+  const refined = annotated?.ok ? parseRefinement(ctx, annotated.value.next, annotated.value.node, '"="') : undefined;
   if (refined !== undefined && !refined.ok) return refined;
 
   const annotation: TypeExpr | undefined = refined?.ok ? refined.value.node : undefined;

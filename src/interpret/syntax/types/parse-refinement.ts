@@ -14,10 +14,11 @@ export const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
 ]);
 
 /**
- * The type with the refinement after it at pos, if one is there. Otherwise the type, unchanged, at pos. lenient is for an is test,
- * where the comparison may be an ordinary one with a bool or a name on its right, so a comparison that is not a refinement is left.
+ * The type with the refinement after it at pos, if one is there. Otherwise the type, unchanged, at pos. expected names the token that
+ * must follow the type in the message, such as "=" after a let's type. lenient is for an is test, where the comparison may be an
+ * ordinary one with a bool or a name on its right, so a comparison that is not a refinement is left.
  */
-export function parseRefinement(ctx: Context, pos: number, type: TypeExpr, lenient = false): Step<TypeExpr> {
+export function parseRefinement(ctx: Context, pos: number, type: TypeExpr, expected: string, lenient = false): Step<TypeExpr> {
   const op = ctx.tokens[pos];
   const relation = op?.kind === TokenKind.Operator ? RELATIONS.get(op.op) : undefined;
   if (relation === undefined) return parsed(type, pos);
@@ -25,7 +26,7 @@ export function parseRefinement(ctx: Context, pos: number, type: TypeExpr, lenie
   if (type.kind !== TypeKind.Sized) {
     if (lenient || relation === Relation.GreaterEqual) return parsed(type, pos);
 
-    return fail(ctx, `${describe(ctx.source, op)}, where the let's "=" is required, and a comparison follows the type`, "only integer types take a refinement yet, such as I32 != 0, and this type is not one.");
+    return fail(ctx, `${describe(ctx.source, op)}, where ${expected} is required after the type`, "only integer types take a refinement yet, such as I32 != 0, and this type is not one.");
   }
 
   // A minus before the number makes it negative, as in I32 > -5.

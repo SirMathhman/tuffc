@@ -404,7 +404,7 @@ function continueEqualityFrom(ctx: Context, left: Parsed<Expr>): Step<Expr> {
     if (!type.ok) return type;
 
     // An is test may name a refinement, such as != 0 in I32 != 0, which then tests the value against it.
-    const refined = parseRefinement(typed, type.value.next, type.value.node, true);
+    const refined = parseRefinement(typed, type.value.next, type.value.node, "the end of the is test", true);
     if (!refined.ok) return refined;
 
     return continueEqualityFrom(ctx, {

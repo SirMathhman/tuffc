@@ -2,8 +2,10 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../../diagnostics/result.ts";
 import { spendStep, type Scope } from "../../scope.ts";
+import { TypeKind, type TypeExpr } from "../../../syntax/ast.ts";
 import { isArrayKind, isScalarKind, isStructKind, ValueKind, type ArrayKind, type Kind, type StructKind } from "../../types/kinds.ts";
 import { booleanValue, fitKind } from "../../types/operate.ts";
+import { runtimeRefinement } from "../../types/refinement/refinement.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { isTyped, type Value } from "../../types/values.ts";
 
@@ -85,6 +87,23 @@ function fromArray(call: HostCall, where: string, kind: ArrayKind, js: unknown):
   return ok({ kind, elements });
 }
 
+/** A field of a struct as the struct declares it: its name and its type. */
+interface NamedField {
+  readonly name: string;
+  readonly type: TypeExpr;
+}
+
+/** The error for a field of a host result whose number breaks the refinement the struct declares for the field, or undefined. */
+function refinedField(call: HostCall, field: NamedField, value: Value): InterpretTuffError | undefined {
+  if (field.type.kind !== TypeKind.Sized) return undefined;
+
+  return runtimeRefinement(call.source, field.type, value, {
+    where: `the field "${field.name}" that the host function "${call.name}" returned`,
+    file: FILES.host,
+    fix: (type) => `make "${call.name}" return a value that satisfies ${type} for that field, or change the refinement.`,
+  });
+}
+
 function fromStruct(call: HostCall, where: string, kind: StructKind, js: unknown): Result<Value, InterpretTuffError> {
   if (typeof js !== "object" || js === null || Array.isArray(js)) return err(wrongResult(call, where, described(js), "an object of the struct's fields"));
 
@@ -93,6 +112,9 @@ function fromStruct(call: HostCall, where: string, kind: StructKind, js: unknown
     // Reflect.get also reads a getter of a class. Properties that are not fields are ignored.
     const element = fromPart(call, ` for the field "${field.name}"${where}`, kindOfType(field.type), Reflect.get(js, field.name));
     if (!element.ok) return element;
+
+    const broken = refinedField(call, field, element.value);
+    if (broken !== undefined) return err(broken);
 
     elements.push(element.value);
   }

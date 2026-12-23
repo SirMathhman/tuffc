@@ -111,7 +111,7 @@ function parseFields(ctx: Context, pos: number, before: readonly FieldDecl[]): S
   if (!type.ok) return type;
 
   // A field may end with a refinement, such as != 0 in I32 != 0. A mut field takes none, since an assignment to it is not checked.
-  const refined = parseRefinement(ctx, type.value.next, type.value.node);
+  const refined = parseRefinement(ctx, type.value.next, type.value.node, '"," or "}"');
   if (!refined.ok) return refined;
   if (mutable && refined.value.node.kind === TypeKind.Sized && refined.value.node.refinement !== undefined) {
     return problem(ctx, `the field "${name.text}" is mut with a refinement, which a mut field cannot take yet`, "a mut field is assigned again later, and an assignment is not checked against a refinement.");

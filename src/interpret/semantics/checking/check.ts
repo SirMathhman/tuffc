@@ -343,7 +343,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
   if (!fits.ok) return fits;
 
-  const refined = stmt.annotation.kind === TypeKind.Sized ? refinementProblem(source, stmt.annotation, stmt.value, kinds) : undefined;
+  const refined = stmt.annotation.kind === TypeKind.Sized ? refinementProblem(source, stmt.annotation, stmt.value, kinds, "the let") : undefined;
   if (refined !== undefined) return err(refined);
 
   const bound = bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable);

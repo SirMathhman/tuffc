@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
+import type { HostFns } from "../../../src/interpret/semantics/scope.ts";
 
 test("a let with a refinement gives its literal value", () => {
   expect(interpretAndCompileTuff("let x : I32 != 0 = 100; x")).toEqual({ ok: true, value: 100 });
@@ -149,8 +151,38 @@ test.each<[string, string]>([
   ["struct S { x : I32 != 0 } let s = S { x : 5I32 }; let y : I32 != 0 = s.x; y", "not a number literal or a refined name"],
   ["struct S { mut x : I32 != 0 } 1I32", "cannot take yet"],
   ["struct S { x : I32 > 5 } let s = S { x : 1I32 }; 2I32", "1 is not allowed by I32 > 5"],
+  ["struct S { x : I32 != 0 } let s = S { x : 0I32 }; 1I32", 'for the field "x"'],
+  ["struct S { x : Char != 0 } 1I32", '"," or "}" is required after the type'],
+  ["let x : Char != 0 = 'a'; x", '"=" is required after the type'],
 ])("%s is refused: %p", (source, text) => {
   const result = interpretAndCompileTuff(source);
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
+});
+
+test.each<string>([
+  // A refined value read from a struct moved out of its name is still a use after the move, as a plain value is.
+  "let mut n = 0I32; struct D { id : I32 } fn drop(D.this) => { n = n * 10I32 + D.this.id; } struct S { x : I32 != 0, d : D } fn f() => { let y : I32 != 0 = 4I32; let s = S { x : y, d : D { id : 1I32 } }; let t = s; s.d.id } f() * 100I32 + n",
+  "struct P { a : I32 } let y : I32 != 0 = 4I32; let s = { let z : I32 != 0 = y; P { a : 1I32 } }; let t = s; s.a",
+  "struct S { x : I32 != 0, r : &mut I32 } let mut v = 1I32; fn f() => { let y : I32 != 0 = 4I32; let s = S { x : y, r : &mut v }; let t = s; *s.r = 5I32; *t.r } f()",
+])("a refined value moved with its struct is refused as a use after the move: %s", (source) => {
+  const result = interpretAndCompileTuff(source);
+  expect(!result.ok && result.error.reason).toBe(InterpretTuffReason.UseAfterMove);
+});
+
+test.each<[string, unknown, number | string]>([
+  // A field of a host result is checked against the field's refinement, as a field of a struct literal is.
+  ["struct P { x : I32 != 0 } extern fn h() : P; h().x", { x: 3 }, 3],
+  ["struct P { x : I32 != 0 } extern fn h() : P; h().x", { x: 0 }, '0 is not allowed by I32 != 0 for the field "x" that the host function "h" returned'],
+  ["struct P { x : I32 != 0 } extern fn h() : [P; 1]; h()[0].x", [{ x: 7 }], 7],
+  ["struct P { x : I32 != 0 } extern fn h() : [P; 1]; h()[0].x", [{ x: 0 }], "0 is not allowed by I32 != 0"],
+])("a host result of %p for %s gives %p or its error", (source, result, expected) => {
+  const hosts: HostFns = { h: () => result };
+  const outcome = interpretAndCompileTuff(source, hosts);
+  if (typeof expected === "number") {
+    expect(outcome).toEqual({ ok: true, value: expected });
+    return;
+  }
+
+  expect(!outcome.ok && outcome.error.message.includes(expected)).toBe(true);
 });

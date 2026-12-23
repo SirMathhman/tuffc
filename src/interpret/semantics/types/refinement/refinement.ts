@@ -34,8 +34,22 @@ export function boundProblem(source: string, type: SizedType): InterpretTuffErro
   );
 }
 
+/** Where a refined value sits, for the message of its error: the let or field that holds it, the stage file that reports it, and the fix. */
+export interface Holder {
+  readonly where: string;
+  readonly file: string;
+  readonly fix: (type: string) => string;
+}
+
+/** The holder of a refined let's value, which is checked at run time by an annotation. */
+export const LET_HOLDER: Holder = {
+  where: "the let",
+  file: FILES.evaluate,
+  fix: (type) => `give the let a value that satisfies ${type}, or change the refinement.`,
+};
+
 /** The run-time error for a number of the refined type that fails the refinement, or undefined when none applies. */
-export function runtimeRefinement(source: string, type: SizedType, value: Value): InterpretTuffError | undefined {
+export function runtimeRefinement(source: string, type: SizedType, value: Value, holder: Holder = LET_HOLDER): InterpretTuffError | undefined {
   if (type.refinement === undefined || !isTyped(value)) return undefined;
 
   const kind = literalKind(type.suffix);
@@ -44,10 +58,10 @@ export function runtimeRefinement(source: string, type: SizedType, value: Value)
 
   return interpretError(
     InterpretTuffReason.TypeMismatch,
-    FILES.evaluate,
+    holder.file,
     echoInput(source),
-    `${value.value} is not allowed by ${typeName(type)}`,
-    "a let with a refinement keeps only the values that satisfy it, and this value does not.",
-    `give the let a value that satisfies ${typeName(type)}, or change the refinement.`,
+    `${value.value} is not allowed by ${typeName(type)} for ${holder.where}`,
+    "a refinement keeps only the values that satisfy it, and this value does not.",
+    holder.fix(typeName(type)),
   );
 }
