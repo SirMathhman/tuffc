@@ -7,6 +7,7 @@ import { checkMoves } from "./semantics/borrow/moves.ts";
 import { argsKind } from "./semantics/types/kinds.ts";
 import type { Expr } from "./syntax/ast.ts";
 import { parse } from "./syntax/parse.ts";
+import type { NativeImport } from "./syntax/parse-base.ts";
 import { tokenize } from "./syntax/tokenize.ts";
 
 /** The name a program reads its command-line arguments by. */
@@ -37,8 +38,8 @@ function argsProblem(tuffSourceCode: string, args: readonly string[]): TuffError
   return undefined;
 }
 
-/** Tokenizes, parses, and checks the source. */
-export function frontEnd(tuffSourceCode: string, args: readonly string[]): Result<Expr, TuffError> {
+/** Tokenizes, parses, and checks the source. required is given for a module set, and receives the extern fns that it imports. */
+export function frontEnd(tuffSourceCode: string, args: readonly string[], required?: NativeImport[]): Result<Expr, TuffError> {
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
       interpretError(
@@ -70,7 +71,7 @@ export function frontEnd(tuffSourceCode: string, args: readonly string[]): Resul
   const tokens = tokenize(tuffSourceCode);
   if (!tokens.ok) return tokens;
 
-  const tree = parse(tuffSourceCode, tokens.value);
+  const tree = parse(tuffSourceCode, tokens.value, required);
   if (!tree.ok) return tree;
 
   const checked = check(tuffSourceCode, tree.value, new Map([[ARGS, argsKind()]]));

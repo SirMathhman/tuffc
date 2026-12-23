@@ -11,6 +11,12 @@ import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token }
 import { PATH_SEPARATOR, Suffix } from "./ast-kinds.ts";
 import { ExprKind, TypeKind, type Expr, type Statement, type StructType, type TypeExpr } from "./ast.ts";
 
+/** One function that a source imports from a native library. */
+export interface NativeImport {
+  readonly name: string;
+  readonly library: string;
+}
+
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
  * a braced block at a position. It is passed in because expressions and blocks
@@ -41,6 +47,10 @@ export interface Context {
   readonly voidBody?: number;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
   readonly moduleBody?: boolean;
+  /**
+   * Set for a module set, where every extern fn must be imported: each extern fn read is added to it with its library.
+   */
+  readonly required?: NativeImport[];
   /** The native library that each imported name comes from, by the name. */
   readonly imports?: ReadonlyMap<string, string>;
   /** The names of the modules declared so far, each the one value of its module. */

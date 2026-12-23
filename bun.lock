@@ -4,16 +4,15 @@
   "workspaces": {
     "": {
       "name": "tuffc",
+      "dependencies": {
+        "typescript": "^5",
+      },
       "devDependencies": {
         "@stylistic/eslint-plugin": "^6.1.0",
         "@types/bun": "latest",
         "eslint": "^10.17.0",
         "eslint-plugin-functional": "^10.0.1",
-        "typescript": "^5",
         "typescript-eslint": "^8.77.0",
-      },
-      "peerDependencies": {
-        "typescript": "^5",
       },
     },
   },

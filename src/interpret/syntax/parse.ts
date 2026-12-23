@@ -7,6 +7,7 @@ import { placeholderPosition } from "./ast-kinds.ts";
 import { freePlaceholders } from "./names.ts";
 import type { Expr } from "./ast.ts";
 import { malformed, type Context } from "./parse-expr.ts";
+import type { NativeImport } from "./parse-base.ts";
 
 export type { Expr, Statement } from "./ast.ts";
 
@@ -59,8 +60,9 @@ export type { Expr, Statement } from "./ast.ts";
 export function parse(
   source: string,
   tokens: Token[],
+  required?: NativeImport[],
 ): Result<Expr, InterpretTuffError> {
-  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set() };
+  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set(), required };
   const body = parseBody(ctx, undefined, 0, []);
   if (!body.ok) return err(body.error);
 

@@ -2,11 +2,11 @@
 // CommonJS module and run in this process, and its module.exports is the object its host functions are taken from. There is no
 // sandbox, so a caller must give only code it trusts as much as its own.
 import ts from "typescript";
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import type { NativeImport } from "./native-imports.ts";
 import type { HostFns } from "./semantics/scope.ts";
 import { PATH_SEPARATOR } from "./syntax/ast-kinds.ts";
+import type { NativeImport } from "./syntax/parse-base.ts";
 
 /** The object a CommonJS module puts what it exports on. */
 interface CommonJsModule {
@@ -32,8 +32,7 @@ function run(library: string, source: string): Result<unknown, InterpretTuffErro
     new Function("module", "exports", transpiled.outputText)(module, module.exports);
     return ok(module.exports);
   } catch (thrown) {
-    const text = echoInput(String(thrown instanceof Error ? thrown.message : thrown));
-    return err(failure(library, `the native library "${echoInput(library)}" threw: ${text}`, why, fix));
+    return err(failure(library, `the native library "${echoInput(library)}" threw: ${thrownText(thrown)}`, why, fix));
   }
 }
 
@@ -44,11 +43,30 @@ function isHostFn(value: unknown): value is HostFn {
   return typeof value === "function";
 }
 
-/** The function that a library exports under a name, or undefined when it has none. */
-function exported(exports: unknown, name: string): unknown {
+/**
+ * The function that a library exports under a name, called with the library's module.exports as this, or undefined when it has
+ * none. Reading the exports runs the library's code, which may throw.
+ */
+function exported(exports: unknown, name: string): HostFn | undefined {
   if ((typeof exports !== "object" && typeof exports !== "function") || exports === null || !Object.hasOwn(exports, name)) return undefined;
 
-  return Reflect.get(exports, name);
+  const fn: unknown = Reflect.get(exports, name);
+  return isHostFn(fn) ? (...args: readonly unknown[]): unknown => Reflect.apply(fn, exports, args) : undefined;
+}
+
+/** The function of a library as a host, or the failure when the library has none or throws while it is read. */
+function hostOf(library: string, exports: unknown, name: string): Result<HostFn, InterpretTuffError> {
+  const fix = `export it, such as export function ${name}() { return 0; }.`;
+  try {
+    const fn = exported(exports, name);
+    if (fn === undefined) {
+      return err(failure(library, `the native library "${echoInput(library)}" exports no function named "${echoInput(name)}"`, "each imported name must be a function of the library's exports.", fix));
+    }
+
+    return ok(fn);
+  } catch (thrown) {
+    return err(failure(library, `reading "${echoInput(name)}" of the native library "${echoInput(library)}" threw: ${thrownText(thrown)}`, "an export is read before the program runs, and reading this one ran code that threw.", fix));
+  }
 }
 
 /** The host functions of the imports, each under its library's path, such as nativeLib::get. Each library is run once. */
@@ -68,12 +86,10 @@ export function loadNatives(imports: readonly NativeImport[], natives: Readonly<
       loaded.set(library, ran.value);
     }
 
-    const fn = exported(loaded.get(library), name);
-    if (!isHostFn(fn)) {
-      return err(failure(library, `the native library "${echoInput(library)}" exports no function named "${echoInput(name)}"`, "each imported name must be a function of the library's exports.", `export it, such as export function ${name}() { return 0; }.`));
-    }
+    const fn = hostOf(library, loaded.get(library), name);
+    if (!fn.ok) return fn;
 
-    hosts.push([`${library}${PATH_SEPARATOR}${name}`, fn]);
+    hosts.push([`${library}${PATH_SEPARATOR}${name}`, fn.value]);
   }
 
   return ok(Object.fromEntries(hosts));

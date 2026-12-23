@@ -132,3 +132,28 @@ test.each([
 ])("a bad native import or library is a diagnostic: %p %p", (main, natives, reason) => {
   expect(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, natives)).toMatchObject({ ok: false, error: { reason } });
 });
+
+test.each([
+  "module.exports = { get get() { throw new Error('boom'); } };",
+  "module.exports = new Proxy({}, { getOwnPropertyDescriptor() { throw new Error('boom'); } });",
+  "throw { toString() { throw 1; } };",
+  "throw Object.create(null);",
+])("a library that throws is a diagnostic, never a thrown error: %s", (nativeLib) => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": `${IMPORT_GET}get()` }, { nativeLib })).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.HostFailure },
+  });
+});
+
+test("a library function is called with module.exports as this", () => {
+  const nativeLib = "module.exports = { n: 100, get() { return this.n; } };";
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": `${IMPORT_GET}get()` }, { nativeLib })).toEqual(ok(100));
+});
+
+test("an import inside a block does not serve an extern fn outside it", () => {
+  const main = `let a = { ${IMPORT_GET}get() }; extern fn get() : I32; get() + a`;
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, NATIVE_LIB)).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.HostFailure, cause: expect.stringContaining("has no import before it") },
+  });
+});

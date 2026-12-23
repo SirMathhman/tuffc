@@ -1,4 +1,4 @@
-import { echoInput } from "../../../../diagnostics/diagnostic.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err } from "../../../../diagnostics/result.ts";
 import { describe, malformed, moduleName, parsed, RESERVED, type Context, type Step } from "../../parse-base.ts";
 import { TokenKind, type IdentifierToken, type Token } from "../../tokenize.ts";
@@ -94,6 +94,20 @@ function hostType(type: TypeExpr): boolean {
   return type.kind === TypeKind.Array && type.slice !== true && hostType(type.element);
 }
 
+/** The error for an extern fn of a module set that no import gives a library. */
+function unimported(ctx: Context, name: string): InterpretTuffError {
+  const where = ctx.moduleBody === true && ctx.enclosing !== undefined ? ` of the module "${echoInput(ctx.enclosing.name)}"` : "";
+
+  return interpretError(
+    InterpretTuffReason.HostFailure,
+    FILES.parse,
+    echoInput(ctx.source),
+    `the extern fn "${echoInput(name)}"${where} has no import before it`,
+    "a source module takes each native function from a library that it names, and no import in scope names this one.",
+    `write let { extern ${name} } = extern nativeLib; before it, naming the library that has the function.`,
+  );
+}
+
 /**
  * Parses "extern fn NAME(params) : TYPE ;" and then the rest of the sequence. The extern is a fn with no body: its body calls the
  * host function NAME, which interpretTuff is given, with the parameters. The "extern" is at pos.
@@ -101,8 +115,8 @@ function hostType(type: TypeExpr): boolean {
 export function parseExtern(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
   const declared = ctx.tokens[pos + 2];
   const library = declared?.kind === TokenKind.Identifier ? ctx.imports?.get(declared.text) : undefined;
-  if (ctx.moduleBody === true && library === undefined) {
-    return err(malformed(ctx.source, `the extern fn at index ${ctx.tokens[pos]?.index ?? 0} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and no out fn can call an extern fn declared beside it.", "declare the extern fn outside the module."));
+  if (ctx.moduleBody === true && library === undefined && ctx.required === undefined) {
+    return err(malformed(ctx.source, `the extern fn at index ${ctx.tokens[pos]?.index ?? 0} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and an extern fn is one only when it is imported from a native library.", "declare the extern fn outside the module, or import it with let { extern get } = extern nativeLib; before it."));
   }
 
   const name = ctx.tokens[pos + 2];
@@ -112,6 +126,12 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
 
   if (ctx.modules.has(name.text)) {
     return err(moduleName(ctx, `the extern fn "${echoInput(name.text)}" at index ${name.index} is named as a module, so it cannot be declared`));
+  }
+
+  if (ctx.required !== undefined) {
+    if (library === undefined) return err(unimported(ctx, name.text));
+
+    ctx.required.push({ name: name.text, library });
   }
 
   const open = ctx.tokens[pos + 3];

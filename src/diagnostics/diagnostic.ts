@@ -31,6 +31,15 @@ export function echoInput(source: string): string {
     : source;
 }
 
+/** The text of a thrown value, cut as every echoed text is. A thrown value may itself throw when it is read. */
+export function thrownText(thrown: unknown): string {
+  try {
+    return echoInput(String(thrown instanceof Error ? thrown.message : thrown));
+  } catch {
+    return "a value with no text";
+  }
+}
+
 /**
  * The failure value returned by interpretTuff. The message states what failed,
  * where (the file and the echoed input), why, and how to fix it. The caller

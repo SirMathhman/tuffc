@@ -31,6 +31,8 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Export:** an `out` member of a source module, written bare, without a `module` or `namespace` around it. Another module reads or calls it by path and member, as in `src::Lib.x` or `src::Lib.get()`.
 - **Reach:** a source module reaches another when it names it, itself or through others.
 - **Linked program:** the one source text made of the reached modules and then the entry's source.
+- **Native library:** TypeScript the caller gives under a name, run as a CommonJS module. Its `module.exports` is the host object of its functions.
+- **Native import:** `let { extern get } = extern nativeLib;`, which takes the function `get` from a library. An `extern fn get` after it in the same block gives the Tuff signature. The host name is `nativeLib::get`.
 
 ### Values
 
@@ -65,7 +67,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 ### Code
 
 - Dependencies run one way: public entry, interpreter, diagnostics. No layer imports from one above it.
-- Source text is parsed, never executed as code. Only JavaScript that the compiler emits is run.
+- Tuff source text is parsed, never executed as code. The only JavaScript run is what the compiler emits and the [native libraries](#native-libraries) the caller gives.
 - Every diagnostic carries all four parts.
 - The grammar consumes every token. Input with leftover tokens is rejected whole, never partly evaluated.
 - `src/` has no classes and no thrown exceptions.
@@ -99,6 +101,15 @@ Lint enforces the last three.
 - A source module's text stays inside the module it is linked as. It cannot close that block and declare anything beside it.
 - The source limit holds for the text a run reads, and is applied before that text is scanned.
 - Modules that reach each other are a `module-cycle` diagnostic. A valid set is rejected as `module-layout` only when no order of its folder blocks exists, or a folder and a module share a name.
+
+### Native libraries
+
+- Only the third argument of `interpretAndCompileTuffModules` is ever run as TypeScript. No text from a module set is, and a module can name only a library the caller gave.
+- A program that does not pass the front end runs no library.
+- Every import is resolved before the program starts, and each library is run once for each call.
+- In a module set, every extern fn takes its function from a native import in scope. The import comes first, and each imported name has a signature. The parser alone decides this.
+- `module.exports` is the host object. Only its own functions are taken, and each is called with it as `this`.
+- A library that fails to parse, run, or export is a diagnostic. Nothing a library throws passes the public entry, whether it throws when run or when its exports are read.
 
 ### Checking
 
@@ -334,8 +345,8 @@ Lint enforces the last three.
 
 - An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since only values cross.
 - Only numbers, booleans, Void, and structs and arrays of these by value cross. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build.
-- A module takes no extern fn, since none of its out fns could call it.
-- Only the own functions of the map given to `interpretTuff` are registered. The map travels in the step budget, so every scope of a run reaches it, method bodies included.
+- A module takes only an imported extern fn, which its out fns call as a private method.
+- Host functions come from the map given to `interpretTuff`, or from the native libraries of a module set. Only own functions are registered. The map travels in the step budget, so every scope of a run reaches it, method bodies included.
 - The declared signature is trusted, not read from the JS function. It is checked where each value converts.
 - A number crosses exactly or not at all: an argument outside the safe integer range is an error, and a result is a safe integer or a `bigint`, in the range of its type.
 - Host code never throws past `interpretTuff`. A missing function, a throw from the call or from reading the result, or a result of the wrong type or length is a diagnostic.
@@ -374,6 +385,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. The entry point and the compiler tests share it.
 - `src/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
 - `src/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
+- `src/interpret/native-libraries.ts`: runs the libraries that a checked program imports from, and gives their functions as hosts. It alone runs caller TypeScript. The imports are those the parser read.
 - `src/interpret/compile/`: the compiler. The syntax and semantic modules never import it.
 - `src/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/` imports it.
@@ -386,6 +398,7 @@ Linking is textual today. The front end and both backends see one program, and l
 2. Declare each folder as one namespace block and each module as a `module` at its leaf, ending in `this`. A namespace cannot be named from inside itself, so a module's path is written without the folders it shares with the module it names.
 3. Order the blocks of every folder so that each follows those its modules reach. A namespace is declared once and reaches only what precedes it, so some sets have no order.
 4. Append the entry's source.
+5. Check the linked program, then run the libraries it imports from, then run it.
 
 The target replaces the text with linked trees, so positions and names stay those of each source module.
 
@@ -640,9 +653,17 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Shared limit:** the wrappers count toward the source limit, so a set can be too long although its sources are not.
 - **Folder order:** a namespace cannot be declared twice or refer forward, so folders that depend on each other in turns cannot be linked.
 - **Reach by token:** a module is found from its tokens, not from resolved names. A local name spelled like a top-level module reaches it, and a short name such as `B.b` does not reach a sibling.
-- **Isolated out fns:** a source module's out fn cannot read another module, or a `let` of its own module that is not `out`, and a source module takes no private fn.
+- **Isolated out fns:** a source module's out fn cannot read another module, or a `let` of its own module that is not `out`, and a source module takes no private fn of its own. An imported extern fn is the exception.
 - **Silent modules:** a module that is not reached is not checked, so its errors go unreported.
-- **Narrower entry:** `interpretAndCompileTuffModules` takes no host functions and no arguments, so an entry module that needs either cannot run through it.
+- **Narrower entry:** `interpretAndCompileTuffModules` takes no arguments, and no host functions except through native libraries.
+
+### Native libraries
+
+- **Full rights:** a library is not sandboxed. It can do anything the process can, and nothing limits how long it runs or how much it holds.
+- **No modules:** a library cannot import another, though it still reaches every global.
+- **No type check:** TypeScript is transpiled, not checked, so only the extern signature says what a function returns.
+- **Lasting effects:** a library runs again on each call, and what it changes outside itself stays changed.
+- **Single source:** `interpretTuff` accepts a native import, and then needs a host named `library::name`.
 
 ### Owned types
 
@@ -728,7 +749,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 ### Compiled runs
 
 - **Shared helpers:** a bug in a helper that both sides use, such as an operator or a library construct, gives two equal wrong results.
-- **Code generation:** a runtime that forbids `new Function`, such as under a content security policy, fails every program.
+- **Code generation:** a runtime that forbids `new Function`, such as under a content security policy, fails every program and every native library.
 - **Double run:** every program runs twice, so it takes about the time of both runs.
 - **Compiler gaps:** since no program is declined, a gap in the compiler refuses a program that the interpreter could run.
 - **Unobserved state:** agreement compares one number or error message, so a difference that a program does not read, such as a fn value's mode, goes unseen.
@@ -850,7 +871,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Parse each source module on its own and link the trees, so modules need no text wrapping.
 - Let folders that depend on each other be linked, as long as their modules form no cycle.
 - Let a source module name a sibling without its folders, or decide that full paths are required.
-- Give `interpretAndCompileTuffModules` the host functions and arguments that `interpretTuff` takes.
+- Give `interpretAndCompileTuffModules` the arguments that `interpretTuff` takes.
+- Let a native library import other libraries the caller gives.
 - Name the source module in every diagnostic that arises in one.
 - Decide whether one namespace can span several source modules.
 
@@ -909,13 +931,25 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, compiling, and error formatting near linear in input length. Nested loop checks are exponential now.
 - Profile and benchmark before changing structure for speed.
+- Load the TypeScript compiler only when a native library is given, and transpile a library once, not on every call.
 - Parse and check only the source modules that are reached, each once, however many import it.
 
 #### Security Concerns
 
-- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed. The arguments are capped in count and total bytes before any is built. The source is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
+##### Tuff source
+
+- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
 - **Textual linking:** splicing source into source lets one module change how another is read. A check of each module's braces prevents it until modules are parsed apart.
+
+##### Native libraries
+
+- **Code execution:** a native library runs with the full rights of the process. Whoever supplies one is as trusted as the caller's own code, so none may come from a network client, a model, or a file of unknown origin. This covers prompt injection: text a model wrote must never become a library.
+- **Reach from source:** a module set can call any function it imports from a given library, with any values of the signature it declares. A library given to untrusted modules must export only what is safe for them.
+- **Missing controls:** there is no isolation, time limit, memory limit, or size limit, and the public entry takes libraries without a separate opt-in. The target runs them in a separate process or worker, with only the rights and time the caller grants.
+
+##### Diagnostics and tests
+
 - **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
-- **Missing controls:** the generated programs cover only part of the language. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.
+- **Test coverage:** the generated programs cover only part of the language. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.

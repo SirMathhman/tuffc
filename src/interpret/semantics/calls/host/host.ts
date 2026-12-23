@@ -1,4 +1,4 @@
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err, type Result } from "../../../../diagnostics/result.ts";
 import type { HostExpr } from "../../../syntax/ast.ts";
 import { lookup, valueOf, type HostRecord, type Scope } from "../../scope.ts";
@@ -9,15 +9,6 @@ import { fromJs, toJs, type HostCall } from "./convert.ts";
 /** The failure of a host call, which names the extern fn, the host function, and what went wrong. */
 function hostFailure(source: string, cause: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.HostFailure, FILES.host, echoInput(source), cause, "an extern fn runs a host function, and that call did not give a value Tuff can use.", fix);
-}
-
-/** The text of a thrown value, cut as every echoed text is. A thrown value may itself throw when it is read. */
-function thrownText(thrown: unknown): string {
-  try {
-    return echoInput(String(thrown instanceof Error ? thrown.message : thrown));
-  } catch {
-    return "a value with no text";
-  }
 }
 
 /** Passes the parameters to the registered host function, and converts its result to the declared type. Host code here may throw. */
