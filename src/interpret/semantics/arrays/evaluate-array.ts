@@ -1,3 +1,4 @@
+import { RETURNING } from "../types/returning.ts";
 import { movedReads } from "../types/move-reads.ts";
 import {
   FILES,
@@ -28,6 +29,21 @@ import { fieldCell } from "./field-cell.ts";
 /** Drops what a cell holds as its value ends, such as one that an assignment replaces. Passed in so this module does not import the drops. */
 export type DropReplaced = (cell: MutableCell) => Result<undefined, InterpretTuffError>;
 
+/**
+ * Leaves an expression one of whose parts failed. A return in a part ends the fn that holds the expression, which is never
+ * built, so the values already taken for it are dropped, last taken first. Other errors pass on as they are.
+ */
+export function abandon(failure: InterpretTuffError, taken: readonly Value[], drop: DropReplaced): Result<never, InterpretTuffError> {
+  if (failure !== RETURNING) return err(failure);
+
+  for (const value of [...taken].reverse()) {
+    const dropped = drop(toCell(value));
+    if (!dropped.ok) return dropped;
+  }
+
+  return err(failure);
+}
+
 /** Evaluates one expression in a scope. Passed in because evaluate calls this module, and this module needs evaluate for its parts. */
 export type EvaluateExpr = (
   source: string,
@@ -50,13 +66,14 @@ export function evaluateAnnotatedArray(
   type: ArrayType,
   scope: Scope,
   evaluateExpr: EvaluateExpr,
+  drop: DropReplaced,
 ): Result<Value, InterpretTuffError> {
   const values: Value[] = [];
   for (const element of elements) {
     const value = element.kind === ExprKind.Array && type.element.kind === TypeKind.Array
-      ? evaluateAnnotatedArray(source, element.elements, type.element, scope, evaluateExpr)
+      ? evaluateAnnotatedArray(source, element.elements, type.element, scope, evaluateExpr, drop)
       : evaluateExpr(source, element, scope);
-    if (!value.ok) return value;
+    if (!value.ok) return abandon(value.error, values, drop);
 
     values.push(value.value);
   }
@@ -93,12 +110,13 @@ export function evaluateArray(
   elements: readonly Expr[],
   scope: Scope,
   evaluateExpr: EvaluateExpr,
+  drop: DropReplaced,
 ): Result<Value, InterpretTuffError> {
   let values: readonly Value[] = [];
   let joined: Kind | undefined;
   for (const element of elements) {
     const value = evaluateExpr(source, element, scope);
-    if (!value.ok) return value;
+    if (!value.ok) return abandon(value.error, values, drop);
 
     const first = values[0];
     const next = joined === undefined ? value.value.kind : joinKind(joined, value.value.kind);

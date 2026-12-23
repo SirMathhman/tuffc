@@ -177,6 +177,8 @@ export interface FunctionDef {
   readonly scope: Scope;
   /** True for a fn without a return type, whose returnType is the placeholder of the struct it returns. */
   readonly thisResult?: boolean;
+  /** Set for the fn of a method value. */
+  readonly methodValue?: boolean;
 }
 
 /**
@@ -446,6 +448,7 @@ export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
     body: stmt.body,
     scope,
     thisResult: stmt.thisResult === true,
+    methodValue: stmt.methodValue,
   };
   const functions = new Map(scope.functions).set(stmt.name, definition);
   if (struct !== undefined) functions.set(structEqKey(struct), definition);

@@ -4,7 +4,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError } from "../../../
 import { err, type Result } from "../../../diagnostics/result.ts";
 import type { ReturnStatement } from "../../syntax/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
-import { RETURNING } from "../drop/returns.ts";
+import { RETURNING } from "../types/returning.ts";
 import { sizedValue } from "../matching/joined.ts";
 import type { Scope } from "../scope.ts";
 

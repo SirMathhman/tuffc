@@ -8,17 +8,17 @@ import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 
 import { plainCallOnHeld } from "../calls/check-call.ts";
 import { signatureKey, signatureOf, type FnSignature } from "../calls/signature.ts";
-import { type Entry, type Flow, accessAt, asViews, declare, declareEntry, withEffects, FN_VALUE, type Effects, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn } from "./flow.ts";
+import { type Entry, type Flow, accessAt, asViews, declare, declareEntry, withEffects, FN_VALUE, type Effects, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn, takenBefore } from "./flow.ts";
 import { walkBody, type Walk } from "./walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { eqStructOf, structEqKey } from "../struct-equality.ts";
 import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
 import { familyOfDrop } from "../types/drop-keys.ts";
-import { declareDrop, forCall, endValue, endValues, partTaken, reachableFamilies, replayValues, takeOuter, takenWithDrop, takesOutside } from "./drops/drop-effects.ts";
+import { declareDrop, forCall, endValue, endValues, partTaken, reachableFamilies, replayValues, takeOuter, takenWithDrop, takenFamilies, takesOutside } from "./drops/drop-effects.ts";
 import { containsParam } from "../../syntax/types/same-type.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
-import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { isFnKind, isRefKind, isStructKind, reachedKind, type Kind } from "../types/kinds.ts";
 import { FnMode } from "../../syntax/ast-kinds.ts";
 import { captures } from "../fn-values/fn-mode.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
@@ -140,7 +140,12 @@ function walkClosureBody(source: string, expr: LambdaExpr, flow: Flow, walk: Wal
 
   const families = (kind: EventKind): readonly string[] =>
     body.value.events.slice(flow.events.length).flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : []));
-  const effects = { drops: families(EventKind.Ends), copies: families(EventKind.Copies), parts: families(EventKind.Parts) };
+  // A closure may run any number of times, so what it takes from outside gets a second owner.
+  const taken = takenBefore(body.value.events.slice(flow.events.length), mark);
+  const name = takenWithDrop(flow, taken);
+  if (name !== undefined) return err(takesOutside(source, "a closure", name));
+
+  const effects = { drops: families(EventKind.Ends), copies: [...families(EventKind.Copies), ...takenFamilies(flow, taken)], parts: families(EventKind.Parts) };
 
   return ok(withEffects(flow, FN_VALUE, effects));
 }
@@ -167,7 +172,10 @@ export function walkFnName(source: string, name: string, flow: Flow): Result<Flo
     loans.push(new Map([[access.owner, access.write]]));
   }
 
-  return ok(withResult(current, unionLoans(loans)));
+  // The value may be called any number of times, so what the fn takes from outside gets a second owner.
+  const copies = takenFamilies(flow, declared.summary.takes ?? []);
+
+  return ok(withResult(copies.length === 0 ? current : withEffects(current, FN_VALUE, { copies }), unionLoans(loans)));
 }
 
 /** The expressions walked in order, and what the value of each one borrows. */
@@ -227,9 +235,10 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
 
   // NAME.f(...) to an out fn reads NAME. A method body reads only the fields of the struct, so it has no summary to replay.
   // A by-value receiver moves its name, which the run then sees as a move.
-  if (expr.receiver !== undefined && receiverMoves(expr, flow)) movedReads.add(expr);
+  const moves = expr.receiver !== undefined && (receiverMoves(expr, flow) || expr.takesReceiver === true);
+  if (moves) movedReads.add(expr);
 
-  const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, writtenReceiver(expr, flow), receiverMoves(expr, flow));
+  const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, writtenReceiver(expr, flow), moves);
   if (!receiver.ok) return receiver;
 
   const parts = walkParts(source, expr.args, receiver.value, walk);
@@ -381,9 +390,6 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const family = familyOfDrop(stmt);
   if (family !== undefined && summary.parts?.includes(family) === true) return err(partTaken(source));
 
-  // A drop runs once for each value of its struct.
-  const taken = droppedBy(stmt) === undefined ? undefined : takenWithDrop(flow, summary.takes ?? []);
-  if (taken !== undefined) return err(takesOutside(source, `the drop "${echoInput(stmt.name)}"`, taken));
 
   const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
   const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next, ownedDrops: result.ownedDrops, effects: result.effects };
@@ -396,7 +402,10 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
 
   if (dropped === undefined) return ok(withEq);
 
-  return ok(declareDrop(declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured), stmt, entry, captured));
+  const dropping = declareDrop(declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured), stmt, entry, captured);
+  // A drop runs once for each value of its struct, so it cannot take a value with a drop, its own included.
+  const given = takenWithDrop(dropping, summary.takes ?? []);
+  return given === undefined ? ok(dropping) : err(takesOutside(source, `the drop "${echoInput(stmt.name)}"`, given));
 }
 
 /** The families of the values that may end in a call through a type parameter of the fn. */
@@ -413,9 +422,13 @@ function effectsOfCall(expr: CallExpr, flow: Flow): Effects {
   if (expr.receiver !== undefined) {
     const params = calledMethod(expr, flow)?.method.params ?? [];
     const body = flow.effects?.get(expr.name);
-    // A receiver taken by value ends in the call too.
-    const self = receiverMoves(expr, flow) ? reachableFamilies(flow.scope.get(expr.receiver)?.kind) : [];
-    return { ...body, drops: [...self, ...params.flatMap((param) => reachableFamilies(kindOfType(param.type))), ...(body?.drops ?? [])] };
+    // A receiver taken by value ends in the call too. One reached through a reference stays there as well, so the call copies it.
+    const held = flow.scope.get(expr.receiver)?.kind;
+    const self = receiverMoves(expr, flow) || expr.takesReceiver === true ? reachableFamilies(held) : [];
+    const called = held !== undefined && isRefKind(held) ? calledMethod(expr, flow) : undefined;
+    const byValue = called !== undefined && "receiver" in called.method && called.method.receiver?.type.kind === TypeKind.Struct;
+    const copies = byValue && held !== undefined ? [...reachableFamilies(reachedKind(held)?.referent), ...(body?.copies ?? [])] : body?.copies;
+    return { ...body, copies, drops: [...self, ...params.flatMap((param) => reachableFamilies(kindOfType(param.type))), ...(body?.drops ?? [])] };
   }
 
   const value = flow.scope.get(expr.name)?.kind;

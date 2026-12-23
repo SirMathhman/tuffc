@@ -393,6 +393,8 @@ export interface CallExpr {
   readonly local?: boolean;
   /** The name before the dot in NAME.f(...): f is then a method of the struct that NAME holds. */
   readonly receiver?: string;
+  /** Set for the call inside a method value of a receiver taken by value, which takes the name as a call by name does. */
+  readonly takesReceiver?: boolean;
 }
 
 /** One field given by a struct literal. */

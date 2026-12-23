@@ -8,7 +8,7 @@ import { dropFamilyKey, familyOfDrop } from "../../types/drop-keys.ts";
 import { isArrayKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { EventKind, useAfterMove } from "../borrow-conflicts.ts";
-import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Effects, type Flow, type Summary, type Take, withMoved } from "../flow.ts";
+import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Effects, type Flow, type Summary, type Take, withMoved, withTake } from "../flow.ts";
 import { unionLoans, type Loans } from "../loans.ts";
 
 /** The drop families of a value of this kind: its own, or one for each member of a union. */
@@ -246,6 +246,8 @@ export function declareDrop(flow: Flow, stmt: FnStatement, entry: Entry, capture
 export function takeOuter(source: string, flow: Flow, takes: readonly Take[]): Result<Flow, InterpretTuffError> {
   let current = flow;
   for (const { id, surely } of takes) {
+    // The take passes up to the body that makes the call, also before any drop is declared.
+    current = withTake(current, id);
     const found = [...current.scope].find(([, entry]) => entry.id === id);
     if (found === undefined || !reachableFamilies(found[1].kind).some((family) => hasDrop(current, family))) continue;
     if (!usable(current, id)) return err(useAfterMove(source, found[0], "", false, "value"));
@@ -261,6 +263,11 @@ export function takeOuter(source: string, flow: Flow, takes: readonly Take[]): R
 export function takenWithDrop(flow: Flow, takes: readonly Take[]): string | undefined {
   const found = takes.map(({ id }) => [...flow.scope].find(([, entry]) => entry.id === id));
   return found.find((each) => each !== undefined && reachableFamilies(each[1].kind).some((family) => hasDrop(flow, family)))?.[0];
+}
+
+/** The families of the values that these takes reach, which a body that may run again gives a second owner. */
+export function takenFamilies(flow: Flow, takes: readonly Take[]): readonly string[] {
+  return takes.flatMap(({ id }) => reachableFamilies([...flow.scope.values()].find((entry) => entry.id === id)?.kind));
 }
 
 export function takesOutside(source: string, what: string, name: string): InterpretTuffError {

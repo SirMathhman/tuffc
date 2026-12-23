@@ -175,17 +175,18 @@ export function methodValues(stmt: FnStatement): MethodValues {
   const mutating = outs.filter((method) => method.mutates === true).map((method) => memberPath(struct, method.name));
 
   const fns = methods.map((method): FnStatement => {
+    const byValue = method.receiver !== undefined && method.receiver.type.kind !== TypeKind.Ref;
     const call: CallExpr = {
       kind: ExprKind.Call,
       name: method.name,
       typeArgs: [],
       args: method.params.map((param): Expr => ({ kind: ExprKind.Identifier, name: param.name, alias: false })),
       receiver,
+      takesReceiver: byValue,
     };
-    const byValue = method.receiver !== undefined && method.receiver.type.kind !== TypeKind.Ref;
     const self: FnParam = { name: receiver, type: byValue ? placeholder : { kind: TypeKind.Ref, referent: placeholder, writable: false } };
     const body: Expr = { kind: ExprKind.Block, statements: [], result: call };
-    return { kind: StatementKind.Fn, name: memberPath(struct, method.name), typeParams: [], params: [self, ...method.params], returnType: objectResult(method.returnType), body };
+    return { kind: StatementKind.Fn, name: memberPath(struct, method.name), typeParams: [], params: [self, ...method.params], returnType: objectResult(method.returnType), body, methodValue: true };
   });
 
   return { fns, paths: fns.map((fn) => fn.name), mutating };

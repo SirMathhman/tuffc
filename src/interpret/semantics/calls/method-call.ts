@@ -2,7 +2,7 @@ import { movedReads } from "../types/move-reads.ts";
 import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr, type MethodDecl } from "../../syntax/ast.ts";
-import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
+import { abandon, type DropReplaced, type EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type ReturnSlot, type FunctionDef, type Scope } from "../scope.ts";
 import { dropOwnerOf, invokeDrop, type RunFunction } from "../drop/owner.ts";
 import { structDropKey } from "../types/drop-keys.ts";
@@ -27,6 +27,7 @@ export function evaluateMethodCall(
   scope: Scope,
   evaluateExpr: EvaluateExpr,
   run: RunFunction,
+  drop: DropReplaced,
 ): Result<Value, InterpretTuffError> {
   const spent = spendStep(source, scope);
   if (spent !== undefined) return err(spent);
@@ -81,8 +82,8 @@ export function evaluateMethodCall(
     if (!given.ok) return given;
 
     // A receiver taken by value from the name, which the move check saw, is the method's to drop.
-    const taken = method.receiver.type.kind !== TypeKind.Ref && through === undefined && movedReads.has(expr);
-    const self: Binding = { mutable: false, cell: toCell(given.value, kindOfType(method.receiver.type)), owner: taken ? dropOwnerOf(scope, given.value) : undefined };
+    const taken = method.receiver.type.kind !== TypeKind.Ref && through === undefined && (movedReads.has(expr) || expr.takesReceiver === true);
+    const self: Binding = { mutable: false, cell: toCell(given.value, kindOfType(method.receiver.type)), owner: taken ? dropOwnerOf(binding.owner?.scope ?? scope, given.value) : undefined };
     fields.set(method.receiver.name, self);
     if (self.owner !== undefined) owned.push(self);
   }
@@ -93,7 +94,7 @@ export function evaluateMethodCall(
     if (argument === undefined) continue;
 
     const value = evaluateExpr(source, argument, scope);
-    if (!value.ok) return value;
+    if (!value.ok) return abandon(value.error, owned.map((taken) => valueOf(taken.cell)), drop);
 
     const given = annotateArgument(source, param.type, value.value);
     if (!given.ok) return given;
@@ -112,13 +113,20 @@ export function evaluateMethodCall(
   const body = bodyValue(evaluateExpr(source, method.body, methodScope), slot);
   if (!body.ok) return body;
 
-  // A method owns what it takes by value, so it drops it when the body ends, last first, unless the body moved it out.
-  for (const binding of owned.reverse()) {
+  const dropped = dropTaken(source, owned, evaluateExpr, run);
+  if (!dropped.ok) return dropped;
+
+  return annotate(source, method.returnType, method.thisResult === true ? labelResult(body.value, method.returnType) : body.value);
+}
+
+/** A method owns what it takes by value, so it drops it when the body ends, last first, unless the body moved it out. */
+function dropTaken(source: string, owned: readonly Binding[], evaluateExpr: EvaluateExpr, run: RunFunction): Result<undefined, InterpretTuffError> {
+  for (const binding of [...owned].reverse()) {
     const dropped = invokeDrop(source, binding, evaluateExpr, run);
     if (!dropped.ok) return dropped;
   }
 
-  return annotate(source, method.returnType, method.thisResult === true ? labelResult(body.value, method.returnType) : body.value);
+  return ok(undefined);
 }
 
 /** The struct drops that a scope sees, the nearest of each name first. */

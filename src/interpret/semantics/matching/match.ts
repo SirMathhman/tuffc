@@ -2,6 +2,7 @@ import { toCell } from "../scope.ts";
 import { isFresh } from "../../syntax/access.ts";
 import { dropCell, invokeDrop } from "../drop/owner.ts";
 import { runFn } from "../calls/evaluate-call.ts";
+import { RETURNING } from "../types/returning.ts";
 import { dropRest } from "./patterns.ts";
 import {
   FILES,
@@ -395,9 +396,9 @@ export function evaluateMatch(
 
   const inside = withBound(scope, bound.value, true);
   const result = evaluateExpr(source, arm.value, inside);
-  if (!result.ok) return result;
+  if (!result.ok && result.error !== RETURNING) return result;
 
-  // The names of the case end with it, last first, unless the case moved them out.
+  // The names of the case end with it, last first, unless the case moved them out. A return out of the case ends them too.
   for (const name of [...bound.value].reverse()) {
     const binding = inside.bindings.get(name.name);
     const ended = binding === undefined ? ok(undefined) : invokeDrop(source, binding, evaluateExpr, runFn);

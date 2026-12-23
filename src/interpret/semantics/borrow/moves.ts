@@ -1,6 +1,5 @@
 import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import type { LetPatternStatement, MatchArm } from "../../syntax/ast.ts";
-import { borrowedSubject, boundNames } from "../matching/patterns.ts";
+import type { MatchArm } from "../../syntax/ast.ts";
 import { armKind } from "../matching/match.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { kindOf } from "../checking/check.ts";
@@ -15,8 +14,8 @@ import {
   withOutEntry,
   exportEntries,
   loansOf,
-  asViews,
-  withMoved,
+    withMoved,
+  withTake,
   withEvent,
   rebound,
   withResult,
@@ -31,7 +30,7 @@ import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
 import { movedReads } from "../types/move-reads.ts";
-import { copyValues, receiverMoved, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, restFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
+import { copyValues, receiverMoved, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
 import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drops/drop-points.ts";
 import {
   accessProblem,
@@ -47,9 +46,10 @@ import {
 } from "./walk-borrows.ts";
 import { walkOutFn } from "./methods/walk-method.ts";
 import { isRefKind, type Kind } from "../types/kinds.ts";
+import { walkDiscarded, walkLetPattern } from "./walk-patterns.ts";
 import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
 import { walkYield } from "./walk-yield.ts";
-import { endBlock, walkBorrowed, walkIf, walkIfStatement, walkMatch } from "./walk-branches.ts";
+import { endBlock, walkIf, walkIfStatement, walkMatch } from "./walk-branches.ts";
 import { declaredNames, lastUse } from "../drop/last-use.ts";
 import { accessChain, indexesOf, isFresh, isPlace } from "../../syntax/access.ts";
 import {
@@ -115,6 +115,8 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   }
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return walkAccess(source, expr, flow, moving);
   if (expr.kind === ExprKind.Struct) return walkElements(source, expr.fields.map((field) => field.value), flow, walkExpr);
+  // The operand of a type test that no place holds ends once it has been tested.
+  if (expr.kind === ExprKind.Is && isFresh(expr.operand)) return plain(walkDiscarded(NESTED_WALK, source, expr.operand, flow));
   if (expr.kind === ExprKind.Not) return plain(walkExpr(source, expr.operand, flow, false));
   if (expr.kind === ExprKind.Is || expr.kind === ExprKind.IsPattern) return plain(walkExpr(source, expr.operand, flow, false));
   if (expr.kind === ExprKind.Binary) {
@@ -166,7 +168,7 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
   const read = withResult(next, loansOfKind(entry.kind, loansOf(next, entry.id)));
   if (!move) return ok(read);
 
-  return ok(withMoved(read, entry.id, new Set([""])));
+  return ok(withMoved(withTake(read, entry.id), entry.id, new Set([""])));
 }
 
 /**
@@ -256,7 +258,7 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
   movedReads.add(expr);
   const path = literalPath(chain.path);
   const paths = path === undefined ? [WHOLE, SOME_ELEMENT] : [path];
-  return ok(withMoved(read, entry.id, new Set([...(current.moved.get(entry.id) ?? []), ...paths])));
+  return ok(withMoved(withTake(read, entry.id), entry.id, new Set([...(current.moved.get(entry.id) ?? []), ...paths])));
 }
 
 /** The result of a block that ends in no value. */
@@ -294,19 +296,9 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
   return replayDrops(source, pending, statements.length, current);
 }
 
-/** Walks an expression whose value is not used. A value that no place holds is taken by the statement, and ends with it. */
-function walkDiscarded(source: string, expr: Expr, flow: Flow): Result<Flow, InterpretTuffError> {
-  if (isPlace(expr)) return walkExpr(source, expr, flow, false);
-
-  const value = walkExpr(source, expr, flow, true);
-  if (!value.ok) return value;
-
-  return endValues(source, value.value, reachableFamilies(kindOf(source, expr, kindsOf(value.value))));
-}
-
 /** Walks one statement and returns the flow the statements after it see. */
 function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
-  if (stmt.kind === StatementKind.Expression) return walkDiscarded(source, stmt.value, flow);
+  if (stmt.kind === StatementKind.Expression) return walkDiscarded(NESTED_WALK, source, stmt.value, flow);
   // A yielded value leaves its block, as the result of a block does.
   if (stmt.kind === StatementKind.Yield || stmt.kind === StatementKind.Return) return walkYield(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr, replayParamDrops);
@@ -326,7 +318,7 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
     const declared = declare(value.value, stmt.name, kind, loansOfKind(kind, value.value.result));
     return ok(stmt.out === true || stmt.captured === true ? withOutEntry(declared, stmt.name, stmt.mutable) : declared);
   }
-  if (stmt.kind === StatementKind.LetPattern) return walkLetPattern(source, stmt, flow);
+  if (stmt.kind === StatementKind.LetPattern) return walkLetPattern(NESTED_WALK, source, stmt, flow);
   if (stmt.kind === StatementKind.Assign) return walkAssign(source, stmt, flow);
   if (stmt.kind === StatementKind.AssignElement) return walkAssignElement(source, stmt, flow);
   if (stmt.kind === StatementKind.AssignDeref) return walkAssignDeref(source, stmt, flow);
@@ -454,41 +446,4 @@ export function checkMoves(source: string, expr: Expr): Result<undefined, Interp
   if (conflict !== undefined) return err(conflict);
 
   return ok(undefined);
-}
-
-/**
- * The subject of a let of a pattern. A module is never moved: a borrowing or &mut pattern borrows it, with a writable loan for &mut,
- * and a by-name pattern only reads the fields it copies and the methods it binds, so it borrows it too. Other values are moved.
- */
-function walkPatternSubject(source: string, stmt: LetPatternStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  if (stmt.pattern.writable === true && stmt.value.kind === ExprKind.Identifier) {
-    return walkRef(source, { ...borrowedSubject(stmt.value.name), writable: true }, flow, NESTED_WALK.expr);
-  }
-  if (stmt.pattern.borrowed === true || stmt.pattern.module === true) return walkBorrowed(NESTED_WALK, source, stmt.value, flow);
-
-  return walkExpr(source, stmt.value, flow, stmt.test !== true);
-}
-
-/** A let of a pattern moves its value whole, except a pattern test's let, which only reads it, and a module, which is never moved. Then it binds each name. */
-function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const value = walkPatternSubject(source, stmt, flow);
-  if (!value.ok) return value;
-
-  // A pattern test only reads its subject, and a module keeps its fields, so their names are views.
-  const views = stmt.test === true || stmt.pattern.module === true;
-  const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)), stmt.lenient === true);
-  if (!bound.ok) return bound;
-
-  const moves = stmt.pattern.borrowed !== true && stmt.pattern.module !== true && stmt.test !== true && bound.value.some((name) => movesOnRead(name.kind));
-  const taken = moves ? takeParts(source, value.value, ownFamilies(kindOf(source, stmt.value, kindsOf(flow)))) : ok(value.value);
-  if (!taken.ok) return taken;
-
-  // What no name takes ends here.
-  const subject = kindOf(source, stmt.value, kindsOf(flow));
-  const takes = !views && stmt.pattern.borrowed !== true;
-  const rest = takes ? endValues(source, taken.value, restFamilies(subject, stmt.pattern)) : taken;
-  if (!rest.ok) return rest;
-
-  const declared = bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), rest.value);
-  return ok(views ? asViews(declared, bound.value.map((name) => name.name)) : declared);
 }

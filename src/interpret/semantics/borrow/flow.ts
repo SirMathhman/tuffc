@@ -171,6 +171,17 @@ export function withEvent(flow: Flow, event: FlowEvent): Flow {
   return { ...flow, events: [...flow.events, event] };
 }
 
+/** The flow that records a move of the binding with this id, when it is declared outside the body being walked. */
+export function withTake(flow: Flow, id: number): Flow {
+  return flow.fnStart === undefined || id >= flow.fnStart ? flow : withEvent(flow, { kind: EventKind.Takes, id });
+}
+
+/** The ids of the bindings declared before the mark that these events take. */
+export function takenBefore(events: readonly FlowEvent[], mark: number): readonly Take[] {
+  const ids = events.flatMap((event) => (event.kind === EventKind.Takes && event.id < mark ? [event.id] : []));
+  return [...new Set(ids)].map((id) => ({ id, surely: false }));
+}
+
 export function withResult(flow: Flow, result: Loans): Flow {
   return { ...flow, result };
 }

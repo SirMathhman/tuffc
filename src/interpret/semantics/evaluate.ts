@@ -1,4 +1,4 @@
-import { isPlace } from "../syntax/access.ts";
+import { isFresh, isPlace } from "../syntax/access.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -149,7 +149,7 @@ function runCarried(
     // The annotation names the type arguments of the scope it runs in, so they are put in place first.
     const annotation = stmt.annotation === undefined ? undefined : substitute(stmt.annotation, scope.typeArgs);
     const value = annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array && stmt.value.repeat === undefined
-      ? evaluateAnnotatedArray(source, stmt.value.elements, annotation, scope, evaluate)
+      ? evaluateAnnotatedArray(source, stmt.value.elements, annotation, scope, evaluate, dropsReplaced(source, scope))
       : evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
@@ -338,7 +338,8 @@ export function evaluate(
     if (binding === undefined) {
       // A declared fn used as a value, such as add in let f = add;.
       const declared = lookupFunction(scope, expr.name);
-      if (declared !== undefined) return ok(fnValueOf(declared, evaluate));
+      // A method value takes its drops from where it is read, which is after them.
+      if (declared !== undefined) return ok(fnValueOf(declared, evaluate, declared.methodValue === true ? scope : declared.scope));
 
       return err(expr.alias ? aliasAsValue(FILES.evaluate, source, expr.name) : unknownName(FILES.evaluate, source, expr.name));
     }
@@ -372,15 +373,18 @@ export function evaluate(
 
   if (expr.kind === ExprKind.Call) return evaluateCall(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Match) return sizedValue(source, expr, evaluateMatch(source, expr, scope, evaluate));
-  if (expr.kind === ExprKind.Array) return expr.repeat === undefined ? evaluateArray(source, expr.elements, scope, evaluate) : evaluateRepeat(source, expr, expr.repeat, scope, evaluate);
+  if (expr.kind === ExprKind.Array) return expr.repeat === undefined ? evaluateArray(source, expr.elements, scope, evaluate, dropsReplaced(source, scope)) : evaluateRepeat(source, expr, expr.repeat, scope, evaluate);
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return evaluateAccess(source, expr, scope, evaluate, dropsReplaced(source, scope));
-  if (expr.kind === ExprKind.Struct) return evaluateStruct(source, expr, scope, evaluate);
+  if (expr.kind === ExprKind.Struct) return evaluateStruct(source, expr, scope, evaluate, dropsReplaced(source, scope));
   if (expr.kind === ExprKind.IsPattern) return runIsPattern(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Is) {
     const operand = evaluate(source, expr.operand, scope);
     if (!operand.ok) return operand;
 
-    return ok(booleanValue(matchesType(operand.value, substitute(expr.type, scope.typeArgs))));
+    const matched = booleanValue(matchesType(operand.value, substitute(expr.type, scope.typeArgs)));
+    // An operand that no place holds ends once it has been tested.
+    const dropped = isFresh(expr.operand) ? dropsReplaced(source, scope)(toCell(operand.value)) : ok(undefined);
+    return dropped.ok ? ok(matched) : dropped;
   }
 
   if (expr.kind === ExprKind.Not) {

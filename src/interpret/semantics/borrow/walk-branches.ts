@@ -7,7 +7,7 @@ import { armKind } from "../matching/match.ts";
 import { type Flow, asViews, declare, merge, withResult } from "./flow.ts";
 import { NO_LOANS, loansOfKind } from "./loans.ts";
 import { endValues, reachableFamilies, restFamilies } from "./drops/drop-effects.ts";
-import { pendingDrop, replayDrops } from "./drops/drop-points.ts";
+import { pendingDrop, replayDrops, replayOnExits } from "./drops/drop-points.ts";
 import { isFresh } from "../../syntax/access.ts";
 import { walkRef } from "./walk-borrows.ts";
 import { joinExits, joinPaths } from "./walk-yield.ts";
@@ -135,7 +135,10 @@ function walkArm(
 
   // The names that own their parts end with the case.
   const pending = names.map((name) => pendingDrop(seen, name, 0)).filter((drop) => drop !== undefined);
-  const ended = replayDrops(source, pending, 0, value.value);
+  const left = replayOnExits(source, pending, 0, seen, value.value);
+  if (!left.ok) return left;
+
+  const ended = replayDrops(source, pending, 0, left.value);
   if (!ended.ok) return ended;
 
   return walk.close(source, base, withResult(ended.value, value.value.result));

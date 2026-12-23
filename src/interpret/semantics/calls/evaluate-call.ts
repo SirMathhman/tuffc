@@ -3,16 +3,16 @@ import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr } from "../../syntax/ast.ts";
 import { labelResult } from "../types/this-result.ts";
-import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
+import { abandon, type DropReplaced, type EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { arityMismatch, tooDeepCalls, unknownFunction } from "./call-errors.ts";
 import { plainCallOnValue } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type ReturnSlot, type Scope } from "../scope.ts";
-import { RETURNING, bodyValue } from "../drop/returns.ts";
+import { bodyValue } from "../drop/returns.ts";
 import { type Value } from "../types/operate.ts";
 import { movedReads } from "../types/move-reads.ts";
-import { dropOwnerOf, invokeDrop } from "../drop/owner.ts";
+import { dropOwnerOf, invokeDrop, dropCell } from "../drop/owner.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
 
 /**
@@ -41,12 +41,13 @@ export function evaluateCall(
   const values: Value[] = [];
   for (const argument of expr.args) {
     const value = evaluateExpr(source, argument, scope);
-    if (!value.ok) return leaveArguments(source, scope, values, value.error, evaluateExpr);
+    if (!value.ok) return abandon(value.error, values, dropsIn(source, scope, evaluateExpr));
 
     values.push(value.value);
   }
 
-  return runFn(source, declared, values, typeArgs, evaluateExpr);
+  // A method value is declared with its struct, before any drop of it, so what it takes drops as its caller would drop it.
+  return runFn(source, declared, values, typeArgs, evaluateExpr, true, declared.methodValue === true ? scope : declared.scope);
 }
 
 /**
@@ -61,7 +62,7 @@ function evaluateReceiverCall(
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
   // A by-value receiver moves its name, as the borrow check found.
-  if (movedReads.has(expr)) {
+  if (movedReads.has(expr) || expr.takesReceiver === true) {
     const binding = lookup(scope, receiver);
     if (binding?.owner !== undefined) binding.owner.moved = true;
   }
@@ -69,7 +70,7 @@ function evaluateReceiverCall(
   const plain = plainCallOnValue(expr, receiver, scope);
   if (plain !== undefined) return evaluateCall(source, plain, scope, evaluateExpr);
 
-  return evaluateMethodCall(source, expr, receiver, scope, evaluateExpr, runFn);
+  return evaluateMethodCall(source, expr, receiver, scope, evaluateExpr, runFn, dropsIn(source, scope, evaluateExpr));
 }
 
 /** The most calls that may nest, through each other or through function values, before the run is stopped. */
@@ -86,6 +87,7 @@ export function runFn(
   typeArgs: Bindings,
   evaluateExpr: EvaluateExpr,
   ownsArguments = true,
+  owners: Scope = def.scope,
 ): Result<Value, InterpretTuffError> {
   const budget = def.scope.budget;
   if (budget.depth >= MAX_CALL_DEPTH) return err(tooDeepCalls(source, MAX_CALL_DEPTH));
@@ -102,7 +104,7 @@ export function runFn(
     const given = annotateArgument(source, type, value);
     if (!given.ok) return given;
 
-    const held = ownsArguments ? dropOwnerOf(def.scope, given.value) : undefined;
+    const held = ownsArguments ? dropOwnerOf(owners, given.value) : undefined;
     // A fn named after drop ends the value it takes, so only what the value holds is left to drop.
     const owner = held !== undefined && budget.consumers.has(def.body) ? { ...held, shallow: true } : held;
     const binding: Binding = { mutable: false, cell: toCell(given.value, kindOfType(type)), owner };
@@ -131,22 +133,9 @@ export function runFn(
   return annotate(source, substitute(def.returnType, bound), result);
 }
 
-/**
- * Leaves a call whose argument failed. A return in an argument ends the fn that holds the call, which never runs, so the arguments
- * already taken are dropped, last taken first, as the call would have dropped them. Other errors pass on as they are.
- */
-function leaveArguments(source: string, scope: Scope, taken: readonly Value[], failure: InterpretTuffError, evaluateExpr: EvaluateExpr): Result<never, InterpretTuffError> {
-  if (failure !== RETURNING) return err(failure);
-
-  for (const value of [...taken].reverse()) {
-    const owner = dropOwnerOf(scope, value);
-    if (owner === undefined) continue;
-
-    const dropped = invokeDrop(source, { mutable: false, cell: toCell(value), owner }, evaluateExpr, runFn);
-    if (!dropped.ok) return dropped;
-  }
-
-  return err(failure);
+/** Drops a value that a call leaves behind, such as an argument already taken when a later one returns. */
+function dropsIn(source: string, scope: Scope, evaluateExpr: EvaluateExpr): DropReplaced {
+  return (cell) => dropCell(source, cell, scope, { evaluateExpr, run: runFn });
 }
 
 /** Runs a call whose name holds a function value, such as func(3, 4) after let func = add;. */
@@ -161,7 +150,7 @@ function callFnValue(source: string, expr: CallExpr, scope: Scope, evaluateExpr:
   const args: Value[] = [];
   for (const argument of expr.args) {
     const value = evaluateExpr(source, argument, scope);
-    if (!value.ok) return leaveArguments(source, scope, args, value.error, evaluateExpr);
+    if (!value.ok) return abandon(value.error, args, dropsIn(source, scope, evaluateExpr));
 
     args.push(value.value);
   }

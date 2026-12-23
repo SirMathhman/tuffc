@@ -29,9 +29,16 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
   const drops = new Set<string>();
   const copies = new Set<string>();
   const parts = new Set<string>();
+  const taken = new Set<number>();
   for (const event of body.events.slice(before.events.length)) {
     if (event.kind === EventKind.Use) {
       if (!isOwn(event.id, mark) && before.holders.has(event.id)) uses.add(event.id);
+
+      continue;
+    }
+
+    if (event.kind === EventKind.Takes) {
+      if (!isOwn(event.id, mark)) taken.add(event.id);
 
       continue;
     }
@@ -52,9 +59,7 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
   });
   const params = externals.map((id) => (id === undefined ? NO_LOANS : outside(body.holders.get(id)?.loans ?? NO_LOANS, mark)));
 
-  const takes = [...body.moved].flatMap(([id, paths]) =>
-    isOwn(id, mark) || paths.size === 0 || before.moved.get(id) === paths ? [] : [{ id, surely: body.surely?.has(id) === true }],
-  );
+  const takes = [...taken].map((id) => ({ id, surely: body.surely?.has(id) === true }));
 
   return { takes, accesses: [...accesses.values()], uses: [...uses], stores, params, drops: [...drops], copies: [...copies], parts: [...parts] };
 }

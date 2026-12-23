@@ -6,10 +6,16 @@ import { signatureKey, type FnSignature } from "../../calls/signature.ts";
 import { isStructKind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
-import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary, withEffects } from "../flow.ts";
-import { endValues, hasDrop, reachableFamilies, takenWithDrop, takesOutside } from "../drops/drop-effects.ts";
+import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary, withEffects, takenBefore } from "../flow.ts";
+import { endValues, hasDrop, reachableFamilies, takenWithDrop, takenFamilies, takesOutside } from "../drops/drop-effects.ts";
 import { NO_LOANS } from "../loans.ts";
 import { walkBody, type Walk } from "../walk-yield.ts";
+
+/** A field that a method body moved, and the families of its drops. */
+interface MovedField {
+  readonly name: string;
+  readonly families: readonly string[];
+}
 
 /** The name under which the walk keeps what a method does to the fields, for the methods declared after it. */
 const METHOD_ENTRY = "method ";
@@ -37,9 +43,6 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   const body = walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk);
   if (!body.ok) return body;
 
-  const taken = takenWithDrop(flow, [...body.value.moved].flatMap(([id, paths]) => (id < mark && paths.size > 0 && flow.moved.get(id) !== paths ? [{ id, surely: false }] : [])));
-  if (taken !== undefined) return err(takesOutside(source, `the out fn "${echoInput(stmt.name)}"`, taken));
-
   // A parameter or a receiver that owns its value drops it as the body ends, unless the body moved it out.
   const byValue = stmt.receiver === undefined || stmt.receiver.type.kind === TypeKind.Ref ? stmt.params : [stmt.receiver, ...stmt.params];
   const owned = byValue.flatMap((param) => {
@@ -55,8 +58,14 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
 
   if ([...walked.value.result.keys()].some((owner) => owner >= mark)) return err(borrowedResult(source, stmt.name));
 
-  const gone = movedField(walked.value, fields);
-  if (gone !== undefined) return err(fieldMoved(source, stmt.name, gone));
+  const gone = movedFields(walked.value, fields);
+  const dropping = gone.find((field) => field.families.some((family) => hasDrop(walked.value, family)));
+  if (dropping !== undefined) return err(fieldMoved(source, stmt.name, dropping.name));
+
+  // A method may be called any number of times, so what it takes from outside gets a second owner.
+  const taken = takenBefore(events, mark);
+  const outer = takenWithDrop(walked.value, taken);
+  if (outer !== undefined) return err(takesOutside(source, `the out fn "${echoInput(stmt.name)}"`, outer));
 
   const accesses = events.flatMap((event): readonly OuterAccess[] => {
     const name = event.kind === EventKind.Access ? fields.get(event.owner) : undefined;
@@ -64,7 +73,9 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   });
 
   const families = (kind: EventKind): readonly string[] => [...new Set(events.flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : [])))];
-  const effects = { drops: families(EventKind.Ends), copies: families(EventKind.Copies), parts: families(EventKind.Parts) };
+  // A field that is given away stays in the struct too, so a drop declared later finds it a second owner.
+  const second = [...gone.flatMap((field) => field.families), ...takenFamilies(walked.value, taken)];
+  const effects = { drops: families(EventKind.Ends), copies: [...families(EventKind.Copies), ...second], parts: families(EventKind.Parts) };
   const remembered = withEffects({ ...flow, next: walked.value.next, ownedDrops: walked.value.ownedDrops, effects: walked.value.effects }, stmt.name, effects);
 
   return ok(withMethodEntry(remembered, stmt, { accesses, uses: [], stores: [], params: [], ...effects }));
@@ -97,14 +108,9 @@ function withMethodEntry(flow: Flow, stmt: OutFnStatement, summary: Summary): Fl
   return declareEntry(flow, signatureKey(`${METHOD_ENTRY}${stmt.name}`), { id: flow.next, kind: undefined, signature, summary }, NO_LOANS);
 }
 
-/** A field that the body moved and whose value has a drop, which the method would leave the struct to drop again. */
-function movedField(body: Flow, fields: ReadonlyMap<number, string>): string | undefined {
-  const moved = [...fields].find(([id, name]) => {
-    const kind = body.scope.get(name)?.kind;
-    return !usable(body, id) && reachableFamilies(kind).some((family) => hasDrop(body, family));
-  });
-
-  return moved?.[1];
+/** The fields that the body moved, each with the families of the drops its value may run. */
+function movedFields(body: Flow, fields: ReadonlyMap<number, string>): readonly MovedField[] {
+  return [...fields].filter(([id]) => !usable(body, id)).map(([, name]) => ({ name, families: reachableFamilies(body.scope.get(name)?.kind) }));
 }
 
 function borrowedResult(source: string, method: string): InterpretTuffError {

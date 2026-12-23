@@ -312,7 +312,8 @@ function moduleCall(name: string, method: string, scope: Scope, evaluate: Evalua
     const bindings = new Map(scope.bindings);
     const call: CallExpr = { kind: ExprKind.Call, name: method, typeArgs: [], args: args.map((arg, index) => argumentNamed(bindings, index, arg)) };
 
-    return evaluateMethodCall(source, call, name, { ...scope, bindings }, evaluate, runFn);
+    // The arguments are values already, so none of them can leave the call.
+    return evaluateMethodCall(source, call, name, { ...scope, bindings }, evaluate, runFn, () => ok(undefined));
   };
 }
 

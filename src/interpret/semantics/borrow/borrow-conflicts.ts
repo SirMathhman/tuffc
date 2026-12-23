@@ -19,6 +19,7 @@ export enum EventKind {
   Ends = "ends",
   Copies = "copies",
   Parts = "parts",
+  Takes = "takes",
 }
 
 /** A use of the reference with this id, in program order. */
@@ -51,7 +52,13 @@ export interface FamilyEvent {
   readonly family: string;
 }
 
-export type FlowEvent = UseEvent | AccessEvent | FamilyEvent;
+/** A body moves the binding with this id here, or calls a fn that does. It is recorded whether or not the value has a drop yet. */
+export interface TakeEvent {
+  readonly kind: EventKind.Takes;
+  readonly id: number;
+}
+
+export type FlowEvent = UseEvent | AccessEvent | FamilyEvent | TakeEvent;
 
 /** The name of the borrow that a for loop holds on its array. It has a space, so no name in the source can clash with it. */
 export const LOOP_BORROWER = "the loop";

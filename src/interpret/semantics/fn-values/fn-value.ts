@@ -20,7 +20,7 @@ function writesOfDef(def: FunctionDef, visiting: Set<FunctionDef>): Set<string> 
 }
 
 /** A declared fn used as a value. Its mode comes from the names it writes, and its call runs the body with the arguments given. */
-export function fnValueOf(def: FunctionDef, evaluateExpr: EvaluateExpr): FnValue {
+export function fnValueOf(def: FunctionDef, evaluateExpr: EvaluateExpr, owners: Scope = def.scope): FnValue {
   const mode = modeOfWrites(writesOfDef(def, new Set()), def.params.map((param) => param.name), (name) => lookup(def.scope, name) !== undefined);
   const kind: FnKind = {
     params: def.params.map((param) => kindOfType(param.type)),
@@ -28,7 +28,7 @@ export function fnValueOf(def: FunctionDef, evaluateExpr: EvaluateExpr): FnValue
     mode,
   };
 
-  return { kind, call: (source, args) => runFn(source, def, args, def.scope.typeArgs, evaluateExpr) };
+  return { kind, call: (source, args) => runFn(source, def, args, def.scope.typeArgs, evaluateExpr, true, owners) };
 }
 
 /**
