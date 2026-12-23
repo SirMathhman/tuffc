@@ -14,7 +14,8 @@ import { kindOfType } from "../types/type-test.ts";
 import { eqStructOf, structEqKey } from "../struct-equality.ts";
 import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
-import { declareDrop, endValue, endValues, familiesOf, reachableFamilies, replayValues } from "./drops/drop-effects.ts";
+import { familyOfDrop } from "../types/drop-keys.ts";
+import { declareDrop, endValue, endValues, partTaken, reachableFamilies, replayValues } from "./drops/drop-effects.ts";
 import { containsParam } from "../../syntax/types/same-type.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
@@ -109,7 +110,7 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow): Result
   }
 
   // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
-  for (const family of (lambdaParams(expr) ?? []).flatMap((param) => familiesOf(kindOfType(param.type)))) {
+  for (const family of (lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type)))) {
     const dropped = endValue(source, current, family);
     if (!dropped.ok) return dropped;
 
@@ -337,6 +338,9 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   if (escape !== undefined) return err(escape);
 
   const summary = summarize(flow, result, inside.externals, mark);
+  const family = familyOfDrop(stmt);
+  if (family !== undefined && summary.parts?.includes(family) === true) return err(partTaken(source));
+
   const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
   const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next, ownedDrops: result.ownedDrops, methodDrops: result.methodDrops };
   const signature = signatureOf(stmt, kindsOf(flow));
@@ -364,9 +368,9 @@ function genericFamilies(signature: FnSignature, expr: CallExpr): readonly strin
 function endedByCall(expr: CallExpr, flow: Flow): readonly string[] {
   if (expr.receiver !== undefined) {
     const params = calledMethod(expr, flow)?.method.params ?? [];
-    return [...params.flatMap((param) => familiesOf(kindOfType(param.type))), ...(flow.methodDrops?.get(expr.name) ?? [])];
+    return [...params.flatMap((param) => reachableFamilies(kindOfType(param.type))), ...(flow.methodDrops?.get(expr.name) ?? [])];
   }
 
   const value = flow.scope.get(expr.name)?.kind;
-  return isFnKind(value) ? [...value.params.flatMap(familiesOf), ...(flow.ownedDrops?.keys() ?? [])] : [];
+  return isFnKind(value) ? [...value.params.flatMap((param) => reachableFamilies(param)), ...(flow.ownedDrops?.keys() ?? [])] : [];
 }

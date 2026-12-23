@@ -30,7 +30,7 @@ import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { copyValues, endValues, familiesOf } from "./drops/drop-effects.ts";
+import { copyValues, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
 import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drops/drop-points.ts";
 import {
   accessProblem,
@@ -154,7 +154,7 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
 
   const move = moving && movesOnRead(entry.kind);
   if (move && entry.element === true) {
-    const copied = copyValues(source, flow, familiesOf(entry.kind));
+    const copied = copyValues(source, flow, reachableFamilies(entry.kind));
     if (!copied.ok) return copied;
   }
 
@@ -223,7 +223,10 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
   const taken = moving && movesOnRead(kind);
   const copy = taken && (entry.element === true || passesRef(source, expr, current));
   const move = taken && !passesRef(source, expr, current);
-  const owned = copy ? copyValues(source, current, familiesOf(kind)) : ok(current);
+  const copied = copy ? copyValues(source, current, reachableFamilies(kind)) : ok(current);
+  if (!copied.ok) return copied;
+
+  const owned = move ? takeParts(source, copied.value, partFamilies(entry.kind, chain.path)) : copied;
   if (!owned.ok) return owned;
 
   const used = withEvent(owned.value, { kind: EventKind.Use, id: entry.id });
@@ -231,8 +234,11 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
   const read = withResult(next, loansOfKind(kind, loansOf(next, entry.id)));
   if (!move) return ok(read);
 
-  const path = literalPath(chain.path) ?? "";
-  return ok(withMoved(read, entry.id, new Set([...(current.moved.get(entry.id) ?? []), path])));
+  // The run marks the part as gone, so the value it was part of does not drop it.
+  movedReads.add(expr);
+  const path = literalPath(chain.path);
+  const paths = path === undefined ? [WHOLE, SOME_ELEMENT] : [path];
+  return ok(withMoved(read, entry.id, new Set([...(current.moved.get(entry.id) ?? []), ...paths])));
 }
 
 /** The result of a block that ends in no value. */
@@ -324,7 +330,9 @@ function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<F
 
   const loans = loansOfKind(entry.kind, value.value.result);
   // The value that the name held is dropped as the new one takes its place.
-  const ended = usable(value.value, entry.id) ? endValues(source, value.value, familiesOf(entry.kind)) : ok(value.value);
+  const gone = value.value.moved.get(entry.id);
+  const whole = gone?.has(WHOLE) === true && !gone.has(SOME_ELEMENT);
+  const ended = whole ? ok(value.value) : endValues(source, value.value, reachableFamilies(entry.kind));
   if (!ended.ok) return ended;
 
   const written = withEvent(ended.value, accessAt(ended.value, stmt.name, entry.id, true, false));
@@ -345,7 +353,12 @@ function walkAssignElement(source: string, stmt: AssignElementStatement, flow: F
   const entry = indexed.value.scope.get(stmt.name);
   if (entry === undefined) return ok(indexed.value);
 
-  const current = stored(indexed.value, entry.id, value.value.result);
+  const held = literalPath(stmt.path);
+  const replaced = held !== undefined && indexed.value.moved.get(entry.id)?.has(held) === true ? [] : reachableFamilies(partKind(entry.kind, stmt.path));
+  const dropped = endValues(source, indexed.value, replaced);
+  if (!dropped.ok) return dropped;
+
+  const current = stored(dropped.value, entry.id, value.value.result);
   if (entry.kind !== undefined && isRefKind(entry.kind)) return ok(withWritesTo(withEvent(current, { kind: EventKind.Use, id: entry.id }), entry.id));
 
   const written = withEvent(current, accessAt(current, stmt.name, entry.id, true, false));
@@ -373,7 +386,12 @@ function walkAssignDeref(source: string, stmt: AssignDerefStatement, flow: Flow)
   if (!target.ok) return target;
 
   const owners = [...target.value.result].filter(([, writable]) => writable).map(([owner]) => owner);
-  return ok(storedIn(target.value, owners, value.value.result));
+  const through = kindOf(source, stmt.target, kindsOf(target.value));
+  const replaced = through !== undefined && isRefKind(through) ? reachableFamilies(through.referent) : [];
+  const dropped = endValues(source, target.value, replaced);
+  if (!dropped.ok) return dropped;
+
+  return ok(storedIn(dropped.value, owners, value.value.result));
 }
 
 /**
@@ -430,5 +448,9 @@ function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): 
   const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)), stmt.lenient === true);
   if (!bound.ok) return bound;
 
-  return ok(bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), value.value));
+  const moves = stmt.pattern.borrowed !== true && stmt.pattern.module !== true && stmt.test !== true && bound.value.some((name) => movesOnRead(name.kind));
+  const taken = moves ? takeParts(source, value.value, ownFamilies(kindOf(source, stmt.value, kindsOf(flow)))) : ok(value.value);
+  if (!taken.ok) return taken;
+
+  return ok(bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), taken.value));
 }

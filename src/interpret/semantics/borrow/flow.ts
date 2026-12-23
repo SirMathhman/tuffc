@@ -31,6 +31,8 @@ export interface Summary {
   readonly drops?: readonly string[];
   /** The drop families of the values that the body gives a second owner. */
   readonly copies?: readonly string[];
+  /** The drop families of the values that the body moves a part out of. */
+  readonly parts?: readonly string[];
 }
 
 /** A name in scope for the move check: the id of the binding it names, and the kind of its value. */

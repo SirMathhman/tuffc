@@ -1,3 +1,4 @@
+import type { DropReplaced } from "./assign-element.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -228,6 +229,7 @@ export function runAssignDeref(
   stmt: AssignDerefStatement,
   scope: Scope,
   evaluateExpr: EvaluateExpr,
+  dropReplaced: DropReplaced,
 ): Result<Scope, InterpretTuffError> {
   const found = follow(source, stmt.target, stmt.levels, scope, evaluateExpr);
   if (!found.ok) return found;
@@ -294,6 +296,9 @@ export function runAssignDeref(
     "assign a reference to an array with the same number of elements, or declare a new name with let.",
   );
   if (lengths !== undefined) return err(lengths);
+
+  const dropped = dropReplaced(cell);
+  if (!dropped.ok) return dropped;
 
   storeInto(cell, value.value);
   return ok(scope);

@@ -18,6 +18,7 @@ export enum EventKind {
   Access = "access",
   Ends = "ends",
   Copies = "copies",
+  Parts = "parts",
 }
 
 /** A use of the reference with this id, in program order. */
@@ -42,11 +43,11 @@ export interface AccessEvent {
 }
 
 /**
- * A value of the family ends here, or gets a second owner here. It is recorded whether or not the family has a drop yet, so
+ * A value of the family ends here, gets a second owner here, or has a part moved out of it here. It is recorded whether or not the family has a drop yet, so
  * a fn declared before a drop still says what its calls do to the values that reach it.
  */
 export interface FamilyEvent {
-  readonly kind: EventKind.Ends | EventKind.Copies;
+  readonly kind: EventKind.Ends | EventKind.Copies | EventKind.Parts;
   readonly family: string;
 }
 

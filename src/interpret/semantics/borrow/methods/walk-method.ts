@@ -7,7 +7,7 @@ import { isStructKind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
 import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary } from "../flow.ts";
-import { endValues, familiesOf, hasDrop } from "../drops/drop-effects.ts";
+import { endValues, hasDrop, reachableFamilies } from "../drops/drop-effects.ts";
 import { NO_LOANS } from "../loans.ts";
 import { walkBody, type Walk } from "../walk-yield.ts";
 
@@ -40,7 +40,7 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   // A parameter that owns its value drops it as the body ends, unless the body moved it out.
   const owned = stmt.params.flatMap((param) => {
     const entry = inside.scope.get(param.name);
-    return entry === undefined || !usable(body.value, entry.id) ? [] : familiesOf(entry.kind);
+    return entry === undefined || !usable(body.value, entry.id) ? [] : reachableFamilies(entry.kind);
   });
   const walked = endValues(source, body.value, owned);
   if (!walked.ok) return walked;
@@ -97,7 +97,7 @@ function withMethodEntry(flow: Flow, stmt: OutFnStatement, summary: Summary): Fl
 function movedField(body: Flow, fields: ReadonlyMap<number, string>): string | undefined {
   const moved = [...fields].find(([id, name]) => {
     const kind = body.scope.get(name)?.kind;
-    return !usable(body, id) && familiesOf(kind).some((family) => hasDrop(body, family));
+    return !usable(body, id) && reachableFamilies(kind).some((family) => hasDrop(body, family));
   });
 
   return moved?.[1];

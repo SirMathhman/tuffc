@@ -113,15 +113,22 @@ function notWritable(source: string, name: string, binding: Binding, shared: boo
   );
 }
 
+/** Drops what a cell holds before an assignment replaces it. Passed in so this module does not import the drops. */
+export type DropReplaced = (cell: MutableCell) => Result<undefined, InterpretTuffError>;
+
 /** Stores a value into a field, where a plain number takes a sized field's type. */
 function storeField(
   source: string,
   cell: MutableCell,
   field: FieldDecl,
   value: Value,
+  dropReplaced: DropReplaced,
 ): Result<undefined, InterpretTuffError> {
   const given = annotate(source, field.type, value);
   if (!given.ok) return given;
+
+  const dropped = dropReplaced(cell);
+  if (!dropped.ok) return dropped;
 
   storeInto(cell, given.value);
   return ok(undefined);
@@ -136,6 +143,7 @@ export function runAssignElement(
   stmt: AssignElementStatement,
   scope: Scope,
   evaluateExpr: EvaluateExpr,
+  dropReplaced: DropReplaced,
 ): Result<Scope, InterpretTuffError> {
   const binding = lookup(scope, stmt.name);
   if (binding === undefined) {
@@ -162,7 +170,7 @@ export function runAssignElement(
 
   const { cell, field } = element.value;
   if (field !== undefined) {
-    const stored = storeField(source, cell, field, value.value);
+    const stored = storeField(source, cell, field, value.value, dropReplaced);
 
     return stored.ok ? ok(scope) : stored;
   }
@@ -188,6 +196,9 @@ export function runAssignElement(
     "assign an array with the same number of elements, so the element keeps its length.",
   );
   if (lengths !== undefined) return err(lengths);
+
+  const dropped = dropReplaced(cell);
+  if (!dropped.ok) return dropped;
 
   storeInto(cell, value.value);
   return ok(scope);

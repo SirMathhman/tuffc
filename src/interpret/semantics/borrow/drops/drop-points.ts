@@ -4,24 +4,26 @@ import type { InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { ok, err, type Result } from "../../../../diagnostics/result.ts";
 import type { Expr, FnStatement, LetStatement, Statement } from "../../../syntax/ast.ts";
 import { lastUse } from "../../drop/last-use.ts";
-import { usable, type Flow } from "../flow.ts";
-import { endValues, familiesOf } from "./drop-effects.ts";
+import type { Flow } from "../flow.ts";
+import { endValues, hasDrop, ownFamilies, partTaken, reachableFamilies, SOME_ELEMENT, WHOLE } from "./drop-effects.ts";
 
 /** A let whose value may have a drop, and the statement position after which its value is dropped. */
 export interface PendingDrop {
   /** The families of the drops that the value may run. */
   readonly families: readonly string[];
   readonly id: number;
+  /** The families of the value itself, whose drop needs every part of it. */
+  readonly own: readonly string[];
   readonly at: number;
 }
 
 /** The end that a let makes due, when its value may have a drop, now or later. flow is the flow after the let. */
 export function pendingDrop(flow: Flow, stmt: LetStatement, statements: readonly Statement[], index: number, result: Expr): PendingDrop | undefined {
   const entry = flow.scope.get(stmt.name);
-  const families = familiesOf(entry?.kind);
+  const families = reachableFamilies(entry?.kind);
   if (entry === undefined || families.length === 0) return undefined;
 
-  return { families, id: entry.id, at: lastUse(stmt.name, statements, index, result) };
+  return { families, id: entry.id, own: ownFamilies(entry.kind), at: lastUse(stmt.name, statements, index, result) };
 }
 
 /**
@@ -51,7 +53,10 @@ export function replayOnExits(source: string, pending: readonly PendingDrop[], p
 export function replayDrops(source: string, pending: readonly PendingDrop[], position: number, flow: Flow): Result<Flow, InterpretTuffError> {
   let current = flow;
   for (const drop of [...pending].reverse()) {
-    if (drop.at !== position || !usable(current, drop.id)) continue;
+    const moved = current.moved.get(drop.id);
+    // A value that was moved whole is dropped by its new owner. One that lost a part still drops the rest.
+    if (drop.at !== position || (moved?.has(WHOLE) === true && !moved.has(SOME_ELEMENT))) continue;
+    if ((moved?.size ?? 0) > 0 && drop.own.some((family) => hasDrop(current, family))) return err(partTaken(source));
 
     const replayed = endValues(source, current, drop.families);
     if (!replayed.ok) return err(replayed.error);
@@ -73,10 +78,10 @@ export function replayParamDrops(source: string, stmt: FnStatement, inside: Flow
   const pending = stmt.params.flatMap((param) => {
     const entry = inside.scope.get(param.name);
     const kind = entry?.kind;
-    const families = familiesOf(kind);
+    const families = reachableFamilies(kind);
     if (entry === undefined || kind === undefined || families.length === 0 || dropNames(kind)[0] === own) return [];
 
-    return [{ families, id: entry.id, at: 0 }];
+    return [{ families, id: entry.id, own: ownFamilies(kind), at: 0 }];
   });
 
   return replayDrops(source, pending, 0, ended);

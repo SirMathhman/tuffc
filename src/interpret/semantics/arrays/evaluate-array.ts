@@ -1,3 +1,4 @@
+import { movedReads } from "../drop/move-reads.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -174,6 +175,9 @@ export function evaluateAccess(
 
   const element = elementCell(source, root.value, chain.path, scope, evaluateExpr);
   if (!element.ok) return element;
+
+  // A part that a move takes is marked, so the array or struct that held it does not drop it too.
+  if (movedReads.has(expr) && isAggregateCell(element.value)) element.value.gone = true;
 
   return ok(valueOf(element.value));
 }

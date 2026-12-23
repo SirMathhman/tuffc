@@ -102,7 +102,9 @@ export function runFn(
     const given = annotateArgument(source, type, value);
     if (!given.ok) return given;
 
-    const owner = ownsArguments && !budget.consumers.has(def.body) ? dropOwnerOf(def.scope, given.value) : undefined;
+    const held = ownsArguments ? dropOwnerOf(def.scope, given.value) : undefined;
+    // A fn named after drop ends the value it takes, so only what the value holds is left to drop.
+    const owner = held !== undefined && budget.consumers.has(def.body) ? { ...held, shallow: true } : held;
     const binding: Binding = { mutable: false, cell: toCell(given.value, kindOfType(type)), owner };
     bindings.set(param.name, binding);
     if (owner !== undefined) owned.push(binding);

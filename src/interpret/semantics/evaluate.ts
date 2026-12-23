@@ -42,7 +42,8 @@ import { carryOn, completionOf, type Completion } from "./drop/completion.ts";
 import { runYield } from "./yield/run-yield.ts";
 import { runReturn } from "./yield/run-return.ts";
 import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./drop/run-control.ts";
-import { dropOwnerOf, invokeDrop } from "./drop/owner.ts";
+import { dropOwnerOf, dropCell } from "./drop/owner.ts";
+import type { DropReplaced } from "./arrays/assign-element.ts";
 import { movedReads } from "./drop/move-reads.ts";
 import { exportMembers } from "./export-members.ts";
 
@@ -168,10 +169,10 @@ function runCarried(
   // An out fn is a method of the struct its fn returns, so it is not a function of the scope.
   if (stmt.kind === StatementKind.OutFn || stmt.kind === StatementKind.Satisfies) return ok(scope);
   if (stmt.kind === StatementKind.AssignDeref) {
-    return runAssignDeref(source, stmt, scope, evaluate);
+    return runAssignDeref(source, stmt, scope, evaluate, dropsReplaced(source, scope));
   }
   if (stmt.kind === StatementKind.AssignElement) {
-    return runAssignElement(source, stmt, scope, evaluate);
+    return runAssignElement(source, stmt, scope, evaluate, dropsReplaced(source, scope));
   }
 
   return runAssign(source, stmt, scope);
@@ -218,6 +219,11 @@ function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, s
 
   storeInto(binding.cell, value.value);
   return ok(scope);
+}
+
+/** Drops the value that an assignment through a reference, or to a part, is about to replace. */
+function dropsReplaced(source: string, scope: Scope): DropReplaced {
+  return (cell) => dropCell(source, cell, scope, { evaluateExpr: evaluate, run: runFn });
 }
 
 /** Runs NAME = expression ; for a binding of its own, after checking that it is mutable and that the kinds and lengths match. */
@@ -267,8 +273,8 @@ function runAssign(
   );
   if (lengths !== undefined) return err(lengths);
 
-  // The old value of an owning name is dropped before the new one is stored, unless a move has taken it out of the name.
-  const dropped = invokeDrop(source, binding, evaluate, runFn);
+  // The old value is dropped before the new one is stored, unless a move has taken it out of the name.
+  const dropped = binding.owner?.moved === true ? ok(undefined) : dropCell(source, binding.cell, binding.owner?.scope ?? scope, { evaluateExpr: evaluate, run: runFn });
   if (!dropped.ok) return dropped;
 
   storeInto(binding.cell, value.value);

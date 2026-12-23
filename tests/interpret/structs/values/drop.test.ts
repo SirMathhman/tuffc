@@ -15,7 +15,7 @@ test.each<[string, number]>([
   ["struct W { f : I32 } let mut n = 0; fn drop(W.this) : Void => { n = n + 1; }; let w = W { f : 1 }; fn h() : I32 => w.f; let before = n; h(); before", 0],
   ["struct W { f : I32 } let mut n = 0; fn drop(W.this) : Void => { n = n + 1; }; let mut w = W { f : 1 }; let o = w; o.f; w = W { f : 2 }; w.f; n", 2],
   ["struct W { f : I32 } let mut n = 0; fn drop(W.this) : Void => { n = n + 1; }; let mut w = W { f : 1 }; w = W { f : 2 }; w.f; n", 2],
-  ["struct W { f : I32 } let mut n = 0; fn drop(W.this) : Void => { n = n + 1; }; fn mk() => { out let w = W { f : 1 }; this }; let s = mk(); n", 0],
+  ["struct W { f : I32 } let mut n = 0; fn drop(W.this) : Void => { n = n + 1; }; fn mk() => { out let w = W { f : 1 }; this }; let s = mk(); n", 1],
   ["struct W { f : I32 } let mut n = 0; fn drop(W.this) : Void => { n = n + 1; }; fn mk() => { let w = W { f : 1 }; this }; let s = mk(); n", 1],
   ["struct A { f : I32 } struct B { f : I32 } let mut n = 0; fn drop(A.this) : Void => { n = n + 1; }; fn drop(B.this) : Void => { n = n + 10; }; let a = A { f : 1 }; let b = B { f : 1 }; n", 11],
 ])("interpretTuff(%p) is ok with %p (drop of a struct value)", (input, value) => {

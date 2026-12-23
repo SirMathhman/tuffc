@@ -28,6 +28,7 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
   const uses = new Set<number>();
   const drops = new Set<string>();
   const copies = new Set<string>();
+  const parts = new Set<string>();
   for (const event of body.events.slice(before.events.length)) {
     if (event.kind === EventKind.Use) {
       if (!isOwn(event.id, mark) && before.holders.has(event.id)) uses.add(event.id);
@@ -36,7 +37,8 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
     }
 
     if (event.kind !== EventKind.Access) {
-      (event.kind === EventKind.Ends ? drops : copies).add(event.family);
+      const into = event.kind === EventKind.Ends ? drops : event.kind === EventKind.Copies ? copies : parts;
+      into.add(event.family);
       continue;
     }
 
@@ -50,7 +52,7 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
   });
   const params = externals.map((id) => (id === undefined ? NO_LOANS : outside(body.holders.get(id)?.loans ?? NO_LOANS, mark)));
 
-  return { accesses: [...accesses.values()], uses: [...uses], stores, params, drops: [...drops], copies: [...copies] };
+  return { accesses: [...accesses.values()], uses: [...uses], stores, params, drops: [...drops], copies: [...copies], parts: [...parts] };
 }
 
 /** Does again what a function's body does to the outer bindings: its accesses, its uses, and its stores. */

@@ -1,17 +1,26 @@
 // What ending a value does: the drops of its family, which may be declared after the fn that ends it.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../../diagnostics/result.ts";
-import type { FnStatement } from "../../../syntax/ast.ts";
+import type { Accessor, FnStatement } from "../../../syntax/ast.ts";
 import { signatureKey } from "../../calls/signature.ts";
 import { dropFamilyKey, familyOfDrop } from "../../types/drop-keys.ts";
-import { isArrayKind, isStructKind, isUnionKind, type Kind } from "../../types/kinds.ts";
+import { isArrayKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { EventKind, useAfterMove } from "../borrow-conflicts.ts";
 import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Flow, type Summary } from "../flow.ts";
 import { unionLoans, type Loans } from "../loans.ts";
 
 /** The drop families of a value of this kind: its own, or one for each member of a union. */
-export function familiesOf(kind: Kind | undefined): readonly string[] {
+/** The path that marks a whole value as moved, and the one that marks an element at an index not known before running. */
+export const WHOLE = "";
+export const SOME_ELEMENT = "*";
+
+/** The families of the value itself, leaving out what it holds. */
+export function ownFamilies(kind: Kind | undefined): readonly string[] {
+  return kind === undefined ? [] : familiesOf(kind);
+}
+
+function familiesOf(kind: Kind | undefined): readonly string[] {
   if (kind === undefined) return [];
   if (isUnionKind(kind)) return kind.members.flatMap(familiesOf);
 
@@ -19,14 +28,71 @@ export function familiesOf(kind: Kind | undefined): readonly string[] {
   return family === undefined ? [] : [family];
 }
 
-/** The families of a value and of everything it holds by value, which a generic fn may take out of it and end. */
-export function reachableFamilies(kind: Kind, seen: Set<number> = new Set()): readonly string[] {
+/** The families of a value and of everything it holds by value, all of which end with it. */
+export function reachableFamilies(kind: Kind | undefined, seen: Set<number> = new Set()): readonly string[] {
+  if (kind === undefined) return [];
   if (isUnionKind(kind)) return kind.members.flatMap((member) => reachableFamilies(member, seen));
   if (isArrayKind(kind)) return [...familiesOf(kind), ...reachableFamilies(kind.element, seen)];
   if (!isStructKind(kind) || seen.has(kind.struct.id)) return familiesOf(kind);
 
   seen.add(kind.struct.id);
   return [...familiesOf(kind), ...kind.struct.fields.flatMap((field) => reachableFamilies(kindOfType(field.type), seen))];
+}
+
+/**
+ * The families of the values that a path leads out of: each struct on the way, and each array of an owned type. A part moved
+ * out of one of them would be missing when its own drop runs.
+ */
+export function partFamilies(kind: Kind | undefined, path: readonly Accessor[]): readonly string[] {
+  const families: string[] = [];
+  let current = kind;
+  for (const step of path) {
+    if (current === undefined || isRefKind(current)) return families;
+    if (isStructKind(current) || (isArrayKind(current) && current.owned !== undefined)) families.push(...familiesOf(current));
+
+    current = partKind(current, [step]);
+  }
+
+  return families;
+}
+
+/** The kind of the part that a path selects, seen through references. Undefined when it is not known. */
+export function partKind(kind: Kind | undefined, path: readonly Accessor[]): Kind | undefined {
+  let current = kind;
+  for (const step of path) {
+    while (current !== undefined && isRefKind(current)) current = current.referent;
+    if (current === undefined) return undefined;
+
+    if ("field" in step) {
+      const field = isStructKind(current) ? current.struct.fields.find((candidate) => candidate.name === step.field) : undefined;
+      current = field === undefined ? undefined : kindOfType(field.type);
+    } else current = isArrayKind(current) ? current.element : undefined;
+  }
+
+  return current;
+}
+
+/** The flow after a part is moved out of a value of each family: an error when a drop of the family is declared. */
+export function takeParts(source: string, flow: Flow, families: Iterable<string>): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const family of families) {
+    if (hasDrop(current, family)) return err(partTaken(source));
+
+    current = withEvent(current, { kind: EventKind.Parts, family });
+  }
+
+  return ok(current);
+}
+
+export function partTaken(source: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MoveRejected,
+    FILES.moves,
+    echoInput(source),
+    "a part is moved out of a value that has its own drop",
+    "the drop runs with the whole value, so it would find the part missing, or the part would be dropped twice.",
+    "read the part in place, such as w.a.x, take a reference to it, such as &w.a, or remove the drop.",
+  );
 }
 
 /** What the drops of a family do, as far as they are declared: the ones in scope, and those of owned types. */
@@ -100,7 +166,10 @@ export function copyValues(source: string, flow: Flow, families: Iterable<string
 /** The flow after a call does what the values that end or are copied in the body of its fn make happen. */
 export function replayValues(source: string, flow: Flow, summary: Summary): Result<Flow, InterpretTuffError> {
   const ended = endValues(source, flow, summary.drops ?? []);
-  return ended.ok ? copyValues(source, ended.value, summary.copies ?? []) : ended;
+  if (!ended.ok) return ended;
+
+  const copied = copyValues(source, ended.value, summary.copies ?? []);
+  return copied.ok ? takeParts(source, copied.value, summary.parts ?? []) : copied;
 }
 
 function secondOwner(source: string): InterpretTuffError {

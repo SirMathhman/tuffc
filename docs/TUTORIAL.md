@@ -960,6 +960,31 @@ let wrapper = Wrapper { field : 100 };
 amount
 ```
 
+A dropped value drops what it holds: its own `drop` runs first, then its fields, last declared first, or its elements, last first. A struct or array without a `drop` of its own drops what it holds too.
+
+<!-- expect: 921 -->
+```tuff
+struct Part { id : I32 }
+struct Pair { first : Part, second : Part }
+let mut n = 0;
+fn drop(Part.this) : Void => {
+  n = n * 10 + Part.this.id;
+};
+fn drop(Pair.this) : Void => {
+  n = n * 10 + 9;
+};
+{
+  let pair = Pair { first : Part { id : 1 }, second : Part { id : 2 } };
+}
+n
+```
+
+- A field or element that is moved out is dropped by its new owner only.
+- A part cannot be moved out of a value that has its own `drop`. Read it in place, or take a reference to it.
+- Assigning to a field or element drops the value it held.
+- A value that holds something with a `drop` cannot be copied out of a reference.
+- Destructuring with `let { a, b } = pair;` does not drop `a` or `b` yet.
+
 ## 14. Extern fns
 
 An `extern fn` declares a fn with no body. Its body calls a host function of the same name, which the host passes to `interpretTuff` as its second argument. The host's function is plain JS:

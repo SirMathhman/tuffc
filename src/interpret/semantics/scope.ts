@@ -116,6 +116,7 @@ export function storeInto(cell: MutableCell, value: Value): void {
     cell.call = value.call;
   }
   if (isAggregateCell(cell) && isElements(value)) {
+    cell.gone = false;
     const chain = ownedChainOf(value.kind);
     const stored = storedChain(cell.slot, chain);
     // The value keeps its own kind, with the drop it was given, unless the place makes it a more specific owned type.
@@ -143,6 +144,8 @@ export interface Binding {
  */
 export interface DropOwner {
   moved: boolean;
+  /** Set for a parameter of a fn named after drop, which drops what its value holds but not the value itself. */
+  readonly shallow?: boolean;
   readonly scope: Scope;
 }
 
