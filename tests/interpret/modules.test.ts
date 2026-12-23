@@ -23,3 +23,20 @@ test("an entry module fails as its source does on its own", () => {
   expect(alone.ok).toBe(false);
   expect(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "missing" })).toEqual(alone);
 });
+
+test('interpretAndCompileTuffModules("src::Main", ...) reads a member of a module it reaches', () => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "out let x = 100;" })).toEqual(ok(100));
+});
+
+test("modules that reach each other form a cycle, which is a diagnostic", () => {
+  expect(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "lib::A.x", "lib::A": "out let x = lib::B.y;", "lib::B": "out let y = lib::A.x;" })).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.ModuleCycle },
+  });
+});
+
+test("folders that reach each other cannot be ordered, which is a layout diagnostic", () => {
+  expect(
+    interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a", "src::A": "out let a = other::C.c;", "other::C": "out let c = src::B.b;", "src::B": "out let b = 1;" }),
+  ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ModuleLayout } });
+});

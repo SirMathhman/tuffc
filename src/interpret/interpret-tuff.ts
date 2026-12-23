@@ -14,6 +14,7 @@ import { compile, execute } from "./compile/compile.ts";
 import { ARGS, frontEnd } from "./front-end.ts";
 import { rootScope, toCell, type HostFns, type HostRecord } from "./semantics/scope.ts";
 import { argsValue } from "./semantics/arrays/text.ts";
+import { linkSourceModules } from "./source-modules.ts";
 
 export { MAX_ARGS, MAX_ARGS_BYTES, MAX_SOURCE_LENGTH } from "./front-end.ts";
 
@@ -50,23 +51,12 @@ export function interpretAndCompileTuff(
   );
 }
 
-/** Evaluates the source module that modules holds under the name entry. No other source module is read. */
+/** Evaluates the source module that modules holds under the name entry, with the modules it reaches. No other source module is read. */
 export function interpretAndCompileTuffModules(entry: string, modules: Readonly<Record<string, string>>): Result<number, TuffError> {
-  const source = Object.hasOwn(modules, entry) ? modules[entry] : undefined;
-  if (source === undefined) {
-    return err(
-      interpretError(
-        InterpretTuffReason.UnknownModule,
-        FILES.interpretTuff,
-        echoInput(entry),
-        `no source module is named "${echoInput(entry)}"`,
-        "the entry name is not a key of the module set that was given.",
-        "pass the name of one of the given source modules as the entry, or add the entry's source to the set.",
-      ),
-    );
-  }
+  const program = linkSourceModules(entry, modules);
+  if (!program.ok) return program;
 
-  return interpretAndCompileTuff(source);
+  return interpretAndCompileTuff(program.value);
 }
 
 /** Describes a result as the outcome a reader compares: the number it returned, or the message it failed with. */

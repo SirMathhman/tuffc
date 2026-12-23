@@ -8,6 +8,8 @@ export enum InterpretTuffReason {
   DivisionByZero = "division-by-zero",
   UnknownIdentifier = "unknown-identifier",
   UnknownModule = "unknown-module",
+  ModuleCycle = "module-cycle",
+  ModuleLayout = "module-layout",
   ImmutableAssignment = "immutable-assignment",
   ReferenceMisuse = "reference-misuse",
   TypeMismatch = "type-mismatch",
