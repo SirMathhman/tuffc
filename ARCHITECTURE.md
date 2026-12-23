@@ -291,11 +291,11 @@ Lint enforces the last three.
 #### Arithmetic proofs
 
 - Every `+`, `-`, and `*` of a sized integer type, compound forms included, must be proven to stay between the type's `MIN` and `MAX` before the run. A `/` must be proven not to overflow, which only `MIN / -1` can do. An unproven one is a static `overflow`. Plain numbers take no proof.
-- Unary `-` is `0 - x`, and a literal such as `-3` is folded into the literal. `-I32::MIN` is refused.
+- Unary `-` takes one operand, so it binds tighter than `*`: `-a * b` is `(0 - a) * b`, and `-(a * b)` is written with parentheses. It is `0 - x` in the checker, and a literal such as `-3` is folded into the literal. `-I32::MIN` is refused. On an unsigned type the proof passes only for a value known to be 0, so `-1U8` is refused.
 - The ranges of the operands may prove it: a literal, a name's refinements, a nested operation, and a let that is not `mut`, which keeps the range of its initializer. That range is read by this proof only, and satisfies no written refinement.
-- A condition on two names that are not `mut` may prove a sum or difference: `a <= T::MAX - b` bounds a sum above, and `a >= T::MIN + b` bounds a difference below. A product needs bounds on both names. The right operand of `&&` is checked under the narrowing of its left operand.
+- A condition on two names that are not `mut` may prove a sum or difference: `a <= T::MAX - b` bounds a sum above, and `a >= T::MIN + b` bounds a difference below. A product needs bounds on both names. The right operand of `&&` is checked under the narrowing of its left operand, and the right operand of `||` under the complement of it. A bound written as a constant expression, such as `I32::MAX - 42I32`, does not prove anything yet, while the literal `2147483605I32` does.
 - A new binding of either name drops what a condition told of the pair.
-- The first bullet applies to every sized type, so an addition of values of a type parameter, `T : Int`, is the one exception still open. It has no `MAX` to compare with, and it is checked by the run until the Future Work item for it is done.
+- The first bullet applies to every sized type, so arithmetic on values of a type parameter, `T : Int`, is the one exception still open. It has no `MAX` to compare with, and the run checks it until the Future Work item for it is done.
 
 #### Indexes
 
@@ -572,6 +572,9 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 - `check-for.ts`: the iterable and body of a `for` loop.
 - `calls/refinement/divisor.ts`: the proof that the divisor of `/` is not 0.
+- `calls/refinement/bounds.ts`: the proof that each sized `+`, `-`, `*`, and `/` stays within its type, compound forms included.
+- `calls/refinement/facts.ts`: the sum and difference facts that a condition on names not `mut` records.
+- `calls/refinement/range.ts`: the range of an operand, from its literal, refinements, initializer, or nested operation.
 - `calls/refinement/below.ts`: the narrowing of an index by `i < NAME.length`, and its complement in the else-branch.
 - `structs/index-proof.ts`: the proof that each index, and each end of a range, is below the length of its array before the run. It walks a path one step at a time, so nested indexes are each proven. It marks each proven array index for the compiler, which writes that element with no run-time check.
 - `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters, and the refusal of a refined fn as a value.
@@ -799,7 +802,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - **Conservative ranges:** a range of an array is proven within the length before the run, and its start is at most its end only when both are literals. So `&a[i..3]` is refused even inside `if (i < a.length)`.
 - **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run, and a slice's index is checked at run time.
-- **Bare this numbers:** each plain number in scope is an I32 field, so one out of range makes every use of `this` overflow, even if unread.
+- **Bare this numbers:** each plain number in scope is an I32 field, so an unproven `+`, `-`, `*`, or `/` on one is refused before the run wherever it is written, even if the method never reads that field.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **No-case diagnostic:** exhaustive matching makes the run-time match failure a backstop only.
 - **Unguarded index:** a compiled read or write of an array element has no run-time check, so a proof the checker wrongly gives reads `undefined` or writes outside the array with no diagnostic in a standalone file. Slices keep their check.
@@ -888,9 +891,9 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
 - Make the copy of a large array cheaper than its length, if reads of one in a loop prove costly.
 
-#### Arithmetic proofs
+#### Arithmetic proof gaps
 
-- Prove each addition of values of a type parameter bounded by `Int` before the run, so that a generic `a + b` is no longer checked only by the run. The bound must name the range the proof needs.
+- Prove each `+`, `-`, `*`, and `/` of values of a type parameter bounded by `Int` before the run, so that a generic `a + b` is no longer checked only by the run. The bound must name the range the proof needs.
 - Fold a constant bound such as `I32::MAX - 42I32` in a condition, so that it proves an operation as a literal bound does. Today the bound must be a literal.
 
 #### Refinement types

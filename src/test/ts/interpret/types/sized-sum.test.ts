@@ -126,3 +126,33 @@ test.each<string>([
   expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
 
+test.each<[string, number]>([
+  // Unary minus binds to its one operand, so -a * b is (0 - a) * b.
+  ["let a = 2I32; let b = 3I32; -a * b", -6],
+  ["let a = 2I32; let b = 3I32; -(a * b)", -6],
+  ["let x = 0U8; -x", 0],
+  ["let x : U8 = 0U8; -x", 0],
+  // The right operand of && is checked under the narrowing of its left operand.
+  ["fn f(a : I32) : I32 => { if (a >= 1I32 && a - 1I32 >= 0I32) { a - 1I32 } else 0I32 } f(5I32)", 4],
+  // A literal bound proves an operation, as the constant form of the same bound does not.
+  ["fn f(a : I32) : I32 => { if (a >= 0I32 && a <= 2147483605I32) { a + 42I32 } else 0I32 } f(1I32)", 43],
+])("unary minus and the && narrowing, so %s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+test.each<string>([
+  // -a * b is refused here because (0 - a) overflows, although 0 - (a * b) would be 0.
+  "let a = I32::MIN; -a * 0I32",
+  // Unsigned unary minus is proven only for a value known to be 0.
+  "let x : U8 = -1U8; 0",
+  "-1U8",
+  "fn f(x : U8) : U8 => -x; f(1U8)",
+  // The right operand of && needs the left operand's narrowing, and so does a right operand of ||.
+  "fn f(a : I32) : I32 => { if (a - 1I32 >= 0I32) { a - 1I32 } else 0I32 } f(5I32)",
+  "fn f(a : I32) : I32 => { if (a >= 1I32 || a - 1I32 >= 0I32) { a - 1I32 } else 0I32 } f(5I32)",
+  // The constant form of a bound is not folded, so the sum is refused.
+  "fn f(a : I32) : I32 => { if (a >= 0I32 && a <= I32::MAX - 42I32) { a + 42I32 } else 0I32 } f(1I32)",
+])("the operator is not proven, so %s is refused", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+});
+
