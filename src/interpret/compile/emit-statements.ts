@@ -198,11 +198,8 @@ function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: E
 
 function emitAssign(emitter: Emitter, names: Names, stmt: AssignStatement, expression: EmitExpression): Names | undefined {
   const { source } = emitter;
-  const variable = names.variables.get(stmt.name);
-  if (variable === undefined) return undefined;
-
   // A mutable name takes a value computed ahead of the assignment, which spares a long loop a library call on every run.
-  if (variable.mutable) return emitStore(emitter, names, stmt, expression);
+  if (names.variables.get(stmt.name)?.mutable === true) return emitStore(emitter, names, stmt, expression);
 
   const run = emitLibrary(emitter, names, { parts: [stmt.value], reads: [stmt.name], run: (evaluate, scope) => done(runAssign(source, stmt, scope, evaluate)) }, expression);
   return run === undefined ? undefined : names;
@@ -230,7 +227,6 @@ function emitStore(emitter: Emitter, names: Names, stmt: AssignStatement, expres
 function emitAssignElement(emitter: Emitter, names: Names, stmt: AssignElementStatement, expression: EmitExpression): Names | undefined {
   const { source } = emitter;
   const parts = [...indexesOf(stmt.path), stmt.value];
-  if (!names.variables.has(stmt.name)) return undefined;
 
   const run = emitLibrary(emitter, names, { parts, reads: [stmt.name], run: (evaluate, scope) => done(runAssignElement(source, stmt, scope, evaluate, dropsReplaced(emitter, names))) }, expression);
   return run === undefined ? undefined : names;

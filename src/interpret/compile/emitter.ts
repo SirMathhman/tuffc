@@ -63,7 +63,7 @@ export interface Emitter {
   readonly replay: HostRecord[];
   /** The method bodies declared so far in the run, by their nodes. */
   readonly methods: Map<Expr, CompiledMethod>;
-  /** The names of the methods declared so far in the source. */
+  /** The names that out fns have anywhere in the source, so a call can be compiled before its method is declared. */
   readonly methodNames: Set<string>;
   /** True once the program makes a closure or a fn value, which can call a fn that is already running. */
   reentrant: boolean;
@@ -83,7 +83,7 @@ export interface Emitter {
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], replay: [], methods: new Map(), methodNames: new Set(), returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined], owners: [undefined], callerDrops: [], hasDrops: /\bdrop\b/.test(source) };
+  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], replay: [], methods: new Map(), methodNames: new Set([...source.matchAll(/\bout\s+fn\s+([A-Za-z_]\w*)/g)].flatMap((found) => found[1] ?? [])), returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined], owners: [undefined], callerDrops: [], hasDrops: /\bdrop\b/.test(source) };
 }
 
 /** Runs run with the slots holding cells, and then puts back what they held before. */

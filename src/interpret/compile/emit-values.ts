@@ -163,9 +163,12 @@ export function emitMethods(emitter: Emitter, struct: StructType, expression: Em
     if (method.receiver !== undefined) binds.set(method.receiver.name, { slot: slot(), mutable: false });
     for (const [index, param] of method.params.entries()) binds.set(param.name, { slot: slots[index] ?? 0, mutable: false });
 
+    // A method that returns a struct of its own has the methods of that struct to compile first.
+    if (method.thisResult === true && method.returnType.kind === TypeKind.Struct && !emitMethods(emitter, method.returnType, expression)) return false;
+
     const name = freshName(emitter, "m");
     emitter.lines.push(`const ${name} = () => {`);
-    const value = expression(emitter, { variables: binds, functions: new Map(functions), outer: new Map() }, method.body);
+    const value = expression(emitter, { variables: binds, functions: new Map(functions), outer: new Map(fields) }, method.body);
     if (value === undefined) return false;
 
     emitReturn(emitter, (given: Value) => ok(given), value);
@@ -179,7 +182,6 @@ export function emitMethods(emitter: Emitter, struct: StructType, expression: Em
       },
       [name],
     );
-    emitter.methodNames.add(method.name);
     const declared: FnStatement = { kind: StatementKind.Fn, name: method.name, typeParams: [], params: method.params, returnType: method.returnType, body: method.body, thisResult: method.thisResult };
     functions.set(method.name, { name, slots, declared, member: true });
   }

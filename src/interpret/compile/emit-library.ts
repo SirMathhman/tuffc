@@ -139,7 +139,6 @@ export function emitHeld(emitter: Emitter, names: Names, expr: Expr, expression:
 function emitAccess(emitter: Emitter, names: Names, expr: IndexExpr | FieldExpr, expression: EmitExpression): string | undefined {
   const { source } = emitter;
   const { root, path } = accessChain(expr);
-  if (root.kind === ExprKind.Identifier && !names.variables.has(root.name)) return undefined;
 
   // A name is read where it is held, and a * chain from the value its operand refers to.
   const roots = root.kind === ExprKind.Identifier ? [] : root.kind === ExprKind.Deref ? [root.operand, root] : [root];
@@ -150,7 +149,6 @@ function emitAccess(emitter: Emitter, names: Names, expr: IndexExpr | FieldExpr,
 
 function emitRef(emitter: Emitter, names: Names, expr: RefExpr, expression: EmitExpression): string | undefined {
   const { source } = emitter;
-  if (!names.variables.has(expr.name)) return undefined;
 
   const ends = [expr.range?.start, expr.range?.end].flatMap((end) => end ?? []);
 

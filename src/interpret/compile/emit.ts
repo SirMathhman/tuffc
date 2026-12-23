@@ -16,7 +16,7 @@ import { replayHost } from "../semantics/calls/host/host.ts";
 import { movedReads } from "../semantics/types/move-reads.ts";
 import { toCell } from "../semantics/scope.ts";
 import { isFresh } from "../syntax/access.ts";
-import { dropsReplaced, emitDrops, markMoved } from "./drops/emit-drops.ts";
+import { dropsReplaced, emitDrops, markMoved, ownerScope } from "./drops/emit-drops.ts";
 import { emitCall } from "./emit-call.ts";
 import { emitHeld } from "./emit-library.ts";
 import { emitFnValue, emitLambda, emitThis } from "./emit-values.ts";
@@ -49,7 +49,7 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   if (expr.kind === ExprKind.Match) return emitMatch(emitter, names, expr, emitExpression);
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(emitter, names, expr);
   if (expr.kind === ExprKind.Lambda) return emitLambda(emitter, names, expr, emitExpression);
-  if (expr.kind === ExprKind.Identifier) return expr.alias === true ? undefined : emitName(emitter, names, expr);
+  if (expr.kind === ExprKind.Identifier) return emitName(emitter, names, expr);
 
   return emitHeld(emitter, names, expr, emitExpression);
 }
@@ -103,7 +103,8 @@ function emitRead(emitter: Emitter, names: Names, expr: IdentifierExpr): string 
   const { source } = emitter;
   const { name } = expr;
   const variable = names.variables.get(name);
-  if (variable === undefined) return undefined;
+  // A name that nothing holds here fails when it is read, as the interpreter's read of it does.
+  if (variable === undefined) return emitOperation(emitter, () => evaluate(source, expr, ownerScope(emitter, names)));
 
   return emitOperation(emitter, () => {
     const cell = emitter.slots[variable.slot];

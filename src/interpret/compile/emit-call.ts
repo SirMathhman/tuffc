@@ -3,17 +3,17 @@
 import { err, ok } from "../../diagnostics/result.ts";
 import { arityMismatch, unknownFunction } from "../semantics/calls/call-errors.ts";
 import { movedReads } from "../semantics/types/move-reads.ts";
-import { ValueKind } from "../semantics/types/kinds.ts";
+import { isStructKind, ValueKind } from "../semantics/types/kinds.ts";
 import { markMoved } from "./drops/emit-drops.ts";
 import { plainCall } from "../semantics/calls/receiver-call.ts";
 import { callOfFn, emitMethodCall } from "./emit-values.ts";
 import { typeArgsOf } from "../semantics/calls/infer-type-args.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import type { CallExpr } from "../syntax/ast.ts";
-import { emitCallOf, emitOperation, emitStep, type Emitter } from "./emitter.ts";
+import { emitCallOf, emitOperation, emitStep, freshName, type Emitter } from "./emitter.ts";
 import { FILES } from "../../diagnostics/diagnostic.ts";
-import { isFnCell } from "../semantics/scope.ts";
-import type { Value } from "../semantics/types/operate.ts";
+import { isFnCell, valueOf, type MutableCell } from "../semantics/scope.ts";
+import { booleanValue, isElements, isRefValue, type Value } from "../semantics/types/operate.ts";
 import type { EmitExpression, Names } from "./names.ts";
 
 export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
@@ -32,8 +32,7 @@ export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, express
 }
 
 /**
- * Emits NAME.f(...) as the plain call f(&NAME, ...) or f(NAME, ...). A struct with methods of its own is not compiled, so a
- * receiver call that compiles is always the call of a declared fn.
+ * Emits NAME.f(...): a method of the struct that NAME holds, or the plain call f(&NAME, ...) or f(NAME, ...) of a declared fn.
  */
 function emitReceiverCall(emitter: Emitter, names: Names, expr: CallExpr, receiver: string, expression: EmitExpression): string | undefined {
   // A receiver taken by value moves out of its name, as the borrow check found.
@@ -46,11 +45,38 @@ function emitReceiverCall(emitter: Emitter, names: Names, expr: CallExpr, receiv
   }
 
   const first = names.functions.get(expr.name)?.declared.params[0];
-  // Which of the two a call runs depends on the struct the name holds, so a name that both could be is not compiled.
-  if (emitter.methodNames.has(expr.name)) return first === undefined ? emitMethodCall(emitter, names, expr, receiver, expression) : undefined;
-  if (first === undefined || !names.variables.has(receiver)) return undefined;
+  if (first === undefined) return emitMethodCall(emitter, names, expr, receiver, expression);
 
-  return emitCall(emitter, names, plainCall(expr, receiver, first.type), expression);
+  const plain = plainCall(expr, receiver, first.type);
+  const held = names.variables.get(receiver);
+  if (held === undefined) return undefined;
+  if (!emitter.methodNames.has(expr.name)) return emitCall(emitter, names, plain, expression);
+
+  return emitEither(emitter, names, expr, receiver, plain, held.slot, expression);
+}
+
+/** Emits a call that is a method of the struct the name holds when that struct has one, and else the plain call. */
+function emitEither(emitter: Emitter, names: Names, expr: CallExpr, receiver: string, plain: CallExpr, slot: number, expression: EmitExpression): string | undefined {
+  const test = emitOperation(emitter, () => ok(booleanValue(holdsMethod(emitter.slots[slot], expr.name))));
+  const result = freshName(emitter, "v");
+  emitter.lines.push(`let ${result};`, `if (${test}.value === 1n) {`);
+  const method = emitMethodCall(emitter, names, expr, receiver, expression);
+  if (method === undefined) return undefined;
+
+  emitter.lines.push(`${result} = ${method};`, "} else {");
+  const called = emitCall(emitter, names, plain, expression);
+  if (called === undefined) return undefined;
+
+  emitter.lines.push(`${result} = ${called};`, "}");
+  return result;
+}
+
+/** Whether the cell holds, itself or through references, a struct with an out fn of this name. */
+function holdsMethod(cell: MutableCell | undefined, name: string): boolean {
+  let held = cell === undefined ? undefined : valueOf(cell);
+  while (held !== undefined && isRefValue(held)) held = valueOf(held.target);
+
+  return held !== undefined && isElements(held) && isStructKind(held.kind) && held.kind.struct.methods?.some((method) => method.name === name && method.private !== true) === true;
 }
 
 function emitArguments(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): readonly string[] | undefined {
