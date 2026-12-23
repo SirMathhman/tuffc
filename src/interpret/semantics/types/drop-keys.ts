@@ -33,15 +33,23 @@ export function dropNames(kind: Kind): readonly string[] {
   return [...(ownedChainOf(kind) ?? []), ...(isScalarKind(kind) || !isStructKind(kind) ? [] : [kind.struct.name])];
 }
 
+/** The family that all array owned types share. */
+export const ARRAY_FAMILY = "drops array";
+
+/** The family of the drops of one struct and its owned types. */
+export function structFamily(id: number): string {
+  return `drops ${String(id)}`;
+}
+
 /**
  * The name under which the borrow check holds what every drop of one struct and its owned types does, since a value of the struct
  * may have been given any of them. Array owned types share one family. Undefined for a kind that is never dropped.
  */
 export function dropFamilyKey(kind: Kind): string | undefined {
   if (isScalarKind(kind)) return undefined;
-  if (isStructKind(kind)) return `drops ${kind.struct.id}`;
+  if (isStructKind(kind)) return structFamily(kind.struct.id);
 
-  return isArrayKind(kind) ? "drops array" : undefined;
+  return isArrayKind(kind) ? ARRAY_FAMILY : undefined;
 }
 
 /** The family of the drop that a fn declares. Undefined for a fn that is no drop. */
@@ -49,5 +57,5 @@ export function familyOfDrop(fn: DropShape): string | undefined {
   const type = fn.params[0]?.type;
   if (droppedBy(fn) === undefined || type === undefined) return undefined;
 
-  return type.kind === TypeKind.Struct ? `drops ${type.id}` : "drops array";
+  return type.kind === TypeKind.Struct ? structFamily(type.id) : ARRAY_FAMILY;
 }
