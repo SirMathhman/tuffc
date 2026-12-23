@@ -4,21 +4,22 @@ import { err, ok } from "../../diagnostics/result.ts";
 import { FILES } from "../../diagnostics/diagnostic.ts";
 import { sizedValue } from "../semantics/matching/joined.ts";
 import { unknownName, valueOf } from "../semantics/scope.ts";
-import { ValueKind } from "../semantics/types/kinds.ts";
-import { movedReads } from "../semantics/types/move-reads.ts";
+import { compareText } from "../semantics/arrays/text.ts";
+import { matchesType } from "../semantics/types/type-test.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { operatorExpansion } from "../semantics/struct-equality.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type FieldExpr, type IfExpr } from "../syntax/ast.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr } from "../syntax/ast.ts";
 import { emitCall } from "./emit-call.ts";
+import { emitHeld } from "./emit-library.ts";
 import { emitCondition, emitStatements } from "./emit-statements.ts";
 import { emitOperation, freshName, type Emitter } from "./emitter.ts";
 import type { Names } from "./names.ts";
 
 export function emitExpression(emitter: Emitter, names: Names, expr: Expr): string | undefined {
   const { source, scope } = emitter;
-  if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean || expr.kind === ExprKind.Void) {
+  if (expr.kind === ExprKind.Literal || expr.kind === ExprKind.Boolean || expr.kind === ExprKind.Void || expr.kind === ExprKind.Text) {
     // A literal gives the same value or the same error every time, and no operation changes a value, so it is built once.
     const value = evaluate(source, expr, scope);
     return emitOperation(emitter, () => value);
@@ -27,20 +28,27 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
     const operand = emitExpression(emitter, names, expr.operand);
     return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => applyNot(source, value), operand);
   }
+  if (expr.kind === ExprKind.Is) return emitIs(emitter, names, expr);
+  // A contract object is the reference it was made from.
+  if (expr.kind === ExprKind.ContractObject) return emitExpression(emitter, names, expr.value);
   if (expr.kind === ExprKind.Binary) return emitBinary(emitter, names, expr);
   if (expr.kind === ExprKind.Block) return emitBlock(emitter, names, expr);
   if (expr.kind === ExprKind.If) return emitIf(emitter, names, expr);
-  if (expr.kind === ExprKind.Field) return emitArgsLength(emitter, names, expr);
   if (expr.kind === ExprKind.Call) return emitCall(emitter, names, expr, emitExpression);
-  if (expr.kind === ExprKind.Identifier) return emitRead(emitter, names, expr.name, expr.local === true || movedReads.has(expr));
+  if (expr.kind === ExprKind.Identifier) return expr.local === true || expr.alias === true ? undefined : emitRead(emitter, names, expr.name);
 
-  return undefined;
+  return emitHeld(emitter, names, expr, emitExpression);
 }
 
-function emitRead(emitter: Emitter, names: Names, name: string, unsupported: boolean): string | undefined {
+function emitIs(emitter: Emitter, names: Names, expr: IsExpr): string | undefined {
+  const operand = emitExpression(emitter, names, expr.operand);
+  return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesType(value, expr.type))), operand);
+}
+
+function emitRead(emitter: Emitter, names: Names, name: string): string | undefined {
   const { source } = emitter;
   const variable = names.variables.get(name);
-  if (variable === undefined || unsupported) return undefined;
+  if (variable === undefined) return undefined;
 
   return emitOperation(emitter, () => {
     const cell = emitter.slots[variable.slot];
@@ -62,18 +70,6 @@ function emitBlock(emitter: Emitter, names: Names, expr: BlockExpr): string | un
   return emitOperation(emitter, (given: Value) => sizedValue(source, expr, ok(given)), result);
 }
 
-/** args.length, the one field compiled so far. The compiled code reads it from the arguments it runs with. */
-function emitArgsLength(emitter: Emitter, names: Names, expr: FieldExpr): string | undefined {
-  const { target } = expr;
-  // A let or parameter named args is some other value.
-  const reads = target.kind === ExprKind.Identifier && target.name === "args" && !names.variables.has("args");
-  if (!reads || expr.name !== "length") return undefined;
-
-  const value = freshName(emitter, "t");
-  emitter.lines.push(`const ${value} = { kind: ${JSON.stringify(ValueKind.USize)}, value: BigInt(args.length) };`);
-  return value;
-}
-
 function emitIf(emitter: Emitter, names: Names, expr: IfExpr): string | undefined {
   const { source } = emitter;
   const holds = emitCondition(emitter, names, "if", expr.condition, emitExpression);
@@ -93,8 +89,9 @@ function emitIf(emitter: Emitter, names: Names, expr: IfExpr): string | undefine
 }
 
 function emitBinary(emitter: Emitter, names: Names, expr: BinaryExpr): string | undefined {
-  const { source } = emitter;
-  if (operatorExpansion(expr) !== undefined) return undefined;
+  const { source, scope } = emitter;
+  const expansion = operatorExpansion(expr);
+  if (expansion !== undefined) return emitExpression(emitter, names, expansion);
 
   const left = emitExpression(emitter, names, expr.left);
   if (left === undefined) return undefined;
@@ -110,6 +107,9 @@ function emitBinary(emitter: Emitter, names: Names, expr: BinaryExpr): string | 
   const combined = emitOperation(
     emitter,
     (a: Value, b: Value) => {
+      const same = compareText(source, expr.op, a, b, scope);
+      if (same !== undefined) return same;
+
       const operands = scalarOperands(source, expr.op, a, b);
       return operands.ok ? applyBinary(source, expr.op, operands.value[0], operands.value[1]) : operands;
     },

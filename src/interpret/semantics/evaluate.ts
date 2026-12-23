@@ -33,7 +33,7 @@ import {
   declareFunction,
   lookupFunction,
 } from "./scope.ts";
-import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat, type DropReplaced } from "./arrays/evaluate-array.ts";
+import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat, type DropReplaced, type EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./matching/match.ts";
 import { sizedValue } from "./matching/joined.ts";
 import type { LetStatement } from "../syntax/ast.ts";
@@ -184,8 +184,8 @@ function runCarried(
 }
 
 /** Runs NAME = expression ; where NAME holds a reference, which only another reference can replace. */
-function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, scope: Scope): Result<Scope, InterpretTuffError> {
-  const value = evaluate(source, stmt.value, scope);
+function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, scope: Scope, evaluateExpr: EvaluateExpr): Result<Scope, InterpretTuffError> {
+  const value = evaluateExpr(source, stmt.value, scope);
   if (!value.ok) return value;
   if (!isRefValue(value.value)) {
     return err(
@@ -232,7 +232,7 @@ function dropsReplaced(source: string, scope: Scope): DropReplaced {
 }
 
 /** Why a value cannot replace the one a name holds, by its type or its length. Undefined when it can. */
-export function assignmentProblem(source: string, name: string, cell: MutableCell, value: Value): InterpretTuffError | undefined {
+function assignmentProblem(source: string, name: string, cell: MutableCell, value: Value): InterpretTuffError | undefined {
   const mismatch = mismatchInto(
     FILES.evaluate,
     source,
@@ -256,10 +256,11 @@ export function assignmentProblem(source: string, name: string, cell: MutableCel
 }
 
 /** Runs NAME = expression ; for a binding of its own, after checking that it is mutable and that the kinds and lengths match. */
-function runAssign(
+export function runAssign(
   source: string,
   stmt: AssignStatement,
   scope: Scope,
+  evaluateExpr: EvaluateExpr = evaluate,
 ): Result<Scope, InterpretTuffError> {
   const binding = lookup(scope, stmt.name);
   if (binding === undefined) {
@@ -274,10 +275,10 @@ function runAssign(
       ),
     );
   }
-  if (isRefCell(binding.cell)) return runAssignRef(source, stmt, binding, scope);
+  if (isRefCell(binding.cell)) return runAssignRef(source, stmt, binding, scope, evaluateExpr);
   if (!binding.mutable) return err(immutableName(source, stmt.name));
 
-  const value = evaluate(source, stmt.value, scope);
+  const value = evaluateExpr(source, stmt.value, scope);
   if (!value.ok) return value;
 
   const problem = assignmentProblem(source, stmt.name, binding.cell, value.value);

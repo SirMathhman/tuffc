@@ -1,22 +1,23 @@
 // Emits the JavaScript of statements. The expression emitter is passed in, so this module does not import it.
-import { err, ok } from "../../diagnostics/result.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { adoptedKind } from "../semantics/adoption.ts";
-import { assignmentProblem } from "../semantics/evaluate.ts";
-import { conditionTruth, loopLimit, MAX_LOOP_ITERATIONS } from "../semantics/drop/run-control.ts";
-import { storeInto, toCell } from "../semantics/scope.ts";
-import { isSizedKind, ValueKind } from "../semantics/types/kinds.ts";
-import { booleanValue, fitKind, isTyped, type Value } from "../semantics/types/operate.ts";
+import { runAssignElement } from "../semantics/arrays/assign-element.ts";
+import { runAssignDeref } from "../semantics/arrays/references.ts";
+import { runAssign } from "../semantics/evaluate.ts";
+import { conditionTruth, loopLimit, MAX_LOOP_ITERATIONS, notIterable } from "../semantics/drop/run-control.ts";
+import { spendStep, toCell, valueOf } from "../semantics/scope.ts";
+import { isArrayKind, isSizedKind, ValueKind, type Kind } from "../semantics/types/kinds.ts";
+import { booleanValue, fitKind, isElements, isRefValue, isTyped, type Value } from "../semantics/types/operate.ts";
+import { RETURNING } from "../semantics/types/returning.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
-import { StatementKind, TypeKind, type AssignStatement, type Expr, type FnStatement, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../syntax/ast.ts";
+import { indexesOf } from "../syntax/access.ts";
+import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement } from "../syntax/ast.ts";
+import { emitAnnotatedArray, emitLibrary, dropNothing, viewOf } from "./emit-library.ts";
+import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
 import { emitOperation, emitReturn, emitStep, freshName, type Emitter } from "./emitter.ts";
-import type { Names } from "./names.ts";
-
-export type EmitExpression = (emitter: Emitter, names: Names, expr: Expr) => string | undefined;
-
-/** A type whose values the compiled code holds: a number, a boolean, a char, or Void. */
-export function isScalarType(type: TypeExpr): boolean {
-  return type.kind === TypeKind.Sized || type.kind === TypeKind.Bool || type.kind === TypeKind.Char || type.kind === TypeKind.Void;
-}
+import type { EmitExpression, Names } from "./names.ts";
+import { isValueType } from "./value-types.ts";
 
 /** Emits statements in order, each spending a step. Gives the names after them, or undefined when one is not compiled yet. */
 export function emitStatements(emitter: Emitter, names: Names, statements: readonly Statement[], expression: EmitExpression): Names | undefined {
@@ -40,15 +41,17 @@ function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expressi
   if (stmt.kind === StatementKind.If) return emitIf(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.While) return emitWhile(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.Fn) return emitFn(emitter, names, stmt, expression);
-  if (stmt.kind === StatementKind.Return) {
-    const value = expression(emitter, names, stmt.value);
-    if (value === undefined) return undefined;
-
-    emitReturn(emitter, (given: Value) => ok(given), value);
-    return names;
-  }
+  if (stmt.kind === StatementKind.Return) return emitReturnStatement(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.For) return emitFor(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(emitter, names, stmt, expression);
 
   return undefined;
+}
+
+/** A statement the library ran, as the Void value the compiled code carries on with. */
+function done(ran: Result<unknown, InterpretTuffError>): Result<Value, InterpretTuffError> {
+  return ran.ok ? ok({ kind: ValueKind.Void, value: 0n }) : ran;
 }
 
 /** Emits statements in a scope of their own. False when one is not compiled yet. */
@@ -108,9 +111,9 @@ function emitWhile(emitter: Emitter, names: Names, stmt: WhileStatement, express
  * names declared before it, never itself, so no fn is running twice and one slot per parameter is enough.
  */
 function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: EmitExpression): Names | undefined {
-  const plain = stmt.typeParams.length === 0 && stmt.drops === undefined && stmt.methodValue !== true && stmt.thisResult !== true;
-  const scalar = stmt.params.every((param) => isScalarType(param.type)) && (stmt.returnType.kind === TypeKind.Inferred || isScalarType(stmt.returnType));
-  if (!plain || !scalar) return undefined;
+  const plain = stmt.typeParams.length === 0 && stmt.drops === undefined && stmt.name !== "drop" && stmt.methodValue !== true && stmt.thisResult !== true;
+  const values = stmt.params.every((param) => isValueType(param.type)) && (stmt.returnType.kind === TypeKind.Inferred || isValueType(stmt.returnType));
+  if (!plain || !values) return undefined;
 
   const name = freshName(emitter, "f");
   const slots = stmt.params.map(() => emitter.slots.push(undefined) - 1);
@@ -130,16 +133,124 @@ function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: E
   return { ...names, functions: new Map(names.functions).set(stmt.name, { name, slots, declared: stmt }) };
 }
 
+function emitAssign(emitter: Emitter, names: Names, stmt: AssignStatement, expression: EmitExpression): Names | undefined {
+  const { source } = emitter;
+  const variable = names.variables.get(stmt.name);
+  if (variable === undefined) return undefined;
+
+  // A mutable name takes a value computed ahead of the assignment, which spares a long loop a library call on every run.
+  if (variable.mutable) return emitStore(emitter, names, stmt, expression);
+
+  const run = emitLibrary(emitter, names, { parts: [stmt.value], reads: [stmt.name], run: (evaluate, scope) => done(runAssign(source, stmt, scope, evaluate)) }, expression);
+  return run === undefined ? undefined : names;
+}
+
+function emitStore(emitter: Emitter, names: Names, stmt: AssignStatement, expression: EmitExpression): Names | undefined {
+  const { source } = emitter;
+  const value = expression(emitter, names, stmt.value);
+  if (value === undefined) return undefined;
+
+  const view = viewOf(emitter, names, [stmt.name]);
+  let given: Value = { kind: ValueKind.Void, value: 0n };
+  const taken: EvaluateExpr = () => ok(given);
+  emitOperation(
+    emitter,
+    (held: Value) => {
+      given = held;
+      return done(runAssign(source, stmt, view(), taken));
+    },
+    value,
+  );
+  return names;
+}
+
+function emitAssignElement(emitter: Emitter, names: Names, stmt: AssignElementStatement, expression: EmitExpression): Names | undefined {
+  const { source } = emitter;
+  const parts = [...indexesOf(stmt.path), stmt.value];
+  if (!names.variables.has(stmt.name)) return undefined;
+
+  const run = emitLibrary(emitter, names, { parts, reads: [stmt.name], run: (evaluate, scope) => done(runAssignElement(source, stmt, scope, evaluate, dropNothing)) }, expression);
+  return run === undefined ? undefined : names;
+}
+
+function emitAssignDeref(emitter: Emitter, names: Names, stmt: AssignDerefStatement, expression: EmitExpression): Names | undefined {
+  const { source } = emitter;
+  const run = emitLibrary(emitter, names, { parts: [stmt.target, stmt.value], reads: [], run: (evaluate, scope) => done(runAssignDeref(source, stmt, scope, evaluate, dropNothing)) }, expression);
+  return run === undefined ? undefined : names;
+}
+
+function emitReturnStatement(emitter: Emitter, names: Names, stmt: ReturnStatement, expression: EmitExpression): Names | undefined {
+  const value = expression(emitter, names, stmt.value);
+  if (value === undefined) return undefined;
+
+  emitReturn(
+    emitter,
+    (given: Value) => {
+      emitter.returned = given;
+      return err(RETURNING);
+    },
+    value,
+  );
+  return names;
+}
+
+/** Emits a for loop: the elements are taken once, and each run binds the next one in a slot and spends a step. */
+function emitFor(emitter: Emitter, names: Names, stmt: ForStatement, expression: EmitExpression): Names | undefined {
+  const { source, scope } = emitter;
+  const iterable = expression(emitter, names, stmt.iterable);
+  if (iterable === undefined) return undefined;
+
+  const slot = emitter.slots.push(undefined) - 1;
+  let elements: readonly Value[] = [];
+  let element: Kind = ValueKind.Number;
+  const count = emitOperation(
+    emitter,
+    (held: Value) => {
+      const array = isRefValue(held) ? valueOf(held.target) : held;
+      if (!isElements(array) || !isArrayKind(array.kind)) return err(notIterable(source));
+
+      elements = array.elements;
+      element = array.kind.element;
+      return ok({ kind: ValueKind.USize, value: BigInt(elements.length) });
+    },
+    iterable,
+  );
+
+  const index = freshName(emitter, "n");
+  emitter.lines.push(`for (let ${index} = 0n; ${index} < ${count}.value; ${index} += 1n) {`);
+  emitOperation(
+    emitter,
+    (position: Value) => {
+      const spent = spendStep(source, scope);
+      const value = isTyped(position) ? elements[Number(position.value)] : undefined;
+      if (spent !== undefined) return err(spent);
+      if (value === undefined) return ok(position);
+
+      emitter.slots[slot] = toCell(value, element);
+      return ok(position);
+    },
+    `{ kind: ${JSON.stringify(ValueKind.Number)}, value: ${index} }`,
+  );
+  const variables = new Map(names.variables).set(stmt.name, { slot, mutable: false });
+  if (!emitScoped(emitter, { ...names, variables }, stmt.body, expression)) return undefined;
+
+  emitter.lines.push("}");
+  return names;
+}
+
+/** The names of let and the values it binds. */
 function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression: EmitExpression): Names | undefined {
   const { source } = emitter;
   const { annotation } = stmt;
-  if (annotation !== undefined && !isScalarType(annotation)) return undefined;
+  if (annotation !== undefined && !isValueType(annotation)) return undefined;
 
   // The sized type a plain-number let takes, as the checker found. A type parameter is taken only in a generic fn.
   const sized = adoptedKind(stmt);
   if (sized !== undefined && typeof sized !== "string") return undefined;
 
-  const value = expression(emitter, names, stmt.value);
+  const value = annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array && stmt.value.repeat === undefined
+    ? emitAnnotatedArray(emitter, names, stmt.value.elements, annotation, expression)
+    : expression(emitter, names, stmt.value);
   if (value === undefined) return undefined;
 
   const slot = emitter.slots.push(undefined) - 1;
@@ -161,32 +272,4 @@ function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression:
   );
 
   return { ...names, variables: new Map(names.variables).set(stmt.name, { slot, mutable: stmt.mutable }) };
-}
-
-function emitAssign(emitter: Emitter, names: Names, stmt: AssignStatement, expression: EmitExpression): Names | undefined {
-  const { source } = emitter;
-  const variable = names.variables.get(stmt.name);
-  // The interpreter reports an unknown or immutable name only when the assignment runs.
-  if (variable === undefined || !variable.mutable) return undefined;
-
-  const value = expression(emitter, names, stmt.value);
-  if (value === undefined) return undefined;
-
-  emitOperation(
-    emitter,
-    (given: Value) => {
-      const cell = emitter.slots[variable.slot];
-      // The let of a variable runs before every use of its name, so the slot holds a cell.
-      if (cell === undefined) return ok(given);
-
-      const problem = assignmentProblem(source, stmt.name, cell, given);
-      if (problem !== undefined) return err(problem);
-
-      storeInto(cell, given);
-      return ok(given);
-    },
-    value,
-  );
-
-  return names;
 }

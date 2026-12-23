@@ -68,11 +68,26 @@ test.each<[string, string[], bigint | string]>([
   expect(compiled(source, args)).toBe(value);
 });
 
+test.each<[string, string[], bigint | string]>([
+  ["args[0].length", ["foo"], 3n],
+  ["args[0]", [], "index-out-of-range"],
+  [`"hi".length`, [], 2n],
+  [`if ("hi" == args[0]) 1 else 0`, ["hi"], 1n],
+  ["struct P { x : I32 } P { x : 1I32 }.x", [], 1n],
+  ["let a = [1, 2]; a[0]", [], 1n],
+  ["let mut a = [1, 2, 3]; a[1] = 9; let mut s = 0; for (x in a) { s = s + x; } s", [], 13n],
+  ["let mut x = 1; let r = &mut x; *r = 5; x", [], 5n],
+  ["struct P { mut x : I32 } let mut p = P { x : 1I32 }; p.x = 4I32; p.x", [], 4n],
+  ["fn first(a : &[I32]) => a[0]; let a = [7I32, 8I32]; first(&a)", [], 7n],
+  ["fn find(a : [I32; 3]) : I32 => { for (x in a) { if (x > 1I32) { return x; } } 0I32 } find([1I32, 2I32, 3I32])", [], 2n],
+  ["let a = [[1], [2]]; a[5][1 / 0]", [], "index-out-of-range"],
+])("%s with args %p compiles to %p", (source, args, value) => {
+  expect(compiled(source, args)).toBe(value);
+});
+
 test.each<[string]>([
-  ["args[0].length"],
-  [`"hi".length`],
-  ["struct P { x : I32 } P { x : 1I32 }.x"],
-  ["let a = [1, 2]; a[0]"],
+  ["let f = (x : I32) => x; f(1I32)"],
+  ["struct B { x : I32 } fn drop(B.this) => { }; let b = B { x : 1I32 }; 1"],
 ])("%s is declined, since it is not compiled yet", (source) => {
   expect(compiled(source)).toBe("declined");
 });

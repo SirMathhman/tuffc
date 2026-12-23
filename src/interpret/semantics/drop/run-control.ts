@@ -79,6 +79,11 @@ export function runWhile(run: ControlRun, source: string, stmt: WhileStatement, 
   }
 }
 
+/** The error for a for loop whose value after "in" holds no elements. */
+export function notIterable(source: string): InterpretTuffError {
+  return typeMismatch(source, `the value after "in" in a for loop is not an array`, "a for loop goes through each element of an array.", "give the loop an array, such as for (element in array) { ... }.");
+}
+
 /** Runs a for loop over the elements of an array, each run in its own scope with the element bound to the loop's name. */
 export function runFor(run: ControlRun, source: string, stmt: ForStatement, scope: Scope): Result<Completion, InterpretTuffError> {
   const iterable = run.evaluate(source, stmt.iterable, scope);
@@ -88,7 +93,7 @@ export function runFor(run: ControlRun, source: string, stmt: ForStatement, scop
   const held = iterable.value;
   const array = isRefValue(held) ? valueOf(held.target) : held;
   if (!isElements(array) || !isArrayKind(array.kind)) {
-    return err(typeMismatch(source, `the value after "in" in a for loop is not an array`, "a for loop goes through each element of an array.", "give the loop an array, such as for (element in array) { ... }."));
+    return err(notIterable(source));
   }
 
   const ran = runElements(run, source, stmt, scope, array.elements, array.kind.element);

@@ -1,0 +1,100 @@
+// Generates programs from a fixed seed that use arrays, for loops, references, structs and strings, with indexes that are
+// sometimes out of range, and runs each through both sides.
+import { expect, test } from "bun:test";
+import { interpretAndCompileTuff } from "../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../src/diagnostics/diagnostic.ts";
+import { compile } from "../../src/interpret/compile/compile.ts";
+import { check } from "../../src/interpret/semantics/checking/check.ts";
+import { argsKind } from "../../src/interpret/semantics/types/kinds.ts";
+import { parse } from "../../src/interpret/syntax/parse.ts";
+import { tokenize } from "../../src/interpret/syntax/tokenize.ts";
+
+const PROGRAMS = 1500;
+
+/** What every program declares before its statements. */
+const PRELUDE =
+  "struct P { mut x : I32, y : I32 } " +
+  "let mut a = [1I32, 2I32, 3I32]; let mut g = [[1I32, 2I32], [3I32, 4I32]]; let mut p = P { x : 1I32, y : 2I32 }; " +
+  "let mut n = 1I32; let mut k = 0USize; " +
+  "fn first(s : &[I32]) => s[0]; fn set(r : &mut I32, v : I32) => { *r = v; v } fn total(q : P) => q.x + q.y;";
+
+interface Generator {
+  state: number;
+}
+
+function pick(gen: Generator, choices: readonly string[]): string {
+  gen.state = (gen.state * 48271) % 2147483647;
+  return choices[gen.state % choices.length] ?? "";
+}
+
+function index(gen: Generator): string {
+  return pick(gen, ["0", "1", "2", "k", "k + 1USize", "0", "1", "3"]);
+}
+
+function value(gen: Generator, depth: number): string {
+  if (depth <= 0) return pick(gen, ["1I32", "2I32", "7I32", "n", "p.x", "p.y", "5I32"]);
+
+  const inner = (): string => value(gen, depth - 1);
+  return pick(gen, [
+    `a[${index(gen)}]`,
+    `g[${pick(gen, ["0", "1", "2"])}][${pick(gen, ["0", "1", "k"])}]`,
+    `(${inner()} + ${inner()})`,
+    `(${inner()} / ${inner()})`,
+    `first(&a)`,
+    `set(&mut n, ${inner()})`,
+    `total(p)`,
+    `P { x : ${inner()}, y : ${inner()} }.y`,
+    `[${inner()}, ${inner()}][${index(gen)}]`,
+    `(if ("ab" == args[${index(gen)}]) ${inner()} else ${inner()})`,
+    "n",
+  ]);
+}
+
+function statement(gen: Generator, depth: number): string {
+  const inner = (): string => value(gen, depth);
+  if (depth <= 0) return `n = ${inner()};`;
+
+  const body = (): string => statement(gen, depth - 1);
+  return pick(gen, [
+    `n = ${inner()};`,
+    `n += ${inner()};`,
+    `a[${index(gen)}] = ${inner()};`,
+    `g[${pick(gen, ["0", "1", "2"])}][${pick(gen, ["0", "1", "k"])}] = ${inner()};`,
+    `p.x = ${inner()};`,
+    `k = ${pick(gen, ["0USize", "1USize", "k + 1USize", `"é!".length`])};`,
+    `{ let r = &mut n; *r = ${inner()}; *r = *r + 1I32; }`,
+    `for (e in a) { n = n + e; ${body()} }`,
+    `if (${inner()} < ${inner()}) { ${body()} } else { ${body()} }`,
+    `{ let b = [n; 3]; n = b[${index(gen)}] + 1I32; }`,
+    `{ let s = &a; n = s[${index(gen)}] + 1I32; }`,
+  ]);
+}
+
+/** Whether the compiler declines a program that the front end accepts. */
+function declined(source: string): boolean {
+  const tokens = tokenize(source);
+  if (!tokens.ok) return false;
+
+  const tree = parse(source, tokens.value);
+  if (!tree.ok || !check(source, tree.value, new Map([["args", argsKind()]])).ok) return false;
+
+  return compile(source, tree.value) === undefined;
+}
+
+test("the interpreter and the compiler agree on programs that use arrays, references, structs and strings", () => {
+  const gen: Generator = { state: 4321 };
+  const failures: string[] = [];
+  let ran = 0;
+  for (let number = 0; number < PROGRAMS; number += 1) {
+    const statements = Array.from({ length: Number(pick(gen, ["1", "2", "3", "4"])) }, () => statement(gen, 2)).join(" ");
+    const source = `${PRELUDE} ${statements} n + a[0] + a[2] + g[1][1] + p.x`;
+    const result = interpretAndCompileTuff(source, {}, ["ab", "c"]);
+    if (result.ok) ran += 1;
+
+    const mismatched = !result.ok && result.error.reason === InterpretTuffReason.BackendMismatch;
+    if (mismatched || declined(source)) failures.push(source);
+  }
+
+  expect(failures.slice(0, 3)).toEqual([]);
+  expect(ran / PROGRAMS).toBeGreaterThan(0.2);
+});

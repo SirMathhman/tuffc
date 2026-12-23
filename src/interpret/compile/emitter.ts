@@ -13,11 +13,18 @@ export type Operation = (...values: Value[]) => Result<Value, InterpretTuffError
 export type Call = (body: () => Result<Value, InterpretTuffError>, ...args: Value[]) => Result<Value, InterpretTuffError>;
 
 /** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
+/** A call of the runtime library with the parts of a construct, each a function that runs when the library asks for it. */
+export type Library = (...parts: (() => Result<Value, InterpretTuffError>)[]) => Result<Value, InterpretTuffError>;
+
 export interface Program {
   readonly code: string;
   readonly operations: readonly Operation[];
   /** The calls that the JavaScript makes by index as $call[n]. */
   readonly calls: readonly Call[];
+  /** The library calls that the JavaScript makes by index as $lib[n]. */
+  readonly libraries: readonly Library[];
+  /** The cell of each let and parameter. Slot 0 holds args, which each run gives. */
+  readonly slots: (MutableCell | undefined)[];
 }
 
 export interface Emitter {
@@ -27,13 +34,16 @@ export interface Emitter {
   readonly lines: string[];
   readonly operations: Operation[];
   readonly calls: Call[];
+  readonly libraries: Library[];
+  /** The value a return carries to the call of its fn. */
+  returned: Value | undefined;
   names: number;
   /** The cell of each let, which the compiled code reaches through its operations. */
   readonly slots: (MutableCell | undefined)[];
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], calls: [], names: 0, slots: [] };
+  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], returned: undefined, names: 0, slots: [undefined] };
 }
 
 /** A JavaScript name no other call gives. */
@@ -62,6 +72,15 @@ export function emitCallOf(emitter: Emitter, call: Call, body: string, inputs: r
   const result = freshName(emitter, "r");
   const value = freshName(emitter, "t");
   emitter.lines.push(`const ${result} = $call[${emitter.calls.length - 1}](${[body, ...inputs].join(", ")});`, `if (!${result}.ok) return ${result};`, `const ${value} = ${result}.value;`);
+  return value;
+}
+
+/** Emits a call of library on the part functions named by parts, and gives the name that holds its value. */
+export function emitLibraryCall(emitter: Emitter, library: Library, parts: readonly string[]): string {
+  emitter.libraries.push(library);
+  const result = freshName(emitter, "r");
+  const value = freshName(emitter, "t");
+  emitter.lines.push(`const ${result} = $lib[${emitter.libraries.length - 1}](${parts.join(", ")});`, `if (!${result}.ok) return ${result};`, `const ${value} = ${result}.value;`);
   return value;
 }
 

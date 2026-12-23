@@ -1,5 +1,6 @@
 // What a name means where it is compiled: a let the compiled code holds in a slot of the run, or a fn.
-import type { FnStatement } from "../syntax/ast.ts";
+import type { Expr, FnStatement } from "../syntax/ast.ts";
+import type { Emitter } from "./emitter.ts";
 
 /** A let: the slot that holds its cell, and whether it may be assigned. */
 export interface Variable {
@@ -19,4 +20,8 @@ export interface Names {
   readonly functions: ReadonlyMap<string, CompiledFn>;
 }
 
-export const NO_NAMES: Names = { variables: new Map(), functions: new Map() };
+/** Emits an expression, and gives the name that holds its value. Undefined when it is not compiled yet. */
+export type EmitExpression = (emitter: Emitter, names: Names, expr: Expr) => string | undefined;
+
+/** The names a program starts with: args, in slot 0. */
+export const ROOT_NAMES: Names = { variables: new Map([["args", { slot: 0, mutable: false }]]), functions: new Map() };

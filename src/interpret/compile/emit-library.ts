@@ -1,0 +1,138 @@
+// Emits the constructs whose values the runtime library builds: arrays, indexing, references, and structs. Each part of a
+// construct is emitted as a JavaScript function of its own, which the library runs when and as often as it needs it, so parts
+// run in the order, and behind the checks, that the language gives them. The library reads names through a scope that holds
+// the cells of the names visible where the construct is compiled.
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat, type DropReplaced, type EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
+import { evaluateDeref, evaluateRef } from "../semantics/arrays/references.ts";
+import type { Binding, MutableCell, Scope } from "../semantics/scope.ts";
+import { evaluateStruct } from "../semantics/structs/evaluate-struct.ts";
+import type { Value } from "../semantics/types/operate.ts";
+import { accessChain, indexesOf } from "../syntax/access.ts";
+import { ExprKind, TypeKind, type ArrayType, type Expr, type FieldExpr, type IndexExpr, type RefExpr } from "../syntax/ast.ts";
+import { emitLibraryCall, emitReturn, freshName, type Emitter } from "./emitter.ts";
+import type { EmitExpression, Names, Variable } from "./names.ts";
+
+/** What a library call runs with: the evaluator of its parts, and the scope that holds the names it may read. */
+export type LibraryRun = (evaluate: EvaluateExpr, scope: Scope) => Result<Value, InterpretTuffError>;
+
+/** A compiled program declares no drop, so no value the library replaces or leaves has one to run. */
+export const dropNothing: DropReplaced = () => ok(undefined);
+
+/** A construct the library builds: its parts, the names the library itself looks up, and the run of it. */
+export interface Construct {
+  readonly parts: readonly Expr[];
+  readonly reads: readonly string[];
+  readonly run: LibraryRun;
+}
+
+/** Emits each part as a function, then the call of run with them. Undefined when a part is not compiled yet. */
+export function emitLibrary(emitter: Emitter, names: Names, construct: Construct, expression: EmitExpression): string | undefined {
+  const { parts, reads, run } = construct;
+  const functions: string[] = [];
+  for (const part of parts) {
+    const name = freshName(emitter, "p");
+    emitter.lines.push(`const ${name} = () => {`);
+    const value = expression(emitter, names, part);
+    if (value === undefined) return undefined;
+
+    emitReturn(emitter, (given: Value) => ok(given), value);
+    emitter.lines.push("};");
+    functions.push(name);
+  }
+
+  const view = viewOf(emitter, names, reads);
+  return emitLibraryCall(emitter, (...given) => run((source, expr) => given[parts.indexOf(expr)]?.() ?? err(missingPart(source)), view()), functions);
+}
+
+/** The error for a part the library asks for that the compiler did not emit, which is a fault of the compiler. */
+function missingPart(source: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.BackendMismatch,
+    FILES.interpretTuff,
+    echoInput(source),
+    "the compiled code has no part for an expression it ran",
+    "the compiler emits the parts of each construct ahead of the run, and this one was not among them.",
+    "fix the compiler so that it emits this part, in src/interpret/compile/.",
+  );
+}
+
+/**
+ * The scope the library reads names in: each name it looks up, with the cell it holds now. A loop gets the same scope again
+ * until one of those names is bound to a new cell, so a run of the construct builds none.
+ */
+export function viewOf(emitter: Emitter, names: Names, reads: readonly string[]): () => Scope {
+  const read = reads.flatMap((name): [string, Variable][] => {
+    const variable = names.variables.get(name);
+    return variable === undefined ? [] : [[name, variable]];
+  });
+  let held: readonly (MutableCell | undefined)[] = [];
+  let scope: Scope | undefined;
+
+  return () => {
+    if (scope !== undefined && read.every(([, { slot }], index) => emitter.slots[slot] === held[index])) return scope;
+
+    held = read.map(([, { slot }]) => emitter.slots[slot]);
+    const bindings = new Map<string, Binding>();
+    for (const [name, { slot, mutable }] of read) {
+      const cell = emitter.slots[slot];
+      if (cell !== undefined) bindings.set(name, { mutable, cell });
+    }
+
+    scope = { ...emitter.scope, bindings };
+    return scope;
+  };
+}
+
+/** Emits an array, index, field, reference, dereference, or struct. Undefined for a construct that is not compiled yet. */
+export function emitHeld(emitter: Emitter, names: Names, expr: Expr, expression: EmitExpression): string | undefined {
+  const { source } = emitter;
+  if (expr.kind === ExprKind.Array) {
+    const { repeat } = expr;
+    if (repeat !== undefined && (repeat.param !== undefined || repeat.count === 0n)) return undefined;
+
+    const run: LibraryRun = (evaluate, scope) => (repeat === undefined ? evaluateArray(source, expr.elements, scope, evaluate, dropNothing) : evaluateRepeat(source, expr, repeat, scope, evaluate));
+    return emitLibrary(emitter, names, { parts: expr.elements, reads: [], run }, expression);
+  }
+  if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return emitAccess(emitter, names, expr, expression);
+  if (expr.kind === ExprKind.Ref) return emitRef(emitter, names, expr, expression);
+  if (expr.kind === ExprKind.Deref) return emitLibrary(emitter, names, { parts: [expr.operand], reads: [], run: (evaluate, scope) => evaluateDeref(source, expr, scope, evaluate) }, expression);
+  if (expr.kind === ExprKind.Struct) {
+    const parts = expr.fields.map((field) => field.value);
+    return emitLibrary(emitter, names, { parts, reads: [], run: (evaluate, scope) => evaluateStruct(source, expr, scope, evaluate, dropNothing) }, expression);
+  }
+
+  return undefined;
+}
+
+function emitAccess(emitter: Emitter, names: Names, expr: IndexExpr | FieldExpr, expression: EmitExpression): string | undefined {
+  const { source } = emitter;
+  const { root, path } = accessChain(expr);
+  if (root.kind === ExprKind.Identifier && !names.variables.has(root.name)) return undefined;
+
+  // A name is read where it is held, and a * chain from the value its operand refers to.
+  const roots = root.kind === ExprKind.Identifier ? [] : root.kind === ExprKind.Deref ? [root.operand, root] : [root];
+
+  const reads = root.kind === ExprKind.Identifier ? [root.name] : [];
+  return emitLibrary(emitter, names, { parts: [...indexesOf(path), ...roots], reads, run: (evaluate, scope) => evaluateAccess(source, expr, scope, evaluate, dropNothing) }, expression);
+}
+
+function emitRef(emitter: Emitter, names: Names, expr: RefExpr, expression: EmitExpression): string | undefined {
+  const { source } = emitter;
+  if (!names.variables.has(expr.name)) return undefined;
+
+  const ends = [expr.range?.start, expr.range?.end].flatMap((end) => end ?? []);
+
+  return emitLibrary(emitter, names, { parts: [...expr.indexes, ...ends], reads: [expr.name], run: (evaluate, scope) => evaluateRef(source, expr, scope, evaluate) }, expression);
+}
+
+/** The expressions of an array literal under an array annotation, which the library takes one by one. */
+function leavesOf(elements: readonly Expr[], type: ArrayType): readonly Expr[] {
+  return elements.flatMap((element) => (element.kind === ExprKind.Array && type.element.kind === TypeKind.Array ? leavesOf(element.elements, type.element) : [element]));
+}
+
+export function emitAnnotatedArray(emitter: Emitter, names: Names, elements: readonly Expr[], type: ArrayType, expression: EmitExpression): string | undefined {
+  const { source } = emitter;
+  return emitLibrary(emitter, names, { parts: leavesOf(elements, type), reads: [], run: (evaluate, scope) => evaluateAnnotatedArray(source, elements, type, scope, evaluate, dropNothing) }, expression);
+}
