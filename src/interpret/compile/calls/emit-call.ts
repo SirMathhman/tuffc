@@ -1,20 +1,21 @@
 // Emits the JavaScript of a call of a declared fn, which runs as the interpreter runs a call: one step, the arguments in order,
 // a bounded depth, and each argument and result converted to its declared type.
-import { err, ok } from "../../diagnostics/result.ts";
-import { arityMismatch, unknownFunction } from "../semantics/calls/call-errors.ts";
-import { movedReads } from "../semantics/types/move-reads.ts";
-import { isStructKind, ValueKind } from "../semantics/types/kinds.ts";
-import { markMoved } from "./drops/emit-drops.ts";
-import { plainCall } from "../semantics/calls/receiver-call.ts";
-import { callOfFn, emitMethodCall } from "./emit-values.ts";
-import { typeArgsOf } from "../semantics/calls/infer-type-args.ts";
-import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
-import type { CallExpr } from "../syntax/ast.ts";
-import { emitCallOf, emitOperation, emitStep, freshName, type Emitter } from "./emitter.ts";
-import { FILES } from "../../diagnostics/diagnostic.ts";
-import { isFnCell, valueOf, type MutableCell } from "../semantics/scope.ts";
-import { booleanValue, isElements, isRefValue, type Value } from "../semantics/types/operate.ts";
-import type { EmitExpression, Names } from "./names.ts";
+import { err, ok } from "../../../diagnostics/result.ts";
+import { arityMismatch, unknownFunction } from "../../semantics/calls/call-errors.ts";
+import { movedReads } from "../../semantics/types/move-reads.ts";
+import { isStructKind, ValueKind } from "../../semantics/types/kinds.ts";
+import { markMoved } from "../drops/emit-drops.ts";
+import { plainCall } from "../../semantics/calls/receiver-call.ts";
+import { callOfFn } from "./emit-values.ts";
+import { emitMethodCall } from "./emit-methods.ts";
+import { typeArgsOf } from "../../semantics/calls/infer-type-args.ts";
+import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
+import type { CallExpr } from "../../syntax/ast.ts";
+import { emitCallOf, emitOperation, emitStep, freshName, type Emitter } from "../emitter.ts";
+import { FILES } from "../../../diagnostics/diagnostic.ts";
+import { isFnCell, valueOf, type MutableCell } from "../../semantics/scope.ts";
+import { booleanValue, isElements, isRefValue, type Value } from "../../semantics/types/operate.ts";
+import type { EmitExpression, Names } from "../names.ts";
 
 export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
   if (expr.receiver !== undefined) return emitReceiverCall(emitter, names, expr, expr.receiver, expression);

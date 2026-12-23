@@ -8,7 +8,7 @@ import { runLetPattern } from "../semantics/matching/patterns.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
 import { ExprKind, type Expr, type LetPatternStatement, type MatchExpr, type Pattern } from "../syntax/ast.ts";
 import { emitLibrary } from "./emit-library.ts";
-import { methodEvaluator } from "./emit-values.ts";
+import { methodEvaluator } from "./calls/emit-methods.ts";
 import type { Emitter } from "./emitter.ts";
 import type { EmitExpression, Names, Variable } from "./names.ts";
 

@@ -24,7 +24,7 @@ import { droppedBy } from "../semantics/types/drop-keys.ts";
 import { isPlace, isTemporary } from "../syntax/access.ts";
 import { dropsReplaced, emitDrops, ownerScope } from "./drops/emit-drops.ts";
 import { exportedMembers } from "../semantics/export-members.ts";
-import { emitMethods } from "./emit-values.ts";
+import { emitMethods } from "./calls/emit-methods.ts";
 import { emitLetPattern } from "./emit-patterns.ts";
 import { sizedValue } from "../semantics/matching/joined.ts";
 import { emitOperation, emitReturn, emitStep, freshName, type Emitter } from "./emitter.ts";
