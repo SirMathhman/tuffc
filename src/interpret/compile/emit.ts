@@ -4,12 +4,13 @@ import { err, ok } from "../../diagnostics/result.ts";
 import { FILES } from "../../diagnostics/diagnostic.ts";
 import { sizedValue } from "../semantics/matching/joined.ts";
 import { unknownName, valueOf } from "../semantics/scope.ts";
+import { ValueKind } from "../semantics/types/kinds.ts";
 import { movedReads } from "../semantics/types/move-reads.ts";
 import { Operator } from "../syntax/tokenize.ts";
 import { operatorExpansion } from "../semantics/struct-equality.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../syntax/ast.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type FieldExpr, type IfExpr } from "../syntax/ast.ts";
 import { emitCall } from "./emit-call.ts";
 import { emitCondition, emitStatements } from "./emit-statements.ts";
 import { emitOperation, freshName, type Emitter } from "./emitter.ts";
@@ -29,6 +30,7 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   if (expr.kind === ExprKind.Binary) return emitBinary(emitter, names, expr);
   if (expr.kind === ExprKind.Block) return emitBlock(emitter, names, expr);
   if (expr.kind === ExprKind.If) return emitIf(emitter, names, expr);
+  if (expr.kind === ExprKind.Field) return emitArgsLength(emitter, names, expr);
   if (expr.kind === ExprKind.Call) return emitCall(emitter, names, expr, emitExpression);
   if (expr.kind === ExprKind.Identifier) return emitRead(emitter, names, expr.name, expr.local === true || movedReads.has(expr));
 
@@ -58,6 +60,18 @@ function emitBlock(emitter: Emitter, names: Names, expr: BlockExpr): string | un
 
   emitter.lines.push(`${result} = ${value};`, "}");
   return emitOperation(emitter, (given: Value) => sizedValue(source, expr, ok(given)), result);
+}
+
+/** args.length, the one field compiled so far. The compiled code reads it from the arguments it runs with. */
+function emitArgsLength(emitter: Emitter, names: Names, expr: FieldExpr): string | undefined {
+  const { target } = expr;
+  // A let or parameter named args is some other value.
+  const reads = target.kind === ExprKind.Identifier && target.name === "args" && !names.variables.has("args");
+  if (!reads || expr.name !== "length") return undefined;
+
+  const value = freshName(emitter, "t");
+  emitter.lines.push(`const ${value} = { kind: ${JSON.stringify(ValueKind.USize)}, value: BigInt(args.length) };`);
+  return value;
 }
 
 function emitIf(emitter: Emitter, names: Names, expr: IfExpr): string | undefined {

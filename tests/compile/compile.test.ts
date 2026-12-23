@@ -58,3 +58,21 @@ test.each<[string, bigint | string]>([
 ])("%s compiles to %p", (source, value) => {
   expect(compiled(source)).toBe(value);
 });
+
+test.each<[string, string[], bigint | string]>([
+  ["args.length", ["foo"], 1n],
+  ["args.length", [], 0n],
+  ["fn count() => args.length; count() + 1USize", ["a", "b"], 3n],
+  ["let args = 5; args", ["foo"], 5n],
+])("%s with args %p compiles to %p", (source, args, value) => {
+  expect(compiled(source, args)).toBe(value);
+});
+
+test.each<[string]>([
+  ["args[0].length"],
+  [`"hi".length`],
+  ["struct P { x : I32 } P { x : 1I32 }.x"],
+  ["let a = [1, 2]; a[0]"],
+])("%s is declined, since it is not compiled yet", (source) => {
+  expect(compiled(source)).toBe("declined");
+});
