@@ -122,24 +122,26 @@ function compareText(writer: Writer, op: Operator, left: Emitted, right: Emitted
 }
 
 function emitBlock(writer: Writer, env: Env, expr: BlockExpr, statements: EmitStatements): Emitted | undefined {
+  // A branch that can never run is not checked, so it has no type: it takes that of its result.
   const kind = writer.types.get(expr);
-  if (!isHeld(kind)) return undefined;
+  if (kind !== undefined && !isHeld(kind)) return undefined;
 
   const result = fresh(writer, "v");
   // The label is what a yield among the statements leaves.
   writer.lines.push(`let ${result};`, `b${result}: {`);
-  const inner = statements(writer, { ...env, yields: { name: result, kind, depth: env.frames.length } }, expr.statements, expr.result);
+  const yields = kind === undefined ? undefined : { name: result, kind, depth: env.frames.length };
+  const inner = statements(writer, { ...env, yields }, expr.statements, expr.result);
   if (inner === undefined) return undefined;
 
   // The result of the block is outside it for a yield, which leaves the block around this one.
   const value = emitExpression(writer, { ...inner, yields: env.yields }, expr.result, statements);
-  const typed = value === undefined ? undefined : convert(writer, value, kind);
+  const typed = value === undefined ? undefined : convert(writer, value, kind ?? value.kind);
   if (typed === undefined) return undefined;
 
   writer.lines.push(`${result} = ${typed.js};`);
   emitLeaving(writer, inner, env.frames.length);
   writer.lines.push("}");
-  return { js: result, kind };
+  return { js: result, kind: typed.kind };
 }
 
 function emitIf(writer: Writer, expr: IfExpr, emit: Emit): Emitted | undefined {

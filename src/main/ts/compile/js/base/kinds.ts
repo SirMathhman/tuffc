@@ -3,6 +3,7 @@
 import { isArrayKind, isFnKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { TypeKind, type Expr, type InferredType, type TypeExpr } from "../../../core/syntax/ast.ts";
+import { typeName } from "../../../core/syntax/types/type-name.ts";
 import { typeIn } from "./bound.ts";
 import type { Writer } from "./writer.ts";
 
@@ -12,7 +13,7 @@ export function isViewKind(kind: Kind | undefined): kind is ArrayKind {
 }
 
 /** Whether a value of the kind has a form here. A struct with methods do not yet. */
-export function isHeld(kind: Kind | undefined, seen: ReadonlySet<number> = new Set()): kind is ValueKind | ArrayKind | StructKind | RefKind | FnKind | UnionKind {
+export function isHeld(kind: Kind | undefined, seen: ReadonlySet<string> = new Set()): kind is ValueKind | ArrayKind | StructKind | RefKind | FnKind | UnionKind {
   if (kind === undefined) return false;
   if (typeof kind === "string") return true;
   if (isUnionKind(kind)) return kind.members.every((member) => isHeld(member, seen));
@@ -21,8 +22,10 @@ export function isHeld(kind: Kind | undefined, seen: ReadonlySet<number> = new S
   if (isArrayKind(kind)) return kind.slice !== true && isHeld(kind.element, seen);
   if (!isStructKind(kind)) return false;
 
-  const { id, fields } = kind.struct;
-  return !seen.has(id) && fields.every((field) => isHeld(kindOfType(field.type), new Set([...seen, id])));
+  // An instance of a generic struct may hold another instance of it, which is no recursion.
+  const { id, args, fields } = kind.struct;
+  const instance = `${id}<${args.map(typeName).join(",")}>`;
+  return !seen.has(instance) && fields.every((field) => isHeld(kindOfType(field.type), new Set([...seen, instance])));
 }
 
 function sameForms(left: readonly (Kind | undefined)[], right: readonly (Kind | undefined)[]): boolean {

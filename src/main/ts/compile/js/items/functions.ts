@@ -30,7 +30,9 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
 
   const dropped = droppedBy(stmt);
 
-  const result = resultKind(writer, stmt);
+  // A generic struct-fn gives the struct its body builds, which is the struct of this instance.
+  const built = stmt.thisResult === true && writer.bindings.size > 0 ? writer.types.get(stmt.body) : undefined;
+  const result = isHeld(built) ? built : resultKind(writer, stmt);
   const locals = new Map(env.locals);
   const params: Kind[] = [];
   const names: string[] = [];
