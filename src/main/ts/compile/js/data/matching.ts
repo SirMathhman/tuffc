@@ -2,8 +2,9 @@
 // is not written yet.
 import { isArrayKind, isStructKind, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern } from "../../../core/syntax/ast.ts";
+import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../../core/syntax/ast.ts";
 import { isFresh } from "../../../core/syntax/access.ts";
+import { substituteStruct } from "../../../core/syntax/types/instantiate.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
 import { isCopied, isHeld } from "../base/kinds.ts";
 import { emitDrop, emitDue, needsDrop, own } from "../base/drops.ts";
@@ -11,17 +12,24 @@ import { tagOf } from "../base/tags.ts";
 import { convert, literal } from "./numbers.ts";
 import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Frame, type Local, type Writer } from "../base/writer.ts";
 
+/** The struct a pattern names, which inside an instance of a generic has its type arguments. */
+function namedIn(writer: Writer, pattern: Pattern): StructType | undefined {
+  return pattern.named === undefined ? undefined : substituteStruct(pattern.named, writer.bindings);
+}
+
 /** The test of whether a value has the shape of a pattern, or undefined for a pattern this backend does not write. */
 function shapeTest(writer: Writer, pattern: Pattern, value: Emitted): string | undefined {
   const { kind } = value;
   if (pattern.module === true || pattern.writable === true || typeof kind === "string") return undefined;
   if (isUnionKind(kind)) {
-    const member = shaped(pattern, value);
+    const member = shaped(writer, pattern, value);
     const tag = member === undefined ? undefined : tagOf(writer, member.kind);
     const test = member === undefined ? undefined : shapeTest(writer, pattern, member);
     return test === undefined ? undefined : `${value.js}.t === ${tag} && ${test}`;
   }
-  if (pattern.named !== undefined && !(isStructKind(kind) && sameStruct(kind.struct, pattern.named))) return "false";
+
+  const named = namedIn(writer, pattern);
+  if (named !== undefined && !(isStructKind(kind) && sameStruct(kind.struct, named))) return "false";
   if (pattern.kind === PatternKind.Array) return isArrayKind(kind) ? `${value.js}.length === ${pattern.parts.length}` : "false";
   if (!isStructKind(kind)) return "false";
 
@@ -29,11 +37,11 @@ function shapeTest(writer: Writer, pattern: Pattern, value: Emitted): string | u
 }
 
 /** The value of the member of a union that a pattern names, which is the value itself for any other value. */
-function shaped(pattern: Pattern, value: Emitted): Emitted | undefined {
+function shaped(writer: Writer, pattern: Pattern, value: Emitted): Emitted | undefined {
   const { kind } = value;
   if (typeof kind === "string" || !isUnionKind(kind)) return value;
 
-  const { named } = pattern;
+  const named = namedIn(writer, pattern);
   const member = named === undefined ? undefined : kind.members.find((candidate) => typeof candidate !== "string" && isStructKind(candidate) && sameStruct(candidate.struct, named));
   return member === undefined ? undefined : { js: `${value.js}.v`, kind: member };
 }
@@ -48,7 +56,7 @@ function borrowedValue(env: Env, subject: Expr, value: Emitted): Emitted | undef
 
 /** Writes a let for each name a pattern binds from a value that has its shape, and gives the names after them. */
 function bind(writer: Writer, env: Env, pattern: Pattern, whole: Emitted): Env | undefined {
-  const value = shaped(pattern, whole);
+  const value = shaped(writer, pattern, whole);
   const kind = value?.kind;
   if (value === undefined || kind === undefined || typeof kind === "string") return undefined;
 
@@ -59,6 +67,7 @@ function bind(writer: Writer, env: Env, pattern: Pattern, whole: Emitted): Env |
     const at = isStructKind(kind) ? kind.struct.fields.findIndex((field) => field.name === part.field) : index;
     const field = isStructKind(kind) ? kind.struct.fields[at] : undefined;
     const taken = isArrayKind(kind) ? kind.element : field === undefined ? undefined : kindOfType(field.type);
+    if (at < 0) continue;
     if (!isHeld(taken)) return undefined;
 
     // A borrowing pattern names a reference to each part, which stays where it is.
