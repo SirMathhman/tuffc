@@ -274,7 +274,9 @@ a[0] = 7;
 a[0] + a[1]
 ```
 
-The type is written `[U8; 3]`: element type, then length. The length is part of the type, so a `[U8; 2]` can never hold three elements. Elements can be arrays too. Writing needs a `mut` variable, and an index outside the array is an error when the program runs. Each array has its own storage.
+The type is written `[U8; 3]`: element type, then length. The length is part of the type, so a `[U8; 2]` can never hold three elements. Elements can be arrays too. Writing needs a `mut` variable. Each array has its own storage.
+
+An index must be proven inside the array before the program runs, or the program is refused. A literal such as `a[1]` is proven when it is below the length, and a negative one never is. A name is proven by a refinement, as in `i : USize < 3`, or inside `if (i < a.length)` when `i` is not `mut`.
 
 `[value; length]` repeats one value of a copy type, and `.length` gives the number of elements as a `USize`. The length may be a `USize` type parameter, and a `USize` value may index an array:
 
@@ -458,30 +460,27 @@ Write `a && (&x == y)` with care: `&&x` is read as the `&&` operator.
 
 A **slice** is a reference to part of an array, or to a whole array of any length. Its type is `&[T]`, or `&mut [T]` to write through it:
 
-<!-- expect: 35 -->
+<!-- expect: 20 -->
 ```tuff
-fn total(values : &[I32]) : I32 => {
-  let mut sum = 0I32;
-  let mut at = 0USize;
-  while (at < values.length) {
-    sum += values[at];
-    at += 1USize;
-  }
-  sum
-}
+fn second(values : &[I32]) : I32 => if (values.length > 1USize) values[1] else 0I32;
 
 let mut a = [1I32, 2I32, 3I32, 4I32];
 {
   let middle = &mut a[1..3];
   middle[0] = 20I32;
 }
-total(&a) + total(&a[2..])
+second(&a)
 ```
 
 - `&a[start..end]` holds the elements from `start` up to, not including, `end`. Either end may be left out: `&a[1..]`, `&a[..2]`, `&a[..]`.
 - A slice shares the array's elements, so a write through `&mut a[1..3]` changes `a`. It may be empty.
 - A slice borrows the whole array, so two slices of one array cannot both be written, even when their ranges do not overlap.
-- A range outside the array is an error when the program runs.
+- A slice has no length in its type, so each index and range end must be proven before the program runs:
+  - a test of the length, as in `if (s.length > 1USize) s[1]` or `if (s.length >= 1USize) &s[1..]`,
+  - an index test, as in `if (i < s.length) s[i]`, when `i` is not `mut`,
+  - or a length the compiler can see at a `let`: after `let s = &a[1..3];`, `s[1]` needs no test.
+- A `mut` name proves nothing about its slice. To visit every element, use a `for` loop.
+- A range with two ends needs both written as literals, with the start at most the end.
 - A range is only borrowed: `a[1..3]` without `&` is an error.
 - A `for` loop goes through a slice, as in `for (x in &a[1..])`, and a write to the array in the body is an error while the loop runs.
 

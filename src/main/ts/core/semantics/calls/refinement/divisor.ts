@@ -5,7 +5,7 @@ import { err, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, Relation, type BinaryExpr, type Expr, type Refinement } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { refinedKey } from "../signature/name-keys.ts";
-import { isRefinedLet, type InferKind, type NameKinds } from "../signature/signature.ts";
+import { isNameFacts, type InferKind, type NameKinds } from "../signature/signature.ts";
 import { isScalarKind, isSizedKind, suffixOf, type Kind } from "../../types/base/kinds.ts";
 import { impliesRefinement } from "../../types/refinement/implies.ts";
 import { rightScope } from "./narrow.ts";
@@ -20,7 +20,7 @@ function proven(divisor: Expr, kind: Kind | undefined, kinds: NameKinds): boolea
   if (divisor.kind !== ExprKind.Identifier || kind === undefined || !isScalarKind(kind) || !isSizedKind(kind)) return false;
 
   const entry = kinds.get(refinedKey(divisor.name));
-  if (!isRefinedLet(entry)) return false;
+  if (!isNameFacts(entry)) return false;
 
   return entry.refined.some((given) => impliesRefinement(given, NOT_ZERO, suffixOf(kind)));
 }

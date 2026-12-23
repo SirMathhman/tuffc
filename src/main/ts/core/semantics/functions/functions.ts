@@ -32,7 +32,7 @@ import { annotateArgument, childScope, lookup, lookupFunction, lookupLocalFuncti
 import { aKind, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { type Value } from "../types/base/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "../types/type-test.ts";
-import { type FnSignature, type NameKind, isKindEntry, isRefinedLet, type NameKinds, type InferKind, signatureKey, signatureOf, variableKind, isSignature, SCOPE_MARK } from "../calls/signature/signature.ts";
+import { type FnSignature, type NameKind, isKindEntry, isNameFacts, type NameKinds, type InferKind, signatureKey, signatureOf, variableKind, isSignature, SCOPE_MARK } from "../calls/signature/signature.ts";
 
 /** The names with name bound to kind: a copy of kinds in which the name is the last one declared. */
 export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = false, mutable = false): Map<string, NameKind> {
@@ -48,7 +48,7 @@ export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = f
   next.delete(narrowedKey(name));
   // An index known to be below the length of this name is no longer known so, since the name now holds another array.
   for (const [key, entry] of next) {
-    if (isRefinedLet(entry) && [entry.below, entry.atMost, entry.atLeast, entry.minusAtMost, entry.minusAtLeast].some((names) => names?.includes(name) === true)) {
+    if (isNameFacts(entry) && [entry.below, entry.atMost, entry.atLeast, entry.minusAtMost, entry.minusAtLeast].some((names) => names?.includes(name) === true)) {
       const without = (names: readonly string[] | undefined): readonly string[] | undefined => names?.filter((each) => each !== name);
       next.set(key, {
         ...entry,

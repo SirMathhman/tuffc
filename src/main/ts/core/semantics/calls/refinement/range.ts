@@ -3,7 +3,7 @@
 import { ExprKind, type Expr, type LetStatement } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { refinedKey } from "../signature/name-keys.ts";
-import { isRefinedLet, type NameKinds, type Range } from "../signature/signature.ts";
+import { isNameFacts, type NameKinds, type Range } from "../signature/signature.ts";
 import { RANGES, isScalarKind, isSizedKind, type Kind } from "../../types/base/kinds.ts";
 import { spanOf } from "../../types/refinement/implies.ts";
 
@@ -25,7 +25,7 @@ function clamped(range: Range, whole: Range): Range {
 /** The range a name's refinements leave it. */
 function nameRange(name: string, kinds: NameKinds, whole: Range): Range {
   const entry = kinds.get(refinedKey(name));
-  if (!isRefinedLet(entry)) return whole;
+  if (!isNameFacts(entry)) return whole;
 
   const spans = entry.refined.map((refinement) => spanOf(refinement, whole.lo, whole.hi));
 
@@ -55,7 +55,7 @@ export function knownValue(kinds: NameKinds, stmt: LetStatement, kind: Kind | un
   if (known.lo <= whole.lo && known.hi >= whole.hi) return kinds;
 
   const current = kinds.get(refinedKey(stmt.name));
-  const held = isRefinedLet(current) ? current : { refined: [] };
+  const held = isNameFacts(current) ? current : { refined: [] };
 
   return new Map(kinds).set(refinedKey(stmt.name), { ...held, known });
 }

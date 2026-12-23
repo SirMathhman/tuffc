@@ -36,8 +36,8 @@ export interface Range {
   readonly hi: bigint;
 }
 
-/** A name refined by a let or an if, kept under refinedKey(name): each refinement its value is known to satisfy. */
-export interface RefinedLet {
+/** What is known of a name beyond its kind, from its let or an if, kept under refinedKey(name), such as each refinement its value satisfies. */
+export interface NameFacts {
   readonly refined: readonly Refinement[];
   /** The names of arrays that this index is known to be below the length of, by a narrowing on i < NAME.length. */
   readonly below?: readonly string[];
@@ -55,14 +55,14 @@ export interface RefinedLet {
   readonly known?: Range;
 }
 
-export type NameKind = Kind | undefined | FnSignature | PlainLet | RefinedLet;
+export type NameKind = Kind | undefined | FnSignature | PlainLet | NameFacts;
 
 export function isPlainLet(entry: NameKind): entry is PlainLet { return typeof entry === "object" && "let" in entry; }
 
-export function isRefinedLet(entry: NameKind): entry is RefinedLet { return typeof entry === "object" && entry !== undefined && "refined" in entry; }
+export function isNameFacts(entry: NameKind): entry is NameFacts { return typeof entry === "object" && entry !== undefined && "refined" in entry; }
 
 /** Whether an entry holds a kind, rather than a signature, a plain let, or a refinement. */
-export function isKindEntry(entry: NameKind): entry is Kind | undefined { return !isSignature(entry) && !isPlainLet(entry) && !isRefinedLet(entry); }
+export function isKindEntry(entry: NameKind): entry is Kind | undefined { return !isSignature(entry) && !isPlainLet(entry) && !isNameFacts(entry); }
 
 /** The names the checker sees at one point. */
 export type NameKinds = ReadonlyMap<string, NameKind>;

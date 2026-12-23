@@ -4,7 +4,7 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type ArrayExpr, type ArrayType, type Expr, type IndexExpr, type RepeatCount, type TypeExpr } from "../../../syntax/base/ast.ts";
 import type { InferKind, NameKinds } from "../../calls/signature/signature.ts";
 import { recordKind } from "../../state/query.ts";
-import { Bound, arrayNameOf, indexProblem } from "../../structs/index-proof.ts";
+import { Bound, arrayNameOf, indexProblem } from "../../calls/refinement/index-proof.ts";
 import { aKind, isArrayKind, isRefKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { annotationMismatch, referentOf, sameLengths, typeMismatch, withoutLengths } from "../../arrays/kind-lengths.ts";

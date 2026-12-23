@@ -2,17 +2,14 @@
 // and for a range each end must be at most that length. A literal below the length proves it, and so does a refined name whose
 // refinement implies it, or a name that an if narrowed by i < NAME.length. A slice's length is the fewest elements the checker
 // knows it has. Any other index is refused before the run, so the compiled code checks none.
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, Relation, type Accessor, type Expr, type Refinement, type SliceRange } from "../../syntax/base/ast.ts";
-import { referentOf } from "../arrays/kind-lengths.ts";
-import { lengthFixed, minLengthOf } from "../calls/refinement/below.ts";
-import { refinedKey } from "../calls/signature/name-keys.ts";
-import { isRefinedLet, variableKind, type NameKinds } from "../calls/signature/signature.ts";
-import { fieldKind } from "./check-struct.ts";
-import { isArrayKind, isScalarKind, isSizedKind, suffixOf, type Kind } from "../types/base/kinds.ts";
-import { impliesRefinement } from "../types/refinement/implies.ts";
-import { isQuery } from "../state/query.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { ExprKind, Relation, type Expr, type Refinement, type SliceRange } from "../../../syntax/base/ast.ts";
+import { lengthFixed, minLengthOf } from "./lengths.ts";
+import { refinedKey } from "../signature/name-keys.ts";
+import { isNameFacts, variableKind, type NameKinds } from "../signature/signature.ts";
+import { isArrayKind, isScalarKind, isSizedKind, suffixOf, type Kind } from "../../types/base/kinds.ts";
+import { impliesRefinement } from "../../types/refinement/implies.ts";
+import { isQuery } from "../../state/query.ts";
 
 /** What a proof must show: that the index is below the length, or that an end of a range is at most the length. */
 export enum Bound {
@@ -29,7 +26,7 @@ function literalProven(value: bigint, length: number, bound: Bound): boolean {
 function refinementProven(index: string, length: number, bound: Bound, kinds: NameKinds): boolean {
   const entry = kinds.get(refinedKey(index));
   const held = variableKind(kinds, index);
-  if (!isRefinedLet(entry) || held === undefined || !isScalarKind(held) || !isSizedKind(held)) return false;
+  if (!isNameFacts(entry) || held === undefined || !isScalarKind(held) || !isSizedKind(held)) return false;
 
   const wanted: Refinement = { relation: bound === Bound.Below ? Relation.Less : Relation.LessEqual, value: BigInt(length) };
   return entry.refined.some((given) => impliesRefinement(given, wanted, suffixOf(held)));
@@ -50,7 +47,7 @@ function proven(array: Kind | undefined, arrayName: string | undefined, index: E
   if (index.kind !== ExprKind.Identifier || index.local === true) return false;
 
   const entry = kinds.get(refinedKey(index.name));
-  const below = arrayName !== undefined && isRefinedLet(entry) && entry.below?.includes(arrayName) === true;
+  const below = arrayName !== undefined && isNameFacts(entry) && entry.below?.includes(arrayName) === true;
   if (below && (!slice || lengthFixed(arrayName, kinds))) return true;
 
   return length !== undefined && refinementProven(index.name, length, bound, kinds);
@@ -63,7 +60,9 @@ export function arrayNameOf(target: Expr): string | undefined {
 
 /** The error for an index that is not proven in range, or undefined when it is, or when the check is a query of kinds. */
 export function indexProblem(source: string, array: Kind | undefined, arrayName: string | undefined, index: Expr, bound: Bound, kinds: NameKinds): InterpretTuffError | undefined {
-  if (isQuery() || proven(array, arrayName, index, bound, kinds)) return undefined;
+  if (isQuery()) return undefined;
+  if (index.kind === ExprKind.Literal && index.value < 0n) return negativeError(source, index.value, bound);
+  if (proven(array, arrayName, index, bound, kinds)) return undefined;
 
   return interpretError(
     InterpretTuffReason.IndexOutOfRange,
@@ -75,29 +74,16 @@ export function indexProblem(source: string, array: Kind | undefined, arrayName:
   );
 }
 
-/**
- * Proves each index step of a path, from a root name whose kind is rootKind, and gives the kind the path reaches. A step into a
- * struct field reaches that field's kind, and a step that reaches an unknown kind gives undefined, which the next index refuses.
- */
-export function provenPath(source: string, rootName: string, rootKind: Kind | undefined, path: readonly Accessor[], kinds: NameKinds): Result<Kind | undefined, InterpretTuffError> {
-  let kind = rootKind;
-  let name: string | undefined = rootName;
-  for (const step of path) {
-    const target = referentOf(kind);
-    if ("index" in step) {
-      const problem = indexProblem(source, target, name, step.index, Bound.Below, kinds);
-      if (problem !== undefined) return err(problem);
-
-      kind = target !== undefined && isArrayKind(target) ? target.element : undefined;
-    } else {
-      const field = fieldKind(source, target, step.field, kinds);
-      kind = field.ok ? field.value : undefined;
-    }
-
-    name = undefined;
-  }
-
-  return ok(kind);
+/** The error for a negative literal index or range end, which no length can prove. */
+function negativeError(source: string, value: bigint, bound: Bound): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.IndexOutOfRange,
+    FILES.check,
+    echoInput(source),
+    `the ${bound === Bound.Below ? "index" : "end of a range"} ${value} is negative`,
+    "the elements of an array or slice are at positions 0 and up, so no element is before the first.",
+    "use 0 or more.",
+  );
 }
 
 /**

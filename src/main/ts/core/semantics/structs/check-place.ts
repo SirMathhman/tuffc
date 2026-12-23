@@ -5,7 +5,7 @@ import { indexesOf } from "../../syntax/base/access.ts";
 import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/base/ast.ts";
 import { receiverWrite, sharedWrite } from "../calls/call-errors.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
-import { provenPath } from "./index-proof.ts";
+import { provenPath } from "./proven-path.ts";
 import { variableKind } from "../calls/signature/signature.ts";
 import { mutableKey } from "../calls/signature/name-keys.ts";
 import { isQuery } from "../state/query.ts";

@@ -1,4 +1,4 @@
-// The checks of views and text: a slice is the n elements of the array o from s, and text is an array or a view of bytes.
+// The operations on views and text: a slice is the n elements of the array o from s, and text is an array or a view of bytes.
 
 /** A slice: the n elements of the array o from s. */
 export interface View {
@@ -27,7 +27,7 @@ export function argsView(args: readonly string[]): View {
   return viewOf(args.map((arg) => viewOf([...new TextEncoder().encode(arg)])));
 }
 
-export interface ViewChecks {
+export interface ViewOps {
   /** The view of a whole array. */
   view(array: unknown[]): View;
   /** The part of a view from start to end, which are its ends when not given. The checker proved them. Each element is a step. */
@@ -37,7 +37,7 @@ export interface ViewChecks {
 }
 
 /** step spends what each element of a slice, and each byte compared, costs. */
-export function viewChecks(step: () => void): ViewChecks {
+export function viewOps(step: () => void): ViewOps {
   return {
     view: viewOf,
     slice(view, start = 0, end = view.n) {

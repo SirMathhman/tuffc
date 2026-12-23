@@ -4,7 +4,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Pattern, type SizedType, type Statement, type StructExpr } from "../../../syntax/base/ast.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";
 import { refinedKey } from "../signature/name-keys.ts";
-import { isRefinedLet, type FnSignature, type NameKinds } from "../signature/signature.ts";
+import { isNameFacts, type FnSignature, type NameKinds } from "../signature/signature.ts";
 import { inRange, literalKind } from "../../types/base/kinds.ts";
 import { impliesRefinement } from "../../types/refinement/implies.ts";
 import { boundProblem, refinementHolds } from "../../types/refinement/refinement.ts";
@@ -116,7 +116,7 @@ function identifierProblem(source: string, type: SizedType, name: string, kinds:
   }
 
   const held = kinds.get(refinedKey(name));
-  if (!isRefinedLet(held) || held.refined.length === 0) {
+  if (!isNameFacts(held) || held.refined.length === 0) {
     return interpretError(
       InterpretTuffReason.TypeMismatch,
       FILES.check,

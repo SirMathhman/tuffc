@@ -6,7 +6,7 @@
 import { ExprKind, Relation, type Expr, type LetStatement, type RefExpr } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { mutableKey, refinedKey } from "../signature/name-keys.ts";
-import { isRefinedLet, variableKind, type NameKinds } from "../signature/signature.ts";
+import { isNameFacts, variableKind, type NameKinds } from "../signature/signature.ts";
 import { referentOf } from "../../arrays/kind-lengths.ts";
 import { isArrayKind, isRefKind, ValueKind, type Kind } from "../../types/base/kinds.ts";
 
@@ -27,9 +27,9 @@ export function narrowBelow(kinds: NameKinds, condition: Expr, isThen: boolean, 
   if (original.has(mutableKey(index))) return kinds;
 
   const current = kinds.get(refinedKey(index));
-  const refined = isRefinedLet(current) ? current.refined : [];
-  const below = isRefinedLet(current) ? current.below ?? [] : [];
-  return new Map(kinds).set(refinedKey(index), { ...(isRefinedLet(current) ? current : {}), refined, below: [...below, right.target.name] });
+  const refined = isNameFacts(current) ? current.refined : [];
+  const below = isNameFacts(current) ? current.below ?? [] : [];
+  return new Map(kinds).set(refinedKey(index), { ...(isNameFacts(current) ? current : {}), refined, below: [...below, right.target.name] });
 }
 
 /**
@@ -47,13 +47,13 @@ export function minLengthOf(name: string, kinds: NameKinds): number | undefined 
   if (typed !== undefined) return typed;
 
   const entry = kinds.get(refinedKey(name));
-  return lengthFixed(name, kinds) && isRefinedLet(entry) ? entry.minLength : undefined;
+  return lengthFixed(name, kinds) && isNameFacts(entry) ? entry.minLength : undefined;
 }
 
 /** The kinds with NAME recorded to have at least length elements, when that says more than was known. */
 export function withMinLength(kinds: NameKinds, name: string, length: number): NameKinds {
   const current = kinds.get(refinedKey(name));
-  const held = isRefinedLet(current) ? current : { refined: [] };
+  const held = isNameFacts(current) ? current : { refined: [] };
   if (length <= (held.minLength ?? 0)) return kinds;
 
   return new Map(kinds).set(refinedKey(name), { ...held, minLength: length });

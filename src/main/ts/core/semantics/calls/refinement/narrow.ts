@@ -5,9 +5,9 @@ import { ExprKind, Relation, TypeKind, type BinaryExpr, type Expr, type Refineme
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../signature/name-keys.ts";
-import { isRefinedLet, variableKind, type NameKinds } from "../signature/signature.ts";
+import { isNameFacts, variableKind, type NameKinds } from "../signature/signature.ts";
 import { isScalarKind, isSizedKind, suffixOf } from "../../types/base/kinds.ts";
-import { lengthFrom, narrowBelow, withMinLength } from "./below.ts";
+import { lengthFrom, narrowBelow, withMinLength } from "./lengths.ts";
 import { narrowSum } from "./facts.ts";
 
 /** The relation with its sides swapped, as in 0 < x, which is x > 0. */
@@ -61,8 +61,8 @@ export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean
 
   // Each refinement that holds is kept, so && holds both, and a later let may rely on any of them.
   const current = kinds.get(refinedKey(name));
-  const known = isRefinedLet(current) ? current.refined : [];
-  return new Map(kinds).set(refinedKey(name), { ...(isRefinedLet(current) ? current : {}), refined: [...known, refined] });
+  const known = isNameFacts(current) ? current.refined : [];
+  return new Map(kinds).set(refinedKey(name), { ...(isNameFacts(current) ? current : {}), refined: [...known, refined] });
 }
 
 /** The kinds in one branch of an if whose condition compares NAME.length with a literal, on either side. */

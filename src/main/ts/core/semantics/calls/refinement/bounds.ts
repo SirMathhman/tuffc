@@ -7,14 +7,14 @@ import { err, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, type BinaryExpr } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { refinedKey } from "../signature/name-keys.ts";
-import { isRefinedLet, type InferKind, type NameKinds, type Range } from "../signature/signature.ts";
+import { isNameFacts, type InferKind, type NameKinds, type Range } from "../signature/signature.ts";
 import { RANGES, suffixOf, ValueKind, type Kind } from "../../types/base/kinds.ts";
 import { isQuery } from "../../state/query.ts";
 import { operandKind } from "./facts.ts";
 import { divisorKind } from "./divisor.ts";
 import { combined, rangeOf } from "./range.ts";
 
-/** A fact a condition may tell about two names: the field of RefinedLet that records it. The sum of the names, or their difference. */
+/** A fact a condition may tell about two names: the field of NameFacts that records it. The sum of the names, or their difference. */
 enum Side {
   AtMost = "atMost",
   AtLeast = "atLeast",
@@ -47,7 +47,7 @@ function relatedSides(expr: BinaryExpr, kinds: NameKinds): Sides {
   const holds = (side: Side, name: string, other: string): boolean => {
     const entry = kinds.get(refinedKey(name));
 
-    return isRefinedLet(entry) && entry[side]?.includes(other) === true;
+    return isNameFacts(entry) && entry[side]?.includes(other) === true;
   };
   // A sum does not depend on the order of its names, but a difference does.
   const sides = (side: Side): boolean => holds(side, left.name, right.name) || (op === Operator.Plus && holds(side, right.name, left.name));

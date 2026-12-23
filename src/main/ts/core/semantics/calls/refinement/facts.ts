@@ -5,7 +5,7 @@ import { ExprKind, Relation, type BinaryExpr, type Expr } from "../../../syntax/
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../signature/name-keys.ts";
-import { isRefinedLet, variableKind, type NameKinds, type RefinedLet } from "../signature/signature.ts";
+import { isNameFacts, variableKind, type NameKinds, type NameFacts } from "../signature/signature.ts";
 import { isScalarKind, isSizedKind, ValueKind, type Kind } from "../../types/base/kinds.ts";
 
 /** The sized integer type that an operation of the two operands has, where one has it and the other has it too or is a plain number. */
@@ -77,7 +77,7 @@ export function narrowSum(kinds: NameKinds, condition: Expr, isThen: boolean, or
   if (!atMost && !atLeast) return kinds;
 
   const current = kinds.get(refinedKey(name));
-  const held: RefinedLet = isRefinedLet(current) ? current : { refined: [] };
+  const held: NameFacts = isNameFacts(current) ? current : { refined: [] };
   const sum = !found.difference;
 
   return new Map(kinds).set(refinedKey(name), {

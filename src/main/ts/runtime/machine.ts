@@ -1,7 +1,7 @@
 // The checks a compiled program calls: ranges, division, and the limits on a run. They fail where the interpreter fails, with
 // the same reason. Division has no zero check: the checker proves each divisor non-zero before the run.
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
-import { argsView, viewChecks, type View, type ViewChecks } from "./views.ts";
+import { argsView, viewOps, type View, type ViewOps } from "./views.ts";
 import { fail } from "./trap.ts";
 import { callHost, type HostCall, type Hosts } from "./natives.ts";
 
@@ -39,7 +39,7 @@ export interface Tagged {
 }
 
 /** The checks of one run, which hold what is left of its limits. */
-export interface Machine extends ViewChecks {
+export interface Machine extends ViewOps {
   /** Spends the step that a statement or a call costs. */
   step(): void;
   /** Stops a while loop that has already run its body this many times too often. */
@@ -105,7 +105,7 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
 
   return {
     args: argsView(args),
-    ...viewChecks(step),
+    ...viewOps(step),
     step,
     copy: copyOf,
     host: (call) => callHost(hosts, step, call),

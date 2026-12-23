@@ -43,6 +43,28 @@ test("a proven array index is written without a run-time check", () => {
   expect(JSON.stringify(body)).not.toContain("$.index");
 });
 
+test.each<[string]>([
+  ["let a = [1I32, 2I32, 3I32]; a[-1]"],
+  ["let mut a = [1I32, 2I32, 3I32]; a[-1] = 5I32; a[0]"],
+  ["let a = [1I32, 2I32, 3I32]; let s = &a[1..]; s[-1]"],
+  ["let mut a = [1I32, 2I32, 3I32]; { let s = &mut a[1..]; s[-1] = 99I32; } a[0]"],
+  ["let a = [1I32, 2I32, 3I32]; let s = &a[1..]; let t = &s[-1..]; 0I32"],
+  ["let a = [1I32, 2I32, 3I32]; let t = &a[..-1]; 0I32"],
+  ["let a = [1I32, 2I32, 3I32]; let s = &a[..]; if (s.length > 0USize) s[-1] else 0I32"],
+])("a negative index or range end is refused before the run: %p", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, cause: expect.stringContaining("is negative") } });
+});
+
+test("a proven slice index is written as an offset from the start of the slice", () => {
+  const types: TypeTable = new Map();
+  const tree = frontEnd("let a = [1I32, 2I32, 3I32]; let s = &a[1..]; s[1]", [], undefined, types);
+  expect(tree.ok).toBe(true);
+  const body = tree.ok ? emitProgram(tree.value, types) : undefined;
+  expect(body).toMatchObject({ ok: true });
+  expect(JSON.stringify(body)).toContain(".s + ");
+  expect(JSON.stringify(body)).not.toContain("$.at(");
+});
+
 test("the evaluator reports an index outside its array or slice as a fault of tuffc", () => {
   expect(outOfRange("a[3]", 3n, 3)).toMatchObject({ reason: InterpretTuffReason.InternalError, fix: expect.stringContaining("bug in tuffc") });
 });

@@ -299,9 +299,23 @@ Lint enforces the last three.
 
 #### Indexes
 
-- Each element read, write, or borrow `NAME[index]` must have its index proven below the array's length before the run, and each end of a range must be at most that length. A literal below the length proves it, and so does a name whose refinement implies it, or a name that an `if` narrowed by `i < NAME.length` when `i` is not `mut`. The else-branch of `i >= NAME.length` takes the complement.
-- An array with no known length, such as an element of mixed lengths or a generic length, is refused before the run. A slice has no length in its type, so its indexes are checked by the run, which reports an index out of range, unless an if proves them: in `if (i < s.length) s[i]` with `s` and `i` not mut, the length of `s` cannot change in the branch.
-- The checker marks each index it proves below the length of an array, or of a slice that such an if narrows. The slice's name and the index must both be not mut, and a shadowing let in the branch ends the proof, since a rebound name drops its facts. A compiled file writes such an element with no run-time check, and an unmarked array index is refused rather than checked, so compiled code has no run-time check for an array index. An unmarked slice index keeps its run-time check.
+Every element read, write, or borrow, of an array or a slice, is proven in range before the run. Neither backend has a bounds check, so this proof is what keeps a compiled program inside its arrays. An access it cannot prove is refused.
+
+- An index is in range from 0 up to, not including, the length. Each end of a range is from 0 to the length, and the start is at most the end.
+- A literal proves an index against a length, and so does a name whose refinement implies it. A negative literal proves nothing.
+- A name that an `if` narrows by `i < NAME.length`, or by the complement of `i >= NAME.length`, is below that length when `i` is not `mut`.
+- An array takes its length from its type. An array whose length is unknown is refused.
+
+##### Slice lengths
+
+A slice's type gives no length, so the checker keeps the fewest elements a name can have:
+
+- from a comparison of `NAME.length` with a literal, in the branch where it holds, or after a branch that leaves;
+- from a `let` that is not `mut`, whose value is an array, a range with literal ends, or a name whose length is known.
+
+The fact holds only while the name keeps its length: the name is not `mut`, and is not a reference to a reference. A shadowing name drops it. Whatever could give a slice another length must end the fact.
+
+The evaluator keeps its own range test only to report a proof that was wrong, as an internal fault.
 
 ### Receivers
 
@@ -401,7 +415,7 @@ Lint enforces the last three.
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
 - A program whose exit kind is refused (see [Numbers](#numbers)) fails before the run, so a run-time error in such a program is never reached.
 - The run has no `*` or `!` check of its own. Each is refused by the checker, and a compiled file that reaches one anyway is refused as an internal fault rather than written to fail when it runs.
-- An error that depends on a value stays in the run: overflow of `-` and `*` on plain numbers, an index of a slice out of range, and the loop and call limits. Overflow of a sized `+`, `-`, `*`, and `/` is proven before the run (see [Arithmetic proofs](#arithmetic-proofs)).
+- An error that depends on a value stays in the run: overflow of `-` and `*` on plain numbers, and the loop and call limits. Overflow of a sized `+`, `-`, `*`, and `/` is proven before the run (see [Arithmetic proofs](#arithmetic-proofs)), as is every index and range (see [Indexes](#indexes)).
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A `!` of a value whose kind is known and is not a Boolean is refused before the run, and so is a `!` of a type parameter, which is opaque in a generic body. The compiler writes no run-time check for `!`.
@@ -577,8 +591,9 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `calls/refinement/bounds.ts`: the proof that each sized `+`, `-`, `*`, and `/` stays within its type, compound forms included.
 - `calls/refinement/facts.ts`: the sum and difference facts that a condition on names not `mut` records.
 - `calls/refinement/range.ts`: the range of an operand, from its literal, refinements, initializer, or nested operation.
-- `calls/refinement/below.ts`: the narrowing of an index by `i < NAME.length`, and its complement in the else-branch.
-- `structs/index-proof.ts`: the proof that each index, and each end of a range, is below the length of its array before the run. It walks a path one step at a time, so nested indexes are each proven. It marks each proven array index for the compiler, which writes that element with no run-time check.
+- `calls/refinement/lengths.ts`: the facts about the length of a name: the narrowing of an index by `i < NAME.length`, and the fewest elements a slice can have.
+- `calls/refinement/index-proof.ts`: the proof that each index, and each end of a range, is in range before the run. It records nothing for the compiler, which writes every access with no check.
+- `structs/proven-path.ts`: walks a path of index and field steps, so nested indexes are each proven.
 - `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters, and the refusal of a refined fn as a value.
 - `calls/refinement/narrow.ts`: the refinements that the condition of an `if` gives a name in each branch.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
@@ -803,11 +818,12 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 ### Static and runtime split
 
 - **Conservative ranges:** a range of an array is proven within the length before the run, and its start is at most its end only when both are literals. So `&a[i..3]` is refused even inside `if (i < a.length)`.
-- **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run, and a slice's index is checked at run time unless an if proves it. A `!` is the exception: the checker needs its operand's kind, and the compiler refuses an unknown one as an internal fault rather than writing a run-time check.
+- **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run. A `!` is the exception: the checker needs its operand's kind, and the compiler refuses an unknown one as an internal fault rather than writing a run-time check.
 - **Bare this numbers:** each plain number in scope is an I32 field, so an unproven `+`, `-`, `*`, or `/` on one is refused before the run wherever it is written, even if the method never reads that field.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **No-case diagnostic:** a match that does not cover its values, and a let whose pattern does not take its value, are refused before the run. The compiled file writes no run-time match guard, and drops the fall-through after a match on the checker's coverage alone. A coverage bug therefore shows as `undefined` in compiled output, not as a diagnostic. Generic-instance union members are not matched by the emitter's own arm names, so the coverage check is the only source of truth there.
-- **Unguarded index:** a compiled read or write of an array element has no run-time check, so a proof the checker wrongly gives reads `undefined` or writes outside the array with no diagnostic in a standalone file. Slices keep their check unless an if proves the index.
+- **Unguarded index:** a compiled access to an array or slice has no run-time check, so a proof the checker wrongly gives reads `undefined`, or reads or writes outside a slice's borrow, with no diagnostic in a standalone file.
+- **Proof reach:** a `mut` slice or index proves nothing, so a `while` loop that counts over a slice is refused. A `for` loop, or a call that takes the slice and index as parameters, is the way out.
 - **Unguarded division:** a compiled division by zero is not a diagnostic. The divisor proof is the only guard in a standalone compiled file, which has no interpreter to compare with, so a case the proof misses gives `NaN` or a JavaScript `RangeError`.
 - **Type parameters:** a function declared in a generic body cannot name the outer parameter in its signature or in a let. Both are refused before the run.
 
@@ -895,8 +911,10 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Index proof gaps
 
-- Prove a slice index from the range that made the slice, `let s = &a[1..3]`, so that `s[i]` with `i < 2` needs no check, and an if is not required.
-- Prove a slice index from a condition on a mut slice or mut index, once the proof can see that nothing in the branch writes them.
+- Prove an index in a loop, `while (i < s.length) s[i]` with a `mut` `i`, until the first write of `i` in the body.
+- Keep a slice's length from a range whose ends are refined names, not only literals.
+- Prove that the start of a range is at most its end from refinements and conditions, so that `&a[i..]` is accepted where `i <= a.length`.
+- Prove a slice index from a condition on a `mut` slice or `mut` index, once the proof can see that nothing in the branch writes them.
 
 #### Arithmetic proof gaps
 
@@ -1006,6 +1024,7 @@ The checker should report each of these, with the reason and message the run giv
 - Separate what a run shares, such as the host functions, from the step budget that now carries it.
 - Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
+- Hold what the checker knows of a name, its refinements and lengths, in one typed record with one operation that ends each fact when the name is written or shadowed.
 - Carry the `mut` mark into the kinds the borrow pass reads, so the write checks need no `isQuery` guard. Today the pass rebuilds kinds without it.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
 - Resolve every decision the checker makes into one typed tree, so later passes need no side tables.
@@ -1016,6 +1035,7 @@ The checker should report each of these, with the reason and message the run giv
 ##### Tooling and tests
 
 - Enforce nesting-depth limits by lint.
+- Attack each proof with generated programs: every access the checker accepts must run without an internal fault. Negative, boundary, shadowed, and reassigned cases are generated, not only written by hand.
 - Let test programs add sized values without a helper that returns 0 on overflow, so a test that overflows fails rather than passing with a wrong value.
 - Run every lint check through the one `lint` script.
 - Restore a lint check that declarations are readonly, independent of file order.
@@ -1045,6 +1065,7 @@ The checker should report each of these, with the reason and message the run giv
 ##### Tuff source
 
 - **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a host function's throw included.
+- **Proofs as memory safety:** untrusted source can be compiled to a file that trusts the checker alone for bounds. The target is that every proof is tested adversarially, or that the writer offers a mode that keeps the checks for source from an untrusted origin. Neither exists.
 - **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget, as the run has.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
