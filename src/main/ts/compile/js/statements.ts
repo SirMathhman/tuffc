@@ -2,13 +2,13 @@
 import { adoptedKind } from "../../core/semantics/adoption.ts";
 import { ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
 import { StatementKind, type IfStatement, type LetStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
-import { emitAssignElement, emitFor, stored, typed } from "./aggregates.ts";
-import { emitFn } from "./functions.ts";
-import { annotated } from "./kinds.ts";
-import { emitLetPattern } from "./matching.ts";
-import { emitAssignDeref } from "./references.ts";
-import { convert } from "./numbers.ts";
-import { declare, fresh, type EmitExpression, type EmitStatements, type Env, type Writer } from "./writer.ts";
+import { emitAssignElement, emitFor, stored, typed } from "./data/aggregates.ts";
+import { emitFn } from "./items/functions.ts";
+import { annotated } from "./base/kinds.ts";
+import { emitLetPattern } from "./data/matching.ts";
+import { emitAssignDeref } from "./data/references.ts";
+import { convert } from "./data/numbers.ts";
+import { declare, fresh, type EmitExpression, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
 export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression): Env | undefined {

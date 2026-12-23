@@ -1,12 +1,12 @@
 // Writes the JavaScript of fns and closures, which are JavaScript functions, and of the calls of them.
-import { droppedBy } from "../../core/semantics/types/drop-keys.ts";
-import { isFnKind, type Kind } from "../../core/semantics/types/kinds.ts";
-import { TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../core/syntax/ast.ts";
-import { FnMode } from "../../core/syntax/ast-kinds.ts";
-import { typed } from "./aggregates.ts";
-import { annotated, isHeld } from "./kinds.ts";
-import { convert } from "./numbers.ts";
-import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Fn, type Writer } from "./writer.ts";
+import { droppedBy } from "../../../core/semantics/types/drop-keys.ts";
+import { isFnKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../../core/syntax/ast.ts";
+import { FnMode } from "../../../core/syntax/ast-kinds.ts";
+import { typed } from "../data/aggregates.ts";
+import { annotated, isHeld } from "../base/kinds.ts";
+import { convert } from "../data/numbers.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Fn, type Writer } from "../base/writer.ts";
 
 /** The result type of a fn: the one it declares, or that of its body. */
 function resultKind(writer: Writer, stmt: FnStatement): Kind | undefined {

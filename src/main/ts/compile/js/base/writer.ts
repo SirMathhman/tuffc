@@ -1,8 +1,8 @@
 // What the standalone compiler writes as it goes: the lines of JavaScript, and what each Tuff name is in them. Only names the
 // compiler makes, numbers, and its own strings are written, so no text of the source becomes code.
-import type { TypeTable } from "../../core/semantics/query.ts";
-import type { Kind, ValueKind } from "../../core/semantics/types/kinds.ts";
-import type { Expr, Statement } from "../../core/syntax/ast.ts";
+import type { TypeTable } from "../../../core/semantics/query.ts";
+import type { Kind, ValueKind } from "../../../core/semantics/types/kinds.ts";
+import type { Expr, Statement } from "../../../core/syntax/ast.ts";
 
 export interface Writer {
   readonly lines: string[];

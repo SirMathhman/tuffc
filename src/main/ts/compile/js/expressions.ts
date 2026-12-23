@@ -4,13 +4,13 @@ import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
 import { ValueKind } from "../../core/semantics/types/kinds.ts";
 import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
-import { emitAccess, emitArray, emitStruct, position } from "./aggregates.ts";
-import { emitCall, emitLambda, fnValue } from "./functions.ts";
-import { isCopied, isHeld } from "./kinds.ts";
-import { emitIsPattern, emitMatch } from "./matching.ts";
-import { binary, convert, literal } from "./numbers.ts";
-import { emitDeref, emitRef } from "./references.ts";
-import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
+import { emitAccess, emitArray, emitStruct, position } from "./data/aggregates.ts";
+import { emitCall, emitLambda, fnValue } from "./items/functions.ts";
+import { isCopied, isHeld } from "./base/kinds.ts";
+import { emitIsPattern, emitMatch } from "./data/matching.ts";
+import { binary, convert, literal } from "./data/numbers.ts";
+import { emitDeref, emitRef } from "./data/references.ts";
+import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);

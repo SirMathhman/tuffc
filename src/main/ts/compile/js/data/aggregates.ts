@@ -1,12 +1,12 @@
 // Writes arrays and structs: their literals, the parts read and assigned, and the for loop over an array.
-import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
-import { kindOfType } from "../../core/semantics/types/type-test.ts";
-import { accessChain } from "../../core/syntax/access.ts";
-import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr } from "../../core/syntax/ast.ts";
-import { isCopied, isHeld } from "./kinds.ts";
+import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { kindOfType } from "../../../core/semantics/types/type-test.ts";
+import { accessChain } from "../../../core/syntax/access.ts";
+import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr } from "../../../core/syntax/ast.ts";
+import { isCopied, isHeld } from "../base/kinds.ts";
 import { convert } from "./numbers.ts";
 import { followed } from "./references.ts";
-import { declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "../base/writer.ts";
 
 /** The value of an expression as the type wanted. */
 export function typed(writer: Writer, env: Env, expr: Expr, wanted: Kind, expression: EmitExpression): Emitted | undefined {

@@ -1,8 +1,8 @@
 // Which types the standalone compiler holds, and how: a number, a bigint, or a boolean for a single value, and a JavaScript
 // array for an array, or for a struct, with its fields in the order they are declared.
-import { isArrayKind, isFnKind, isRefKind, isStructKind, isText, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind } from "../../core/semantics/types/kinds.ts";
-import { kindOfType } from "../../core/semantics/types/type-test.ts";
-import type { TypeExpr } from "../../core/syntax/ast.ts";
+import { isArrayKind, isFnKind, isRefKind, isStructKind, isText, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind } from "../../../core/semantics/types/kinds.ts";
+import { kindOfType } from "../../../core/semantics/types/type-test.ts";
+import type { TypeExpr } from "../../../core/syntax/ast.ts";
 
 /** Whether a value of the kind has a form here. Text, unions, and a struct with methods do not yet. */
 export function isHeld(kind: Kind | undefined, seen: ReadonlySet<number> = new Set()): kind is ValueKind | ArrayKind | StructKind | RefKind | FnKind {

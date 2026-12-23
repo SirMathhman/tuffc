@@ -1,10 +1,10 @@
 // Writes references. A reference is an object that names a place: a container o and a key k in it, so o[k] reads and writes
 // the place. A name that is borrowed anywhere is held in a box of one element, which its references share. A slice and a
 // borrowed text are not written yet.
-import { isArrayKind, isRefKind, type Kind, type RefKind } from "../../core/semantics/types/kinds.ts";
-import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../core/syntax/ast.ts";
-import { isHeld } from "./kinds.ts";
-import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "./writer.ts";
+import { isArrayKind, isRefKind, type Kind, type RefKind } from "../../../core/semantics/types/kinds.ts";
+import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/ast.ts";
+import { isHeld } from "../base/kinds.ts";
+import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 
 /** The names borrowed anywhere under node, whose lets and parameters are boxed. */
 export function borrowedNames(node: unknown, names = new Set<string>(), seen = new Set<object>()): ReadonlySet<string> {

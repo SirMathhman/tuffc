@@ -1,10 +1,10 @@
 // How the standalone compiler holds numbers: up to 32 bits as a number, 64 bits as a bigint, a boolean as a boolean, and the
 // checks that keep each inside its type.
-import { isSizedKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
-import { ARITHMETIC, arithmeticKind } from "../../core/semantics/types/operate.ts";
-import { Operator } from "../../core/syntax/tokenize.ts";
-import { sameForm } from "./kinds.ts";
-import { hold, type Emitted, type Writer } from "./writer.ts";
+import { isSizedKind, ValueKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { ARITHMETIC, arithmeticKind } from "../../../core/semantics/types/operate.ts";
+import { Operator } from "../../../core/syntax/tokenize.ts";
+import { sameForm } from "../base/kinds.ts";
+import { hold, type Emitted, type Writer } from "../base/writer.ts";
 
 const BIG: ReadonlySet<ValueKind> = new Set([ValueKind.U64, ValueKind.I64, ValueKind.USize, ValueKind.ISize]);
 

@@ -2,9 +2,9 @@
 import type { TypeTable } from "../../core/semantics/query.ts";
 import { ExprKind, type Expr } from "../../core/syntax/ast.ts";
 import { emitExpression } from "./expressions.ts";
-import { borrowedNames } from "./references.ts";
+import { borrowedNames } from "./data/references.ts";
 import { emitStatements } from "./statements.ts";
-import { type EmitExpression, type EmitStatements, type Env, type Writer } from "./writer.ts";
+import { type EmitExpression, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 /**
  * The body of a JavaScript function that takes the machine of a run as $ and gives the value the program ends with. Undefined

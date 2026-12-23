@@ -1,12 +1,12 @@
 // Writes match, the let of a pattern, and the test of a pattern. A pattern that borrows its subject, or that takes a module,
 // is not written yet.
-import { isArrayKind, isStructKind, ValueKind, literalKind, type Kind } from "../../core/semantics/types/kinds.ts";
-import { kindOfType } from "../../core/semantics/types/type-test.ts";
-import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern } from "../../core/syntax/ast.ts";
-import { sameStruct } from "../../core/syntax/types/same-type.ts";
-import { isCopied, isHeld } from "./kinds.ts";
+import { isArrayKind, isStructKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { kindOfType } from "../../../core/semantics/types/type-test.ts";
+import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern } from "../../../core/syntax/ast.ts";
+import { sameStruct } from "../../../core/syntax/types/same-type.ts";
+import { isCopied, isHeld } from "../base/kinds.ts";
 import { convert, literal } from "./numbers.ts";
-import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Local, type Writer } from "./writer.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Local, type Writer } from "../base/writer.ts";
 
 /** The test of whether a value has the shape of a pattern, or undefined for a pattern this backend does not write. */
 function shapeTest(pattern: Pattern, value: Emitted): string | undefined {
