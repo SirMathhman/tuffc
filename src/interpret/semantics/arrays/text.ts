@@ -4,7 +4,7 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { TextExpr } from "../../syntax/ast.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { spendStep, toCell, valueOf, type Scope } from "../scope.ts";
-import { textKind, ValueKind } from "../types/kinds.ts";
+import { argsKind, textKind, textSliceKind, ValueKind } from "../types/kinds.ts";
 import { booleanValue, isElements, isRefValue, type Typed, type Value } from "../types/operate.ts";
 
 const literals = new WeakMap<TextExpr, Value>();
@@ -25,6 +25,14 @@ function buildText(bytes: readonly bigint[]): Value {
   const target = toCell({ kind: { element: ValueKind.Char, length: bytes.length, text: true }, elements: bytes.map((value) => ({ kind: ValueKind.Char, value })) });
 
   return { kind, target };
+}
+
+/** The program's arguments as `&[&Str]`: a slice of one text reference per argument, each holding the argument's UTF-8 bytes. */
+export function argsValue(args: readonly string[]): Value {
+  const elements = args.map((arg) => buildText(Array.from(new TextEncoder().encode(arg), (byte) => BigInt(byte))));
+  const list = { kind: { element: textSliceKind(), slice: true }, elements };
+
+  return { kind: argsKind(), target: toCell(list) };
 }
 
 /** The bytes of text, seen through any references. Undefined for a value that is not text. */

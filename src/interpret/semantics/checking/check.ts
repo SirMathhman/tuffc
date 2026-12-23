@@ -381,6 +381,7 @@ function checkProgram(source: string, expr: Expr, kinds: Kinds): Result<Kind | u
 export function check(
   source: string,
   expr: Expr,
+  initial: NameKinds = new Map(),
 ): Result<undefined, InterpretTuffError> {
   // A let learns its sized type from the assignments that come after it, in any branch or body. Each pass may record more
   // lets, so the program is checked again until a pass records none, and then every let has its final kind. A pass that fails
@@ -390,7 +391,7 @@ export function check(
   while (seen !== adoptionCount()) {
     seen = adoptionCount();
     const conflictsBefore = adoptionConflicts();
-    const result = checkProgram(source, expr, new Map());
+    const result = checkProgram(source, expr, initial);
     if (!result.ok && (seen === adoptionCount() || adoptionConflicts() !== conflictsBefore)) return result;
   }
 

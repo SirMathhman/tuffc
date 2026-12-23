@@ -250,6 +250,7 @@ Lint enforces the last three.
 - A literal is a shared reference, and nothing writes through one. So each literal builds its bytes once, however often it runs.
 - `==` and `!=` compare two texts byte by byte, one step of the budget per byte. Text has no order.
 - A value of `Str[L]` is never built: nothing copies an array out of a reference.
+- `args` is a root name of type `&[&Str]`, built from the caller's strings before the run. The checker and the run both bind it, so they agree on its type.
 
 ### Extern fns
 

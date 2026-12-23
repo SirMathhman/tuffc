@@ -79,6 +79,8 @@ Text is UTF-8, so a letter outside ASCII takes more than one byte: `"é".length`
 
 A literal is read-only. There are no owned strings yet.
 
+A program can read the arguments it was run with through `args`, of type `&[&Str]`: one string per argument, in order. With no arguments, `args.length` is 0. `args` is a name that the program can read but not assign.
+
 ### Operators
 
 From loosest to tightest:

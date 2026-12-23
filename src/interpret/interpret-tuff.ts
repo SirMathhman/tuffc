@@ -12,8 +12,13 @@ import { aKind, isStructKind } from "./semantics/types/kinds.ts";
 import { isRefValue, isTyped } from "./semantics/types/operate.ts";
 import { evaluate } from "./semantics/evaluate.ts";
 import { parse } from "./syntax/parse.ts";
-import { rootScope, type HostFns } from "./semantics/scope.ts";
+import { rootScope, toCell, type HostFns } from "./semantics/scope.ts";
+import { argsValue } from "./semantics/arrays/text.ts";
+import { argsKind } from "./semantics/types/kinds.ts";
 import { tokenize } from "./syntax/tokenize.ts";
+
+/** The name a program reads its command-line arguments by. */
+const ARGS = "args";
 
 /**
  * Longest source text accepted, in characters. Longer input is rejected before it is scanned.
@@ -29,9 +34,10 @@ const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 export function interpretAndCompileTuff(
   tuffSourceCode: string,
   hosts: HostFns = {},
+  args : string[] = [],
 ): Result<number, TuffError> {
-  const interpretedResult = interpret(tuffSourceCode, hosts);
-  const compiledResult = compileAndExecute(tuffSourceCode, hosts, interpretedResult);
+  const interpretedResult = interpret(tuffSourceCode, hosts, args);
+  const compiledResult = compileAndExecute(tuffSourceCode, hosts, interpretedResult, args);
 
   // The interpreter and the compiler agree when both return the same number, or both fail with the same message.
   if (interpretedResult.ok && compiledResult.ok && interpretedResult.value === compiledResult.value) {
@@ -67,10 +73,11 @@ function mismatch(tuffSourceCode: string, cause: string): TuffError {
 }
 
 function compileAndExecute(
-  tuffSourceCode: string,
-  hosts: HostFns,
-  interpretedResult: Result<number, TuffError>,
+tuffSourceCode: string, hosts: HostFns, interpretedResult: Result<number, TuffError>, args: string[],
 ): Result<number, TuffError> {
+  // Do NOT pass "args" into `compile`, because compile doesn't have a runtime.
+  // Rather, this requires correct emission.
+
   const compiledResult = compile(interpretedResult);
   if (!compiledResult.ok) return compiledResult;
 
@@ -79,8 +86,8 @@ function compileAndExecute(
     const hostNames = Object.keys(hosts);
     const hostValues = Object.values(hosts);
 
-    const array = [...hostNames, compiledResult.value];
-    const result = new Function(...array)(hostValues);
+    const array = [...hostNames, "args", compiledResult.value];
+    const result = new Function(...array)(hostValues, args);
 
     if (typeof result !== "number") {
       return err(mismatch(tuffSourceCode, `the compiled code returned a ${typeof result}, not a number`));
@@ -101,8 +108,7 @@ function compile(interpretedResult: Result<number, TuffError>): Result<string, T
 }
 
 function interpret(
-  tuffSourceCode: string,
-  hosts: HostFns,
+tuffSourceCode: string, hosts: HostFns, args: string[],
 ): Result<number, TuffError> {
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
@@ -135,13 +141,14 @@ function interpret(
   const tree = parse(tuffSourceCode, tokens.value);
   if (!tree.ok) return tree;
 
-  const checked = check(tuffSourceCode, tree.value);
+  const checked = check(tuffSourceCode, tree.value, new Map([[ARGS, argsKind()]]));
   if (!checked.ok) return checked;
 
   const moved = checkMoves(tuffSourceCode, tree.value);
   if (!moved.ok) return moved;
 
-  const value = evaluate(tuffSourceCode, tree.value, rootScope(hosts));
+  const scope = { ...rootScope(hosts), bindings: new Map([[ARGS, { mutable: false, cell: toCell(argsValue(args)) }]]) };
+  const value = evaluate(tuffSourceCode, tree.value, scope);
   if (!value.ok) return value;
 
   const result = value.value;

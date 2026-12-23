@@ -106,6 +106,16 @@ export function textKind(length: number): RefKind {
   return { referent: { element: ValueKind.Char, length, text: true }, writable: false };
 }
 
+/** The type of `&Str`: a shared reference to text of any length. */
+export function textSliceKind(): RefKind {
+  return { referent: { element: ValueKind.Char, slice: true, text: true }, writable: false };
+}
+
+/** The type of the program's arguments, `&[&Str]`: a shared reference to a slice of `&Str`. */
+export function argsKind(): RefKind {
+  return { referent: { element: textSliceKind(), slice: true }, writable: false };
+}
+
 /** An array of another element with the shape of an array: a slice if that is one, and text if that is. It has no length. */
 export function arrayLike(of: ArrayKind, element: Kind): ArrayKind {
   return { element, slice: of.slice, text: of.text };
