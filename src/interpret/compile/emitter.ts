@@ -2,7 +2,7 @@
 // names the compiler makes and calls of those operations, so no text of the source or of a caller ever becomes code.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import type { Result } from "../../diagnostics/result.ts";
-import { rootScope, type Scope } from "../semantics/scope.ts";
+import { rootScope, type MutableCell, type Scope } from "../semantics/scope.ts";
 import type { Value } from "../semantics/types/operate.ts";
 
 /** One step of the compiled program on values, such as an addition. */
@@ -21,10 +21,12 @@ export interface Emitter {
   readonly lines: string[];
   readonly operations: Operation[];
   names: number;
+  /** The cell of each let, which the compiled code reaches through its operations. */
+  readonly slots: (MutableCell | undefined)[];
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], names: 0 };
+  return { source, scope: rootScope(), lines: [], operations: [], names: 0, slots: [] };
 }
 
 /** A JavaScript name no other call gives. */

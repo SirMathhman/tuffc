@@ -4,6 +4,7 @@ import { ok, type Result } from "../../diagnostics/result.ts";
 import type { Value } from "../semantics/types/operate.ts";
 import type { Expr } from "../syntax/ast.ts";
 import { emitExpression } from "./emit.ts";
+import { NO_NAMES } from "./names.ts";
 import { emitReturn, newEmitter, type Program } from "./emitter.ts";
 
 export type { Program } from "./emitter.ts";
@@ -11,7 +12,7 @@ export type { Program } from "./emitter.ts";
 /** Compiles the program the front end gave. Undefined when it uses a construct that is not compiled yet. */
 export function compile(source: string, tree: Expr): Program | undefined {
   const emitter = newEmitter(source);
-  const result = emitExpression(emitter, tree);
+  const result = emitExpression(emitter, NO_NAMES, tree);
   if (result === undefined) return undefined;
 
   emitReturn(emitter, (value: Value) => ok(value), result);

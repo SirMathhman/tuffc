@@ -36,6 +36,14 @@ test.each<[string, bigint | string]>([
   ["true || 1 / 0 == 1", 1n],
   ["1 / 0", "division-by-zero"],
   ["255U8 + 1U8", "overflow"],
+  ["let x = 1; let y = x + 1; y", 2n],
+  ["let mut x = 1; x = x + 4; x", 5n],
+  ["let x : U8 = 200; x", 200n],
+  ["let x = { let y = 3; y * y }; x", 9n],
+  ["let mut x = 0U8; { x = 255U8; } x = x + 1U8; x", "overflow"],
+  // A plain-number let takes the sized type that a later assignment gives it.
+  ["let mut x = 250; x = 3U8; x = x + 253; x", "overflow"],
+  ["let x = 1; let x = x + 1; x", 2n],
 ])("%s compiles to %p", (source, value) => {
   expect(compiled(source)).toBe(value);
 });
