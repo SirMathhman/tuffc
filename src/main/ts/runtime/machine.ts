@@ -46,6 +46,8 @@ export interface Machine {
   div(left: number, right: number): number;
   divBig(left: bigint, right: bigint): bigint;
   /** The position an index selects, which the array must have. */
+  /** The arguments the program was given. */
+  readonly args: readonly string[];
   index(array: readonly unknown[], position: number): number;
   /** Fails a write to a part of a name that was declared without mut. */
   immutable(): never;
@@ -87,7 +89,7 @@ function byZero(): never {
 }
 
 /** A new set of checks, with its limits unspent. */
-export function newMachine(): Machine {
+export function newMachine(args: readonly string[]): Machine {
   let steps = MAX_STEPS;
   let depth = 0;
   const step = (): void => {
@@ -97,6 +99,7 @@ export function newMachine(): Machine {
   };
 
   return {
+    args,
     step,
     index(array, position) {
       return position >= 0 && position < array.length ? position : fail(InterpretTuffReason.IndexOutOfRange, `index ${position} is outside the array, which has ${array.length} elements`, "the index selects an element, and no element exists at that position.", `use an index from 0 to ${array.length - 1}.`);

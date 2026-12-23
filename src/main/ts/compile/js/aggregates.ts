@@ -1,5 +1,5 @@
 // Writes arrays and structs: their literals, the parts read and assigned, and the for loop over an array.
-import { isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
+import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../core/semantics/types/type-test.ts";
 import { accessChain } from "../../core/syntax/access.ts";
 import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr } from "../../core/syntax/ast.ts";
@@ -93,6 +93,14 @@ function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expres
   return field === undefined ? undefined : { whole: whole.js, at: `${at}`, kind: kindOfType(field.type) };
 }
 
+/** args.length, where args is the program's and not a name declared over it. */
+function isArgsLength(env: Env, root: Expr, path: readonly Accessor[]): boolean {
+  const [step] = path;
+  if (root.kind !== ExprKind.Identifier || root.name !== ARGS || env.locals.has(ARGS) || env.fns.has(ARGS)) return false;
+
+  return path.length === 1 && step !== undefined && !("index" in step) && step.field === "length";
+}
+
 /** The value an access starts from. (*r).x reaches what r points to, which is not read as a whole. */
 function rootValue(writer: Writer, env: Env, root: Expr, expression: EmitExpression): Emitted | undefined {
   if (root.kind !== ExprKind.Deref) return expression(writer, env, root);
@@ -106,6 +114,8 @@ function rootValue(writer: Writer, env: Env, root: Expr, expression: EmitExpress
 /** Reads the part that a chain of [index] and .field selects. A name is read where it is held, and only the part is copied. */
 export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr, expression: EmitExpression): Emitted | undefined {
   const { root, path } = accessChain(expr);
+  if (isArgsLength(env, root, path)) return hold(writer, "BigInt($.args.length)", ValueKind.USize);
+
   const local = root.kind === ExprKind.Identifier && root.local !== true ? env.locals.get(root.name) : undefined;
   let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier ? undefined : rootValue(writer, env, root, expression);
 

@@ -111,6 +111,9 @@ export function textSliceKind(): RefKind {
   return { referent: { element: ValueKind.Char, slice: true, text: true }, writable: false };
 }
 
+/** The name the program's arguments are bound to. */
+export const ARGS = "args";
+
 /** The type of the program's arguments, `&[&Str]`: a shared reference to a slice of `&Str`. */
 export function argsKind(): RefKind {
   return { referent: { element: textSliceKind(), slice: true }, writable: false };

@@ -65,6 +65,7 @@ test.each<[string, number | InterpretTuffReason]>([
   ["let mut a = [1]; let r = &mut a; *r = [2]; 0", InterpretTuffReason.ReferenceMisuse],
   ["fn add(a : I32, b : I32) => a + b; let f = add; f(2, 3)", 5],
   ["fn one() : I32 => 1; fn apply(g : () => I32) => g(); apply(one)", 1],
+  ["args.length == 0USize", 1],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);

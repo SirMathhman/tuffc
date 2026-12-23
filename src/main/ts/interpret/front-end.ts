@@ -5,15 +5,14 @@ import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { check } from "../core/semantics/checking/check.ts";
 import type { TypeTable } from "../core/semantics/query.ts";
 import { checkMoves } from "../core/semantics/borrow/moves.ts";
-import { argsKind } from "../core/semantics/types/kinds.ts";
+import { ARGS, argsKind } from "../core/semantics/types/kinds.ts";
 import type { Expr } from "../core/syntax/ast.ts";
 import { parse } from "../core/syntax/parse.ts";
 import type { NativeImport } from "../core/syntax/parse-base.ts";
 import { bracketProblem, thrownError, treeProblem } from "../core/syntax/nesting.ts";
 import { tokenize, type Token } from "../core/syntax/tokenize.ts";
 
-/** The name a program reads its command-line arguments by. */
-export const ARGS = "args";
+export { ARGS };
 
 /** Longest source text accepted, in characters. Longer input is rejected before it is scanned. */
 export const MAX_SOURCE_LENGTH = 65536;

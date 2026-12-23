@@ -36,9 +36,9 @@ function failed(entry: string, reason: InterpretTuffReason, cause: string, why: 
   return { ok: false, reason, message: `interpretTuff failed: ${reason} in the module ${JSON.stringify(entry)}. Cause: ${cause}. Why: ${why} Fix: ${fix}` };
 }
 
-export function execute(entry: string, program: Compiled): Outcome {
+export function execute(entry: string, program: Compiled, args: readonly string[] = []): Outcome {
   try {
-    return { ok: true, value: numberOf(program(newMachine())) };
+    return { ok: true, value: numberOf(program(newMachine(args))) };
   } catch (thrown) {
     if (isTrap(thrown)) return failed(entry, thrown.reason, thrown.cause, thrown.why, thrown.fix);
     if (thrown instanceof RangeError) return failed(entry, InterpretTuffReason.TooDeep, "the program nests too deeply to be run", "each level of nesting takes stack space.", "nest fewer calls and expressions.");
