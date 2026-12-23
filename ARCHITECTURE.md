@@ -54,17 +54,22 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 
 - Dependencies run one way: public entry, interpreter, diagnostics. No layer imports from one above it.
 - Source text is parsed, never executed as code. Only JavaScript that the compiler emits is run.
-- Emitted code holds only names the compiler makes, calls of its typed operations, and its own enum values. No name or string that the source or the caller gives becomes JavaScript source.
 - Every diagnostic carries all four parts.
-- Unless the compiler declines a program, `interpretTuff` returns the interpreter's result only when the compiler gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
-- The compiler declines rather than guesses. It never gives a result for a construct it does not compile.
-- The two share the front end. Compiled operations use the interpreter's own helpers for arithmetic, conversions, assignment, limits, and diagnostics.
 - The grammar consumes every token. Input with leftover tokens is rejected whole, never partly evaluated.
 - `src/` has no classes and no thrown exceptions.
 - Types are declared, never asserted: object type literals, `as` and angle-bracket assertions, `x!`, `any`, `@ts-ignore`, `@ts-expect-error`, and string literal types are banned.
 - A blank line follows each `if`, `while`, and `for` statement unless the next statement is also one of them.
 
 Lint enforces the last three.
+
+### The two backends
+
+- Emitted code holds only names the compiler makes, calls of its typed operations, and its own enum values. No name or string that the source or the caller gives becomes JavaScript source.
+- Unless the compiler declines a program, `interpretTuff` returns the interpreter's result only when the compiler gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
+- The compiler declines rather than guesses. It never gives a result for a construct it does not compile.
+- The front end runs once, and both sides read the tree it gives.
+- A seeded test generates programs of the compiled constructs, and fails on any `backend-mismatch`.
+- Compiled operations use the interpreter's own helpers for arithmetic, conversions, assignment, limits, and diagnostics.
 
 ### Checking
 
@@ -300,9 +305,20 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `index.ts`: public entry. Re-exports only.
 - `src/interpret/interpret-tuff.ts`: the front end (tokenize, parse, check, the move and borrow check), the run of the interpreter and of the compiler, and the comparison of the two.
-- `src/interpret/compile/`: the compiler. It imports the syntax and semantic modules, and nothing there imports it.
+- `src/interpret/compile/`: the compiler. The syntax and semantic modules never import it.
 - `src/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/` imports it.
+
+### Compiler
+
+- `compile.ts`: compiles the tree of a program, and runs the result.
+- `emitter.ts`: the lines of JavaScript being built, the typed operations they call, and the step each statement spends.
+- `names.ts`: the slot of each let and the JavaScript name of each fn, where they are in scope.
+- `emit.ts`: expressions.
+- `emit-statements.ts`: statements and fn declarations. The expression emitter is passed in.
+- `emit-call.ts`: calls of declared fns.
+
+Each emitter gives nothing when a construct is not compiled, which declines the whole program.
 
 ### Syntax: core
 
@@ -578,8 +594,12 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Integer limits:** plain numbers and results are limited to the safe integer range, narrower than `USize` and `ISize`. Division truncates toward zero.
 - **Literals in arithmetic:** a plain literal outside the safe range is rejected there, even beside a sized operand. It needs a suffix.
 - **Hardcoded locations:** diagnostics name files through one `FILES` table, updated by hand when a stage moves.
+
+### Compiled runs
+
 - **Partial compiler:** a declined program is checked by the interpreter alone, so agreement says nothing about it. Structs, arrays, references, text, generics, closures, methods, match, for, yield, and extern fns are declined.
 - **Shared helpers:** a bug in a helper that both sides use, such as an operator, gives two equal wrong results.
+- **Code generation:** a runtime that forbids `new Function`, such as under a content security policy, fails every program that is not declined.
 - **Double run:** a compiled program runs twice. Compiling extern fns this way would call each host function twice.
 
 ## Future Work
@@ -647,7 +667,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Compile references, closures, function values, and methods.
 - Compile generics, contracts, match, patterns, `for`, `yield`, namespaces, and modules.
 - Compile extern fns, deciding how host functions are called once across the two sides.
-- Run each compiled run in a JavaScript form that does not call back into the interpreter's helpers.
+- Emit JavaScript that does the operations itself, so agreement also checks the helpers that both sides call today.
 
 #### Extern fns
 
@@ -751,4 +771,4 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed. The arguments are capped in count and total bytes before any is built. The source is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
-- **Missing controls:** there are no fuzz or property tests. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.
+- **Missing controls:** the generated programs cover only the compiled constructs. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.

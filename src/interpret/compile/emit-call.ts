@@ -1,14 +1,13 @@
 // Emits the JavaScript of a call of a declared fn, which runs as the interpreter runs a call: one step, the arguments in order,
 // a bounded depth, and each argument and result converted to its declared type.
-import { err, ok } from "../../diagnostics/result.ts";
+import { err } from "../../diagnostics/result.ts";
 import { tooDeepCalls } from "../semantics/calls/call-errors.ts";
 import { MAX_CALL_DEPTH } from "../semantics/calls/evaluate-call.ts";
-import { annotateArgument, spendStep, toCell } from "../semantics/scope.ts";
-import { ValueKind } from "../semantics/types/kinds.ts";
+import { annotateArgument, toCell } from "../semantics/scope.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
 import { TypeKind, type CallExpr } from "../syntax/ast.ts";
 import type { EmitExpression } from "./emit-statements.ts";
-import { emitCallOf, emitOperation, type Call, type Emitter } from "./emitter.ts";
+import { emitCallOf, emitStep, type Call, type Emitter } from "./emitter.ts";
 import type { CompiledFn, Names } from "./names.ts";
 
 export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
@@ -17,11 +16,7 @@ export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, express
   if (fn === undefined || !direct || expr.args.length !== fn.declared.params.length) return undefined;
 
   const { source, scope } = emitter;
-  const spentStep = ok({ kind: ValueKind.Void, value: 0n });
-  emitOperation(emitter, () => {
-    const spent = spendStep(source, scope);
-    return spent === undefined ? spentStep : err(spent);
-  });
+  emitStep(emitter);
 
   const inputs: string[] = [];
   for (const argument of expr.args) {

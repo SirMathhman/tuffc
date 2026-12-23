@@ -44,8 +44,12 @@ export function interpretAndCompileTuff(
   hosts: HostFns = {},
   args: readonly string[] = [],
 ): Result<number, TuffError> {
-  const interpretedResult = interpret(tuffSourceCode, hosts, args);
-  const compiledResult = compileAndExecute(tuffSourceCode, args);
+  // The front end runs once. The interpreter and the compiler both read the tree it gives, and neither writes to it.
+  const tree = frontEnd(tuffSourceCode, args);
+  if (!tree.ok) return tree;
+
+  const interpretedResult = interpret(tuffSourceCode, tree.value, hosts, args);
+  const compiledResult = compileAndExecute(tuffSourceCode, tree.value, args);
   // The compiler declines a program that uses a construct it does not compile yet, so only the interpreter answers for it.
   if (compiledResult === undefined) return interpretedResult;
 
@@ -83,12 +87,9 @@ function mismatch(tuffSourceCode: string, cause: string): TuffError {
 }
 
 /** Compiles the source to JavaScript and runs it. Undefined when the compiler declines the program. */
-function compileAndExecute(tuffSourceCode: string, args: readonly string[]): Result<number, TuffError> | undefined {
-  const tree = frontEnd(tuffSourceCode, args);
-  if (!tree.ok) return tree;
-
+function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly string[]): Result<number, TuffError> | undefined {
   try {
-    const program = compile(tuffSourceCode, tree.value);
+    const program = compile(tuffSourceCode, tree);
     if (program === undefined) return undefined;
 
     const value = execute(program, args);
@@ -156,12 +157,9 @@ function frontEnd(tuffSourceCode: string, args: readonly string[]): Result<Expr,
   return ok(tree.value);
 }
 
-function interpret(tuffSourceCode: string, hosts: HostFns, args: readonly string[]): Result<number, TuffError> {
-  const tree = frontEnd(tuffSourceCode, args);
-  if (!tree.ok) return tree;
-
+function interpret(tuffSourceCode: string, tree: Expr, hosts: HostFns, args: readonly string[]): Result<number, TuffError> {
   const scope = { ...rootScope(hosts), bindings: new Map([[ARGS, { mutable: false, cell: toCell(argsValue(args)) }]]) };
-  const value = evaluate(tuffSourceCode, tree.value, scope);
+  const value = evaluate(tuffSourceCode, tree, scope);
 
   return value.ok ? toResult(tuffSourceCode, value.value) : value;
 }

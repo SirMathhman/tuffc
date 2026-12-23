@@ -3,12 +3,12 @@ import { err, ok } from "../../diagnostics/result.ts";
 import { adoptedKind } from "../semantics/adoption.ts";
 import { assignmentProblem } from "../semantics/evaluate.ts";
 import { conditionTruth, loopLimit, MAX_LOOP_ITERATIONS } from "../semantics/drop/run-control.ts";
-import { spendStep, storeInto, toCell } from "../semantics/scope.ts";
+import { storeInto, toCell } from "../semantics/scope.ts";
 import { isSizedKind, ValueKind } from "../semantics/types/kinds.ts";
 import { booleanValue, fitKind, isTyped, type Value } from "../semantics/types/operate.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
 import { StatementKind, TypeKind, type AssignStatement, type Expr, type FnStatement, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../syntax/ast.ts";
-import { emitOperation, emitReturn, freshName, type Emitter } from "./emitter.ts";
+import { emitOperation, emitReturn, emitStep, freshName, type Emitter } from "./emitter.ts";
 import type { Names } from "./names.ts";
 
 export type EmitExpression = (emitter: Emitter, names: Names, expr: Expr) => string | undefined;
@@ -30,16 +30,6 @@ export function emitStatements(emitter: Emitter, names: Names, statements: reado
   }
 
   return current;
-}
-
-function emitStep(emitter: Emitter): void {
-  const { source, scope } = emitter;
-  // Every step that is not the last gives one shared result, so a long loop allocates nothing for its steps.
-  const spentStep = ok({ kind: ValueKind.Void, value: 0n });
-  emitOperation(emitter, () => {
-    const spent = spendStep(source, scope);
-    return spent === undefined ? spentStep : err(spent);
-  });
 }
 
 function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expression: EmitExpression): Names | undefined {

@@ -1,17 +1,18 @@
 // What the compiler builds as it goes: the lines of JavaScript, and the typed operations they call. The JavaScript holds only
 // names the compiler makes and calls of those operations, so no text of the source or of a caller ever becomes code.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import type { Result } from "../../diagnostics/result.ts";
-import { rootScope, type MutableCell, type Scope } from "../semantics/scope.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { rootScope, spendStep, type MutableCell, type Scope } from "../semantics/scope.ts";
+import { ValueKind } from "../semantics/types/kinds.ts";
 import type { Value } from "../semantics/types/operate.ts";
 
 /** One step of the compiled program on values, such as an addition. */
 export type Operation = (...values: Value[]) => Result<Value, InterpretTuffError>;
 
-/** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
 /** One call of a compiled fn: it stores the arguments, runs body, and gives the fn's result. */
 export type Call = (body: () => Result<Value, InterpretTuffError>, ...args: Value[]) => Result<Value, InterpretTuffError>;
 
+/** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
 export interface Program {
   readonly code: string;
   readonly operations: readonly Operation[];
@@ -67,4 +68,15 @@ export function emitCallOf(emitter: Emitter, call: Call, body: string, inputs: r
 /** Emits the return of the value named by input. */
 export function emitReturn(emitter: Emitter, operation: Operation, ...inputs: string[]): void {
   emitter.lines.push(`return ${callOf(emitter, operation, inputs)};`);
+}
+
+/** Emits the spending of one step of the budget, which each statement and call costs. */
+export function emitStep(emitter: Emitter): void {
+  const { source, scope } = emitter;
+  // Every step that is not the last gives one shared result, so a long loop allocates nothing for its steps.
+  const spentStep = ok({ kind: ValueKind.Void, value: 0n });
+  emitOperation(emitter, () => {
+    const spent = spendStep(source, scope);
+    return spent === undefined ? spentStep : err(spent);
+  });
 }
