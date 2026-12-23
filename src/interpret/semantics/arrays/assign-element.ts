@@ -10,7 +10,7 @@ import { isStructKind, kindName, type Kind } from "../types/kinds.ts";
 import { type Value } from "../types/operate.ts";
 import { annotate } from "../types/type-test.ts";
 import { fieldCell } from "./field-cell.ts";
-import { elementCell, type EvaluateExpr } from "./evaluate-array.ts";
+import { elementCell, type DropReplaced, type EvaluateExpr } from "./evaluate-array.ts";
 import {
   isRefCell,
   lookup,
@@ -112,9 +112,6 @@ function notWritable(source: string, name: string, binding: Binding, shared: boo
       : `declare it as let mut ${echoInput(name)} = ...; to allow ${part} assignment.`,
   );
 }
-
-/** Drops what a cell holds before an assignment replaces it. Passed in so this module does not import the drops. */
-export type DropReplaced = (cell: MutableCell) => Result<undefined, InterpretTuffError>;
 
 /** Stores a value into a field, where a plain number takes a sized field's type. */
 function storeField(

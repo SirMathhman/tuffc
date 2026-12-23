@@ -1,3 +1,8 @@
+import { toCell } from "../scope.ts";
+import { isFresh } from "../../syntax/access.ts";
+import { dropCell, invokeDrop } from "../drop/owner.ts";
+import { runFn } from "../calls/evaluate-call.ts";
+import { dropRest } from "./patterns.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -372,10 +377,32 @@ export function evaluateMatch(
     );
   }
 
-  if (arm.shape === undefined) return evaluateExpr(source, arm.value, scope);
+  // The match takes a new value, or one that a shape case moves out of its name, so what no name of the case takes ends here.
+  const takes = isFresh(expr.scrutinee) || expr.arms.some((candidate) => candidate.shape !== undefined && candidate.shape.borrowed !== true);
+  if (arm.shape === undefined) {
+    const dropped = takes ? dropCell(source, toCell(value), scope, { evaluateExpr, run: runFn }) : ok(undefined);
+    return dropped.ok ? evaluateExpr(source, arm.value, scope) : dropped;
+  }
 
+  const owned = takes && arm.shape.borrowed !== true;
   const bound = arm.shape.borrowed === true ? borrowBound(source, arm.shape, expr.scrutinee, scope, evaluateExpr) : boundValues(source, arm.shape, value);
   if (!bound.ok) return bound;
 
-  return evaluateExpr(source, arm.value, withBound(scope, bound.value));
+  if (!owned) return evaluateExpr(source, arm.value, withBound(scope, bound.value));
+
+  const dropped = dropRest(source, arm.shape, value, scope, evaluateExpr);
+  if (!dropped.ok) return dropped;
+
+  const inside = withBound(scope, bound.value, true);
+  const result = evaluateExpr(source, arm.value, inside);
+  if (!result.ok) return result;
+
+  // The names of the case end with it, last first, unless the case moved them out.
+  for (const name of [...bound.value].reverse()) {
+    const binding = inside.bindings.get(name.name);
+    const ended = binding === undefined ? ok(undefined) : invokeDrop(source, binding, evaluateExpr, runFn);
+    if (!ended.ok) return ended;
+  }
+
+  return result;
 }

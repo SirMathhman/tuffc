@@ -6,6 +6,9 @@ import { boundNames, borrowedSubject } from "../matching/patterns.ts";
 import { armKind } from "../matching/match.ts";
 import { type Flow, asViews, declare, merge, withResult } from "./flow.ts";
 import { NO_LOANS, loansOfKind } from "./loans.ts";
+import { endValues, reachableFamilies, restFamilies } from "./drops/drop-effects.ts";
+import { pendingDrop, replayDrops } from "./drops/drop-points.ts";
+import { isFresh } from "../../syntax/access.ts";
 import { walkRef } from "./walk-borrows.ts";
 import { joinExits, joinPaths } from "./walk-yield.ts";
 import type { LoopWalk } from "./walk-loops.ts";
@@ -103,7 +106,12 @@ function walkArm(
   moving: boolean,
   subjectMoves: boolean,
 ): Result<Flow, InterpretTuffError> {
-  if (arm.shape === undefined) return walk.expr(source, arm.value, base, moving);
+  // The match takes a new value, or one that some case moves out of its name, so what no name of this case takes ends here.
+  const takes = subjectMoves || isFresh(subjectExpr);
+  if (arm.shape === undefined) {
+    const rest = takes ? endValues(source, base, reachableFamilies(scrutinee)) : ok(base);
+    return rest.ok ? walk.expr(source, arm.value, rest.value, moving) : rest;
+  }
 
   const bound = boundNames(FILES.check, source, arm.shape, armKind(arm, scrutinee), false);
   if (!bound.ok) return bound;
@@ -111,16 +119,26 @@ function walkArm(
   const held = arm.shape.borrowed === true ? walkBorrowed(walk, source, subjectExpr, base) : ok(withResult(base, subject.result));
   if (!held.ok) return held;
 
+  const owned = takes && arm.shape.borrowed !== true;
+  const rest = owned ? endValues(source, held.value, restFamilies(armKind(arm, scrutinee), arm.shape)) : held;
+  if (!rest.ok) return rest;
+
   const declared = bound.value.reduce(
     (next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, held.value.result)),
-    held.value,
+    rest.value,
   );
-  // A subject that no case moves still owns what the names see.
-  const seen = subjectMoves ? declared : asViews(declared, bound.value.map((name) => name.name));
+  // A subject that no case takes still owns what the names see.
+  const names = bound.value.map((name) => name.name);
+  const seen = owned ? declared : asViews(declared, names);
   const value = walk.expr(source, arm.value, seen, moving);
   if (!value.ok) return value;
 
-  return walk.close(source, base, value.value);
+  // The names that own their parts end with the case.
+  const pending = names.map((name) => pendingDrop(seen, name, 0)).filter((drop) => drop !== undefined);
+  const ended = replayDrops(source, pending, 0, value.value);
+  if (!ended.ok) return ended;
+
+  return walk.close(source, base, withResult(ended.value, value.value.result));
 }
 
 /** Walks the subject of a borrowing pattern: a name is borrowed, so its loans are kept and nothing is moved. */

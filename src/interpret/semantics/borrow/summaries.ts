@@ -52,7 +52,11 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
   });
   const params = externals.map((id) => (id === undefined ? NO_LOANS : outside(body.holders.get(id)?.loans ?? NO_LOANS, mark)));
 
-  return { accesses: [...accesses.values()], uses: [...uses], stores, params, drops: [...drops], copies: [...copies], parts: [...parts] };
+  const takes = [...body.moved].flatMap(([id, paths]) =>
+    isOwn(id, mark) || paths.size === 0 || before.moved.get(id) === paths ? [] : [{ id, surely: body.surely?.has(id) === true }],
+  );
+
+  return { takes, accesses: [...accesses.values()], uses: [...uses], stores, params, drops: [...drops], copies: [...copies], parts: [...parts] };
 }
 
 /** Does again what a function's body does to the outer bindings: its accesses, its uses, and its stores. */

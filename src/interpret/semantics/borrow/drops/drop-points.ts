@@ -2,8 +2,7 @@
 import { dropNames, droppedBy } from "../../types/drop-keys.ts";
 import type { InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { ok, err, type Result } from "../../../../diagnostics/result.ts";
-import type { Expr, FnStatement, LetStatement, Statement } from "../../../syntax/ast.ts";
-import { lastUse } from "../../drop/last-use.ts";
+import type { Expr, FnStatement, Statement } from "../../../syntax/ast.ts";
 import type { Flow } from "../flow.ts";
 import { endValues, hasDrop, ownFamilies, partTaken, reachableFamilies, SOME_ELEMENT, WHOLE } from "./drop-effects.ts";
 
@@ -17,13 +16,14 @@ export interface PendingDrop {
   readonly at: number;
 }
 
-/** The end that a let makes due, when its value may have a drop, now or later. flow is the flow after the let. */
-export function pendingDrop(flow: Flow, stmt: LetStatement, statements: readonly Statement[], index: number, result: Expr): PendingDrop | undefined {
-  const entry = flow.scope.get(stmt.name);
+/** The end that owning a name makes due after the statement at position at, when its value may have a drop, now or later. */
+export function pendingDrop(flow: Flow, name: string, at: number): PendingDrop | undefined {
+  const entry = flow.scope.get(name);
   const families = reachableFamilies(entry?.kind);
-  if (entry === undefined || families.length === 0) return undefined;
+  // A view is of a value that another place owns, and ends.
+  if (entry === undefined || entry.view === true || families.length === 0) return undefined;
 
-  return { families, id: entry.id, own: ownFamilies(entry.kind), at: lastUse(stmt.name, statements, index, result) };
+  return { families, id: entry.id, own: ownFamilies(entry.kind), at };
 }
 
 /**

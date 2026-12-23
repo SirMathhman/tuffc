@@ -985,7 +985,10 @@ n
 - A value that holds something with a `drop` cannot be copied out of a reference.
 - A `drop` cannot move its own receiver, such as `let keep = Pair.this;`, though it can read it or take a reference to it.
 - A name that only looks at a value, such as a loop element, a name bound by `is`, or one from outside a closure, cannot move a value that has a `drop`.
-- Destructuring with `let { a, b } = pair;` does not drop `a` or `b` yet.
+- `let { a } = pair;` takes the whole of `pair`. `a` is dropped by its new name, and the fields that no name takes are dropped at once. The names of a `match` case work the same way, and end with the case.
+- A value that nothing takes is dropped as soon as it is finished with: the result of a call used as a statement, or a temporary such as `open().id` or `for (h in [open()])`.
+- A method that takes `this` by value owns it, and drops it unless it hands it on.
+- A fn that moves a value declared outside it can run that move once. A second call is an error, as is using such a fn as a value.
 
 ## 14. Extern fns
 

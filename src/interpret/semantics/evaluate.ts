@@ -1,3 +1,4 @@
+import { isPlace } from "../syntax/access.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -29,7 +30,7 @@ import {
   declareFunction,
   lookupFunction,
 } from "./scope.ts";
-import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat } from "./arrays/evaluate-array.ts";
+import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat, type DropReplaced } from "./arrays/evaluate-array.ts";
 import { evaluateMatch } from "./matching/match.ts";
 import { sizedValue } from "./matching/joined.ts";
 import type { LetStatement } from "../syntax/ast.ts";
@@ -43,7 +44,6 @@ import { runYield } from "./yield/run-yield.ts";
 import { runReturn } from "./yield/run-return.ts";
 import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./drop/run-control.ts";
 import { dropOwnerOf, dropCell } from "./drop/owner.ts";
-import type { DropReplaced } from "./arrays/assign-element.ts";
 import { movedReads } from "./types/move-reads.ts";
 import { exportMembers } from "./export-members.ts";
 
@@ -141,7 +141,9 @@ function runCarried(
     const value = evaluate(source, stmt.value, scope);
     if (!value.ok) return value;
 
-    return ok(scope);
+    // A value that no name takes ends with its statement.
+    const dropped = isPlace(stmt.value) ? ok(undefined) : dropsReplaced(source, scope)(toCell(value.value));
+    return dropped.ok ? ok(scope) : dropped;
   }
   if (stmt.kind === StatementKind.Let) {
     // The annotation names the type arguments of the scope it runs in, so they are put in place first.
@@ -371,7 +373,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Call) return evaluateCall(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Match) return sizedValue(source, expr, evaluateMatch(source, expr, scope, evaluate));
   if (expr.kind === ExprKind.Array) return expr.repeat === undefined ? evaluateArray(source, expr.elements, scope, evaluate) : evaluateRepeat(source, expr, expr.repeat, scope, evaluate);
-  if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return evaluateAccess(source, expr, scope, evaluate);
+  if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return evaluateAccess(source, expr, scope, evaluate, dropsReplaced(source, scope));
   if (expr.kind === ExprKind.Struct) return evaluateStruct(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.IsPattern) return runIsPattern(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Is) {

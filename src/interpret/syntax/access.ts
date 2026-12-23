@@ -29,3 +29,24 @@ export function placeText(expr: Expr): string {
 
   return "value";
 }
+
+/** Whether an expression names a place that holds its value, so reading it makes nothing new. */
+export function isPlace(expr: Expr): boolean {
+  return expr.kind === ExprKind.Identifier || expr.kind === ExprKind.Index || expr.kind === ExprKind.Field || expr.kind === ExprKind.Deref || expr.kind === ExprKind.ThisScope;
+}
+
+/** Whether an expression makes a new value, which nothing else holds: a temporary that ends where it is not taken. */
+export function isFresh(expr: Expr): boolean {
+  if (expr.kind === ExprKind.Call || expr.kind === ExprKind.Struct || expr.kind === ExprKind.Array) return true;
+  if (expr.kind === ExprKind.Block) return isFresh(expr.result);
+  if (expr.kind === ExprKind.If) return isFresh(expr.thenBranch) && isFresh(expr.elseBranch);
+
+  return expr.kind === ExprKind.Match && expr.arms.every((arm) => isFresh(arm.value));
+}
+
+/** Whether an expression makes a value that only it holds: a new one, or a part taken from a new one. */
+export function isTemporary(expr: Expr): boolean {
+  if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return isFresh(accessChain(expr).root);
+
+  return isFresh(expr);
+}

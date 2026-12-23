@@ -22,8 +22,11 @@ import {
 } from "../scope.ts";
 import { ExprKind, TypeKind, type Accessor, type ArrayExpr, type ArrayType, type Expr, type RepeatCount, type FieldExpr, type IndexExpr } from "../../syntax/ast.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { accessChain } from "../../syntax/access.ts";
+import { accessChain, isFresh } from "../../syntax/access.ts";
 import { fieldCell } from "./field-cell.ts";
+
+/** Drops what a cell holds as its value ends, such as one that an assignment replaces. Passed in so this module does not import the drops. */
+export type DropReplaced = (cell: MutableCell) => Result<undefined, InterpretTuffError>;
 
 /** Evaluates one expression in a scope. Passed in because evaluate calls this module, and this module needs evaluate for its parts. */
 export type EvaluateExpr = (
@@ -168,6 +171,7 @@ export function evaluateAccess(
   expr: IndexExpr | FieldExpr,
   scope: Scope,
   evaluateExpr: EvaluateExpr,
+  dropTemporary: DropReplaced,
 ): Result<Value, InterpretTuffError> {
   const chain = accessChain(expr);
   const root = rootCell(source, chain.root, scope, evaluateExpr);
@@ -179,7 +183,10 @@ export function evaluateAccess(
   // A part that a move takes is marked, so the array or struct that held it does not drop it too.
   if (movedReads.has(expr) && isAggregateCell(element.value)) element.value.gone = true;
 
-  return ok(valueOf(element.value));
+  const value = valueOf(element.value);
+  // A temporary ends once the part is read from it.
+  const dropped = isFresh(chain.root) ? dropTemporary(root.value) : ok(undefined);
+  return dropped.ok ? ok(value) : dropped;
 }
 
 /**

@@ -2,7 +2,8 @@
 // the names declared before the loop keep the same moves and borrows from one run to the next.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../../diagnostics/result.ts";
-import { accessChain } from "../../syntax/access.ts";
+import { endValues, reachableFamilies } from "./drops/drop-effects.ts";
+import { accessChain, isTemporary } from "../../syntax/access.ts";
 import { ExprKind, type Expr, type ForStatement, type Statement, type WhileStatement } from "../../syntax/ast.ts";
 import { arrayOf, type Kind } from "../types/kinds.ts";
 import { EventKind, LOOP_BORROWER } from "./borrow-conflicts.ts";
@@ -71,7 +72,9 @@ function rootName(expr: Expr): string | undefined {
  * conflict. The element is a copy, so it holds only what the array's contents borrow.
  */
 export function walkFor(source: string, stmt: ForStatement, flow: Flow, walk: LoopWalk): Walked {
-  const contents = walk.expr(source, stmt.iterable, flow, false);
+  // A temporary array ends with its loop, so a part it is taken from leaves it behind.
+  const temporary = isTemporary(stmt.iterable);
+  const contents = walk.expr(source, stmt.iterable, flow, temporary);
   if (!contents.ok) return contents;
 
   const root = rootName(stmt.iterable);
@@ -98,5 +101,8 @@ export function walkFor(source: string, stmt: ForStatement, flow: Flow, walk: Lo
   const looped = untilSettled(borrowing, run, borrowing.next);
   if (!looped.ok) return looped;
 
-  return walk.close(source, flow, withResult(looped.value, NO_LOANS));
+  const ended = temporary ? endValues(source, looped.value, reachableFamilies(walk.kindOf(source, stmt.iterable, flow))) : ok(looped.value);
+  if (!ended.ok) return ended;
+
+  return walk.close(source, flow, withResult(ended.value, NO_LOANS));
 }

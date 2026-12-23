@@ -1,3 +1,4 @@
+import { dropCell, dropOwnerOf } from "../drop/owner.ts";
 import { substituteStruct, type Bindings } from "../../syntax/types/instantiate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
@@ -370,15 +371,32 @@ export function runLetPattern(source: string, stmt: LetPatternStatement, scope: 
 
   const bound = boundValues(source, stmt.pattern, value.value);
   if (!bound.ok) return bound;
+  // A pattern test only reads its subject, which still owns every part.
+  if (stmt.test === true) return ok(withBound(scope, bound.value));
 
-  return ok(withBound(scope, bound.value));
+  const dropped = dropRest(source, stmt.pattern, value.value, scope, evaluate);
+  return dropped.ok ? ok(withBound(scope, bound.value, true)) : dropped;
+}
+
+/** Drops what a pattern leaves of the value it takes apart: its own drop, and each part that no name takes. */
+export function dropRest(source: string, pattern: Pattern, value: Value, scope: Scope, evaluate: EvaluateExpr): Result<undefined, InterpretTuffError> {
+  const cell = toCell(value);
+  if (isAggregateCell(cell)) {
+    const fields = isStructKind(cell.kind) ? cell.kind.struct.fields : undefined;
+    for (const [index, element] of cell.elements.entries()) {
+      const part = fields === undefined ? pattern.parts[index] : pattern.parts.find((candidate) => candidate.field === fields[index]?.name);
+      if (part?.name !== undefined && isAggregateCell(element)) element.gone = true;
+    }
+  }
+
+  return dropCell(source, cell, scope, { evaluateExpr: evaluate, run: runFn });
 }
 
 /** The scope with each bound name added, or replaced, under its part of the value. */
-export function withBound(scope: Scope, bound: readonly BoundValue[]): Scope {
+export function withBound(scope: Scope, bound: readonly BoundValue[], owned = false): Scope {
   const bindings = new Map(scope.bindings);
   for (const name of bound) {
-    const binding: Binding = { mutable: name.mutable, cell: toCell(name.value) };
+    const binding: Binding = { mutable: name.mutable, cell: toCell(name.value), owner: owned ? dropOwnerOf(scope, name.value) : undefined };
     bindings.set(name.name, binding);
   }
 

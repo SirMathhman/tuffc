@@ -1,4 +1,3 @@
-import type { DropReplaced } from "./assign-element.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -7,7 +6,7 @@ import {
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { elementCell, indexValue, type EvaluateExpr } from "./evaluate-array.ts";
+import { elementCell, indexValue, type DropReplaced, type EvaluateExpr } from "./evaluate-array.ts";
 import { isArrayKind, isStructKind, kindName } from "../types/kinds.ts";
 import { isRefValue, type RefValue, type Value } from "../types/operate.ts";
 import {

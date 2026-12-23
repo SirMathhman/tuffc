@@ -1,5 +1,9 @@
 // Runs the control statements: if, while and for. Each runs its bodies as blocks, and a body that yields ends the loop or branch with that
 // completion. The evaluator and the block runner are passed in, so this module does not import the evaluator.
+import { isTemporary } from "../../syntax/access.ts";
+import { dropCell } from "./owner.ts";
+import { RETURNING } from "./returns.ts";
+import type { Kind } from "../types/kinds.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { aKind, isArrayKind, ValueKind } from "../types/kinds.ts";
@@ -84,8 +88,17 @@ export function runFor(run: ControlRun, source: string, stmt: ForStatement, scop
     return err(typeMismatch(source, `the value after "in" in a for loop is not an array`, "a for loop goes through each element of an array.", "give the loop an array, such as for (element in array) { ... }."));
   }
 
-  const element = array.kind.element;
-  for (const value of array.elements) {
+  const ran = runElements(run, source, stmt, scope, array.elements, array.kind.element);
+  if (!isTemporary(stmt.iterable) || (!ran.ok && ran.error !== RETURNING)) return ran;
+
+  // A temporary array ends with its loop, also when a return leaves it.
+  const dropped = dropCell(source, toCell(array), scope, { evaluateExpr: run.blocks.evaluate, run: run.blocks.call });
+  return dropped.ok ? ran : dropped;
+}
+
+/** Runs the body of a for loop once for each element. */
+function runElements(run: ControlRun, source: string, stmt: ForStatement, scope: Scope, elements: readonly Value[], element: Kind): Result<Completion, InterpretTuffError> {
+  for (const value of elements) {
     const spent = spendStep(source, scope);
     if (spent !== undefined) return err(spent);
 

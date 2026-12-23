@@ -1,14 +1,14 @@
 // What ending a value does: the drops of its family, which may be declared after the fn that ends it.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../../diagnostics/result.ts";
-import type { Accessor, FnStatement } from "../../../syntax/ast.ts";
+import type { Accessor, FnStatement, Pattern } from "../../../syntax/ast.ts";
 import type { Bindings } from "../../../syntax/types/instantiate.ts";
 import { signatureKey } from "../../calls/signature.ts";
 import { dropFamilyKey, familyOfDrop } from "../../types/drop-keys.ts";
 import { isArrayKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { EventKind, useAfterMove } from "../borrow-conflicts.ts";
-import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Effects, type Flow, type Summary } from "../flow.ts";
+import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Effects, type Flow, type Summary, type Take, withMoved } from "../flow.ts";
 import { unionLoans, type Loans } from "../loans.ts";
 
 /** The drop families of a value of this kind: its own, or one for each member of a union. */
@@ -55,6 +55,16 @@ export function reachableFamilies(kind: Kind | undefined, seen: Set<number> = ne
 
   seen.add(kind.struct.id);
   return [...familiesOf(kind), ...kind.struct.fields.flatMap((field) => reachableFamilies(kindOfType(field.type), seen))];
+}
+
+/** The families of what a pattern leaves of a value it takes apart: the value's own, and each part that no name takes. */
+export function restFamilies(kind: Kind | undefined, pattern: Pattern): readonly string[] {
+  if (kind === undefined) return [];
+  if (isArrayKind(kind)) return [...familiesOf(kind), ...(pattern.parts.some((part) => part.name === undefined) ? reachableFamilies(kind.element) : [])];
+  if (!isStructKind(kind)) return familiesOf(kind);
+
+  const named = new Set(pattern.parts.flatMap((part) => (part.name === undefined ? [] : [part.field])));
+  return [...familiesOf(kind), ...kind.struct.fields.filter((field) => !named.has(field.name)).flatMap((field) => reachableFamilies(kindOfType(field.type)))];
 }
 
 /**
@@ -227,4 +237,39 @@ export function declareDrop(flow: Flow, stmt: FnStatement, entry: Entry, capture
   if (stmt.drops === undefined) return declared;
 
   return { ...declared, ownedDrops: new Map(declared.ownedDrops).set(family, joined(declared.ownedDrops?.get(family))) };
+}
+
+/**
+ * The flow after a call of a fn whose body moves names declared outside it. A value with a drop can be taken once, so the
+ * call moves the name as well. A value without one is copied, and stays.
+ */
+export function takeOuter(source: string, flow: Flow, takes: readonly Take[]): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const { id, surely } of takes) {
+    const found = [...current.scope].find(([, entry]) => entry.id === id);
+    if (found === undefined || !reachableFamilies(found[1].kind).some((family) => hasDrop(current, family))) continue;
+    if (!usable(current, id)) return err(useAfterMove(source, found[0], "", false, "value"));
+
+    const moved = withMoved(current, id, new Set([WHOLE]));
+    current = surely ? moved : { ...moved, surely: current.surely };
+  }
+
+  return ok(current);
+}
+
+/** The first name declared outside a body that the body moves and whose value has a drop. */
+export function takenWithDrop(flow: Flow, takes: readonly Take[]): string | undefined {
+  const found = takes.map(({ id }) => [...flow.scope].find(([, entry]) => entry.id === id));
+  return found.find((each) => each !== undefined && reachableFamilies(each[1].kind).some((family) => hasDrop(flow, family)))?.[0];
+}
+
+export function takesOutside(source: string, what: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MoveRejected,
+    FILES.moves,
+    echoInput(source),
+    `${what} moves ${echoInput(name)}, which is declared outside it and has a drop`,
+    "it may run any number of times, and each run would give the value another owner, which drops it again.",
+    `read a part of ${echoInput(name)} instead, or pass the value in as an argument.`,
+  );
 }

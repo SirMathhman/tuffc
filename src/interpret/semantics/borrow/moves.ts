@@ -31,7 +31,7 @@ import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
 import { movedReads } from "../types/move-reads.ts";
-import { copyValues, receiverMoved, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
+import { copyValues, receiverMoved, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, restFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
 import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drops/drop-points.ts";
 import {
   accessProblem,
@@ -50,7 +50,8 @@ import { isRefKind, type Kind } from "../types/kinds.ts";
 import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
 import { walkYield } from "./walk-yield.ts";
 import { endBlock, walkBorrowed, walkIf, walkIfStatement, walkMatch } from "./walk-branches.ts";
-import { accessChain, indexesOf } from "../../syntax/access.ts";
+import { declaredNames, lastUse } from "../drop/last-use.ts";
+import { accessChain, indexesOf, isFresh, isPlace } from "../../syntax/access.ts";
 import {
   ExprKind,
   StatementKind,
@@ -211,12 +212,21 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
     if (!walked.ok) return walked;
 
     // A part taken from a value that was just made has no other owner. From any other expression, something may still hold it.
-    const fresh = chain.root.kind === ExprKind.Call || chain.root.kind === ExprKind.Struct || chain.root.kind === ExprKind.Array;
+    const fresh = isFresh(chain.root);
     const part = kindOf(source, expr, kindsOf(walked.value));
-    const root = moving && !fresh && movesOnRead(part) ? copyValues(source, walked.value, reachableFamilies(part)) : walked;
+    const taken = moving && movesOnRead(part);
+    const move = taken && fresh && !passesRef(source, expr, walked.value);
+    const rootKind = kindOf(source, chain.root, kindsOf(walked.value));
+    const root = taken && !move ? copyValues(source, walked.value, reachableFamilies(part)) : move ? takeParts(source, walked.value, partFamilies(rootKind, chain.path)) : walked;
     if (!root.ok) return root;
 
-    return ok(withResult(root.value, loansOfKind(kindOf(source, expr, kindsOf(root.value)), root.value.result)));
+    // The run marks a part that is taken as gone, and then ends the temporary it was part of.
+    if (move) movedReads.add(expr);
+
+    const ended = fresh ? endValues(source, root.value, reachableFamilies(rootKind)) : root;
+    if (!ended.ok) return ended;
+
+    return ok(withResult(ended.value, loansOfKind(kindOf(source, expr, kindsOf(ended.value)), walked.value.result)));
   }
 
   const current = indexed.value;
@@ -270,8 +280,10 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
     // A yield on every path leaves the block, so the statements after it are not on this path.
     if (current.unreachable === true) return ok(current);
 
-    const drop = stmt.kind === StatementKind.Let ? pendingDrop(current, stmt, statements, index, result) : undefined;
-    if (drop !== undefined) pending.push(drop);
+    for (const name of declaredNames(stmt)) {
+      const drop = pendingDrop(current, name, lastUse(name, statements, index, result));
+      if (drop !== undefined) pending.push(drop);
+    }
 
     const replayed = replayDrops(source, pending, index, current);
     if (!replayed.ok) return replayed;
@@ -282,9 +294,19 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
   return replayDrops(source, pending, statements.length, current);
 }
 
+/** Walks an expression whose value is not used. A value that no place holds is taken by the statement, and ends with it. */
+function walkDiscarded(source: string, expr: Expr, flow: Flow): Result<Flow, InterpretTuffError> {
+  if (isPlace(expr)) return walkExpr(source, expr, flow, false);
+
+  const value = walkExpr(source, expr, flow, true);
+  if (!value.ok) return value;
+
+  return endValues(source, value.value, reachableFamilies(kindOf(source, expr, kindsOf(value.value))));
+}
+
 /** Walks one statement and returns the flow the statements after it see. */
 function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
-  if (stmt.kind === StatementKind.Expression) return walkExpr(source, stmt.value, flow, false);
+  if (stmt.kind === StatementKind.Expression) return walkDiscarded(source, stmt.value, flow);
   // A yielded value leaves its block, as the result of a block does.
   if (stmt.kind === StatementKind.Yield || stmt.kind === StatementKind.Return) return walkYield(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr, replayParamDrops);
@@ -461,6 +483,12 @@ function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): 
   const taken = moves ? takeParts(source, value.value, ownFamilies(kindOf(source, stmt.value, kindsOf(flow)))) : ok(value.value);
   if (!taken.ok) return taken;
 
-  const declared = bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), taken.value);
+  // What no name takes ends here.
+  const subject = kindOf(source, stmt.value, kindsOf(flow));
+  const takes = !views && stmt.pattern.borrowed !== true;
+  const rest = takes ? endValues(source, taken.value, restFamilies(subject, stmt.pattern)) : taken;
+  if (!rest.ok) return rest;
+
+  const declared = bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), rest.value);
   return ok(views ? asViews(declared, bound.value.map((name) => name.name)) : declared);
 }

@@ -94,7 +94,7 @@ Lint enforces the last three.
 ### Drop
 
 - Each struct and each owned type has its own drop, chosen by the receiver's declaration, never by the spelling of its name. A fn named `drop` that takes a value by value in any other shape is an error, as is one for an owned type. A `copy` struct has none.
-- A let or a by-value parameter owns its value, the parameters of methods and closures included. The value is dropped after the last use of the name, where a reference, fn, or closure that holds the name counts as a use until the block ends.
+- A let, a name a pattern binds over a value it takes, or a by-value parameter or receiver owns its value, the parameters of methods and closures included. The value is dropped after the last use of the name, where a reference, fn, or closure that holds the name counts as a use until the block ends.
 - A move hands the drop to the new owner, including a move through a bare `this`. Assigning to an owner drops the old value, and the name owns the new one.
 - A value with a drop has one owner. Nothing makes a second one: not a read through a reference or a view, not a method, generic fn, or closure body, and not a part read from an `if`, `match`, block, `*r`, or `this.name`.
 - Only an owner runs a drop. Source cannot call `drop`. A drop's receiver is a view, so its body cannot move it on.
@@ -104,6 +104,7 @@ Lint enforces the last three.
 
 - A dropped value runs its own drop, then drops its fields, last declared first, or its elements, last first. A value without a drop of its own drops what it holds too.
 - A part that moved out is marked on its cell and skipped. Assigning over a part drops the value it held.
+- A pattern that takes a value apart drops at once what no name takes. A value no place holds ends where it is finished with: a discarded result with its statement, a temporary once a part is read from it, a temporary array with its loop.
 - No part is moved out of a value that has its own drop, by access or by destructuring, however late the drop is declared.
 - Method and closure bodies see the same struct drops as the place that declares them.
 
@@ -126,6 +127,7 @@ Lint enforces the last three.
 - The record is expanded where it happens and again at each call, with every drop declared by then. An owned drop stays in the flow after its block ends, since a value can take it out.
 - A call of a generic fn also ends, copies, and takes parts of the families its type parameters can reach, through fields and elements. A call of a method does what its body records. A call of a function value, whose body is unknown, expands every owned drop.
 - A copy out of a reference or a view, and a part moved out, are recorded the same way, and are errors once the family has a drop.
+- A summary also records the outer names its body moves. Each call moves them again when their values have a drop, so only one call may take each. Such a fn cannot be a value, and a drop or method cannot take one.
 - A closure body is walked as a fn body is, so its moves, copies, and ended values are all recorded.
 
 ### Loops
@@ -570,7 +572,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Ownership and drops
 
-- Drop a value wherever it ends: in a temporary no name holds, and in a let pattern or a `match` binding. A closure that holds a name then delays the drop only as long as the closure lives.
+- Drop a value that a closure holds when the closure ends, not when its block does.
 - Let a `this` receiver taken by value own it.
 - Allow a drop on a generic struct.
 - Let an owned type have a number, boolean, or reference base, so a C handle or an allocation such as `type Alloc<T> = &mut T drop free;` can have a drop. Each then moves instead of copying.

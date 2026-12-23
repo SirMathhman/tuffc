@@ -1,13 +1,13 @@
 // The move check's walk of a method, and what the methods after it do when they call it by name.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../../diagnostics/result.ts";
-import type { OutFnStatement } from "../../../syntax/ast.ts";
+import { TypeKind, type OutFnStatement } from "../../../syntax/ast.ts";
 import { signatureKey, type FnSignature } from "../../calls/signature.ts";
 import { isStructKind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
 import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary, withEffects } from "../flow.ts";
-import { endValues, hasDrop, reachableFamilies } from "../drops/drop-effects.ts";
+import { endValues, hasDrop, reachableFamilies, takenWithDrop, takesOutside } from "../drops/drop-effects.ts";
 import { NO_LOANS } from "../loans.ts";
 import { walkBody, type Walk } from "../walk-yield.ts";
 
@@ -37,8 +37,12 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   const body = walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk);
   if (!body.ok) return body;
 
-  // A parameter that owns its value drops it as the body ends, unless the body moved it out.
-  const owned = stmt.params.flatMap((param) => {
+  const taken = takenWithDrop(flow, [...body.value.moved].flatMap(([id, paths]) => (id < mark && paths.size > 0 && flow.moved.get(id) !== paths ? [{ id, surely: false }] : [])));
+  if (taken !== undefined) return err(takesOutside(source, `the out fn "${echoInput(stmt.name)}"`, taken));
+
+  // A parameter or a receiver that owns its value drops it as the body ends, unless the body moved it out.
+  const byValue = stmt.receiver === undefined || stmt.receiver.type.kind === TypeKind.Ref ? stmt.params : [stmt.receiver, ...stmt.params];
+  const owned = byValue.flatMap((param) => {
     const entry = inside.scope.get(param.name);
     return entry === undefined || !usable(body.value, entry.id) ? [] : reachableFamilies(entry.kind);
   });

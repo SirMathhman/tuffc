@@ -8,7 +8,7 @@ import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { spendStep, type Binding, type Scope } from "../scope.ts";
 import type { BlockEnd, Completion } from "./completion.ts";
 import type { Value } from "../types/operate.ts";
-import { lastUse } from "./last-use.ts";
+import { declaredNames, lastUse } from "./last-use.ts";
 import { invokeDrop, type RunFunction } from "./owner.ts";
 import { RETURNING } from "./returns.ts";
 
@@ -44,8 +44,10 @@ export function runBlock(source: string, statements: readonly Statement[], resul
     if (next.value.yielded) return yieldOut(source, pending, next.value.value, runner);
 
     current = next.value.scope;
-    const binding = stmt.kind === StatementKind.Let ? current.bindings.get(stmt.name) : undefined;
-    if (stmt.kind === StatementKind.Let && binding?.owner !== undefined) pending.push({ binding, last: lastUse(stmt.name, statements, index, result) });
+    for (const name of declaredNames(stmt)) {
+      const binding = current.bindings.get(name);
+      if (binding?.owner !== undefined) pending.push({ binding, last: lastUse(name, statements, index, result) });
+    }
 
     const dropped = dropDue(source, pending, index, runner);
     if (!dropped.ok) return dropped;

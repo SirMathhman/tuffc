@@ -37,8 +37,15 @@ export function withEffects(flow: Flow, name: string, effects: Effects): Flow {
   return { ...flow, effects: new Map(flow.effects).set(name, next) };
 }
 
+/** A binding outside a body that the body moves, and whether it does so on every path. */
+export interface Take {
+  readonly id: number;
+  readonly surely: boolean;
+}
+
 /** What a function's body does to the bindings outside it, which each call does again. */
 export interface Summary extends Effects {
+  readonly takes?: readonly Take[];
   readonly accesses: readonly OuterAccess[];
   /** The outer bindings whose values the body uses. */
   readonly uses: readonly number[];

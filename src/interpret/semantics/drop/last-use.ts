@@ -72,3 +72,11 @@ function namesKeptAlive(node: unknown, names: Set<string>, seen: Set<object>, in
 
 /** The kinds of expression and statement whose names are kept alive: a lambda, a reference, and a fn declaration. */
 const KEEPS_ALIVE: ReadonlySet<unknown> = new Set([ExprKind.Lambda, ExprKind.Ref, StatementKind.Fn, StatementKind.OutFn]);
+
+/** The names a statement declares whose values it may own. */
+export function declaredNames(stmt: Statement): readonly string[] {
+  if (stmt.kind === StatementKind.Let) return [stmt.name];
+  if (stmt.kind !== StatementKind.LetPattern || stmt.test === true) return [];
+
+  return stmt.pattern.parts.flatMap((part) => (part.name === undefined ? [] : [part.name]));
+}

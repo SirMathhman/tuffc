@@ -1,3 +1,4 @@
+import { movedReads } from "../types/move-reads.ts";
 import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr, type MethodDecl } from "../../syntax/ast.ts";
@@ -59,6 +60,7 @@ export function evaluateMethodCall(
   }
 
   const fields = new Map<string, Binding>();
+  const owned: Binding[] = [];
   // A mutating method changes the caller's fields, so each field is bound to the caller's cell, mut only where declared mut.
   const cells = method.mutates === true && isAggregateCell(structCell) ? structCell.elements : undefined;
   for (const [index, field] of held.kind.struct.fields.entries()) {
@@ -78,11 +80,14 @@ export function evaluateMethodCall(
     const given = annotateArgument(source, method.receiver.type, value.value);
     if (!given.ok) return given;
 
-    fields.set(method.receiver.name, { mutable: false, cell: toCell(given.value, kindOfType(method.receiver.type)) });
+    // A receiver taken by value from the name, which the move check saw, is the method's to drop.
+    const taken = method.receiver.type.kind !== TypeKind.Ref && through === undefined && movedReads.has(expr);
+    const self: Binding = { mutable: false, cell: toCell(given.value, kindOfType(method.receiver.type)), owner: taken ? dropOwnerOf(scope, given.value) : undefined };
+    fields.set(method.receiver.name, self);
+    if (self.owner !== undefined) owned.push(self);
   }
 
   const bindings = new Map<string, Binding>();
-  const owned: Binding[] = [];
   for (const [index, param] of method.params.entries()) {
     const argument = expr.args[index];
     if (argument === undefined) continue;
