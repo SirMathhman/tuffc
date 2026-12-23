@@ -40,3 +40,41 @@ test("folders that reach each other cannot be ordered, which is a layout diagnos
     interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a", "src::A": "out let a = other::C.c;", "other::C": "out let c = src::B.b;", "src::B": "out let b = 1;" }),
   ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ModuleLayout } });
 });
+
+test("a long chain of modules is a diagnostic, never a thrown error", () => {
+  const modules: Record<string, string> = {};
+  for (let i = 0; i < 20000; i++) modules[`m::M${i}`] = `m::M${i + 1}.x`;
+
+  modules["m::M20000"] = "out let x = 1;";
+  expect(interpretAndCompileTuffModules("m::M0", modules)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLong } });
+});
+
+test("a module cannot close its block and declare another", () => {
+  expect(
+    interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x + src::Evil.y", "src::Lib": "out let x = 1; this } out module Evil { out let y = 2;" }),
+  ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, input: "src::Lib" } });
+});
+
+test("folders are ordered by what they reach, not by when they are first reached", () => {
+  expect(
+    interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a + src::B.b", "src::A": "out let a = 1;", "src::B": "out let b = other::C.c;", "other::C": "out let c = 2;" }),
+  ).toEqual(ok(3));
+});
+
+test("a module with no folder is reached by its name", () => {
+  expect(interpretAndCompileTuffModules("Main", { Main: "Lib.x", Lib: "out let x = 100;" })).toEqual(ok(100));
+});
+
+test("an error in the linked program names the entry", () => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "out let x = nope;" })).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.UnknownIdentifier, input: "src::Main" },
+  });
+});
+
+test("an unreadable character in a module names that module", () => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "@" })).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.UnknownCharacter, input: "src::Lib" },
+  });
+});

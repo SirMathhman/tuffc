@@ -19,7 +19,7 @@
     <text x="320" y="46" font-weight="bold">Module set and entry name</text>
     <text x="320" y="66">the only source of code</text>
     <text x="320" y="156" font-weight="bold">Loader</text>
-    <text x="320" y="176">reach, parse once, order, refuse cycles</text>
+    <text x="320" y="176">reach, parse once, refuse cycles</text>
     <text x="320" y="266" font-weight="bold">Front end</text>
     <text x="320" y="286">link and check one program</text>
     <text x="170" y="396" font-weight="bold">Interpreter</text>

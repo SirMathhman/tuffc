@@ -2,7 +2,8 @@
 // a module at its leaf, so lib::Main is the module Main in the namespace lib. The entry module's source ends the program.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import { TokenKind, tokenize } from "./syntax/tokenize.ts";
+import { MAX_SOURCE_LENGTH } from "./front-end.ts";
+import { TokenKind, tokenize, type Token } from "./syntax/tokenize.ts";
 
 /** The separator of the parts of a module name, as in lib::Main. */
 const SEPARATOR = "::";
@@ -39,17 +40,69 @@ interface Reach {
   readonly reaches: ReadonlyMap<string, readonly string[]>;
 }
 
-/** The path tokens of a source text, each a module name that the text may reach. */
-function pathsOf(source: string): Result<readonly string[], InterpretTuffError> {
-  const tokens = tokenize(source);
-  if (!tokens.ok) return tokens;
+/** A dependency between two names of one namespace: the name from must be declared after the name to. */
+interface SiblingEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly fromName: string;
+  readonly toName: string;
+}
 
-  return ok(tokens.value.flatMap((token) => (token.kind === TokenKind.Path ? [token.text] : [])));
+/**
+ * The names a source text may reach: each path token, and each identifier that a dot follows, unless a dot comes before it. So a
+ * module at the top level is reached by its name, as in Lib.x.
+ */
+function namesIn(tokens: readonly Token[]): readonly string[] {
+  return tokens.flatMap((token, index) => {
+    if (token.kind === TokenKind.Path) return [token.text];
+
+    const before = tokens[index - 1];
+    const after = tokens[index + 1];
+    const reaches = token.kind === TokenKind.Identifier && after?.kind === TokenKind.Dot && before?.kind !== TokenKind.Dot;
+
+    return reaches ? [token.text] : [];
+  });
 }
 
 /** The names a path reaches: each name that the path is, or that a namespace of the path is. */
 function namesReachedBy(path: string, names: readonly string[]): readonly string[] {
   return names.filter((name) => path === name || path.startsWith(`${name}${SEPARATOR}`));
+}
+
+/** Whether the braces of the tokens pair up, with none closed before it is opened. */
+function isBalanced(tokens: readonly Token[]): boolean {
+  let depth = 0;
+  for (const token of tokens) {
+    if (token.kind === TokenKind.OpenBrace) depth += 1;
+    if (token.kind === TokenKind.CloseBrace) depth -= 1;
+    if (depth < 0) return false;
+  }
+
+  return depth === 0;
+}
+
+/** The error for a module whose braces do not pair up, so its text could close its own block or open one that stays open. */
+function blockError(name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.interpretTuff,
+    echoInput(name),
+    `the braces of the module "${echoInput(name)}" do not pair up`,
+    "a module is declared as one block, and its text must not close that block or leave one open.",
+    "write the module as declarations only, with every brace it opens closed inside its own text.",
+  );
+}
+
+/** The error for a module that the run reaches after the modules before it have used up the source limit. */
+function tooLongError(entry: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TooLong,
+    FILES.interpretTuff,
+    echoInput(name),
+    `the modules reached from "${echoInput(entry)}" hold more than ${MAX_SOURCE_LENGTH} characters, and reach "${echoInput(name)}"`,
+    "the modules a run reaches are scanned together, so their total length is limited, as one source is.",
+    `make the modules a run reaches hold at most ${MAX_SOURCE_LENGTH} characters in total, such as by reaching fewer of them.`,
+  );
 }
 
 /** The error for a module that reaches one still being linked, which would make the imports a cycle. */
@@ -76,13 +129,13 @@ function clashError(name: string, segment: string): InterpretTuffError {
   );
 }
 
-/** The error for a module that reaches a module declared after it, since the folders of the two depend on each other. */
+/** The error for folders that reach each other, so that no order declares each one before the names it reaches. */
 function orderError(from: string, to: string): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.ModuleLayout,
     FILES.interpretTuff,
     echoInput(from),
-    `the module "${echoInput(from)}" reaches "${echoInput(to)}", which is declared after it`,
+    `the module "${echoInput(from)}" reaches "${echoInput(to)}", and the folders of the two reach each other`,
     "a namespace is declared in one block, and a module reaches only the namespaces declared before it, so these folders cannot be ordered.",
     "move the modules that reach each other into one folder, so that one block declares them all.",
   );
@@ -100,25 +153,36 @@ function unknownEntryError(entry: string): InterpretTuffError {
   );
 }
 
+/** The same error, with the module that caused it as its input, so its context names that module and not the text linked around it. */
+function relabel(error: InterpretTuffError, name: string): InterpretTuffError {
+  return interpretError(error.reason, error.file, echoInput(name), error.cause, error.why, error.fix);
+}
+
 /** Finds the modules that the entry reaches, each after the modules it reaches. The entry itself is never in the order. */
 function reachFrom(entry: string, modules: Readonly<Record<string, string>>): Result<Reach, InterpretTuffError> {
   const names = Object.keys(modules);
   const state = new Map<string, Visit>([[entry, Visit.Open]]);
   const reaches = new Map<string, readonly string[]>();
   const order: string[] = [];
+  let total = modules[entry]?.length ?? 0;
 
   const visit = (name: string, source: string): Result<void, InterpretTuffError> => {
-    const paths = pathsOf(source);
-    if (!paths.ok) return paths;
+    const tokens = tokenize(source);
+    if (!tokens.ok) return err(name === entry ? tokens.error : relabel(tokens.error, name));
+    if (name !== entry && !isBalanced(tokens.value)) return err(blockError(name));
 
-    const targets = [...new Set(paths.value.flatMap((path) => namesReachedBy(path, names)))];
+    const targets = [...new Set(namesIn(tokens.value).flatMap((path) => namesReachedBy(path, names)))];
     reaches.set(name, targets);
     for (const target of targets) {
       const status = state.get(target);
       if (status === Visit.Open) return err(cycleError(name, target));
       if (status === undefined) {
+        const targetSource = modules[target] ?? "";
+        total += targetSource.length;
+        if (total > MAX_SOURCE_LENGTH) return err(tooLongError(entry, target));
+
         state.set(target, Visit.Open);
-        const linked = visit(target, modules[target] ?? "");
+        const linked = visit(target, targetSource);
         if (!linked.ok) return linked;
 
         state.set(target, Visit.Done);
@@ -165,6 +229,87 @@ function treeOf(order: readonly string[], modules: Readonly<Record<string, strin
   return ok(root);
 }
 
+/**
+ * The dependencies between the names of each namespace. Two reached modules that first differ at some segment make an edge
+ * between the two names at that segment, in the namespace that holds both. The key of a namespace is its full name, "" at the top.
+ */
+function siblingEdges(reaches: ReadonlyMap<string, readonly string[]>, entry: string): ReadonlyMap<string, readonly SiblingEdge[]> {
+  const edges = new Map<string, SiblingEdge[]>();
+  for (const [from, targets] of reaches) {
+    if (from === entry) continue;
+
+    for (const to of targets) {
+      const fromParts = from.split(SEPARATOR);
+      const toParts = to.split(SEPARATOR);
+      const depth = fromParts.findIndex((part, index) => index < toParts.length && part !== toParts[index]);
+      const fromSegment = fromParts[depth];
+      const toSegment = toParts[depth];
+      if (depth === -1 || fromSegment === undefined || toSegment === undefined) continue;
+
+      const key = fromParts.slice(0, depth).join(SEPARATOR);
+      const list = edges.get(key) ?? [];
+      edges.set(key, [...list, { from: fromSegment, to: toSegment, fromName: from, toName: to }]);
+    }
+  }
+
+  return edges;
+}
+
+/** The names of one namespace in an order where each follows the names it depends on, or the pair that makes them cycle. */
+function orderSiblings(names: readonly string[], edges: readonly SiblingEdge[]): Result<readonly string[], InterpretTuffError> {
+  const state = new Map<string, Visit>();
+  const order: string[] = [];
+
+  const visit = (name: string): Result<void, InterpretTuffError> => {
+    state.set(name, Visit.Open);
+    for (const edge of edges.filter((candidate) => candidate.from === name)) {
+      const status = state.get(edge.to);
+      if (status === Visit.Open) return err(orderError(edge.fromName, edge.toName));
+      if (status === undefined) {
+        const visited = visit(edge.to);
+        if (!visited.ok) return visited;
+      }
+    }
+
+    state.set(name, Visit.Done);
+    order.push(name);
+
+    return ok(undefined);
+  };
+
+  for (const name of names) {
+    if (state.get(name) === undefined) {
+      const visited = visit(name);
+      if (!visited.ok) return visited;
+    }
+  }
+
+  return ok(order);
+}
+
+/** The members of a namespace, and of the namespaces in it, in an order where each follows the names it depends on. */
+function orderMembers(members: ReadonlyMap<string, Member>, prefix: string, edges: ReadonlyMap<string, readonly SiblingEdge[]>): Result<Map<string, Member>, InterpretTuffError> {
+  const order = orderSiblings([...members.keys()], edges.get(prefix) ?? []);
+  if (!order.ok) return order;
+
+  const ordered = new Map<string, Member>();
+  for (const name of order.value) {
+    const member = members.get(name);
+    if (member === undefined) continue;
+    if (member.kind === MemberKind.Module) {
+      ordered.set(name, member);
+      continue;
+    }
+
+    const inner = orderMembers(member.members, prefix === "" ? name : `${prefix}${SEPARATOR}${name}`, edges);
+    if (!inner.ok) return inner;
+
+    ordered.set(name, { kind: MemberKind.Namespace, members: inner.value });
+  }
+
+  return ok(ordered);
+}
+
 /** The text of the members of a level. A member of the top level is not out, and a member below it is. */
 function render(members: ReadonlyMap<string, Member>, top: boolean): string {
   const prefix = top ? "" : "out ";
@@ -176,11 +321,6 @@ function render(members: ReadonlyMap<string, Member>, top: boolean): string {
     .join("\n");
 }
 
-/** The full name of each module in the order the text declares them. */
-function declarationOrder(members: ReadonlyMap<string, Member>, folders: readonly string[]): readonly string[] {
-  return [...members].flatMap(([name, member]) => (member.kind === MemberKind.Module ? [[...folders, name].join(SEPARATOR)] : declarationOrder(member.members, [...folders, name])));
-}
-
 /**
  * The program that a run of the entry module compiles: the namespaces of the reached modules, then the entry's source. A
  * module that no reference reaches is never read. Without a reached module, the program is the entry's source alone.
@@ -188,22 +328,20 @@ function declarationOrder(members: ReadonlyMap<string, Member>, folders: readonl
 export function linkSourceModules(entry: string, modules: Readonly<Record<string, string>>): Result<string, InterpretTuffError> {
   if (!Object.hasOwn(modules, entry)) return err(unknownEntryError(entry));
 
+  const entrySource = modules[entry] ?? "";
+  // An entry too long to link is returned as it is, so the front end reports its length as it does for one source.
+  if (entrySource.length > MAX_SOURCE_LENGTH) return ok(entrySource);
+
   const reached = reachFrom(entry, modules);
   if (!reached.ok) return reached;
 
   const tree = treeOf(reached.value.order, modules);
   if (!tree.ok) return tree;
 
-  const declared = [...reached.value.reaches].filter(([name]) => name !== entry);
-  const position = new Map(declarationOrder(tree.value, []).map((name, index) => [name, index]));
+  const ordered = orderMembers(tree.value, "", siblingEdges(reached.value.reaches, entry));
+  if (!ordered.ok) return ordered;
 
-  for (const [from, targets] of declared) {
-    for (const target of targets) {
-      if ((position.get(target) ?? 0) >= (position.get(from) ?? 0)) return err(orderError(from, target));
-    }
-  }
+  const namespaces = render(ordered.value, true);
 
-  const namespaces = render(tree.value, true);
-
-  return ok(namespaces === "" ? (modules[entry] ?? "") : `${namespaces}\n${modules[entry] ?? ""}`);
+  return ok(namespaces === "" ? entrySource : `${namespaces}\n${entrySource}`);
 }

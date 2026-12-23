@@ -24,9 +24,13 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 
 ### Source modules
 
-- **Source module:** a source text given under a name, such as `lib::Main`. It is not the Tuff construct `module M { ... this }`, defined under [Names and structs](#names-and-structs).
+- **Source module:** a source text given under a name, such as `lib::Main`. It is not the Tuff construct `module M { ... this }`, defined under [Names and structs](#names-and-structs), though linking makes each reached one into such a construct.
 - **Module set:** the map from names to source texts that the caller gives.
-- **Entry module:** the source module a run starts from, named by the caller. `interpretAndCompileTuffModules` takes its name and the module set, and runs it as `interpretTuff` runs a source text.
+- **Folder:** each part of a module name before the last. It is linked as a namespace, so `a::b::C` is the module `C` in `b` in `a`.
+- **Entry module:** the source module a run starts from, named by the caller. Its source is the program that ends the linked text.
+- **Export:** an `out` member of a source module, written bare, without a `module` or `namespace` around it. Another module reads it by path and member, as in `src::Lib.x`.
+- **Reach:** a source module reaches another when it names it, itself or through others.
+- **Linked program:** the one source text made of the reached modules and then the entry's source.
 
 ### Values
 
@@ -92,6 +96,9 @@ Lint enforces the last three.
 - A name is looked up only among the set's own keys, so no inherited property such as `constructor` is a module.
 - An entry name that is not a key is an `unknown-module` diagnostic.
 - A source module that no run reaches is never read, so it changes no result.
+- A source module's text stays inside the module it is linked as. It cannot close that block and declare anything beside it.
+- The source limit holds for the text a run reads, and is applied before that text is scanned.
+- Modules that reach each other are a `module-cycle` diagnostic. A valid set is rejected as `module-layout` only when no order of its folder blocks exists, or a folder and a module share a name.
 
 ### Checking
 
@@ -365,20 +372,28 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `index.ts`: public entry. Re-exports only.
 - `src/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. The entry point and the compiler tests share it.
-- `src/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, the comparison of the two, and the choice of the entry module from a module set.
+- `src/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
+- `src/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
 - `src/interpret/compile/`: the compiler. The syntax and semantic modules never import it.
 - `src/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/` imports it.
 
 ### Source modules
 
-Today only the entry module is read, and Tuff has no import. The target is one front end over a whole module set, with both backends unchanged.
+Linking is textual today. The front end and both backends see one program, and learn nothing about source modules.
+
+1. Tokenize each reached module to find the names it reaches, starting at the entry.
+2. Declare each folder as one namespace block and each module as a `module` at its leaf, ending in `this`.
+3. Order the blocks of every folder so that each follows those its modules reach. A namespace is declared once and reaches only what precedes it, so some sets have no order.
+4. Append the entry's source.
+
+The target replaces the text with linked trees, so positions and names stay those of each source module.
 
 ![Target flow from a module set to the two backends](diagrams/source-modules.svg)
 
-- A loader, in a `src/interpret/modules/` folder, starts at the entry module, follows its imports through the module set, and parses each reached module once.
-- It orders the modules so that each follows those it imports. An import cycle, or a name that is not a key, is a diagnostic.
-- It links them into one checked program. A source module is a namespace named by its key, so paths, `out`, and name clashes follow the namespace rules and no pass learns a second kind of scope.
+- A loader, in a `src/interpret/modules/` folder, parses each reached module once, from its own tokens.
+- It links the trees into one checked program, under the namespace rules for paths, `out`, and name clashes.
+- Declarations are resolved across the whole set before any body is read, so no folder order is needed.
 - A single source text is a module set of one. Every public function then shares one path, with the same host functions, arguments, limits, and comparison of the backends.
 - Each syntax node keeps the name of its source module, so a diagnostic can say where it arose.
 
@@ -621,6 +636,10 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 ### Source modules
 
 - **Two meanings of module:** a source module is a named text, and a Tuff `module` is a singleton value. Messages and names must say which they mean.
+- **Linked positions:** a diagnostic from the linked program counts characters in that text, not in the source module where it arose.
+- **Shared limit:** the wrappers count toward the source limit, so a set can be too long although its sources are not.
+- **Folder order:** a namespace cannot be declared twice or refer forward, so folders that depend on each other in turns cannot be linked.
+- **Reach by token:** a module is found from its tokens, not from resolved names. A local name spelled like a top-level module reaches it, and a sibling is reached only by its full path.
 - **Silent modules:** a module that is not reached is not checked, so its errors go unreported.
 - **Narrower entry:** `interpretAndCompileTuffModules` takes no host functions and no arguments, so an entry module that needs either cannot run through it.
 
@@ -827,7 +846,9 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Source modules
 
-- Let a source module import the `out` members of another in the module set.
+- Parse each source module on its own and link the trees, so modules need no text wrapping.
+- Let folders that depend on each other be linked, as long as their modules form no cycle.
+- Let a source module name a sibling without its folders, or decide that full paths are required.
 - Give `interpretAndCompileTuffModules` the host functions and arguments that `interpretTuff` takes.
 - Name the source module in every diagnostic that arises in one.
 - Decide whether one namespace can span several source modules.
@@ -893,6 +914,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed. The arguments are capped in count and total bytes before any is built. The source is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
-- **Module sets:** `MAX_SOURCE_LENGTH` bounds the one module that runs. Once imports are followed, cap the number of modules reached and their total length, since the set may come from a network client.
+- **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
+- **Textual linking:** splicing source into source lets one module change how another is read. A check of each module's braces prevents it until modules are parsed apart.
 - **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
 - **Missing controls:** the generated programs cover only part of the language. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.

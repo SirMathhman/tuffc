@@ -56,7 +56,20 @@ export function interpretAndCompileTuffModules(entry: string, modules: Readonly<
   const program = linkSourceModules(entry, modules);
   if (!program.ok) return program;
 
-  return interpretAndCompileTuff(program.value);
+  const result = interpretAndCompileTuff(program.value);
+  // An error in a linked program names text the caller did not write, so it is restated with the entry as its input.
+  if (result.ok || program.value === modules[entry]) return result;
+
+  return err(
+    interpretError(
+      result.error.reason,
+      result.error.file,
+      echoInput(entry),
+      `${result.error.cause} (in the program linked from this entry)`,
+      result.error.why,
+      result.error.fix,
+    ),
+  );
 }
 
 /** Describes a result as the outcome a reader compares: the number it returned, or the message it failed with. */
