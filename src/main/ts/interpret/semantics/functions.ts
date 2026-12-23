@@ -92,7 +92,7 @@ export { METHOD_KEY };
  * never run. Elsewhere an unknown name is reported when the program runs.
  */
 export function resolveName(source: string, kinds: NameKinds, name: string): Result<Kind | undefined, InterpretTuffError> {
-  if (kinds.has(BODY_KEY) && !kinds.has(name)) return err(unknownName(FILES.check, source, name));
+  if (!kinds.has(name)) return err(unknownName(FILES.check, source, name));
 
   return ok(variableKind(kinds, name));
 }

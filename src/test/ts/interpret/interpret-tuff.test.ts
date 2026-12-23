@@ -224,7 +224,7 @@ test("interpretTuff returns the Result type that the public entry exports", () =
 test.each<[string, string, InterpretTuffReason]>([
   ["#", FILES.tokenize, InterpretTuffReason.UnknownCharacter],
   ["1 +", FILES.parse, InterpretTuffReason.MalformedExpression],
-  ["x", FILES.evaluate, InterpretTuffReason.UnknownIdentifier],
+  ["x", FILES.check, InterpretTuffReason.UnknownIdentifier],
   ["1".repeat(MAX_SOURCE_LENGTH + 1), FILES.interpretTuff, InterpretTuffReason.TooLong],
 ])("the error for %p names its stage file %p", (input, file, reason) => {
   expect(expectInterpretError(input, reason).file).toBe(file);

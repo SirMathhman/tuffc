@@ -67,7 +67,7 @@ import {
   type StructExpr,
   type Statement,
 } from "../../syntax/ast.ts";
-import { aliasAsValue, immutableName, misuse } from "../scope.ts";
+import { aliasAsValue, immutableName, misuse, unknownName } from "../scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { inferContractObject } from "../structs/check-contract-object.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind } from "../types/kinds.ts";
@@ -143,7 +143,7 @@ function checkStatement(
     const narrowed = narrowedAssignment(source, stmt.name, kinds);
     if (narrowed !== undefined) return err(narrowed);
 
-    const unmut = unassignable(source, kinds, stmt.name);
+    const unmut = unassignable(source, kinds, stmt.name);
     if (unmut !== undefined) return err(unmut);
 
     const value = inferKind(source, stmt.value, kinds);
@@ -196,12 +196,14 @@ function checkStatement(
 
 /** The kind of a name used as a value. A declared fn used as a value has the kind of its signature. */
 /**
- * The error for an assignment to a name bound by let without mut. A reference is written through its name by the reference check,
- * so a name that holds a reference is not rejected here.
+ * The error for an assignment to a name that no binding holds, or to a name bound by let without mut. A reference is written
+ * through its name by the reference check, so a name that holds a reference is not rejected here.
  */
 function unassignable(source: string, kinds: Kinds, name: string): InterpretTuffError | undefined {
+  if (!kinds.has(name)) return unknownName(FILES.check, source, name);
+
   const bound = variableKind(kinds, name);
-  if (!kinds.has(name) || kinds.has(mutableKey(name)) || (bound !== undefined && isRefKind(bound))) return undefined;
+  if (kinds.has(mutableKey(name)) || (bound !== undefined && isRefKind(bound))) return undefined;
 
   return immutableName(FILES.check, source, name);
 }
@@ -216,8 +218,10 @@ function inferName(source: string, expr: IdentifierExpr, kinds: Kinds): Result<K
 
   if (isSignature(signature) && (signature.typeParams.length > 0 || signature.receiver)) return err(genericFnValue(source, expr.name));
 
-  const found = resolveName(source, kinds, expr.name);
-  return !found.ok && expr.alias ? err(aliasAsValue(FILES.check, source, expr.name)) : found;
+  // A name that no binding holds is an error before the run, as the interpreter would find it at run time.
+  if (!kinds.has(expr.name)) return err(expr.alias ? aliasAsValue(FILES.check, source, expr.name) : unknownName(FILES.check, source, expr.name));
+
+  return resolveName(source, kinds, expr.name);
 }
 
 /** The kind of an expression that states its own: Void, or a host call, which gives its declared return type. */
