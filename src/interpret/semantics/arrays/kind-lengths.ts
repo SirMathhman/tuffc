@@ -5,7 +5,7 @@ import {
   type InterpretTuffError,
   echoInput,
 } from "../../../diagnostics/diagnostic.ts";
-import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, structUnion, compatibleKinds, kindName, suffixOf, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, structUnion, compatibleKinds, kindName, suffixOf, ValueKind, type Kind, arrayLike } from "../types/kinds.ts";
 
 export function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(
@@ -34,7 +34,7 @@ export function withoutLengths(kind: Kind): Kind {
     return { referent: kind.referent === undefined ? undefined : withoutLengths(kind.referent), writable: kind.writable };
   }
 
-  return isArrayKind(kind) ? { element: withoutLengths(kind.element), slice: kind.slice, text: kind.text } : kind;
+  return isArrayKind(kind) ? arrayLike(kind, withoutLengths(kind.element)) : kind;
 }
 
 /**

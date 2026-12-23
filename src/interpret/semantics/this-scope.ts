@@ -1,4 +1,5 @@
 // A bare this: a struct of the names in scope in the nearest fn, or in the root scope outside any fn.
+import { arrayType } from "../syntax/types/array-type.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TypeKind, type FieldDecl, type MethodDecl, type StructType, type TypeExpr } from "../syntax/ast.ts";
@@ -172,7 +173,7 @@ function typeOfCell(cell: MutableCell): TypeExpr | undefined {
   if (first === undefined) return undefined;
 
   const element = typeOfCell(first);
-  return element === undefined ? undefined : { kind: TypeKind.Array, element, length: BigInt(cell.elements.length), text: cell.kind.text };
+  return element === undefined ? undefined : arrayType({ text: cell.kind.text }, element, { length: BigInt(cell.elements.length) });
 }
 
 /** The value of a bare this at run time: a struct of the names visible in the nearest fn, or in the root outside any fn. */

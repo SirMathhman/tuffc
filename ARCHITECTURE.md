@@ -15,13 +15,15 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
 - **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point.
 - **Public entry:** the module that exports the public API and nothing else.
-- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
+- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 
 ### Values
 
 - **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
-- **Copy type:** a number, a boolean, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
+- **Char:** one byte of UTF-8 text. It is compared, and it is not a number.
+- **Text:** `Str[L]`, `L` bytes of UTF-8 that behave as an array of Char and are a type of their own. `&Str` is text of any length, and the literal `"hi"` is a `&Str[2]`.
+- **Copy type:** a number, a boolean, a char, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
 
 ### Ownership
 
@@ -107,7 +109,7 @@ Lint enforces the last three.
 
 - A dropped value runs its own drop, then drops its fields, last declared first, or its elements, last first. A value without a drop of its own drops what it holds too.
 - A part that moved out is marked on its cell and skipped. Assigning over a part drops the value it held.
-- A pattern that takes a value apart drops at once what no name takes. A value no place holds ends where it is finished with: a discarded result with its statement, a temporary once a part is read from it, a temporary array with its loop. A `return` or `yield` drops what was already built for an expression it abandons, and what a `match` case owns.
+- A pattern that takes a value apart drops at once what no name takes. A value no place holds ends where it is finished with: a discarded result with its statement, a temporary once a part is read from it, a temporary array with its loop. A `return` or `yield` drops what was already built for an expression it abandons, a temporary whose index it leaves included, and what a `match` case owns.
 - No part is moved out of a value that has its own drop, by access or by destructuring, however late the drop is declared.
 - Method and closure bodies see the same struct drops as the place that declares them.
 
@@ -239,6 +241,15 @@ Lint enforces the last three.
 - A slice shares the cells of its array's elements. Making one costs steps of the budget in proportion to the elements it holds.
 - A slice borrows its whole array.
 
+### Text
+
+- A Char is only compared with a Char, ordered or for equality. No rule that takes a number takes one: arithmetic, indexes, lengths, sized types, `Int`, plain number cases, and host signatures all refuse it.
+- Text is an array kind marked as text. It fits only text, and two results join only when both or neither are text.
+- A kind or type made from another array, such as a slice, an instance of a length parameter, or a kind written back as a type, keeps the mark. Each is built by a constructor that takes its source, so no site lists the properties to keep.
+- A literal is a shared reference, and nothing writes through one. So each literal builds its bytes once, however often it runs.
+- `==` and `!=` compare two texts byte by byte, one step of the budget per byte. Text has no order.
+- A value of `Str[L]` is never built: nothing copies an array out of a reference.
+
 ### Extern fns
 
 - An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since only values cross.
@@ -286,7 +297,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 ### Syntax: core
 
-- `tokenize.ts`: source text to tokens with positions, paths included. Knows characters, not grammar. A `//` comment is dropped here, and no later pass reads the raw source to decide what it means.
+- `tokenize.ts`: source text to tokens with positions, paths, quoted chars, and quoted strings included, with their escapes resolved to UTF-8 bytes. Knows characters, not grammar. A `//` comment is dropped here, and no later pass reads the raw source to decide what it means.
 - `ast.ts`: statement, expression, and type shapes. No logic.
 - `nodes/type-ast.ts`, `nodes/expr-ast.ts`: the type and expression nodes that refer to no other node, such as a sized type or a boolean, re-exported by `ast.ts`. The other nodes refer to each other, so they stay in `ast.ts`.
 - `nodes/contract-ast.ts`: contracts, their methods, type bounds, and the `satisfies` statement, generic over the type node.
@@ -325,6 +336,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/object-type.ts`: the type of a contract object.
+- `types/array-type.ts`: builds one array type from another, keeping the marks such as text.
 - `types/owned-chain.ts`: the owned chain of a type, and which chain a stored value takes.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
 
@@ -434,8 +446,12 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `types/kind-type.ts`: the type that writes a kind, for inference and for fields read off a fn body.
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
 - `types/shared-view.ts`: the kind of a value seen through a shared path, with every `&mut` in it as `&`.
+
+#### Arrays and structs
+
 - `arrays/evaluate-array.ts`, `assign-element.ts`, `references.ts`: array access, element writes, and `&`, slices, and `*` at run time.
 - `arrays/field-cell.ts`, `kind-lengths.ts`: field lookup and length compatibility.
+- `arrays/text.ts`: the value of a string literal, and `==` and `!=` on text at run time.
 - `structs/`: literal and path-write checks, the checks of a `satisfies` statement and of a contract object, and struct evaluation.
 
 `arrays/` never imports `structs/`.
@@ -549,6 +565,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Array copies:** reading an array name copies it recursively, even after a move was proved.
 - **Moves through references:** `let x = r[0];` copies and is never a static move.
 - **Error precedence:** a use-after-move is reported before a borrow conflict.
+- **Text boundaries:** a range or an index works on bytes, so `&"é"[0..1]` is text that is not valid UTF-8.
 - **Integer limits:** plain numbers and results are limited to the safe integer range, narrower than `USize` and `ISize`. Division truncates toward zero.
 - **Literals in arithmetic:** a plain literal outside the safe range is rejected there, even beside a sized operand. It needs a suffix.
 - **Hardcoded locations:** diagnostics name files through one `FILES` table, updated by hand when a stage moves.
@@ -601,6 +618,11 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Accept a struct-fn's name as a type anywhere in its own body, as after `is` today.
 - Report the line and column of the failing character in every diagnostic.
 
+#### Text
+
+- Add an owned `String` in a library, a struct over a growable list of bytes made by `String::from(slice : &Str)`.
+- Let text be a `match` case, `case "a"`, and let a Char be a union member.
+
 #### Copy types
 
 - Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
@@ -609,7 +631,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Extern fns
 
-- Pass strings and unions to a host, once the language has the values.
+- Pass chars, text, and unions to a host.
 - Declare an extern fn in a namespace, so a host's functions can be grouped by path.
 - Report a missing host function before the program runs.
 - Let a host function be asynchronous.

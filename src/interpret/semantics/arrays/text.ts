@@ -1,13 +1,26 @@
 // Text at run time: the value of a string literal, and == and != on the bytes of two strings.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import type { TextExpr } from "../../syntax/ast.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { spendStep, toCell, valueOf, type Scope } from "../scope.ts";
 import { textKind, ValueKind } from "../types/kinds.ts";
 import { booleanValue, isElements, isRefValue, type Typed, type Value } from "../types/operate.ts";
 
-/** A string literal: a shared reference to its bytes. */
-export function textValue(bytes: readonly bigint[]): Value {
+const literals = new WeakMap<TextExpr, Value>();
+
+/**
+ * A string literal: a shared reference to its bytes. Nothing can write through it, so each literal is built once, and running it
+ * again costs nothing.
+ */
+export function textValue(expr: TextExpr): Value {
+  const built = literals.get(expr) ?? buildText(expr.bytes);
+  literals.set(expr, built);
+
+  return built;
+}
+
+function buildText(bytes: readonly bigint[]): Value {
   const kind = textKind(bytes.length);
   const target = toCell({ kind: { element: ValueKind.Char, length: bytes.length, text: true }, elements: bytes.map((value) => ({ kind: ValueKind.Char, value })) });
 

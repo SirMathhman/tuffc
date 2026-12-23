@@ -196,7 +196,8 @@ export function evaluateAccess(
   if (!root.ok) return root;
 
   const element = elementCell(source, root.value, chain.path, scope, evaluateExpr);
-  if (!element.ok) return element;
+  // A return in an index leaves the expression, and a temporary root ends with it.
+  if (!element.ok) return isFresh(chain.root) ? abandon(element.error, [valueOf(root.value)], dropTemporary) : element;
 
   // A part that a move takes is marked, so the array or struct that held it does not drop it too.
   if (movedReads.has(expr) && isAggregateCell(element.value)) element.value.gone = true;

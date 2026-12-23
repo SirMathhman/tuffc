@@ -1,3 +1,5 @@
+import type { ArrayType } from "../../syntax/ast.ts";
+import type { ArrayKind } from "./kinds.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import {
   FILES,
@@ -92,6 +94,11 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
   );
 }
 
+/** The element and the text mark of the kind of an array type, which each kind of length adds to. */
+function marked(type: ArrayType): ArrayKind {
+  return { element: kindOfType(type.element), text: type.text };
+}
+
 /** The kind of a declared type. An array type keeps its length. */
 export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Union) return { members: type.members.map(kindOfType) };
@@ -109,10 +116,10 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Length) return ValueKind.Number;
 
   // A length parameter is not known until its type argument is given, so the kind names it instead of a length.
-  if (type.slice === true) return { element: kindOfType(type.element), slice: true, text: type.text };
-  if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam, owned: type.owned, text: type.text };
+  if (type.slice === true) return { ...marked(type), slice: true };
+  if (type.lengthParam !== undefined) return { ...marked(type), lengthParam: type.lengthParam, owned: type.owned };
 
-  return { element: kindOfType(type.element), length: Number(type.length), owned: type.owned, text: type.text };
+  return { ...marked(type), length: Number(type.length), owned: type.owned };
 }
 
 /** The value with each number given the declared sized type. The caller has checked that it matches. */
@@ -130,7 +137,7 @@ function retag(value: Value, type: TypeExpr): Value {
   if (type.kind === TypeKind.Ref) {
     // A reference declared to a slice has the slice's kind, whatever length the array it was given has.
     const sliced = type.referent.kind === TypeKind.Array && type.referent.slice === true && isRefValue(value) && isRefKind(value.kind)
-      ? { element: kindOfType(type.referent.element), slice: true, text: type.referent.text }
+      ? { ...marked(type.referent), slice: true }
       : undefined;
     return isRefValue(value) && isRefKind(value.kind)
       ? { kind: { referent: sliced ?? value.kind.referent, writable: type.writable }, target: value.target }
@@ -148,7 +155,7 @@ function retag(value: Value, type: TypeExpr): Value {
   if (chain !== undefined && sameChain(chain, value.kind.owned)) return value;
 
   return {
-    kind: { element: kindOfType(type.element), slice: type.slice, owned: chain, text: type.text },
+    kind: { ...marked(type), slice: type.slice, owned: chain },
     elements: value.elements.map((element) => retag(element, type.element)),
   };
 }

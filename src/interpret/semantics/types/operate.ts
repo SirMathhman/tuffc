@@ -167,6 +167,18 @@ function textMix(op: Operator, left: Kind, right: Kind): OperandProblem {
   };
 }
 
+/** The problem with an operator other than == and != that has a text side. */
+function textOperator(op: Operator): OperandProblem {
+  return {
+    reason: InterpretTuffReason.TypeMismatch,
+    cause: `${op} is used with text, which only == and != take`,
+    why: "text is compared for equality byte by byte, and it has no order and no arithmetic.",
+    fix: ORDERING.has(op)
+      ? `compare two strings with == or !=, or order one byte of each, such as s[0] ${op} t[0].`
+      : "compare two strings with == or !=, or read their .length; strings cannot be joined yet.",
+  };
+}
+
 /** The problem with an operator other than == and != that has a Char side: two chars are ordered, and nothing else. */
 function charProblem(op: Operator, left: ValueKind, right: ValueKind): OperandProblem | undefined {
   if (left === right && ORDERING.has(op)) return undefined;
@@ -196,7 +208,10 @@ export function operandProblem(
       fix: `test the value with is inside an if first, such as if (x is U8) (x ${op} x) else 0, so the operator has one type.`,
     };
   }
-  if ((op === Operator.Equal || op === Operator.NotEqual) && isText(left) !== isText(right)) return textMix(op, left, right);
+
+  const equality = op === Operator.Equal || op === Operator.NotEqual;
+  if (equality && isText(left) !== isText(right)) return textMix(op, left, right);
+  if (!equality && (isText(left) || isText(right))) return textOperator(op);
   if (!isScalarKind(left)) return isParamKind(left) ? paramProblem(op, left) : arrayProblem(op, left);
   if (!isScalarKind(right)) return isParamKind(right) ? paramProblem(op, right) : arrayProblem(op, right);
   if (op === Operator.Equal || op === Operator.NotEqual) {

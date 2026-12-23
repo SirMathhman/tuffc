@@ -47,7 +47,7 @@ export function patternProblem(
       ),
     );
   }
-  // The parser accepts only number and boolean literals as patterns, so anything else is a literal.
+  // The parser accepts only number, boolean, and char literals as patterns, and a char is a number literal with a suffix.
   if (pattern.kind !== ExprKind.Literal) return ok(undefined);
 
   if (!isScalarKind(scrutinee) || scrutinee === ValueKind.Boolean || (scrutinee === ValueKind.Char && pattern.suffix === "")) {
@@ -56,7 +56,7 @@ export function patternProblem(
         source,
         `a case is a number, but the value of match is ${aKind(scrutinee)}`,
         "a number case matches only a number value, and the value of match is not one.",
-        `give match a number value, or write the case as true or false.`,
+        scrutinee === ValueKind.Char ? `write the case as a char, such as case 'a'.` : `give match a number value, or write the case as true or false.`,
       ),
     );
   }

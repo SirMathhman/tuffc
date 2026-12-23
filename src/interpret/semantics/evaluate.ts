@@ -331,7 +331,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Boolean) {
     return ok(booleanValue(expr.value));
   }
-  if (expr.kind === ExprKind.Text) return ok(textValue(expr.bytes));
+  if (expr.kind === ExprKind.Text) return ok(textValue(expr));
   if (expr.kind === ExprKind.Host) return evaluateHost(source, expr, scope);
   if (expr.kind === ExprKind.Void) return ok({ kind: ValueKind.Void, value: 0n });
   if (expr.kind === ExprKind.ThisScope) return thisValue(source, scope, expr.out === true);

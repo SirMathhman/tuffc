@@ -106,6 +106,16 @@ export function textKind(length: number): RefKind {
   return { referent: { element: ValueKind.Char, length, text: true }, writable: false };
 }
 
+/** An array of another element with the shape of an array: a slice if that is one, and text if that is. It has no length. */
+export function arrayLike(of: ArrayKind, element: Kind): ArrayKind {
+  return { element, slice: of.slice, text: of.text };
+}
+
+/** The slice of an array: any length of the same elements, which is text when the array is. */
+export function sliceKind(of: ArrayKind): ArrayKind {
+  return { element: of.element, slice: true, text: of.text };
+}
+
 /** Whether a kind is text, or a reference to text, which == compares by content. */
 export function isText(kind: Kind | undefined): boolean {
   if (kind === undefined) return false;

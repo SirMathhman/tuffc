@@ -1,3 +1,4 @@
+import { arrayType } from "./array-type.ts";
 import { TypeKind, type ArrayType, type StructType, type TypeExpr } from "../ast.ts";
 import { objectType } from "./object-type.ts";
 
@@ -62,8 +63,8 @@ export function substitute(type: TypeExpr, bindings: Bindings): TypeExpr {
 function substituteArray(type: ArrayType, bindings: Bindings): ArrayType {
   const element = substitute(type.element, bindings);
   const given = type.lengthParam === undefined ? undefined : bindings.get(type.lengthParam);
-  if (given?.kind === TypeKind.Length) return { kind: TypeKind.Array, element, length: given.length, owned: type.owned, text: type.text };
-  if (given?.kind === TypeKind.Param) return { kind: TypeKind.Array, element, length: 0n, lengthParam: given.name, owned: type.owned, text: type.text };
+  if (given?.kind === TypeKind.Length) return arrayType(type, element, { length: given.length });
+  if (given?.kind === TypeKind.Param) return arrayType(type, element, { lengthParam: given.name });
 
   return { ...type, element };
 }

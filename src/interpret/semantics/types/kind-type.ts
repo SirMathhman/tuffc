@@ -1,5 +1,6 @@
 // The type that writes a kind, where one does.
 import { TypeKind, type TypeExpr } from "../../syntax/ast.ts";
+import { arrayType } from "../../syntax/types/array-type.ts";
 import { isArrayKind, isParamKind, isRefKind, isSizedKind, isStructKind, isUnionKind, suffixOf, ValueKind, type Kind } from "./kinds.ts";
 
 /**
@@ -18,11 +19,11 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
   if (isParamKind(kind)) return { kind: TypeKind.Param, name: kind.param, bound: kind.bound, contract: kind.contract, object: kind.object };
   if (isArrayKind(kind)) {
     const element = typeOfKind(kind.element);
-    if (element !== undefined && kind.slice === true) return { kind: TypeKind.Array, element, length: 0n, slice: true, text: kind.text };
-    if (element !== undefined && kind.lengthParam !== undefined) return { kind: TypeKind.Array, element, length: 0n, lengthParam: kind.lengthParam, text: kind.text };
+    if (element !== undefined && kind.slice === true) return arrayType({ text: kind.text }, element, { slice: true });
+    if (element !== undefined && kind.lengthParam !== undefined) return arrayType({ text: kind.text }, element, { lengthParam: kind.lengthParam });
     if (element === undefined || kind.length === undefined) return undefined;
 
-    return { kind: TypeKind.Array, element, length: BigInt(kind.length), text: kind.text };
+    return arrayType({ text: kind.text }, element, { length: BigInt(kind.length) });
   }
   if (isRefKind(kind)) {
     const referent = typeOfKind(kind.referent);

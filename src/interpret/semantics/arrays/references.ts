@@ -7,7 +7,7 @@ import {
 } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { elementCell, indexValue, type DropReplaced, type EvaluateExpr } from "./evaluate-array.ts";
-import { isArrayKind, isStructKind, kindName } from "../types/kinds.ts";
+import { isArrayKind, isStructKind, kindName, sliceKind } from "../types/kinds.ts";
 import { isRefValue, type RefValue, type Value } from "../types/operate.ts";
 import {
   isAggregateCell,
@@ -99,7 +99,7 @@ function sliceOf(source: string, place: Place, range: SliceRange, scope: Scope, 
   }
 
   const elements = cell.elements.slice(Number(start.value), Number(end.value));
-  return ok({ cell: { kind: { element: cell.kind.element, slice: true, text: cell.kind.text }, elements }, writable });
+  return ok({ cell: { kind: sliceKind(cell.kind), elements }, writable });
 }
 
 /** The position an end of a range gives, or the default when it is not written. */

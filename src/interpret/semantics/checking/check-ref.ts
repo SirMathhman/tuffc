@@ -5,7 +5,7 @@ import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths
 import { resolveName } from "../functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { checkIndexKinds } from "../structs/check-place.ts";
-import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "../types/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind, sliceKind } from "../types/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/ast.ts";
 import { placeText } from "../../syntax/access.ts";
 import { isReceiverName } from "../../syntax/ast-kinds.ts";
@@ -130,7 +130,7 @@ function sliceRef(source: string, expr: RefExpr, held: Kind | undefined): Result
     return err(typeMismatch(source, `a range of "${echoInput(expr.name)}" needs an array, but the value is ${aKind(kind)}`, "a slice is part of an array, and this value is not one.", "take a range of an array, such as let a = [1, 2, 3]; &a[0..2]."));
   }
 
-  return ok({ referent: { element: kind.element, slice: true, text: kind.text }, writable: expr.writable });
+  return ok({ referent: sliceKind(kind), writable: expr.writable });
 }
 
 /** The kind of &[mut] NAME[index]...: a reference to the name's kind, or to the element the indexes reach. */
