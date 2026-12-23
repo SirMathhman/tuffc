@@ -9,6 +9,7 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
+import { refinementProblem } from "../types/refinement/refinement.ts";
 import { checkEquality } from "./check-equality.ts";
 import { narrowedAssignment } from "./narrow.ts";
 import { voidValue } from "../calls/call-errors.ts";
@@ -326,6 +327,9 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
 
   const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
   if (!fits.ok) return fits;
+
+  const refined = stmt.annotation.kind === TypeKind.Sized ? refinementProblem(source, stmt.annotation, stmt.value) : undefined;
+  if (refined !== undefined) return err(refined);
 
   const bound = bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable);
   return ok(stmt.captured === true ? bound.set(capturedKey(stmt.name), undefined) : bound);

@@ -111,6 +111,8 @@ total
 
 You can state a type with `let x : U8 = 5;`. A plain number takes that type if it fits. Any other value must already have it.
 
+An annotation can also refine a number type with a comparison against a literal, such as `let x : I32 != 0 = 100;`. The value must satisfy it: `let x : I32 != 0 = 0;` is an error. For now the value must be a literal written in the let itself. Refinements are not yet allowed in other places, such as parameters.
+
 A variable's name is made of letters, digits, and underscores, and does not start with a digit. These words are reserved: `let`, `mut`, `true`, `false`, `if`, `else`, `while`, `fn`, `struct`, `type`, `this`, `is`, `match`, `case`, `for`, `in`, `yield`, `return`, `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `USize`, `ISize`. `_` is reserved too, though a struct field may be named `_`.
 
 Braces open a new scope. A **block expression** ends in a value:

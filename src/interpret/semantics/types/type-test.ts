@@ -14,6 +14,7 @@ import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { sameChain, storedChain } from "../../syntax/types/owned-chain.ts";
 import { acceptsKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
+import { refinementHolds, runtimeRefinement } from "./refinement/refinement.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
 
 /**
@@ -34,9 +35,8 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
     if (!isTyped(value)) return false;
 
     const kind = literalKind(type.suffix);
-    if (value.kind === kind) return true;
-
-    return value.kind === ValueKind.Number && inRange(kind, value.value);
+    const fits = value.kind === kind || (value.kind === ValueKind.Number && inRange(kind, value.value));
+    return fits && (type.refinement === undefined || refinementHolds(type.refinement, value.value));
   }
   if (type.kind === TypeKind.Struct) return isElements(value) && isStructKind(value.kind) && sameStruct(value.kind.struct, type);
   if (type.kind === TypeKind.Ref) {
@@ -179,6 +179,9 @@ export function annotate(source: string, written: TypeExpr, value: Value): Resul
       ),
     );
   }
+
+  const broken = type.kind === TypeKind.Sized ? runtimeRefinement(source, type, value) : undefined;
+  if (broken !== undefined) return err(broken);
   if (matchesType(value, type)) return ok(retag(value, type));
 
   if (type.kind === TypeKind.Union) return err(unionMismatch(source, value, type));

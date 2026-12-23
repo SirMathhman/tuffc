@@ -482,5 +482,5 @@ export interface Body {
 }
 
 
-export type { SizedType, BoolType, CharType, VoidType, LengthType, InferredType } from "./nodes/type-ast.ts";
+export { Relation, type Refinement, type SizedType, type BoolType, type CharType, type VoidType, type LengthType, type InferredType } from "./nodes/type-ast.ts";
 export type { LiteralExpr, ThisScopeExpr, BooleanExpr, TextExpr, VoidExpr, IdentifierExpr } from "./nodes/expr-ast.ts";

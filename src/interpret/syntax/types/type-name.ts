@@ -11,7 +11,7 @@ export function typeName(type: TypeExpr): string {
   if (type.kind === TypeKind.Bool) return "Bool";
   if (type.kind === TypeKind.Char) return "Char";
   if (type.kind === TypeKind.Void) return "Void";
-  if (type.kind === TypeKind.Sized) return type.suffix;
+  if (type.kind === TypeKind.Sized) return type.refinement === undefined ? type.suffix : `${type.suffix} ${type.refinement.relation} ${type.refinement.value}`;
   if (type.kind === TypeKind.Struct) {
     // An owned type is shown by its own name, which stands for its type arguments too.
     if (type.owned?.[0] !== undefined) return ownedName(type.owned[0]);

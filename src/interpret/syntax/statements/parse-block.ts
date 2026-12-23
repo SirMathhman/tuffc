@@ -6,6 +6,7 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../ast.ts";
 import { parseType } from "../types/parse-type.ts";
+import { parseRefinement } from "../types/parse-refinement.ts";
 import {
   RESERVED,
   blockNode,
@@ -112,8 +113,12 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   const annotated = ctx.tokens[p + 1]?.kind === TokenKind.Colon ? parseType(ctx, p + 2) : undefined;
   if (annotated !== undefined && !annotated.ok) return annotated;
 
-  const annotation: TypeExpr | undefined = annotated?.ok ? annotated.value.node : undefined;
-  const eqPos = annotated?.ok ? annotated.value.next : p + 1;
+  // A let annotation may end with a refinement, such as != 0 in I32 != 0.
+  const refined = annotated?.ok ? parseRefinement(ctx, annotated.value.next, annotated.value.node) : undefined;
+  if (refined !== undefined && !refined.ok) return refined;
+
+  const annotation: TypeExpr | undefined = refined?.ok ? refined.value.node : undefined;
+  const eqPos = refined?.ok ? refined.value.next : p + 1;
   const eq = ctx.tokens[eqPos];
   if (eq?.kind !== TokenKind.Equals) {
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`, "a let binds its value with =, and the = is missing after the name or the type.");
