@@ -12,10 +12,10 @@ export type Operation = (...values: Value[]) => Result<Value, InterpretTuffError
 /** One call of a compiled fn: it stores the arguments, runs body, and gives the fn's result. */
 export type Call = (body: () => Result<Value, InterpretTuffError>, ...args: Value[]) => Result<Value, InterpretTuffError>;
 
-/** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
 /** A call of the runtime library with the parts of a construct, each a function that runs when the library asks for it. */
 export type Library = (...parts: (() => Result<Value, InterpretTuffError>)[]) => Result<Value, InterpretTuffError>;
 
+/** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
 export interface Program {
   readonly code: string;
   readonly operations: readonly Operation[];

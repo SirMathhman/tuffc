@@ -2,12 +2,9 @@
 // compiler adds its constructs here.
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../src/interpret/interpret-tuff.ts";
+import { frontEnd } from "../../src/interpret/front-end.ts";
 import { compile } from "../../src/interpret/compile/compile.ts";
 import { InterpretTuffReason } from "../../src/diagnostics/diagnostic.ts";
-import { check } from "../../src/interpret/semantics/checking/check.ts";
-import { argsKind } from "../../src/interpret/semantics/types/kinds.ts";
-import { parse } from "../../src/interpret/syntax/parse.ts";
-import { tokenize } from "../../src/interpret/syntax/tokenize.ts";
 
 const PROGRAMS = 3000;
 
@@ -138,11 +135,8 @@ function program(gen: Generator): string {
 
 /** Whether the compiler declines a program that the front end accepts. */
 function declined(source: string): boolean {
-  const tokens = tokenize(source);
-  if (!tokens.ok) return false;
-
-  const tree = parse(source, tokens.value);
-  if (!tree.ok || !check(source, tree.value, new Map([["args", argsKind()]])).ok) return false;
+  const tree = frontEnd(source, []);
+  if (!tree.ok) return false;
 
   return compile(source, tree.value) === undefined;
 }

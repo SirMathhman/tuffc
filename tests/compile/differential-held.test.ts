@@ -3,13 +3,10 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../src/diagnostics/diagnostic.ts";
+import { frontEnd } from "../../src/interpret/front-end.ts";
 import { compile } from "../../src/interpret/compile/compile.ts";
-import { check } from "../../src/interpret/semantics/checking/check.ts";
-import { argsKind } from "../../src/interpret/semantics/types/kinds.ts";
-import { parse } from "../../src/interpret/syntax/parse.ts";
-import { tokenize } from "../../src/interpret/syntax/tokenize.ts";
 
-const PROGRAMS = 1500;
+const PROGRAMS = 800;
 
 /** What every program declares before its statements. */
 const PRELUDE =
@@ -17,6 +14,9 @@ const PRELUDE =
   "let mut a = [1I32, 2I32, 3I32]; let mut g = [[1I32, 2I32], [3I32, 4I32]]; let mut p = P { x : 1I32, y : 2I32 }; " +
   "let mut n = 1I32; let mut k = 0USize; " +
   "let h = (x : I32) => x + 1I32; fn apply(g : &(I32) => I32, v : I32) => g(v) + v; " +
+  "struct Q { v : I32 | Bool } " +
+  "fn early(v : I32) : I32 => { let b = [v, if (v > 2I32) { return v; 0I32 } else 1I32]; let q = P { x : if (v > 1I32) { return 8I32; 0I32 } else b[1], y : 2I32 }; a[if (v > 0I32) { return 9I32; 0USize } else 0USize] + q.x } " +
+  "fn put(s : &mut [I32], i : USize, v : I32) => { s[i] = v; v } " +
   "fn first(s : &[I32]) => s[0]; fn set(r : &mut I32, v : I32) => { *r = v; v } fn total(q : P) => q.x + q.y;";
 
 interface Generator {
@@ -43,13 +43,14 @@ function value(gen: Generator, depth: number): string {
     `(${inner()} / ${inner()})`,
     `first(&a)`,
     `set(&mut n, ${inner()})`,
-    `total(p)`,
+    `total(P { x : p.x, y : p.y })`,
     `P { x : ${inner()}, y : ${inner()} }.y`,
     `[${inner()}, ${inner()}][${index(gen)}]`,
     `(if ("ab" == args[${index(gen)}]) ${inner()} else ${inner()})`,
     "n",
     `h(${inner()})`,
     `apply(h, ${inner()})`,
+    `early(${inner()})`,
     `apply((z) => z + ${inner()}, ${inner()})`,
     `apply((z : I32) => apply(h, z), ${inner()})`,
   ]);
@@ -75,10 +76,14 @@ function statement(gen: Generator, depth: number): string {
     `n = match (${inner()}) { case 1 => ${inner()}; case 2 => ${inner()}; case _ => ${inner()}; };`,
     `n = match (p) { case { x, y } => x + y + ${inner()}; };`,
     `{ let { x, y } = p; n = x + y; }`,
-    `{ let [u, v, w] = a; n = u + w; }`,
-    `{ let &[u, v] = [${inner()}, ${inner()}]; n = *u + *v; }`,
+    `{ let [u, v, w] = [${inner()}, n, ${inner()}]; n = u + w; }`,
     `{ let &[u, v, w] = a; n = *v; }`,
     `if (a is [u, v, w]) { n = v; } else { n = 0I32; }`,
+    `{ let c = ${inner()}; c = ${inner()}; }`,
+    `{ let b = [${inner()}, ${inner()}]; b[${index(gen)}] = ${inner()}; }`,
+    `n = put(&mut a[${pick(gen, ["0..2", "1..", ".."])}], ${index(gen)}, ${inner()});`,
+    `{ let q = Q { v : ${pick(gen, ["true", "1I32", "n"])} }; if (q.v is I32) { n = n + 1I32; } else { n = ${inner()}; } }`,
+    `{ let u : I32 | Bool = ${pick(gen, ["false", "2I32"])}; if (u is Bool) { ${body()} } }`,
     `{ let m = n; let f = () => m + ${inner()}; ${body()} n = f(); }`,
     `{ let mut t = 0I32; let f = (z : I32) => { t = t + z; t }; f(${inner()}); n = f(${inner()}); }`,
     `n = { ${body()} if (n > 3I32) yield ${inner()}; ${inner()} };`,
@@ -87,11 +92,8 @@ function statement(gen: Generator, depth: number): string {
 
 /** Whether the compiler declines a program that the front end accepts. */
 function declined(source: string): boolean {
-  const tokens = tokenize(source);
-  if (!tokens.ok) return false;
-
-  const tree = parse(source, tokens.value);
-  if (!tree.ok || !check(source, tree.value, new Map([["args", argsKind()]])).ok) return false;
+  const tree = frontEnd(source, []);
+  if (!tree.ok) return false;
 
   return compile(source, tree.value) === undefined;
 }

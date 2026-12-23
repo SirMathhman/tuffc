@@ -35,7 +35,7 @@ export function letValueKind(source: string, value: Expr, annotation: TypeExpr |
 function checkAnnotatedArray(source: string, elements: readonly Expr[], type: ArrayType, kinds: NameKinds, inferKind: InferKind): Result<Kind, InterpretTuffError> {
   const element = kindOfType(type.element);
   for (const part of elements) {
-    const kind = part.kind === ExprKind.Array && type.element.kind === TypeKind.Array
+    const kind = part.kind === ExprKind.Array && part.repeat === undefined && type.element.kind === TypeKind.Array
       ? checkAnnotatedArray(source, part.elements, type.element, kinds, inferKind)
       : inferKind(source, part, kinds);
     if (!kind.ok) return kind;

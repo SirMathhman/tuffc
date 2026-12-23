@@ -1,20 +1,11 @@
 import { expect, test } from "bun:test";
+import { frontEnd } from "../../src/interpret/front-end.ts";
 import { compile, execute } from "../../src/interpret/compile/compile.ts";
-import { check } from "../../src/interpret/semantics/checking/check.ts";
-import { argsKind } from "../../src/interpret/semantics/types/kinds.ts";
-import { parse } from "../../src/interpret/syntax/parse.ts";
-import { tokenize } from "../../src/interpret/syntax/tokenize.ts";
 
 /** What the compiled side alone gives: its number, "declined", or the reason it failed with. */
 function compiled(source: string, args: readonly string[] = []): bigint | string {
-  const tokens = tokenize(source);
-  if (!tokens.ok) return tokens.error.reason;
-
-  const tree = parse(source, tokens.value);
+  const tree = frontEnd(source, args);
   if (!tree.ok) return tree.error.reason;
-
-  const checked = check(source, tree.value, new Map([["args", argsKind()]]));
-  if (!checked.ok) return checked.error.reason;
 
   const program = compile(source, tree.value);
   if (program === undefined) return "declined";

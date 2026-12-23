@@ -50,12 +50,13 @@ export function emitLibrary(emitter: Emitter, names: Names, construct: Construct
   }
 
   const view = viewOf(emitter, names, reads);
+  const positions = new Map(parts.map((part, index) => [part, index]));
   const evaluatePart = (given: (() => Result<Value, InterpretTuffError>)[]): EvaluateExpr => {
     const captured = captures === true ? emitter.slots.slice() : [];
 
     return (source, expr, scope) => {
       const own = binds?.get(expr);
-      const thunk = given[parts.indexOf(expr)] ?? (() => err(missingPart(source)));
+      const thunk = given[positions.get(expr) ?? -1] ?? (() => err(missingPart(source)));
       if (own === undefined) return thunk();
 
       return withSlots(emitter, captured, () => {
@@ -155,7 +156,7 @@ function emitRef(emitter: Emitter, names: Names, expr: RefExpr, expression: Emit
 
 /** The expressions of an array literal under an array annotation, which the library takes one by one. */
 function leavesOf(elements: readonly Expr[], type: ArrayType): readonly Expr[] {
-  return elements.flatMap((element) => (element.kind === ExprKind.Array && type.element.kind === TypeKind.Array ? leavesOf(element.elements, type.element) : [element]));
+  return elements.flatMap((element) => (element.kind === ExprKind.Array && element.repeat === undefined && type.element.kind === TypeKind.Array ? leavesOf(element.elements, type.element) : [element]));
 }
 
 export function emitAnnotatedArray(emitter: Emitter, names: Names, elements: readonly Expr[], type: ArrayType, expression: EmitExpression): string | undefined {

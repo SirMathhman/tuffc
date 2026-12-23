@@ -68,8 +68,10 @@ Lint enforces the last three.
 - Unless the compiler declines a program, `interpretTuff` returns the interpreter's result only when the compiler gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
 - The compiler declines rather than guesses. It never gives a result for a construct it does not compile.
 - The front end runs once, and both sides read the tree it gives.
-- A seeded test generates programs of the compiled constructs, and fails on any `backend-mismatch`.
+- Seeded tests generate programs of the compiled constructs, and fail on any `backend-mismatch`. They compile the tree the front end gives, as a real run does.
 - Compiled operations use the interpreter's own helpers for arithmetic, conversions, assignment, limits, and diagnostics.
+- Arrays, indexing, references, and structs are built by the interpreter's helpers. The compiler emits each part of such a construct as a JavaScript function, so the helper runs the parts in the language's order.
+- A program that declares a drop is declined, so compiled code runs none.
 
 ### Checking
 
@@ -293,7 +295,7 @@ Lint enforces the last three.
 
 ![Dependency direction between layers](diagrams/architecture-layers.svg)
 
-Dependencies run one way: diagnostics, syntax modules, semantic modules, then `interpret-tuff.ts`. A module imports only from modules earlier in that order. A module that needs a function from one that imports it receives the function as a parameter, so no two files import each other.
+Dependencies run one way: diagnostics, syntax modules, semantic modules, then `front-end.ts` and `interpret-tuff.ts`. A module imports only from modules earlier in that order. A module that needs a function from one that imports it receives the function as a parameter, so no two files import each other.
 
 ![Module dependency graph](diagrams/modules.svg)
 
@@ -304,7 +306,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Top level
 
 - `index.ts`: public entry. Re-exports only.
-- `src/interpret/interpret-tuff.ts`: the front end (tokenize, parse, check, the move and borrow check), the run of the interpreter and of the compiler, and the comparison of the two.
+- `src/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. The entry point and the compiler tests share it.
+- `src/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
 - `src/interpret/compile/`: the compiler. The syntax and semantic modules never import it.
 - `src/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/` imports it.
@@ -317,8 +320,17 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `emit.ts`: expressions.
 - `emit-statements.ts`: statements and fn declarations. The expression emitter is passed in.
 - `emit-call.ts`: calls of declared fns.
+- `emit-library.ts`: the constructs that the interpreter's helpers build.
+- `value-types.ts`: the types whose values compiled code can hold.
 
 Each emitter gives nothing when a construct is not compiled, which declines the whole program.
+
+#### How compiled code holds names
+
+- Each let and parameter has a slot that holds its cell. Slot 0 holds `args`.
+- A helper looks names up in a scope. The compiler gives it one that holds only the names that construct reads.
+- The parts of a construct are found by their tree node. A part a helper asks for and the compiler did not emit is a `backend-mismatch`.
+- A `return` sets its value aside and unwinds as the interpreter's signal does, so it leaves through any helper.
 
 ### Syntax: core
 
@@ -597,7 +609,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ### Compiled runs
 
-- **Partial compiler:** a declined program is checked by the interpreter alone, so agreement says nothing about it. Structs, arrays, references, text, generics, closures, methods, match, for, yield, and extern fns are declined.
+- **Partial compiler:** a declined program is checked by the interpreter alone, so agreement says nothing about it. The constructs not yet compiled are listed under Future Work.
 - **Shared helpers:** a bug in a helper that both sides use, such as an operator, gives two equal wrong results.
 - **Code generation:** a runtime that forbids `new Function`, such as under a content security policy, fails every program that is not declined.
 - **Double run:** a compiled program runs twice. Compiling extern fns this way would call each host function twice.
@@ -663,9 +675,9 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Compiler
 
-- Compile structs, arrays, text, and `args` elements, with their moves and drops.
-- Compile references, closures, function values, and methods.
-- Compile generics, contracts, match, patterns, `for`, `yield`, namespaces, and modules.
+- Compile methods, receiver calls, and a struct's own `eq`.
+- Compile drops and owned types, so compiled code runs each drop where the interpreter does.
+- Compile generics, contracts, and modules.
 - Compile extern fns, deciding how host functions are called once across the two sides.
 - Emit JavaScript that does the operations itself, so agreement also checks the helpers that both sides call today.
 

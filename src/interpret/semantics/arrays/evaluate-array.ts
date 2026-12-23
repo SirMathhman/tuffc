@@ -70,7 +70,7 @@ export function evaluateAnnotatedArray(
 ): Result<Value, InterpretTuffError> {
   const values: Value[] = [];
   for (const element of elements) {
-    const value = element.kind === ExprKind.Array && type.element.kind === TypeKind.Array
+    const value = element.kind === ExprKind.Array && element.repeat === undefined && type.element.kind === TypeKind.Array
       ? evaluateAnnotatedArray(source, element.elements, type.element, scope, evaluateExpr, drop)
       : evaluateExpr(source, element, scope);
     if (!value.ok) return abandon(value.error, values, drop);
