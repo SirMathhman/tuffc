@@ -5,6 +5,7 @@ import { variableKind } from "../calls/signature.ts";
 import { isSignature, signatureKey, type NameKinds } from "../calls/signature.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { isUnionKind, sameKind, type Kind } from "../types/kinds.ts";
+import { narrowRefined } from "./refinement/narrow.ts";
 
 /** The key that marks a name as narrowed in a branch. The space keeps it from being a name. */
 const NARROWED_PREFIX = " narrowed ";
@@ -15,6 +16,11 @@ const NARROWED_PREFIX = " narrowed ";
  * an assignment to it inside the branch is rejected.
  */
 export function narrowBranch(kinds: NameKinds, condition: Expr, isThen: boolean): NameKinds {
+  return narrowUnion(narrowRefined(kinds, condition, isThen), condition, isThen);
+}
+
+/** The kinds inside one branch of an if, for a union name that the condition tests. */
+function narrowUnion(kinds: NameKinds, condition: Expr, isThen: boolean): NameKinds {
   if (condition.kind !== ExprKind.Is || condition.operand.kind !== ExprKind.Identifier || condition.operand.alias) return kinds;
 
   const name = condition.operand.name;

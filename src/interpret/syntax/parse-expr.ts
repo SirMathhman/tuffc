@@ -45,6 +45,7 @@ function parseCallElements(ctx: Context, pos: number): Step<readonly Expr[]> {
 /** Words that cannot be used as names. */
 export { RESERVED, blockNode, isFieldName } from "./parse-base.ts";
 import { blockNode, countStars } from "./parse-base.ts";
+import { parseRefinement } from "./types/parse-refinement.ts";
 
 /**
  * Parses one operand: a primary value followed by any number of [index] and .field
@@ -402,9 +403,13 @@ function continueEqualityFrom(ctx: Context, left: Parsed<Expr>): Step<Expr> {
     const type = receiverType(typed, left.next + 1) ?? parseType(typed, left.next + 1);
     if (!type.ok) return type;
 
+    // An is test may name a refinement, such as != 0 in I32 != 0, which then tests the value against it.
+    const refined = parseRefinement(typed, type.value.next, type.value.node, true);
+    if (!refined.ok) return refined;
+
     return continueEqualityFrom(ctx, {
-      node: { kind: ExprKind.Is, operand: left.node, type: type.value.node },
-      next: type.value.next,
+      node: { kind: ExprKind.Is, operand: left.node, type: refined.value.node },
+      next: refined.value.next,
     });
   }
   if (token?.kind === TokenKind.Operator && EQUALITY_OPERATORS.includes(token.op)) {

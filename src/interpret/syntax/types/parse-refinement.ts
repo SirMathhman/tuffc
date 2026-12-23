@@ -4,7 +4,7 @@ import { TokenKind, Operator, NUMBER_SUFFIXES } from "../tokenize.ts";
 import { Relation, TypeKind, type TypeExpr } from "../ast.ts";
 import { describe, fail, parsed, type Context, type Step } from "../parse-base.ts";
 
-const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
+export const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
   [Operator.Equal, Relation.Equal],
   [Operator.NotEqual, Relation.NotEqual],
   [Operator.Less, Relation.Less],
@@ -13,14 +13,17 @@ const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
   [Operator.GreaterEqual, Relation.GreaterEqual],
 ]);
 
-/** The type with the refinement after it at pos, if one is there. Otherwise the type, unchanged, at pos. */
-export function parseRefinement(ctx: Context, pos: number, type: TypeExpr): Step<TypeExpr> {
+/**
+ * The type with the refinement after it at pos, if one is there. Otherwise the type, unchanged, at pos. lenient is for an is test,
+ * where the comparison may be an ordinary one with a bool or a name on its right, so a comparison that is not a refinement is left.
+ */
+export function parseRefinement(ctx: Context, pos: number, type: TypeExpr, lenient = false): Step<TypeExpr> {
   const op = ctx.tokens[pos];
   const relation = op?.kind === TokenKind.Operator ? RELATIONS.get(op.op) : undefined;
   if (relation === undefined) return parsed(type, pos);
   // Only an integer type takes a refinement. A >= after another type is left alone, since it may be a > and a =.
   if (type.kind !== TypeKind.Sized) {
-    if (relation === Relation.GreaterEqual) return parsed(type, pos);
+    if (lenient || relation === Relation.GreaterEqual) return parsed(type, pos);
 
     return fail(ctx, `${describe(ctx.source, op)}, where the let's "=" is required, and a comparison follows the type`, "only integer types take a refinement yet, such as I32 != 0, and this type is not one.");
   }
@@ -30,6 +33,7 @@ export function parseRefinement(ctx: Context, pos: number, type: TypeExpr): Step
   const negative = sign?.kind === TokenKind.Operator && sign.op === Operator.Minus;
   const at = negative ? pos + 2 : pos + 1;
   const number = ctx.tokens[at];
+  if (number?.kind !== TokenKind.Number && lenient) return parsed(type, pos);
   if (number?.kind !== TokenKind.Number) {
     return fail(ctx, `${describe(ctx.source, number)}, where a number is required after the comparison of the refinement`, "a refinement compares the type with a plain number literal, such as I32 != 0.");
   }
