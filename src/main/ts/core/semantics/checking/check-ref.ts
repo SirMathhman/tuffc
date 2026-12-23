@@ -4,9 +4,10 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths.ts";
 import { resolveName } from "../functions/functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
-import { recordKind } from "../state/query.ts";
+import { isQuery, recordKind } from "../state/query.ts";
 import { misuse } from "../state/scope.ts";
-import { checkIndexKinds } from "../structs/check-place.ts";
+import { Access, checkIndexKinds, writeAccess } from "../structs/check-place.ts";
+import { mutableKey } from "../calls/signature/name-keys.ts";
 import { provenPath, rangeProblem } from "../structs/index-proof.ts";
 import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, movesOnRead, type Kind, sliceKind } from "../types/base/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/base/ast.ts";
@@ -59,6 +60,18 @@ export function inferDeref(
   }
 
   return ok(current);
+}
+
+/** The error for a &mut borrow of a place that is not mut and is not reached through a &mut reference. */
+function unmutBorrow(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(name)}" is not mut and does not reach this place through a &mut reference, so it cannot be borrowed with &mut`,
+    "a &mut reference needs a place that may be written, and this name is not mut and is not reached through a &mut reference.",
+    `declare it as let mut ${echoInput(name)} = ...; to allow &mut ${echoInput(name)}.`,
+  );
 }
 
 /** The error for a * on a value that is not a reference, such as a number. */
@@ -218,8 +231,7 @@ export function inferRef(
   }
 
   // A write through &mut could change the member of a union name, which an is test narrowed, so a union name is borrowed only with &.
-  if (expr.range !== undefined) return sliceRef(source, expr, found.value);
-  if (expr.writable && expr.indexes.length === 0 && found.value !== undefined && isUnionKind(found.value)) {
+  if (expr.writable && expr.indexes.length === 0 && expr.range === undefined && found.value !== undefined && isUnionKind(found.value)) {
     return err(
       interpretError(
         InterpretTuffReason.ReferenceMisuse,
@@ -231,6 +243,13 @@ export function inferRef(
       ),
     );
   }
+
+  // A &mut of a name needs the name to be mut, unless it is a receiver, which is reborrowed. A path needs a place that may be written.
+  // The borrow check re-infers kinds without the mut marks, and the check before it has already decided every borrow.
+  const borrowsName = expr.indexes.length === 0 && !isReceiverName(expr.name) && !kinds.has(mutableKey(expr.name));
+  const unwritable = borrowsName || writeAccess(expr.name, found.value, expr.indexes.map((index) => ({ index })), kinds) === Access.Unmut;
+  if (!isQuery() && expr.writable && unwritable) return err(unmutBorrow(source, expr.name));
+  if (expr.range !== undefined) return sliceRef(source, expr, found.value);
 
   // A receiver that already is a reference is reborrowed: &T.this is that same reference, not a reference to it.
   const held = found.value;

@@ -7,7 +7,7 @@ import { bindTypes, substitute } from "../../../core/syntax/types/instantiate.ts
 import { type CallExpr, type Contract, type ContractObjectExpr } from "../../../core/syntax/base/ast.ts";
 import { boundKind, typeIn } from "../base/bound.ts";
 import { holding } from "../base/drops.ts";
-import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
+import { CHECKED_WRITE, hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 import { typed } from "../data/aggregates.ts";
 import { followed } from "../data/references.ts";
 import { methodFn, receiverText } from "./methods.ts";
@@ -78,7 +78,10 @@ export function emitContractCall(writer: Writer, env: Env, expr: CallExpr, expre
     value = followed(writer, value);
   }
   if (value === undefined || typeof value.kind === "string" || !isRefKind(value.kind)) return undefined;
-  if (method.mutates && !(writable && value.kind.writable)) writer.lines.push("$.immutable();");
+  if (method.mutates && !(writable && value.kind.writable)) {
+    writer.refusal = CHECKED_WRITE;
+    return undefined;
+  }
 
   const bindings = bindTypes(contract.typeParams, contract.args);
   const result = kindOfType(typeIn(writer, substitute(method.returnType, bindings)));

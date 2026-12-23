@@ -10,7 +10,7 @@ import { emitDrop, emitDue, emitLeaving, holding, needsDrop } from "../base/drop
 import { convert } from "./numbers.ts";
 import { narrowed } from "./unions.ts";
 import { followed } from "./references.ts";
-import { CHECKED_DEREF, declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Frame, type Writer } from "../base/writer.ts";
+import { CHECKED_DEREF, CHECKED_WRITE, declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Frame, type Writer } from "../base/writer.ts";
 
 /** The value of an expression as the type wanted. */
 export function typed(writer: Writer, env: Env, expr: Expr, wanted: Kind, expression: EmitExpression): Emitted | undefined {
@@ -185,10 +185,10 @@ export function emitAssignElement(writer: Writer, env: Env, stmt: AssignElementS
   }
 
   if (part === undefined) return undefined;
-  // The check leaves a write to a part of a name without mut to the run, which fails here before the value runs.
+  // The check refuses a write to a part of a name without mut before the run, so the compiler is not asked to write it.
   if (!writable) {
-    writer.lines.push("$.immutable();");
-    return env;
+    writer.refusal = CHECKED_WRITE;
+    return undefined;
   }
 
   const value = typed(writer, env, stmt.value, part.kind, expression);

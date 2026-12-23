@@ -9,7 +9,7 @@ import { annotated, isCopied, isHeld, resultKind } from "../base/kinds.ts";
 import { typeIn } from "../base/bound.ts";
 import { keyOf } from "../base/tags.ts";
 import { bindTypes } from "../../../core/syntax/types/instantiate.ts";
-import { declare, fresh, hold, type Drops, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Local, type Writer } from "../base/writer.ts";
+import { CHECKED_WRITE, declare, fresh, hold, type Drops, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Local, type Writer } from "../base/writer.ts";
 import { typed } from "../data/aggregates.ts";
 import { convert } from "../data/numbers.ts";
 import { followed } from "../data/references.ts";
@@ -172,7 +172,10 @@ export function emitMethodCall(writer: Writer, env: Env, expr: CallExpr, express
   const takes = method?.receiver !== undefined && method.receiver.type.kind !== TypeKind.Ref && (movedReads.has(expr) || expr.takesReceiver === true) && needsDrop(env.drops, kind);
   const fn = method === undefined ? undefined : methodFn(writer, env.drops, kind, method, expression, takes);
   if (method === undefined || fn === undefined || expr.args.length !== fn.params.length) return undefined;
-  if (method.mutates === true && !reached.writable) writer.lines.push("$.immutable();");
+  if (method.mutates === true && !reached.writable) {
+    writer.refusal = CHECKED_WRITE;
+    return undefined;
+  }
 
   const receiver = methodReceiver(writer, env, expr, method, reached.value, expression);
   const inputs = argumentsOf(writer, env, expr.args, fn.params, expression);

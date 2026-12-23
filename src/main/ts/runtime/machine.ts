@@ -59,8 +59,6 @@ export interface Machine extends ViewChecks {
   divBig(left: bigint, right: bigint): bigint;
   /** The arguments the program was given: a view of a view of the bytes of each. */
   readonly args: View;
-  /** Fails a write to a part of a name that was declared without mut. */
-  immutable(): never;
   /** Fails an operator given a value of a type it does not take. */
   mistyped(): never;
   /** Fails a let in a fn inside a generic fn whose type names a parameter of that outer fn, which it cannot see. */
@@ -131,9 +129,6 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     step,
     copy: copyOf,
     host: (call) => callHost(hosts, step, call),
-    immutable() {
-      return fail(InterpretTuffReason.ImmutableAssignment, "a part of a name declared without mut was assigned", "only a name declared with mut has parts that can be assigned.", "declare the name with let mut.");
-    },
     mistyped() {
       return fail(InterpretTuffReason.TypeMismatch, "an operator is given a value of a type it does not take", "each operator takes values of certain types.", "give the operator a value of its type, such as a boolean after !.");
     },

@@ -19,6 +19,17 @@ export interface Refusal {
 }
 
 /**
+ * The refusal of a write to a part of a name the checker refuses before the run: a name without mut, or a shared reference
+ * in the way. The compiler reaches one only if the checker has a hole, so the program is not written.
+ */
+export const CHECKED_WRITE: Refusal = {
+  reason: InterpretTuffReason.InternalError,
+  cause: "a write to a part of a name reaches a place that the checker refuses before the run, so the compiler was asked to write code for it",
+  why: "the checker refuses every write to a part of a name declared without mut, and every write through a shared reference, before the run.",
+  fix: "report the source as a bug in tuffc.",
+};
+
+/**
  * The refusal of a * that the checker refuses before the run. The compiler reaches one only if the checker has a hole, so
  * the program is not written rather than written to fail at run time.
  */

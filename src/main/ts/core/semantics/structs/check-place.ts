@@ -7,8 +7,10 @@ import { receiverWrite, sharedWrite } from "../calls/call-errors.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { provenPath } from "./index-proof.ts";
 import { variableKind } from "../calls/signature/signature.ts";
+import { mutableKey } from "../calls/signature/name-keys.ts";
+import { isQuery } from "../state/query.ts";
 import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/base/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, isStructKind, kindName, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue, reachesPrivate } from "./check-struct.ts";
 import { findField, privateField } from "../arrays/field-cell.ts";
@@ -84,6 +86,60 @@ function placeAt(
   return stuck === undefined ? ok({ kind: inner, field }) : err(frozenField(source, stuck));
 }
 
+/** How a part is reached for writing: through a &mut reference or a mut name, through a shared reference, or through a name not mut. */
+export enum Access {
+  Mut,
+  Shared,
+  Unmut,
+}
+
+/**
+ * The access to the part a path reaches. The last reference passed through decides, as in the run: a name that is not mut and
+ * holds no reference can be written only through a &mut reference reached on the path. A kind that is not known yet is left to the run.
+ */
+export function writeAccess(name: string, root: Kind | undefined, path: readonly Accessor[], kinds: NameKinds): Access {
+  if (root === undefined) return Access.Mut;
+
+  let access = accessOfReference(root, name, kinds);
+  let kind: Kind | undefined = root;
+  for (const step of path) {
+    while (kind !== undefined && isRefKind(kind)) {
+      access = kind.writable ? Access.Mut : Access.Shared;
+      kind = kind.referent;
+    }
+    if (kind === undefined) return access;
+    if ("index" in step) {
+      kind = isArrayKind(kind) ? kind.element : undefined;
+    } else {
+      const found = findField(FILES.check, "", kind, step.field);
+      kind = found.ok ? kindOfType(found.value.field.type) : undefined;
+    }
+  }
+
+  return access;
+}
+
+/** The access of a name's own value: a reference gives its own writability, and a name without mut gives none. */
+function accessOfReference(root: Kind, name: string, kinds: NameKinds): Access {
+  if (isRefKind(root)) return root.writable ? Access.Mut : Access.Shared;
+
+  return kinds.has(mutableKey(name)) ? Access.Mut : Access.Unmut;
+}
+
+/** The error for writing a part of a name that is not mut and holds no reference, with the words the run uses. */
+function unmutPart(source: string, name: string, kind: Kind | undefined): InterpretTuffError {
+  const part = kind !== undefined && isStructKind(kind) ? "field" : "element";
+
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(name)}" was declared without mut, so its ${part}s cannot be assigned`,
+    "a name declared without mut cannot have its parts assigned, and nothing reached through it can change.",
+    `declare it as let mut ${echoInput(name)} = ...; to allow ${part} assignment.`,
+  );
+}
+
 /** The error for writing an array's length, which is read as a field but is part of its type. */
 function readOnlyLength(source: string): InterpretTuffError {
   return interpretError(
@@ -132,6 +188,11 @@ export function checkAssignElement(
 
   const place = placeAt(source, variableKind(kinds, stmt.name), stmt.path, kinds);
   if (!place.ok) return place;
+
+  // The borrow check re-infers kinds without the mut marks, and the check before it has already decided every write.
+  const access = isQuery() ? Access.Mut : writeAccess(stmt.name, variableKind(kinds, stmt.name), stmt.path, kinds);
+  if (access === Access.Shared) return err(sharedWrite(source, stmt.name));
+  if (access === Access.Unmut) return err(unmutPart(source, stmt.name, variableKind(kinds, stmt.name)));
 
   const reached = provenPath(source, stmt.name, variableKind(kinds, stmt.name), stmt.path, kinds);
   if (!reached.ok) return reached;

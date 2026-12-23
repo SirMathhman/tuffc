@@ -6,7 +6,7 @@ import { operatorExpansion } from "../../../core/semantics/state/struct-equality
 import { isReceiverName, PATH_SEPARATOR } from "../../../core/syntax/nodes/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/base/ast.ts";
 import { isCopied, isHeld, isViewKind } from "../base/kinds.ts";
-import { CHECKED_DEREF, hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
+import { CHECKED_DEREF, CHECKED_WRITE, hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 
 /** Adds a borrowed name. A member of a namespace is named by its path here, and by its own name where it is declared. */
 function boxed(name: string, names: Set<string>): void {
@@ -91,7 +91,10 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
   }
 
   if (expr.range === undefined) {
-    if (expr.writable && !writable) writer.lines.push("$.immutable();");
+    if (expr.writable && !writable) {
+      writer.refusal = CHECKED_WRITE;
+      return undefined;
+    }
 
     const kind: RefKind = { referent: place.kind, writable: expr.writable };
     return hold(writer, `{ o: ${place.container}, k: ${place.key} }`, kind);
@@ -117,7 +120,10 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
 
   const slice: RefKind = { referent: sliceKind(whole.kind), writable: expr.writable };
   const view = hold(writer, `$.slice(${isViewKind(whole.kind) ? whole.js : `$.view(${whole.js})`}, ${ends.join(", ")})`, slice);
-  if (expr.writable && !writable) writer.lines.push("$.immutable();");
+  if (expr.writable && !writable) {
+    writer.refusal = CHECKED_WRITE;
+    return undefined;
+  }
 
   return view;
 }
@@ -161,8 +167,11 @@ export function emitAssignDeref(writer: Writer, env: Env, stmt: AssignDerefState
   const kind = reference?.kind;
   if (reference === undefined || kind === undefined || typeof kind === "string" || !isRefKind(kind) || !isHeld(kind.referent)) return undefined;
 
-  if (!kind.writable) writer.lines.push("$.immutable();");
-  else if (typeof kind.referent !== "string" && !isRefKind(kind.referent) && !isCopied(kind.referent)) {
+  if (!kind.writable) {
+    writer.refusal = CHECKED_WRITE;
+    return undefined;
+  }
+  if (typeof kind.referent !== "string" && !isRefKind(kind.referent) && !isCopied(kind.referent)) {
     writer.refusal = CHECKED_DEREF;
     return undefined;
   }

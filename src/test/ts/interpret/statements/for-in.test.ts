@@ -17,7 +17,7 @@ test("an empty body runs once per element", () => {
 
 test.each<[string, InterpretTuffReason]>([
   ["let array = [1, 2, 3]; for (element in array) { element = 5; } 0", InterpretTuffReason.ImmutableAssignment],
-  ["let array = [1, 2, 3]; for (element in array) { array[0] = 5; } 0", InterpretTuffReason.ReferenceMisuse],
+  ["let array = [1, 2, 3]; for (element in array) { array[0] = 5; } 0", InterpretTuffReason.ImmutableAssignment],
   ["let mut sum = 0; for (x in 5) { sum += x; } sum", InterpretTuffReason.TypeMismatch],
   ["let array = [1]; for (element in array) { 1 } 0", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) fails", (input, reason) => {
