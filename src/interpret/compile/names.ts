@@ -18,6 +18,8 @@ export interface CompiledFn {
 export interface Names {
   readonly variables: ReadonlyMap<string, Variable>;
   readonly functions: ReadonlyMap<string, CompiledFn>;
+  /** The JavaScript name that holds the value of the innermost block, which a yield gives and leaves. */
+  readonly yieldsTo?: string;
 }
 
 /** Emits an expression, and gives the name that holds its value. Undefined when it is not compiled yet. */

@@ -12,9 +12,11 @@ import { booleanValue, fitKind, isElements, isRefValue, isTyped, type Value } fr
 import { RETURNING } from "../semantics/types/returning.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
 import { indexesOf } from "../syntax/access.ts";
-import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement, type YieldStatement } from "../syntax/ast.ts";
 import { emitAnnotatedArray, emitLibrary, dropNothing, viewOf } from "./emit-library.ts";
 import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
+import { emitLetPattern } from "./emit-patterns.ts";
+import { sizedValue } from "../semantics/matching/joined.ts";
 import { emitOperation, emitReturn, emitStep, freshName, type Emitter } from "./emitter.ts";
 import type { EmitExpression, Names } from "./names.ts";
 import { isValueType } from "./value-types.ts";
@@ -45,6 +47,8 @@ function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expressi
   if (stmt.kind === StatementKind.For) return emitFor(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.LetPattern) return emitLetPattern(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.Yield) return emitYield(emitter, names, stmt, expression);
 
   return undefined;
 }
@@ -191,6 +195,16 @@ function emitReturnStatement(emitter: Emitter, names: Names, stmt: ReturnStateme
     },
     value,
   );
+  return names;
+}
+
+function emitYield(emitter: Emitter, names: Names, stmt: YieldStatement, expression: EmitExpression): Names | undefined {
+  const { source } = emitter;
+  const value = expression(emitter, names, stmt.value);
+  if (value === undefined || names.yieldsTo === undefined) return undefined;
+
+  const sized = emitOperation(emitter, (given: Value) => sizedValue(source, stmt.value, ok(given)), value);
+  emitter.lines.push(`${names.yieldsTo} = ${sized};`, `break b${names.yieldsTo};`);
   return names;
 }
 

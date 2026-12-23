@@ -67,6 +67,14 @@ function statement(gen: Generator, depth: number): string {
     `if (${inner()} < ${inner()}) { ${body()} } else { ${body()} }`,
     `{ let b = [n; 3]; n = b[${index(gen)}] + 1I32; }`,
     `{ let s = &a; n = s[${index(gen)}] + 1I32; }`,
+    `n = match (${inner()}) { case 1 => ${inner()}; case 2 => ${inner()}; case _ => ${inner()}; };`,
+    `n = match (p) { case { x, y } => x + y + ${inner()}; };`,
+    `{ let { x, y } = p; n = x + y; }`,
+    `{ let [u, v, w] = a; n = u + w; }`,
+    `{ let &[u, v] = [${inner()}, ${inner()}]; n = *u + *v; }`,
+    `{ let &[u, v, w] = a; n = *v; }`,
+    `if (a is [u, v, w]) { n = v; } else { n = 0I32; }`,
+    `n = { ${body()} if (n > 3I32) yield ${inner()}; ${inner()} };`,
   ]);
 }
 

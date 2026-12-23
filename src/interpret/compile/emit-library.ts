@@ -24,17 +24,21 @@ export const dropNothing: DropReplaced = () => ok(undefined);
 export interface Construct {
   readonly parts: readonly Expr[];
   readonly reads: readonly string[];
+  /** The names a part sees that the library binds, such as those of the pattern of a match case. */
+  readonly binds?: ReadonlyMap<Expr, ReadonlyMap<string, Variable>>;
   readonly run: LibraryRun;
 }
 
 /** Emits each part as a function, then the call of run with them. Undefined when a part is not compiled yet. */
 export function emitLibrary(emitter: Emitter, names: Names, construct: Construct, expression: EmitExpression): string | undefined {
-  const { parts, reads, run } = construct;
+  const { parts, reads, binds, run } = construct;
   const functions: string[] = [];
   for (const part of parts) {
     const name = freshName(emitter, "p");
     emitter.lines.push(`const ${name} = () => {`);
-    const value = expression(emitter, names, part);
+    const own = binds?.get(part);
+    const inner = own === undefined ? names : { ...names, variables: new Map([...names.variables, ...own]) };
+    const value = expression(emitter, inner, part);
     if (value === undefined) return undefined;
 
     emitReturn(emitter, (given: Value) => ok(given), value);
@@ -43,7 +47,14 @@ export function emitLibrary(emitter: Emitter, names: Names, construct: Construct
   }
 
   const view = viewOf(emitter, names, reads);
-  return emitLibraryCall(emitter, (...given) => run((source, expr) => given[parts.indexOf(expr)]?.() ?? err(missingPart(source)), view()), functions);
+  const evaluatePart =
+    (given: (() => Result<Value, InterpretTuffError>)[]): EvaluateExpr =>
+    (source, expr, scope) => {
+      for (const [name, { slot }] of binds?.get(expr) ?? []) emitter.slots[slot] = scope.bindings.get(name)?.cell;
+
+      return given[parts.indexOf(expr)]?.() ?? err(missingPart(source));
+    };
+  return emitLibraryCall(emitter, (...given) => run(evaluatePart(given), view()), functions);
 }
 
 /** The error for a part the library asks for that the compiler did not emit, which is a fault of the compiler. */

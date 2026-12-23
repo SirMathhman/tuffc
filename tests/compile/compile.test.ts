@@ -81,6 +81,10 @@ test.each<[string, string[], bigint | string]>([
   ["fn first(a : &[I32]) => a[0]; let a = [7I32, 8I32]; first(&a)", [], 7n],
   ["fn find(a : [I32; 3]) : I32 => { for (x in a) { if (x > 1I32) { return x; } } 0I32 } find([1I32, 2I32, 3I32])", [], 2n],
   ["let a = [[1], [2]]; a[5][1 / 0]", [], "index-out-of-range"],
+  ["let x = 2I32; match (x) { case 1 => 10; case 2 => 20; case _ => 0; }", [], 20n],
+  ["let a = [1I32, 2I32]; let [b, c] = a; b + c", [], 3n],
+  ["let a = [1I32, 2I32]; if (a is [b, c]) b + c else 0I32", [], 3n],
+  ["let x = { let y = 1; if (y > 0) yield y + 4; 0 }; x", [], 5n],
 ])("%s with args %p compiles to %p", (source, args, value) => {
   expect(compiled(source, args)).toBe(value);
 });

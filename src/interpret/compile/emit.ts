@@ -10,9 +10,11 @@ import { Operator } from "../syntax/tokenize.ts";
 import { operatorExpansion } from "../semantics/struct-equality.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr } from "../syntax/ast.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr, type IsPatternExpr } from "../syntax/ast.ts";
 import { emitCall } from "./emit-call.ts";
 import { emitHeld } from "./emit-library.ts";
+import { emitMatch } from "./emit-patterns.ts";
+import { matchesPattern } from "../semantics/matching/patterns.ts";
 import { emitCondition, emitStatements } from "./emit-statements.ts";
 import { emitOperation, freshName, type Emitter } from "./emitter.ts";
 import type { Names } from "./names.ts";
@@ -35,6 +37,8 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   if (expr.kind === ExprKind.Block) return emitBlock(emitter, names, expr);
   if (expr.kind === ExprKind.If) return emitIf(emitter, names, expr);
   if (expr.kind === ExprKind.Call) return emitCall(emitter, names, expr, emitExpression);
+  if (expr.kind === ExprKind.Match) return emitMatch(emitter, names, expr, emitExpression);
+  if (expr.kind === ExprKind.IsPattern) return emitIsPattern(emitter, names, expr);
   if (expr.kind === ExprKind.Identifier) return expr.local === true || expr.alias === true ? undefined : emitRead(emitter, names, expr.name);
 
   return emitHeld(emitter, names, expr, emitExpression);
@@ -43,6 +47,12 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
 function emitIs(emitter: Emitter, names: Names, expr: IsExpr): string | undefined {
   const operand = emitExpression(emitter, names, expr.operand);
   return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesType(value, expr.type))), operand);
+}
+
+function emitIsPattern(emitter: Emitter, names: Names, expr: IsPatternExpr): string | undefined {
+  const { typeArgs } = emitter.scope;
+  const operand = emitExpression(emitter, names, expr.operand);
+  return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesPattern(expr.pattern, value, typeArgs))), operand);
 }
 
 function emitRead(emitter: Emitter, names: Names, name: string): string | undefined {
@@ -59,11 +69,12 @@ function emitRead(emitter: Emitter, names: Names, name: string): string | undefi
 function emitBlock(emitter: Emitter, names: Names, expr: BlockExpr): string | undefined {
   const { source } = emitter;
   const result = freshName(emitter, "v");
-  emitter.lines.push(`let ${result};`, "{");
-  const inner = emitStatements(emitter, names, expr.statements, emitExpression);
+  // The label is what a yield among the statements leaves.
+  emitter.lines.push(`let ${result};`, `b${result}: {`);
+  const inner = emitStatements(emitter, { ...names, yieldsTo: result }, expr.statements, emitExpression);
   if (inner === undefined) return undefined;
 
-  const value = emitExpression(emitter, inner, expr.result);
+  const value = emitExpression(emitter, { ...inner, yieldsTo: names.yieldsTo }, expr.result);
   if (value === undefined) return undefined;
 
   emitter.lines.push(`${result} = ${value};`, "}");
