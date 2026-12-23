@@ -1,3 +1,4 @@
+import { intoProblem } from "../types/type-test.ts";
 import type { LiteralExpr } from "../../syntax/base/ast.ts";
 import {
   FILES,
@@ -11,7 +12,6 @@ import { Operator } from "../../syntax/base/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProblem } from "../calls/refinement/problem.ts";
 import { recordPlain } from "../calls/refinement/range.ts";
-import { memberProblem } from "../types/type-test.ts";
 import { notProblem } from "./values/check-not.ts";
 import { knownLength } from "../calls/refinement/lengths.ts";
 import { provenRightKind } from "../calls/refinement/bounds.ts";
@@ -78,7 +78,7 @@ import {
 import { aliasAsValue, immutableName, misuse, unknownName } from "../state/scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { inferContractObject } from "../structs/check-contract-object.ts";
-import { assignableKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind } from "../types/base/kinds.ts";
+import { assignableKinds, compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind } from "../types/base/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/base/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
@@ -172,18 +172,15 @@ function checkStatement(
         ),
       );
     }
-    if (target !== undefined && value.value !== undefined && !assignableKinds(target, value.value)) {
-      return err(
-        typeMismatch(
-          source,
-          `${stmt.name} holds ${aKind(target)}, but the new value is ${aKind(value.value)}`,
-          "the name holds one type, and the new value has another.",
-          assignFix(stmt.name, target, value.value),
-        ),
-      );
-    }
 
-    const problem = lengthMismatch(source, stmt.name, target, value.value) ?? memberProblem(source, stmt.value, target);
+    const taken = intoProblem(source, stmt.value, target, value.value, assignableKinds, () =>
+      target === undefined || value.value === undefined
+        ? undefined
+        : typeMismatch(source, `${stmt.name} holds ${aKind(target)}, but the new value is ${aKind(value.value)}`, "the name holds one type, and the new value has another.", assignFix(stmt.name, target, value.value)),
+    );
+    if (taken !== undefined) return err(taken);
+
+    const problem = lengthMismatch(source, stmt.name, target, value.value);
     if (problem !== undefined) return err(problem);
 
     return ok(kinds);
@@ -385,7 +382,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   if (stmt.annotation === undefined) return ok(knownLength(knownValue(bindInferred(kinds, stmt, kind.value), stmt, kind.value, kinds), stmt, kind.value, kinds));
 
   const declared = kindOfType(stmt.annotation);
-  const problem = annotationMismatch(source, declared, kind.value);
+  const problem = intoProblem(source, stmt.value, declared, kind.value, compatibleKinds, () => annotationMismatch(source, declared, kind.value));
   if (problem !== undefined) return err(problem);
   if (kind.value !== undefined && unseenLength(declared, kind.value)) return err(unseenLengthError(source, `the let "${echoInput(stmt.name)}"`, declared));
 

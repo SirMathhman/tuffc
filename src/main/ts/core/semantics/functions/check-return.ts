@@ -1,6 +1,6 @@
 // The checker's pass over return statements. A fn body that may return gathers its returns: a declared result checks each return
 // against it, and an inferred result is the join of its final value and what each return gives, as a block's is for its yields.
-import { memberProblem } from "../types/type-test.ts";
+import { intoProblem } from "../types/type-test.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, type Expr, type ReturnStatement } from "../../syntax/base/ast.ts";
@@ -70,18 +70,17 @@ export function checkReturn(source: string, stmt: ReturnStatement, kinds: NameKi
 /** Each return of a declared result must have that type, and a plain number takes the sized type it gives. */
 export function checkReturnsDeclared(source: string, returns: readonly Returned[], wanted: Kind, record: SizeRecorder): Result<undefined, InterpretTuffError> {
   for (const item of returns) {
-    if (item.kind !== undefined && !compatibleKinds(wanted, item.kind)) {
-      return err(
-        typeMismatch(
-          source,
-          `a return gives ${aKind(item.kind)}, but the return type is ${aKind(wanted)}`,
-          "a return leaves the function with its value, so the value must have the return type the function declares.",
-          `make the returned value ${aKind(wanted)}, or change the return type.`,
-        ),
-      );
-    }
-
-    const problem = (item.expr === undefined ? undefined : memberProblem(source, item.expr, wanted)) ?? record(item.expr, wanted, [item.expr], source);
+    const taken = intoProblem(source, item.expr, wanted, item.kind, compatibleKinds, () =>
+      item.kind === undefined
+        ? undefined
+        : typeMismatch(
+            source,
+            `a return gives ${aKind(item.kind)}, but the return type is ${aKind(wanted)}`,
+            "a return leaves the function with its value, so the value must have the return type the function declares.",
+            `make the returned value ${aKind(wanted)}, or change the return type.`,
+          ),
+    );
+    const problem = taken ?? record(item.expr, wanted, [item.expr], source);
     if (problem !== undefined) return err(problem);
   }
 

@@ -1,3 +1,4 @@
+import { soleMember } from "../types/base/plain.ts";
 import { droppedBy, structDropKey } from "../types/drop-keys.ts";
 import {
   FILES,
@@ -98,6 +99,13 @@ function fitsCell(source: string, declared: Kind, value: Value): InterpretTuffEr
   return fit.ok ? undefined : fit.error;
 }
 
+/** The member of the cell's union that takes a plain number, or undefined when the cell or the value is not such. */
+function memberFor(cell: MutableCell, value: Value): ValueKind | undefined {
+  if (!isScalarCell(cell) || cell.union === undefined || !isTyped(value) || value.kind !== ValueKind.Number) return undefined;
+
+  return soleMember({ lo: value.value, hi: value.value }, cell.union.members);
+}
+
 /**
  * Stores value into cell in place, so every binding and reference that shares
  * the cell sees the new value. The caller has checked that the kinds match.
@@ -105,7 +113,7 @@ function fitsCell(source: string, declared: Kind, value: Value): InterpretTuffEr
 export function storeInto(cell: MutableCell, value: Value): void {
   if (isScalarCell(cell) && isTyped(value)) {
     cell.value = value.value;
-    cell.kind = value.kind === ValueKind.Number && cell.union === undefined && isSizedKind(cell.kind) ? cell.kind : value.kind;
+    cell.kind = memberFor(cell, value) ?? (value.kind === ValueKind.Number && cell.union === undefined && isSizedKind(cell.kind) ? cell.kind : value.kind);
     return;
   }
   if (isRefCell(cell) && isRefValue(value)) {
@@ -347,7 +355,7 @@ export function mismatchInto(
   // A plain number takes the sized type of a cell with one type, as a let annotation does, and must fit it.
   const declared = declaredKind(cell);
   const plain = isScalarCell(cell) && cell.union === undefined && compatibleKinds(declared, value.kind);
-  if (acceptsKind(declared, value.kind) || plain) return fitsCell(source, declared, value);
+  if (acceptsKind(declared, value.kind) || plain || memberFor(cell, value) !== undefined) return fitsCell(source, declared, value);
 
   return interpretError(
     InterpretTuffReason.TypeMismatch,

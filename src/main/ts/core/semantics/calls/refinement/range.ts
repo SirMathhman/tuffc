@@ -1,12 +1,12 @@
 // The values an expression may have, as far as the checker knows them before the run, and the record of them for a let that is not
 // mut. Such a name keeps the value of its initializer, so after let x = 5U8, x is not only a U8 but is 5. It also records the range of
 // each plain number, which says whether arithmetic on it stays within the safe integer range, and which member of a union takes it.
-import { ExprKind, StatementKind, type Expr, type LetStatement } from "../../../syntax/base/ast.ts";
+import { ExprKind, type Expr, type LetStatement } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import type { Range } from "../../types/base/plain.ts";
 import { refinedKey } from "../signature/name-keys.ts";
 import { isNameFacts, type NameKinds } from "../signature/signature.ts";
-import { hull, keepRange, plainRange, SAFE } from "../../types/base/plain.ts";
+import { hull, isYielding, keepRange, plainRange, SAFE } from "../../types/base/plain.ts";
 import { isQuery } from "../../state/query.ts";
 import { RANGES, ValueKind, isScalarKind, isSizedKind, type Kind } from "../../types/base/kinds.ts";
 import { spanOf } from "../../types/refinement/implies.ts";
@@ -33,7 +33,10 @@ function nameRange(name: string, kinds: NameKinds, whole: Range): Range {
 
   const spans = entry.refined.map((refinement) => spanOf(refinement, whole.lo, whole.hi));
 
-  return [...spans, entry.known ?? whole].reduce((range: Range, { lo, hi }) => ({ lo: lo > range.lo ? lo : range.lo, hi: hi < range.hi ? hi : range.hi }), whole);
+  // The known range of a plain number may lie outside the type, and then says nothing of the value as one of the type.
+  const known = entry.known !== undefined && entry.known.lo >= whole.lo && entry.known.hi <= whole.hi ? entry.known : whole;
+
+  return [...spans, known].reduce((range: Range, { lo, hi }) => ({ lo: lo > range.lo ? lo : range.lo, hi: hi < range.hi ? hi : range.hi }), whole);
 }
 
 /** The range of an expression of a type whose whole range is given: exact for a literal, narrowed for a refined name and a sum or difference. */
@@ -72,14 +75,6 @@ export function provenSafe(expr: Expr): boolean {
   return inRange.has(expr) && !notProven.has(expr);
 }
 
-/** Whether any value of a yield can leave the block in place of its result. */
-function hasYield(node: unknown): boolean {
-  if (typeof node !== "object" || node === null) return false;
-  if ("kind" in node && node.kind === StatementKind.Yield) return true;
-
-  return Object.values(node).some(hasYield);
-}
-
 /**
  * The result of plain arithmetic, before it is cut to the safe integer range. A quotient is never larger than its dividend, so an
  * unknown one is in the range. Undefined for an operator that is not arithmetic, or when nothing is known.
@@ -101,7 +96,7 @@ function found(expr: Expr, kinds: NameKinds): Range {
   if (expr.kind === ExprKind.Identifier) return nameRange(expr.name, kinds, SAFE);
   if (expr.kind === ExprKind.If) return hull([plainRange(expr.thenBranch), plainRange(expr.elseBranch)]);
   if (expr.kind === ExprKind.Match) return hull(expr.arms.map((arm) => plainRange(arm.value)));
-  if (expr.kind === ExprKind.Block) return hasYield(expr.statements) ? SAFE : plainRange(expr.result) ?? SAFE;
+  if (expr.kind === ExprKind.Block) return isYielding(expr) ? SAFE : plainRange(expr.result) ?? SAFE;
 
   const span = plainSpan(expr);
   return span === undefined ? SAFE : clamped(span, SAFE);

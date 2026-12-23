@@ -1,4 +1,5 @@
 // A closure, checked without running it: its kind is its parameter kinds, its result, and its mode.
+import { intoProblem } from "../types/type-test.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { LambdaExpr } from "../../syntax/base/ast.ts";
@@ -39,16 +40,17 @@ export function checkLambda(source: string, expr: LambdaExpr, kinds: NameKinds, 
   if (!body.ok) return body;
 
   const declared = expr.result === undefined ? undefined : kindOfType(expr.result);
-  if (declared !== undefined && body.value !== undefined && !compatibleKinds(declared, body.value)) {
-    return err(
-      typeMismatch(
-        source,
-        `the body of a closure is ${aKind(body.value)}, but its result type is ${aKind(declared)}`,
-        "a closure gives the type it declares, and its body has another.",
-        `give the body ${aKind(declared)}, or change the result type written after the parameters.`,
-      ),
-    );
-  }
+  const taken = intoProblem(source, expr.body, declared, body.value, compatibleKinds, () =>
+    declared === undefined || body.value === undefined
+      ? undefined
+      : typeMismatch(
+          source,
+          `the body of a closure is ${aKind(body.value)}, but its result type is ${aKind(declared)}`,
+          "a closure gives the type it declares, and its body has another.",
+          `give the body ${aKind(declared)}, or change the result type written after the parameters.`,
+        ),
+  );
+  if (taken !== undefined) return err(taken);
 
   const names = expr.params.map((param) => param.name);
   const writes = writesThrough(expr.body, (callee) => {

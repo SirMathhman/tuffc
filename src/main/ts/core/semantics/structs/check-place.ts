@@ -1,5 +1,5 @@
 // The static rules for assigning to a part of a value: NAME followed by [index] and .field steps.
-import { memberProblem } from "../types/type-test.ts";
+import { intoProblem } from "../types/type-test.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { indexesOf } from "../../syntax/base/access.ts";
@@ -202,22 +202,21 @@ export function checkAssignElement(
   const value = inferKind(source, stmt.value, kinds);
   if (!value.ok) return value;
   if (field !== undefined) return checkFieldValue(source, field, stmt.value, value.value);
-  if (kind !== undefined && value.value !== undefined && !assignableKinds(kind, value.value)) {
-    return err(
-      typeMismatch(
-        source,
-        `an element of ${stmt.name} holds ${aKind(kind)}, but the new value is ${aKind(value.value)}`,
-        "an element keeps the type of its array, so the new value must have that type.",
-        `assign a value of type ${kindName(kind)}, so the element keeps its type.`,
-      ),
-    );
-  }
+
+  const taken = intoProblem(source, stmt.value, kind, value.value, assignableKinds, () =>
+    kind === undefined || value.value === undefined
+      ? undefined
+      : typeMismatch(
+          source,
+          `an element of ${stmt.name} holds ${aKind(kind)}, but the new value is ${aKind(value.value)}`,
+          "an element keeps the type of its array, so the new value must have that type.",
+          `assign a value of type ${kindName(kind)}, so the element keeps its type.`,
+        ),
+  );
+  if (taken !== undefined) return err(taken);
 
   const lengths = lengthMismatch(source, `an element of ${stmt.name}`, kind, value.value);
   if (lengths !== undefined) return err(lengths);
-
-  const member = memberProblem(source, stmt.value, kind);
-  if (member !== undefined) return err(member);
 
   return ok(undefined);
 }

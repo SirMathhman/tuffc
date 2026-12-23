@@ -1,11 +1,12 @@
 // The static rules for array literals, repeated arrays, and indexes.
+import { intoProblem } from "../../types/type-test.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type ArrayExpr, type ArrayType, type Expr, type IndexExpr, type RepeatCount, type TypeExpr } from "../../../syntax/base/ast.ts";
 import type { InferKind, NameKinds } from "../../calls/signature/signature.ts";
 import { recordKind } from "../../state/query.ts";
 import { Bound, arrayNameOf, indexProblem } from "../../calls/refinement/index-proof.ts";
-import { aKind, isArrayKind, isRefKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/base/kinds.ts";
+import { aKind, compatibleKinds, isArrayKind, isRefKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { annotationMismatch, referentOf, sameLengths, typeMismatch, withoutLengths } from "../../arrays/kind-lengths.ts";
 
@@ -52,7 +53,7 @@ function checkAnnotatedArray(source: string, elements: readonly Expr[], type: Ar
       : inferKind(source, part, kinds);
     if (!kind.ok) return kind;
 
-    const problem = kind.value === undefined ? undefined : annotationMismatch(source, element, kind.value);
+    const problem = intoProblem(source, part, element, kind.value, compatibleKinds, () => annotationMismatch(source, element, kind.value));
     if (problem !== undefined) return err(problem);
   }
 

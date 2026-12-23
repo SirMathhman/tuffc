@@ -1,4 +1,5 @@
 // The static rules for references: making one, reading through it, and writing through it.
+import { intoProblem } from "../types/type-test.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths.ts";
@@ -183,16 +184,11 @@ export function checkAssignDeref(
       ),
     );
   }
-  if (!assignableKinds(place, given)) {
-    return err(
-      typeMismatch(
-        source,
-        `${through} holds ${aKind(place)}, but the new value is ${aKind(given)}`,
-        "the place holds one type, and the new value has another.",
-        `assign a value of type ${kindName(place)}, or declare a new name with let.`,
-      ),
-    );
-  }
+
+  const taken = intoProblem(source, stmt.value, place, given, assignableKinds, () =>
+    typeMismatch(source, `${through} holds ${aKind(place)}, but the new value is ${aKind(given)}`, "the place holds one type, and the new value has another.", `assign a value of type ${kindName(place)}, or declare a new name with let.`),
+  );
+  if (taken !== undefined) return err(taken);
 
   const lengths = lengthMismatch(source, through, place, given);
   return lengths === undefined ? ok(undefined) : err(lengths);

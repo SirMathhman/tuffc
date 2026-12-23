@@ -1,4 +1,5 @@
 // The static rules for struct literals and field reads.
+import { intoProblem } from "../types/type-test.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { FILES, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
@@ -21,16 +22,18 @@ export function checkFieldValue(
   kind: Kind | undefined,
 ): Result<undefined, InterpretTuffError> {
   const wanted = kindOfType(field.type);
-  if (kind !== undefined && !compatibleKinds(wanted, kind)) {
-    return err(
+  const taken = intoProblem(source, value, wanted, kind, compatibleKinds, () =>
+    kind === undefined
+      ? undefined
+      : 
       typeMismatch(
         source,
         `the field "${echoInput(field.name)}" holds ${aKind(wanted)}, but the value given is ${aKind(kind)}`,
         "each field has a declared type, and the value given has another.",
         `give the field ${aKind(wanted)}, or change its declared type.`,
       ),
-    );
-  }
+  );
+  if (taken !== undefined) return err(taken);
 
   return checkLiteralFits(source, value, field.type);
 }

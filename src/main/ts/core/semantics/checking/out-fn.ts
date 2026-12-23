@@ -1,5 +1,6 @@
 // An out fn: a method of the struct that the fn of its body returns. Its body is checked here, with the out lets of
 // that fn and its own params as the only names it sees, since those are the fields and params a method call gives it.
+import { intoProblem } from "../types/type-test.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/base/ast.ts";
@@ -85,9 +86,12 @@ export function checkOutFn(
   }
 
   // A declared reference to the receiver's struct has the kind that the receiver has, so the body is compared with that.
-  if (wanted !== undefined && body !== undefined && !compatibleKinds(wanted, body)) {
-    return err(typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is ${aKind(wanted)}`, "a method returns the type it declares, and the body has another.", self ? "end the body with a reference to the receiver, such as Counter.this, or change the return type." : "change the body or the return type, so they have one type."));
-  }
+  const taken = intoProblem(source, stmt.body, wanted, body, compatibleKinds, () =>
+    wanted === undefined || body === undefined
+      ? undefined
+      : typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is ${aKind(wanted)}`, "a method returns the type it declares, and the body has another.", self ? "end the body with a reference to the receiver, such as Counter.this, or change the return type." : "change the body or the return type, so they have one type."),
+  );
+  if (taken !== undefined) return err(taken);
   if (declared !== undefined && !self && declared.kind !== TypeKind.Void) {
     const fits = checkLiteralFits(source, stmt.body, declared);
     if (!fits.ok) return fits;

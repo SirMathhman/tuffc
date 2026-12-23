@@ -1,3 +1,4 @@
+import { intoProblem } from "../types/type-test.ts";
 import { FILES, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type CallExpr, type Contract, type MethodDecl } from "../../syntax/base/ast.ts";
@@ -16,7 +17,7 @@ import { inferBindings, receiverParam, recordTypeArgs, typeArgsOf } from "./infe
 import { isUntypedClosure, lambdaParams, typeClosure } from "./lambda-params.ts";
 import { unknownName } from "../state/scope.ts";
 import { aKind, type Kind } from "../types/base/kinds.ts";
-import { checkLiteralFits, memberProblem, kindOfType } from "../types/type-test.ts";
+import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature/signature.ts";
 import { refinementProblem } from "./refinement/problem.ts";
 
@@ -258,16 +259,19 @@ function checkSignedCall(
     if (lengths !== undefined) return err(lengths);
 
     if (kind.value !== undefined && unseenLength(wanted, kind.value)) return err(unseenLengthError(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted));
-    if (kind.value !== undefined && !compatibleKinds(wanted, kind.value)) {
-      return err(
-        typeMismatch(
+
+    const taken = intoProblem(source, argument, wanted, kind.value, compatibleKinds, () => {
+      const given = kind.value;
+      if (given === undefined) return undefined;
+
+      return typeMismatch(
           source,
-          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
+          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(given)}, but the parameter is ${aKind(wanted)}`,
           "an argument goes to a parameter of a fixed type, and this argument has another type.",
           `pass ${aKind(wanted)} as argument ${index + 1}, or change the parameter's type.`,
-        ),
-      );
-    }
+        );
+    });
+    if (taken !== undefined) return err(taken);
 
     const fits = checkLiteralFits(source, argument, type);
     if (!fits.ok) return fits;
@@ -313,19 +317,18 @@ function checkFnValueCall(
 
     const wanted = held.params[index];
     if (wanted !== undefined && kind.value !== undefined && unseenLength(wanted, kind.value)) return err(unseenLengthError(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted));
-    if (wanted !== undefined && kind.value !== undefined && !compatibleKinds(wanted, kind.value)) {
-      return err(
-        typeMismatch(
-          source,
-          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
-          "an argument goes to a parameter of a fixed type, and this argument has another type.",
-          `pass ${aKind(wanted)} as argument ${index + 1}, or change the function's type.`,
-        ),
-      );
-    }
 
-    const member = memberProblem(source, argument, wanted);
-    if (member !== undefined) return err(member);
+    const taken = intoProblem(source, argument, wanted, kind.value, compatibleKinds, () =>
+      wanted === undefined || kind.value === undefined
+        ? undefined
+        : typeMismatch(
+            source,
+            `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
+            "an argument goes to a parameter of a fixed type, and this argument has another type.",
+            `pass ${aKind(wanted)} as argument ${index + 1}, or change the function's type.`,
+          ),
+    );
+    if (taken !== undefined) return err(taken);
   }
 
   return ok(held.result);

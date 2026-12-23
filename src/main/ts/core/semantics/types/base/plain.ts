@@ -13,6 +13,16 @@ export interface Range {
 export const SAFE: Range = { lo: BigInt(Number.MIN_SAFE_INTEGER), hi: BigInt(Number.MAX_SAFE_INTEGER) };
 
 const plain = new WeakMap<Expr, Range>();
+const yielding = new WeakSet<Expr>();
+
+/** Marks a block that a yield can leave, so its result is not the only value it gives. */
+export function markYielding(block: Expr): void {
+  yielding.add(block);
+}
+
+export function isYielding(block: Expr): boolean {
+  return yielding.has(block);
+}
 
 /** The range the check found for a plain number expression, or undefined for an expression that is not a plain number. */
 export function plainRange(expr: Expr): Range | undefined {

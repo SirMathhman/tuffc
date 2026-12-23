@@ -292,10 +292,19 @@ Lint enforces the last three.
 
 - Every `+`, `-`, and `*` of a sized integer type, compound forms included, must be proven to stay between the type's `MIN` and `MAX` before the run. A `/` must be proven not to overflow, which only `MIN / -1` can do. An unproven one is a static `overflow`. Plain numbers take no proof.
 - Unary `-` takes one operand, so it binds tighter than `*`: `-a * b` is `(0 - a) * b`, and `-(a * b)` is written with parentheses. It is `0 - x` in the checker, and a literal such as `-3` is folded into the literal. `-I32::MIN` is refused. On an unsigned type the proof passes only for a value known to be 0, so `-1U8` is refused.
-- The ranges of the operands may prove it: a literal, a name's refinements, a nested operation, and a let that is not `mut`, which keeps the range of its initializer. That range is read by this proof only, and satisfies no written refinement.
+- The ranges of the operands may prove it: a literal, a name's refinements, a nested operation, and a let that is not `mut`, which keeps the range of its initializer. That range is read by this proof only, and satisfies no written refinement. A plain number's range proves a sized operation only when it lies within that type.
 - A condition on two names that are not `mut` may prove a sum or difference: `a <= T::MAX - b` bounds a sum above, and `a >= T::MIN + b` bounds a difference below. A product needs bounds on both names. The right operand of `&&` is checked under the narrowing of its left operand, and the right operand of `||` under the complement of it. A bound written as a constant expression, such as `I32::MAX - 42I32`, does not prove anything yet, while the literal `2147483605I32` does.
 - A new binding of either name drops what a condition told of the pair.
 - The first bullet applies to every sized type, so arithmetic on values of a type parameter, `T : Int`, is the one exception still open. It has no `MAX` to compare with, and the run checks it until the Future Work item for it is done.
+
+#### Plain numbers
+
+The checker keeps a range for every plain number: a literal is itself, arithmetic combines its operands, an `if`, `match`, or block covers every value that can leave it, and a `let` that is not `mut` keeps the range of its initializer. Anything else is the whole safe range. A range is never narrower than the values the run can give, since checks are dropped and members chosen on its word.
+
+- Arithmetic whose range lies within the safe integer range is written with no check. Arithmetic whose range lies wholly outside it is refused. The rest keeps the run's check.
+- A union takes a plain number only when exactly one sized member holds any of the range, and that member holds all of it. No compiled code picks a member.
+- Choosing the member is part of accepting a type, so one relation applies it to every place that takes a value: lets, assignments, arguments, results of fns, methods, and closures, fields, elements, and each element of an array.
+- A plain number the checker has not ranged counts as the whole safe range. The compiler refusing a member choice is a fault of tuffc, never the first report of a user's mistake.
 
 #### Indexes
 
@@ -415,7 +424,7 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
 - A program whose exit kind is refused (see [Numbers](#numbers)) fails before the run, so a run-time error in such a program is never reached.
 - The run has no `*` or `!` check of its own. Each is refused by the checker, and a compiled file that reaches one anyway is refused as an internal fault rather than written to fail when it runs.
-- An error that depends on a value stays in the run: overflow of `-` and `*` on plain numbers, and the loop and call limits. Overflow of a sized `+`, `-`, `*`, and `/` is proven before the run (see [Arithmetic proofs](#arithmetic-proofs)), as is every index and range (see [Indexes](#indexes)).
+- An error that depends on a value stays in the run: plain arithmetic that may, but need not, leave the safe integer range, and the loop and call limits. Overflow of a sized `+`, `-`, `*`, and `/` is proven before the run (see [Arithmetic proofs](#arithmetic-proofs)), as is every index and range (see [Indexes](#indexes)) and the union member a plain number takes (see [Plain numbers](#plain-numbers)).
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A `!` of a value whose kind is known and is not a Boolean is refused before the run, and so is a `!` of a type parameter, which is opaque in a generic body. The compiler writes no run-time check for `!`.
@@ -590,7 +599,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `calls/refinement/divisor.ts`: the proof that the divisor of `/` is not 0.
 - `calls/refinement/bounds.ts`: the proof that each sized `+`, `-`, `*`, and `/` stays within its type, compound forms included.
 - `calls/refinement/facts.ts`: the sum and difference facts that a condition on names not `mut` records.
-- `calls/refinement/range.ts`: the range of an operand, from its literal, refinements, initializer, or nested operation.
+- `calls/refinement/range.ts`: the range of an operand, from its literal, refinements, initializer, or nested operation, and the record of the range of each plain number.
 - `calls/refinement/lengths.ts`: the facts about the length of a name: the narrowing of an index by `i < NAME.length`, and the fewest elements a slice can have.
 - `calls/refinement/index-proof.ts`: the proof that each index, and each end of a range, is in range before the run. It records nothing for the compiler, which writes every access with no check.
 - `structs/proven-path.ts`: walks a path of index and field steps, so nested indexes are each proven.
@@ -608,6 +617,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `void-call.ts`: refuses a Void call wherever its value is used.
 - `scoped.ts`: blocks and namespaces, whose names end with them.
 - `checking/values/check-array.ts`: array literals, repeated arrays, and indexes.
+- `checking/values/check-not.ts`: the rule that `!` takes a boolean.
 
 `semantics/control/` holds the matching of cases, shared by checking and running.
 
@@ -676,6 +686,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `types/base/kinds.ts`: kinds of values, the compatibility relation, and the join of two kinds. It maps each sized suffix to its kind, with the ranges from `SUFFIX_RANGES`.
 - `types/base/values.ts`: the values that evaluate produces and the cells that hold them.
 - `types/base/operate.ts`: operator meaning on values.
+- `types/base/plain.ts`: the range of each plain number as the check found it, and the one member of a union that takes a range. The checker and the compiler share it.
 - `types/type-test.ts`: type matching, annotation, and `is`.
 - `types/kind-type.ts`: the type that writes a kind, for inference and for fields read off a fn body.
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
@@ -825,6 +836,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Unguarded index:** a compiled access to an array or slice has no run-time check, so a proof the checker wrongly gives reads `undefined`, or reads or writes outside a slice's borrow, with no diagnostic in a standalone file.
 - **Proof reach:** a `mut` slice or index proves nothing, so a `while` loop that counts over a slice is refused. A `for` loop, or a call that takes the slice and index as parameters, is the way out.
 - **Unguarded division:** a compiled division by zero is not a diagnostic. The divisor proof is the only guard in a standalone compiled file, which has no interpreter to compare with, so a case the proof misses gives `NaN` or a JavaScript `RangeError`.
+- **Trusted ranges:** a plain range narrower than the real value would drop a safe-range check, or tag a union value with the wrong member, with no diagnostic in a standalone file.
+- **Lost ranges:** an array element, loop variable, pattern name, field, `mut` name, or call result has the whole safe range, so it cannot go to a union such as `U8 | U16` without a suffix at its source.
 - **Type parameters:** a function declared in a generic body cannot name the outer parameter in its signature or in a let. Both are refused before the run.
 
 ### Runtime and tooling
@@ -915,6 +928,11 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Keep a slice's length from a range whose ends are refined names, not only literals.
 - Prove that the start of a range is at most its end from refinements and conditions, so that `&a[i..]` is accepted where `i <= a.length`.
 - Prove a slice index from a condition on a `mut` slice or `mut` index, once the proof can see that nothing in the branch writes them.
+
+#### Plain number gaps
+
+- Keep the range of a plain number through array elements, loop variables, pattern names, fields, and call results, so fewer of them need a suffix.
+- Convert an array of plain numbers to an array of a union, which the compiler cannot write today.
 
 #### Arithmetic proof gaps
 

@@ -1,5 +1,6 @@
 // A yield leaves the braced block that holds it with its value. The checker gathers the yields of each block, so the block's
 // kind is the join of their kinds and its result's, as the branches of an if join.
+import { markYielding } from "../types/base/plain.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { BlockExpr, Expr, YieldStatement } from "../../syntax/base/ast.ts";
@@ -73,6 +74,8 @@ export function blockKind(
   resultKind: Kind | undefined,
 ): Result<Kind | undefined, InterpretTuffError> {
   if (yields.length === 0) return ok(resultKind);
+
+  markYielding(block);
 
   let joined: Kind | undefined;
   // The first kind starts the join as it is, so its lengths are kept when every kind agrees on them.

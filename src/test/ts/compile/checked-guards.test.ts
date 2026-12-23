@@ -220,3 +220,36 @@ test.each<[string]>([
   expect(compiled(source)).toContain("$.safe(");
   expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge } });
 });
+
+test("a struct-fn with an out fn inside a value block is not taken for deep nesting", () => {
+  expect(interpretAndCompileTuff("let x = { fn P() => { out fn me(&this) => 1; this } 1 }; x")).toEqual({ ok: true, value: 1 });
+});
+
+test.each<string>([
+  "let a = 300; let r = a - 100U8; 0",
+  "let a = -1; let r = a + 5U8; 0",
+])("a plain number outside a sized type proves nothing of arithmetic in that type, so %s is refused", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow, file: "src/main/ts/core/semantics/checking/check.ts" } });
+});
+
+test("a closure whose declared union result has no single member for its plain number is refused by the checker", () => {
+  expect(interpretAndCompileTuff("let n = 5; let f = () : U8 | U16 => n; 1")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
+});
+
+test.each<string>([
+  "let arr = [1, 1000]; let b : [U8 | U16; 2] = arr; 1",
+  "let n = 1; let b : [U8 | U16; 2] = [n; 2]; 1",
+  "fn f(a : [U8 | U16; 2]) => 1; let arr = [1, 1000]; f(arr)",
+  "struct S { a : [U8 | U16; 2] } let arr = [1, 1000]; S { a : arr }; 1",
+  "fn g(h : () => U8 | U16) => 1; g(() => 5)",
+  "let mut y : [U8 | U16; 1] = [1U8]; y[0] = 5; 0",
+])("plain numbers that the compiled code cannot make members of a union are refused by the checker: %p", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
+});
+
+test.each<string>([
+  "let mut x : U8 | Bool = true; x = 1; x is U8",
+  "let mut a : [U8 | Bool; 1] = [true]; a[0] = 1; let e = a[0]; e is U8",
+])("a plain number with one member to take it is assigned into a union: %p", (source) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 1 });
+});

@@ -1,3 +1,4 @@
+import { intoProblem } from "../types/type-test.ts";
 import { familyOfDrop, droppedBy, structDropKey } from "../types/drop-keys.ts";
 import {
   FILES,
@@ -269,22 +270,10 @@ export function checkFn(
   const wanted = declared ? kindOfType(stmt.returnType) : undefined;
   const dropError = dropProblem(source, stmt, declared ? wanted : bodyKind);
   if (dropError !== undefined) return err(dropError);
-  // A fn whose body ends in this returns the struct built from that body, so the return type matches by construction.
-  if (declared && stmt.thisResult !== true && bodyKind !== undefined && wanted !== undefined && !compatibleKinds(wanted, bodyKind)) {
-    const lengths = argumentLengthMismatch(source, `the body of "${echoInput(stmt.name)}"`, wanted, bodyKind, "the return type");
-    if (lengths !== undefined) return err(lengths);
 
-    return err(
-      typeMismatch(
-        source,
-        `the body of "${echoInput(stmt.name)}" is ${aKind(bodyKind)}, but the return type is ${wanted === ValueKind.Void ? "Void" : aKind(wanted)}`,
-        "a function's body must have the type its return type declares, and it has another.",
-        isParamKind(wanted) && bodyKind === ValueKind.Number
-          ? `a plain number is not ${wanted.param}, so give the body a value of ${wanted.param}, such as let mut r = 0; r = <a ${wanted.param} value>; r`
-          : `make the body ${aKind(wanted)}, or change the return type.`,
-      ),
-    );
-  }
+  // A fn whose body ends in this returns the struct built from that body, so the return type matches by construction.
+  const taken = declared && stmt.thisResult !== true ? intoProblem(source, stmt.body, wanted, bodyKind, compatibleKinds, () => returnMismatch(source, stmt, wanted, bodyKind)) : undefined;
+  if (taken !== undefined) return err(taken);
 
   if (declared) {
     const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
@@ -324,4 +313,21 @@ function withTypeParams(inside: Map<string, NameKind>, kinds: NameKinds, typePar
   const marked = enclosing.reduce((next, name) => bindName(next, outerTypeKey(name), undefined), inside);
 
   return typeParams.reduce((next, name) => bindName(next, typeParamKey(name), undefined), marked);
+}
+
+/** The error for a fn body of another kind than its return type, which is a mismatch of lengths where only those differ. */
+function returnMismatch(source: string, stmt: FnStatement, wanted: Kind | undefined, bodyKind: Kind | undefined): InterpretTuffError | undefined {
+  if (wanted === undefined || bodyKind === undefined) return undefined;
+
+  return (
+    argumentLengthMismatch(source, `the body of "${echoInput(stmt.name)}"`, wanted, bodyKind, "the return type") ??
+    typeMismatch(
+      source,
+      `the body of "${echoInput(stmt.name)}" is ${aKind(bodyKind)}, but the return type is ${wanted === ValueKind.Void ? "Void" : aKind(wanted)}`,
+      "a function's body must have the type its return type declares, and it has another.",
+      isParamKind(wanted) && bodyKind === ValueKind.Number
+        ? `a plain number is not ${wanted.param}, so give the body a value of ${wanted.param}, such as let mut r = 0; r = <a ${wanted.param} value>; r`
+        : `make the body ${aKind(wanted)}, or change the return type.`,
+    )
+  );
 }

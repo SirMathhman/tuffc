@@ -371,7 +371,7 @@ let v : U8 | Bool = true;
 if (v is Bool) 2 else 3
 ```
 
-In the then-branch, `v` is a `Bool`. In the else-branch, it has the remaining types. A union inside a union is flattened into its members. You cannot assign `v` while it is narrowed like this, use an operator on it before narrowing, or borrow it with `&mut`. A value must fit exactly one member, so a plain number that fits two is an error. To `match` a union of structs, give one named case per member, or `_`. A narrowed name cannot be changed by a function called in that branch either.
+In the then-branch, `v` is a `Bool`. In the else-branch, it has the remaining types. A union inside a union is flattened into its members. You cannot assign `v` while it is narrowed like this, use an operator on it before narrowing, or borrow it with `&mut`. A value must fit exactly one member, so a plain number that fits two is an error. The compiler must see this before the program runs: it knows the value of a literal, of arithmetic on literals, and of a `let` without `mut` that holds one. A plain number from a `mut` name, an array element, a loop or a pattern is not known, so write it with a suffix, such as `1U8`, unless the union has only one number member that could hold any plain number, such as `I64 | Bool`. To `match` a union of structs, give one named case per member, or `_`. A narrowed name cannot be changed by a function called in that branch either.
 
 `x is T` never fails: it is simply false when the type differs. A plain number matches any sized type whose range holds it.
 

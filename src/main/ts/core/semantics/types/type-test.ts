@@ -14,7 +14,7 @@ import { resolveStruct } from "./this-result.ts";
 import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { sameChain, storedChain } from "../../syntax/types/owned-chain.ts";
-import { acceptsKind, aKind, isUnionKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./base/kinds.ts";
+import { acceptsKind, aKind, isFnKind, isUnionKind, kindName, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./base/kinds.ts";
 import { LET_HOLDER, refinementHolds, runtimeRefinement, type Holder } from "./refinement/refinement.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./base/operate.ts";
 
@@ -234,7 +234,7 @@ export function typedLiteralKind(expr: Expr): ValueKind | undefined {
 export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Result<undefined, InterpretTuffError> {
   // A plain number that is not a literal is checked by its range, as a whole.
   if (expr.kind !== ExprKind.Literal && type.kind === TypeKind.Union && plainRange(expr) !== undefined) {
-    const problem = memberProblem(source, expr, kindOfType(type));
+    const problem = intoProblem(source, expr, kindOfType(type), undefined, () => true, () => undefined);
     return problem === undefined ? ok(undefined) : err(problem);
   }
   if (expr.kind === ExprKind.Literal) {
@@ -311,25 +311,61 @@ function unionMismatch(source: string, value: Value, type: UnionType): Interpret
 }
 
 /**
- * The error for a plain number that goes to a union with no single member that takes it, such as a number of unknown value going to
- * U8 | U16. The compiled code picks no member at run time. An array literal is checked element by element.
+ * The error for a value that goes to a place of the wanted kind: the mismatch of the place, when the kinds do not fit, and else the
+ * error for a plain number that no single member of a union takes. Every place that takes a value calls this.
  */
-export function memberProblem(source: string, expr: Expr, wanted: Kind | undefined): InterpretTuffError | undefined {
+export function intoProblem(source: string, expr: Expr | undefined, wanted: Kind | undefined, given: Kind | undefined, fits: (wanted: Kind, given: Kind) => boolean, mismatch: () => InterpretTuffError | undefined): InterpretTuffError | undefined {
   if (wanted === undefined) return undefined;
-  if (expr.kind === ExprKind.Array && isArrayKind(wanted)) return expr.elements.map((element) => memberProblem(source, element, wanted.element)).find((problem) => problem !== undefined);
 
-  if (!isUnionKind(wanted)) return undefined;
+  const problem = given === undefined || fits(wanted, given) ? undefined : mismatch();
+  return problem ?? (expr === undefined ? undefined : memberProblem(source, expr, wanted, given));
+}
+
+/**
+ * The error for a plain number that goes to a union with no single member that takes it, such as a number of unknown value going to
+ * U8 | U16. The compiled code picks no member at run time. An array literal is checked element by element. Any other array or fn
+ * that holds plain numbers where a union is wanted is refused, since the compiled code cannot wrap them.
+ */
+function memberProblem(source: string, expr: Expr, wanted: Kind, given: Kind | undefined): InterpretTuffError | undefined {
+  if (expr.kind === ExprKind.Array && expr.repeat === undefined && isArrayKind(wanted)) {
+    const element = given !== undefined && isArrayKind(given) ? given.element : undefined;
+    return expr.elements.map((part) => memberProblem(source, part, wanted.element, element)).find((problem) => problem !== undefined);
+  }
+  if (!isUnionKind(wanted)) return given !== undefined && holdsUnwrapped(wanted, given) ? unwrappedError(source, wanted) : undefined;
 
   const range = plainRange(expr);
   if (range === undefined || soleMember(range, wanted.members) !== undefined) return undefined;
 
-  const value = range.lo === range.hi ? `the plain number ${range.lo}` : `a plain number between ${range.lo} and ${range.hi}`;
+  const holding = wanted.members.filter((member) => soleMember(range, [member]) !== undefined).length;
+  const cause = range.lo === range.hi
+    ? `the plain number ${range.lo} fits ${holding} members of ${kindName(wanted)}, so it has no single type`
+    : `a plain number between ${range.lo} and ${range.hi} goes to ${aKind(wanted)}, and no single member is known to take it`;
   return interpretError(
     InterpretTuffReason.TypeMismatch,
     FILES.check,
     echoInput(source),
-    `${value} goes to ${aKind(wanted)}, and no single member is known to take it`,
+    cause,
     "a plain number takes a member of a union only when the checker sees that exactly one member holds it.",
     "write the number with the suffix of its member, such as 1U8, or keep it in a let without mut whose value the checker sees.",
+  );
+}
+
+/** Whether a kind has a plain number inside an array, reference or fn result where the wanted kind has a union. */
+function holdsUnwrapped(wanted: Kind, given: Kind): boolean {
+  if (isUnionKind(wanted)) return given === ValueKind.Number;
+  if (isArrayKind(wanted) && isArrayKind(given)) return holdsUnwrapped(wanted.element, given.element);
+  if (isRefKind(wanted) && isRefKind(given)) return wanted.referent !== undefined && given.referent !== undefined && holdsUnwrapped(wanted.referent, given.referent);
+
+  return isFnKind(wanted) && isFnKind(given) && wanted.result !== undefined && given.result !== undefined && holdsUnwrapped(wanted.result, given.result);
+}
+
+function unwrappedError(source: string, wanted: Kind): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `a value that holds plain numbers goes to ${aKind(wanted)}, which holds them as members of a union`,
+    "a plain number takes a member of a union where it is written, and the numbers inside this value are already plain.",
+    "write the array literal where the union is wanted, or give each number the suffix of its member, such as 1U8.",
   );
 }
