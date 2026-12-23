@@ -393,6 +393,7 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 ### Modules
 
 - **Method value writes:** a method value of a module writes it where it is called or passed by name. A call through a closure that captured it, or through a fn result or field that holds it, is not seen as a write.
+- **Unseen method writes:** a mutating method called on a reference, `r.inc()`, or inside a closure is not a write of the struct for the borrow check, so a `&` reference into it stays usable.
 - **Lowering leaks:** a module lowers to a fn and a let, so any rule for either applies to it unless the parser forbids it.
 - **Isolated methods:** like every out fn, a module's method sees only fields, params, and earlier methods. It cannot call a later sibling, an outer fn, or another module.
 - **Whole-value borrows:** a method takes `&mut` of the whole module, so a reference to one field blocks every method call.
@@ -521,6 +522,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Export a module from a module, so one singleton can offer another.
 - Borrow one field of a module while a method changes another.
 - Count a method value's call as a write of its module when it runs through a closure, a fn result, or a field.
+- Count a mutating method call on a reference or inside a closure as a write of the struct.
 
 #### Checking
 
