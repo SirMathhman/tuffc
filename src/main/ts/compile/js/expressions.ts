@@ -9,6 +9,7 @@ import { Operator } from "../../core/syntax/tokenize.ts";
 import { emitAccess, emitArray, emitStruct, position } from "./data/aggregates.ts";
 import { emitMethodCall, emitThis, isMethodCall } from "./items/methods.ts";
 import { emitCall, emitLambda, fnValue } from "./items/functions.ts";
+import { emitContractCall, emitContractObject, isContractCall } from "./items/contracts.ts";
 import { emitHost } from "./items/externs.ts";
 import { emitLeaving } from "./base/drops.ts";
 import { isCopied, isHeld } from "./base/kinds.ts";
@@ -48,10 +49,12 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Block) return emitBlock(writer, env, expr, statements);
   if (expr.kind === ExprKind.If) return emitIf(writer, expr, emit);
   if (expr.kind === ExprKind.ThisScope) return emitThis(writer, env, expr);
+  if (expr.kind === ExprKind.Call && isContractCall(writer, env, expr)) return emitContractCall(writer, env, expr, (within, inside, inner) => emitExpression(within, inside, inner, statements));
   if (expr.kind === ExprKind.Call && isMethodCall(env, expr)) return emitMethodCall(writer, env, expr, (within, inside, inner) => emitExpression(within, inside, inner, statements));
   if (expr.kind === ExprKind.Call) return emitCall(writer, env, expr, emit);
 
   const expression: EmitExpression = (within, inside, inner) => emitExpression(within, inside, inner, statements);
+  if (expr.kind === ExprKind.ContractObject) return emitContractObject(writer, env, expr, expression);
   if (expr.kind === ExprKind.Array) return emitArray(writer, env, expr, expression);
   if (expr.kind === ExprKind.Struct) return emitStruct(writer, env, expr, expression);
   if (expr.kind === ExprKind.Match) return emitMatch(writer, env, expr, expression);

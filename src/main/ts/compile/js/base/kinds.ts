@@ -1,6 +1,6 @@
 // Which types the standalone compiler holds, and how: a number, a bigint, or a boolean for a single value, and a JavaScript
 // array for an array, or for a struct, with its fields in the order they are declared.
-import { isArrayKind, isFnKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { TypeKind, type Expr, type InferredType, type TypeExpr } from "../../../core/syntax/ast.ts";
 import { typeName } from "../../../core/syntax/types/type-name.ts";
@@ -12,13 +12,18 @@ export function isViewKind(kind: Kind | undefined): kind is ArrayKind {
   return kind !== undefined && typeof kind !== "string" && isArrayKind(kind) && kind.slice === true;
 }
 
+/** Whether a kind is what a contract object refers to, which is only ever behind a reference. */
+function isObject(kind: Kind | undefined): boolean {
+  return kind !== undefined && typeof kind !== "string" && isParamKind(kind) && kind.object === true;
+}
+
 /** Whether a value of the kind has a form here. A struct with methods do not yet. */
 export function isHeld(kind: Kind | undefined, seen: ReadonlySet<string> = new Set()): kind is ValueKind | ArrayKind | StructKind | RefKind | FnKind | UnionKind {
   if (kind === undefined) return false;
   if (typeof kind === "string") return true;
   if (isUnionKind(kind)) return kind.members.every((member) => isHeld(member, seen));
   if (isFnKind(kind)) return kind.params.every((param) => isHeld(param, seen)) && isHeld(kind.result, seen);
-  if (isRefKind(kind)) return isViewKind(kind.referent) ? isHeld(kind.referent.element, seen) : isHeld(kind.referent, seen);
+  if (isRefKind(kind)) return isViewKind(kind.referent) ? isHeld(kind.referent.element, seen) : isObject(kind.referent) || isHeld(kind.referent, seen);
   if (isArrayKind(kind)) return kind.slice !== true && isHeld(kind.element, seen);
   if (!isStructKind(kind)) return false;
 
@@ -43,6 +48,8 @@ export function sameForm(left: Kind, right: Kind): boolean {
   if (isFnKind(left)) return isFnKind(right) && left.params.length === right.params.length && sameForms([...left.params, left.result], [...right.params, right.result]);
   if (isRefKind(left)) return isRefKind(right) && left.referent !== undefined && right.referent !== undefined && sameForm(left.referent, right.referent);
   if (isArrayKind(left)) return isArrayKind(right) && (left.slice === true) === (right.slice === true) && sameForm(left.element, right.element);
+  // Objects of one contract are alike, whatever they refer to.
+  if (isParamKind(left)) return isParamKind(right) && left.object === true && right.object === true && left.contract?.id === right.contract?.id;
   if (!isStructKind(left) || !isStructKind(right) || left.struct.id !== right.struct.id) return false;
 
   return left.struct.fields.length === right.struct.fields.length && left.struct.fields.every((field, index) => {
