@@ -77,7 +77,11 @@ test.each(["1.5", "1 \u0001", "#"])(
   },
 );
 
-test.each(["", "-3"])(
+test("a leading minus negates its operand, so -3 gives -3", () => {
+  expect(interpretAndCompileTuff("-3")).toEqual(ok(-3));
+});
+
+test.each([""])(
   "interpretTuff rejects %p as a malformed expression",
   (input) => {
     expectInterpretError(input, InterpretTuffReason.MalformedExpression);

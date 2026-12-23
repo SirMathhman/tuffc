@@ -7,9 +7,19 @@ import { isRefinedLet, type NameKinds, type Range } from "../signature/signature
 import { RANGES, isScalarKind, isSizedKind, type Kind } from "../../types/base/kinds.ts";
 import { spanOf } from "../../types/refinement/implies.ts";
 
-/** The range of a sum or difference, cut to its type, since a value outside it stops the run before it is used. */
-function clamped(lo: bigint, hi: bigint, whole: Range): Range {
-  return { lo: lo < whole.lo ? whole.lo : lo, hi: hi > whole.hi ? whole.hi : hi };
+/** The range of a sum, difference or product of two ranges, or undefined for another operator. */
+export function combined(op: Operator, a: Range, b: Range): Range | undefined {
+  if (op === Operator.Plus) return { lo: a.lo + b.lo, hi: a.hi + b.hi };
+  if (op === Operator.Minus) return { lo: a.lo - b.hi, hi: a.hi - b.lo };
+  if (op !== Operator.Times) return undefined;
+
+  const corners = [a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi];
+  return { lo: corners.reduce((least, each) => (each < least ? each : least)), hi: corners.reduce((most, each) => (each > most ? each : most)) };
+}
+
+/** The range cut to its type, since a value outside it stops the run before it is used. */
+function clamped(range: Range, whole: Range): Range {
+  return { lo: range.lo < whole.lo ? whole.lo : range.lo, hi: range.hi > whole.hi ? whole.hi : range.hi };
 }
 
 /** The range a name's refinements leave it. */
@@ -26,12 +36,10 @@ function nameRange(name: string, kinds: NameKinds, whole: Range): Range {
 export function rangeOf(expr: Expr, kinds: NameKinds, whole: Range): Range {
   if (expr.kind === ExprKind.Literal) return { lo: expr.value, hi: expr.value };
   if (expr.kind === ExprKind.Identifier) return nameRange(expr.name, kinds, whole);
-  if (expr.kind !== ExprKind.Binary || (expr.op !== Operator.Plus && expr.op !== Operator.Minus)) return whole;
+  if (expr.kind !== ExprKind.Binary) return whole;
 
-  const left = rangeOf(expr.left, kinds, whole);
-  const right = rangeOf(expr.right, kinds, whole);
-
-  return expr.op === Operator.Plus ? clamped(left.lo + right.lo, left.hi + right.hi, whole) : clamped(left.lo - right.hi, left.hi - right.lo, whole);
+  const span = combined(expr.op, rangeOf(expr.left, kinds, whole), rangeOf(expr.right, kinds, whole));
+  return span === undefined ? whole : clamped(span, whole);
 }
 
 /**

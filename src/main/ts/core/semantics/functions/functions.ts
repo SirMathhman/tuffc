@@ -48,9 +48,16 @@ export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = f
   next.delete(narrowedKey(name));
   // An index known to be below the length of this name is no longer known so, since the name now holds another array.
   for (const [key, entry] of next) {
-    if (isRefinedLet(entry) && [entry.below, entry.atMost, entry.atLeast].some((names) => names?.includes(name) === true)) {
+    if (isRefinedLet(entry) && [entry.below, entry.atMost, entry.atLeast, entry.minusAtMost, entry.minusAtLeast].some((names) => names?.includes(name) === true)) {
       const without = (names: readonly string[] | undefined): readonly string[] | undefined => names?.filter((each) => each !== name);
-      next.set(key, { ...entry, below: without(entry.below), atMost: without(entry.atMost), atLeast: without(entry.atLeast) });
+      next.set(key, {
+        ...entry,
+        below: without(entry.below),
+        atMost: without(entry.atMost),
+        atLeast: without(entry.atLeast),
+        minusAtMost: without(entry.minusAtMost),
+        minusAtLeast: without(entry.minusAtLeast),
+      });
     }
   }
 

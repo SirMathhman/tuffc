@@ -128,6 +128,20 @@ function parsePathOperand(ctx: Context, token: PathToken, pos: number): Step<Exp
   return typeReceiverOperand(ctx, pos) ?? parsePathValue(ctx, token, pos, { elements: parseCallElements, expression: parseExpression });
 }
 
+/**
+ * Parses -operand. A negated literal stays a literal, so that -1I32 is still a literal divisor and a literal refinement. Any other
+ * operand is 0 - operand, so the proof that a subtraction stays in range also refuses the negation of the smallest value.
+ */
+function parseNegation(ctx: Context, pos: number): Step<Expr> {
+  const operand = parseOperand(ctx, pos + 1);
+  if (!operand.ok) return operand;
+
+  const node = operand.value.node;
+  if (node.kind === ExprKind.Literal) return parsed({ ...node, value: -node.value }, operand.value.next);
+
+  return parsed({ kind: ExprKind.Binary, op: Operator.Minus, left: { kind: ExprKind.Literal, value: 0n, suffix: "" }, right: node }, operand.value.next);
+}
+
 /** Parses one primary value: a number, a boolean, a name, a parenthesized expression, a braced block, an array, or ! before an operand. */
 function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> {
   const token = ctx.tokens[pos];
@@ -157,6 +171,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
 
     return parsed({ kind: ExprKind.Deref, operand: operand.value.node, levels }, operand.value.next);
   }
+  if (token.kind === TokenKind.Operator && token.op === Operator.Minus) return parseNegation(ctx, pos);
   if (token.kind === TokenKind.Not) {
     const operand = parseOperand(ctx, pos + 1);
     if (!operand.ok) return operand;

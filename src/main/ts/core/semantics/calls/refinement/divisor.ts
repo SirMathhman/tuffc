@@ -8,6 +8,7 @@ import { refinedKey } from "../signature/name-keys.ts";
 import { isRefinedLet, type InferKind, type NameKinds } from "../signature/signature.ts";
 import { isScalarKind, isSizedKind, suffixOf, type Kind } from "../../types/base/kinds.ts";
 import { impliesRefinement } from "../../types/refinement/implies.ts";
+import { rightScope } from "./narrow.ts";
 import { isQuery } from "../../state/query.ts";
 
 /** The refinement that every proven divisor satisfies. */
@@ -46,7 +47,7 @@ export function divisorProblem(source: string, divisor: Expr, kind: Kind | undef
  * here, where the operand is inferred.
  */
 export function divisorKind(source: string, expr: BinaryExpr, kinds: NameKinds, inferKind: InferKind): Result<Kind | undefined, InterpretTuffError> {
-  const right = inferKind(source, expr.right, kinds);
+  const right = inferKind(source, expr.right, rightScope(kinds, expr));
   if (!right.ok || expr.op !== Operator.Divide) return right;
 
   const unproven = divisorProblem(source, expr.right, right.value, kinds);

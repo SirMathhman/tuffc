@@ -34,7 +34,7 @@ test.each<[string, bigint | string]>([
   ["let x = 1; let y = x + 1; y", 2n],
   ["let mut x = 1; x = x + 4; x", 5n],
   ["let x : U8 = 200; x", 200n],
-  ["let x = { let y = 3; y * y }; x", 9n],
+  ["let x = { let y = 3; timesI32(y, y) }; x", 9n],
   ["let mut x = 0U8; { x = 255U8; } x += 1U8; x", "overflow"],
   // A plain-number let takes the sized type that a later assignment gives it.
   ["let mut x = 250; x = 3U8; x += 253; x", "overflow"],
@@ -86,7 +86,7 @@ test.each<[string, string[], bigint | string]>([
   ["module B { out fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let mut n = 0I32; out fn bump(by : I32) : I32 => { n = plusI32(n, by); n } out fn read() => n; this } let { bump, read } = B; bump(1I32); read()", [], 1n],
   ["fn A() => { out fn size() : I32 => 1I32; this } contract P { fn size() : I32; } type A satisfies P; fn f<L : P>(l : &L) : I32 => l.size(); let a = A(); f<A>(&a)", [], 1n],
   ["fn f(a : I32) => { let b = 2I32; plusI32(this.a, this.b) } f(1I32)", [], 3n],
-  ["fn A(v : I32) => { let w = v * 2I32; out fn twice() => w; out fn four() => twice() * 2I32; this } A(3I32).four()", [], 12n],
+  ["fn A(v : I32) => { fn timesI32(a : I32, b : I32) : I32 => { if (a >= -46340I32 && a <= 46340I32 && b >= -46340I32 && b <= 46340I32) { return a * b; } 0I32 } let w = timesI32(v, 2I32); out fn twice() => w; out fn four() => timesI32(twice(), 2I32); this } A(3I32).four()", [], 12n],
   ["module M { out fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let mut x = 1I32; out fn get() => x; out fn inc() : Void => { x = plusI32(x, 1I32); } this } M.inc(); M.get()", [], 2n],
   ["fn A(v : I32) => { out fn get() => v; this } let a = A(4I32); let f = A::get; f(&a)", [], 4n],
   ["struct P { x : I32 } fn get(p : &P) => p.x; let p = P { x : 4I32 }; p.get()", [], 4n],

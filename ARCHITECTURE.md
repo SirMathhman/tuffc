@@ -288,11 +288,12 @@ Lint enforces the last three.
 
 - The right operand of `/` must be proven not to be 0 before the run: a literal that is not 0, or a name whose refinement implies `!= 0`, including one narrowed by an `if` when the name is not `mut`. Any other divisor is a static `division-by-zero`. Compiled code does not check a division for zero, since no divisor reaches it unproven. The evaluator's own guard reports an `internal-error`, since only a fault of tuffc can reach it.
 
-#### Sums
+#### Arithmetic proofs
 
-- Every `+` of a sized integer type, `+=` included, must be proven to stay between the type's `MIN` and `MAX` before the run. An unproven one is a static `overflow`. A `+` of two plain numbers takes no proof.
-- The ranges of the operands may prove it: a literal, a name's refinements, and a nested `+` or `-`. A let that is not `mut` also keeps the range of its initializer, so `x + 1` is proven after `let x = 5U8`. That range is read by this proof only, and satisfies no written refinement.
-- A condition on two names that are not `mut` may prove it: `a <= T::MAX - b` gives the upper side, and `a >= T::MIN - b` the lower, with the names on either side of the comparison. The subtraction is checked by the run, so a condition that was evaluated is true of the numbers, whatever the sign of `b`.
+- Every `+`, `-`, and `*` of a sized integer type, compound forms included, must be proven to stay between the type's `MIN` and `MAX` before the run. A `/` must be proven not to overflow, which only `MIN / -1` can do. An unproven one is a static `overflow`. Plain numbers take no proof.
+- Unary `-` is `0 - x`, and a literal such as `-3` is folded into the literal. `-I32::MIN` is refused.
+- The ranges of the operands may prove it: a literal, a name's refinements, a nested operation, and a let that is not `mut`, which keeps the range of its initializer. That range is read by this proof only, and satisfies no written refinement.
+- A condition on two names that are not `mut` may prove a sum or difference: `a <= T::MAX - b` bounds a sum above, and `a >= T::MIN + b` bounds a difference below. A product needs bounds on both names. The right operand of `&&` is checked under the narrowing of its left operand.
 - A new binding of either name drops what a condition told of the pair.
 - The first bullet applies to every sized type, so an addition of values of a type parameter, `T : Int`, is the one exception still open. It has no `MAX` to compare with, and it is checked by the run until the Future Work item for it is done.
 
@@ -400,7 +401,7 @@ Lint enforces the last three.
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
 - A program whose exit kind is refused (see [Numbers](#numbers)) fails before the run, so a run-time error in such a program is never reached.
 - The run has no `*` or `!` check of its own. Each is refused by the checker, and a compiled file that reaches one anyway is refused as an internal fault rather than written to fail when it runs.
-- An error that depends on a value stays in the run: overflow of `-` and `*`, an index of a slice out of range, and the loop and call limits. Overflow of a sized `+` is proven before the run (see [Sums](#sums)).
+- An error that depends on a value stays in the run: overflow of `-` and `*` on plain numbers, an index of a slice out of range, and the loop and call limits. Overflow of a sized `+`, `-`, `*`, and `/` is proven before the run (see [Arithmetic proofs](#arithmetic-proofs)).
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A write to a part of a name not declared `mut`, a write through a shared reference, and a `&mut` of a name not declared `mut` are refused before the run. A `&mut` of a part of such a name is refused too.
@@ -868,7 +869,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Language
 
 - Let `return;` leave a `Void` fn without a value.
-- Accept the full Tuff grammar: unary `-`, decimals, and `/* */` comments.
+- Accept the full Tuff grammar: decimals, and `/* */` comments.
 - Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
 - Let a loop stop early with `break` and `continue`, as further ways a statement completes.
 - Let a block end without a final value when every path yields, `{ yield 1; }`.
@@ -887,9 +888,10 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
 - Make the copy of a large array cheaper than its length, if reads of one in a loop prove costly.
 
-#### Sum proofs
+#### Arithmetic proofs
 
 - Prove each addition of values of a type parameter bounded by `Int` before the run, so that a generic `a + b` is no longer checked only by the run. The bound must name the range the proof needs.
+- Fold a constant bound such as `I32::MAX - 42I32` in a condition, so that it proves an operation as a literal bound does. Today the bound must be a literal.
 
 #### Refinement types
 

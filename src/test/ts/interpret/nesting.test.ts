@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
+import { guarded } from "../guards.ts";
 import { ok } from "../../../main/ts/core/diagnostics/result.ts";
 
 test.each([
@@ -19,7 +20,8 @@ test("a long flat program within the size limit runs", () => {
 
 test("nesting that adds up across calls is a diagnostic, never a thrown error", () => {
   let source = "fn f0() : I32 => 1I32;";
-  for (let i = 1; i < 60; i++) source += `fn f${i}() : I32 => f${i - 1}()${"-1".repeat(500)};`;
+  // Each call of minusI32 is a nesting level, and the two fns add up to more than the nesting limit.
+  for (let i = 1; i < 3; i++) source += `fn f${i}() : I32 => ${"minusI32(".repeat(1500)}f${i - 1}()${", 1I32)".repeat(1500)};`;
 
-  expect(interpretAndCompileTuff(`${source}f59()`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooDeep } });
+  expect(interpretAndCompileTuff(guarded(`${source}f2()`))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooDeep } });
 });

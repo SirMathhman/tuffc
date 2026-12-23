@@ -98,3 +98,31 @@ test.each<string>([
 ])("no range is known of the name added, so %s is refused", (source) => {
   expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
+
+test.each<[string, number]>([
+  // A difference is proven by the bound on the subtracted name, and the result may be negative.
+  ["fn f(a : I32, b : I32) : I32 => { if (b >= 0I32 && a >= I32::MIN + b) { return a - b; } 0I32 } f(1I32, 2I32)", -1],
+  ["fn f(a : I32, b : I32) : I32 => { if (b <= 0I32 && a <= I32::MAX + b) { return a - b; } 0I32 } f(1I32, -2I32)", 3],
+  ["let x = 5U8; x - 1U8", 4],
+  // A product is proven by bounds on both names.
+  ["fn f(a : I32, b : I32) : I32 => { if (a >= 0I32 && a < 10I32 && b >= 0I32 && b < 10I32) { return a * b; } 0I32 } f(3I32, 4I32)", 12],
+  ["let x = 5U8; x * 3U8", 15],
+  // A quotient is proven by a positive divisor.
+  ["fn f(x : I32, y : I32 > 0) : I32 => x / y; f(10I32, 2I32)", 5],
+  // Unary minus negates its operand, so a literal and a name both give a value.
+  ["let x = 5I32; -x", -5],
+])("the operator is proven, so %s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+test.each<string>([
+  "fn f(a : I32, b : I32) : I32 => a - b; f(1I32, 2I32)",
+  "let x = 5U8; x - 6U8",
+  "fn f(a : I32, b : I32) : I32 => a * b; f(3I32, 4I32)",
+  "fn f(a : I32, b : I32) : I32 => { if (a >= 0I32 && a < 10I32) { return a * b; } 0I32 } f(3I32, 4I32)",
+  "I32::MIN / -1I32",
+  "-I32::MIN",
+])("the operator is not proven, so %s is refused as an overflow", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+});
+

@@ -9,7 +9,7 @@ function run(source: string, hosts: HostFns = {}): number | string {
   return result.ok ? result.value : result.error.reason;
 }
 
-const DROPS = "let mut n = 0I32; struct D { id : I32 } fn drop(D.this) => { n = (plusI32(n * 7I32, D.this.id)) / 2I32; } ";
+const DROPS = "let mut n = 0I32; struct D { id : I32 } fn drop(D.this) => { n = (plusI32(timesI32(n, 7I32), D.this.id)) / 2I32; } ";
 
 test.each<[string, number]>([
   // A fn calls the fn that was visible where it was declared, not the latest of the name.

@@ -167,7 +167,7 @@ test.each<[string, string]>([
 
 test.each<string>([
   // A refined value read from a struct moved out of its name is still a use after the move, as a plain value is.
-  "let mut n = 0I32; struct D { id : I32 } fn drop(D.this) => { n = plusI32(n * 10I32, D.this.id); } struct S { x : I32 != 0, d : D } fn f() => { let y : I32 != 0 = 4I32; let s = S { x : y, d : D { id : 1I32 } }; let t = s; s.d.id } plusI32(f() * 100I32, n)",
+  "let mut n = 0I32; struct D { id : I32 } fn drop(D.this) => { n = plusI32(timesI32(n, 10I32), D.this.id); } struct S { x : I32 != 0, d : D } fn f() => { let y : I32 != 0 = 4I32; let s = S { x : y, d : D { id : 1I32 } }; let t = s; s.d.id } plusI32(timesI32(f(), 100I32), n)",
   "struct P { a : I32 } let y : I32 != 0 = 4I32; let s = { let z : I32 != 0 = y; P { a : 1I32 } }; let t = s; s.a",
   "struct S { x : I32 != 0, r : &mut I32 } let mut v = 1I32; fn f() => { let y : I32 != 0 = 4I32; let s = S { x : y, r : &mut v }; let t = s; *s.r = 5I32; *t.r } f()",
 ])("a refined value moved with its struct is refused as a use after the move: %s", (source) => {

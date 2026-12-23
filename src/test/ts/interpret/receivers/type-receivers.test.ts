@@ -64,7 +64,7 @@ test("elements read through a shared receiver keep their sized type", () => {
 });
 
 test.each<[string, number]>([
-  ["fn dbl(I32.this) => I32.this * 2I32; let n = 5I32; n.dbl()", 10],
+  ["fn dbl(I32.this) => timesI32(I32.this, 2I32); let n = 5I32; n.dbl()", 10],
   ["fn no(Bool.this) => !Bool.this; true.no()", 0],
   ["struct B<T> { v : T } fn get(&B<I32>.this) => B<I32>.this.v; let b = B<I32> { v : 1 }; b.get()", 1],
   ["namespace N { out struct P { x : I32 } } fn g(&N::P.this) => N::P.this.x; let p = N::P { x : 1 }; p.g()", 1],

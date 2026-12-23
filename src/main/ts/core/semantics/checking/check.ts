@@ -10,7 +10,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../../syntax/base/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProblem } from "../calls/refinement/problem.ts";
-import { provenRightKind } from "../calls/refinement/sum.ts";
+import { provenRightKind } from "../calls/refinement/bounds.ts";
 import { knownValue } from "../calls/refinement/range.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
 import { mutableKey, refinedKey } from "../calls/signature/name-keys.ts";

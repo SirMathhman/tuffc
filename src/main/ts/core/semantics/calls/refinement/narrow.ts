@@ -1,14 +1,14 @@
 // Narrows a plain integer name by the condition of an if. In the then-branch the condition holds, so a comparison of the name with
 // a literal, or an is test with a refinement, refines the name; in the else-branch its complement does. Only a name that is not
 // mut takes a refinement, since nothing assigns it again.
-import { ExprKind, Relation, TypeKind, type Expr, type Refinement } from "../../../syntax/base/ast.ts";
+import { ExprKind, Relation, TypeKind, type BinaryExpr, type Expr, type Refinement } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../signature/name-keys.ts";
 import { isRefinedLet, variableKind, type NameKinds } from "../signature/signature.ts";
 import { isScalarKind, isSizedKind, suffixOf } from "../../types/base/kinds.ts";
 import { narrowBelow } from "./below.ts";
-import { narrowSum } from "./sum.ts";
+import { narrowSum } from "./facts.ts";
 
 /** The relation with its sides swapped, as in 0 < x, which is x > 0. */
 const FLIPPED: ReadonlyMap<Relation, Relation> = new Map([
@@ -89,4 +89,12 @@ function conditionRefinement(condition: Expr, isThen: boolean): readonly [string
 
   const holds = isThen ? sides.holds : COMPLEMENT.get(sides.holds);
   return holds === undefined ? undefined : [sides.name, { relation: holds, value: sides.literal.value }, sides.literal.suffix];
+}
+
+/** The kinds that the right operand of && or || is checked with: the left operand holds for && and fails for ||. */
+export function rightScope(kinds: NameKinds, expr: BinaryExpr): NameKinds {
+  if (expr.op === Operator.And) return narrowRefined(kinds, expr.left, true, kinds);
+  if (expr.op === Operator.Or) return narrowRefined(kinds, expr.left, false, kinds);
+
+  return kinds;
 }

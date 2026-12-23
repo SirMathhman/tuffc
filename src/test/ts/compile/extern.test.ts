@@ -3,7 +3,7 @@ import { declined } from "./declines.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 import { guarded } from "../guards.ts";
 
-const SOURCE = guarded("extern fn next() : I32; plusI32(next(), next() * 10I32)");
+const SOURCE = guarded("extern fn next() : I32; plusI32(next(), timesI32(next(), 10I32))");
 
 test("a program that calls an extern fn is compiled", () => {
   expect(declined(SOURCE)).toBe(false);

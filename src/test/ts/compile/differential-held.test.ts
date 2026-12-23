@@ -21,7 +21,7 @@ const DECLARATIONS: readonly (readonly [string, string])[] = [
   ["put", "fn put(s : &mut [I32], i : USize, v : I32) => { s[i] = v; v }"],
   ["same", "fn same<T : Int>(v : T) : T => { let mut m = 1; m = v; if (v is I32) m + 1 else v }"],
   ["bump", "fn bump(q : &mut P, v : I32) => { q.x = v; v }"],
-  ["C", "fn C(v : I32) => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } let w = plusI32(v, 1I32); out let mut m = v; out fn get() => plusI32(m, w); out fn add(d : I32) : Void => { m = plusI32(m, d); } out fn both() => get() * 2I32; this }"],
+  ["C", "fn C(v : I32) => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } let w = plusI32(v, 1I32); out let mut m = v; out fn get() => plusI32(m, w); out fn add(d : I32) : Void => { m = plusI32(m, d); } out fn both() => plusI32(get(), get()); this }"],
   ["first", "fn first(s : &[I32]) => s[0];"],
   ["set", "fn set(r : &mut I32, v : I32) => { *r = v; v }"],
   ["total", "fn total(q : P) => plusI32(q.x, q.y);"],
@@ -57,7 +57,7 @@ function value(gen: Generator, depth: number): string {
     `a[${index(gen)}]`,
     `g[${pick(gen, ["0", "1", "2"])}][${pick(gen, ["0", "1", "k"])}]`,
     `plusI32(${inner()}, ${inner()})`,
-    `(${inner()} / ${inner()})`,
+    `divideI32(${inner()}, ${inner()})`,
     `first(&a)`,
     `set(&mut n, ${inner()})`,
     `total(P { x : p.x, y : p.y })`,
@@ -85,7 +85,7 @@ function statement(gen: Generator, depth: number): string {
   const body = (): string => statement(gen, depth - 1);
   return pick(gen, [
     `n = ${inner()};`,
-    `n += ${inner()};`,
+    `n = plusI32(n, ${inner()});`,
     `a[${index(gen)}] = ${inner()};`,
     `g[${pick(gen, ["0", "1", "2"])}][${pick(gen, ["0", "1", "k"])}] = ${inner()};`,
     `p.x = ${inner()};`,

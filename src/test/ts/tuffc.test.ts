@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { tuffc } from "../../main/ts/cli/tuffc.ts";
-import { guarded } from "./guards.ts";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -25,8 +24,8 @@ function project(files: Record<string, string>): string {
 }
 
 const EXAMPLE = {
-  "src/main/tuff/Main.tuff": guarded("let { extern base } = extern nativeLib;\nextern fn base() : I32;\nplusI32(base(), lib::Math.double(21I32))"),
-  "src/main/tuff/lib/Math.tuff": "out fn double(x : I32) : I32 => x * 2;",
+  "src/main/tuff/Main.tuff": "let { extern base } = extern nativeLib;\nextern fn base() : I32;\nlib::Math.plusFortyTwo(base())",
+  "src/main/tuff/lib/Math.tuff": "out fn plusFortyTwo(b : I32) : I32 => { if (b >= 0I32 && b <= 2147483605I32) { b + 42I32 } else 0I32 };",
   "src/main/ts/nativeLib.ts": "export function base(): number { return 58; }",
 };
 

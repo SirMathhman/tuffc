@@ -5,9 +5,9 @@ import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
 
 // Each drop appends its digit to n, so n shows which drops ran and in what order.
-const BASE = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = plusI32(n * 10, B.this.id); }; ";
+const BASE = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = plusI32(timesI32(n, 10I32), B.this.id); }; ";
 const HOLDER = `${BASE}struct W { a : B, b : B } `;
-const OWN = `${HOLDER}fn drop(W.this) : Void => { n = plusI32(n * 10, 9); }; `;
+const OWN = `${HOLDER}fn drop(W.this) : Void => { n = plusI32(timesI32(n, 10I32), 9); }; `;
 const PAIR = "W { a : B { id : 1 }, b : B { id : 2 } }";
 
 test.each<[string, number]>([
@@ -26,10 +26,10 @@ test.each<[string, number]>([
   // A parameter drops what its value holds.
   [`${HOLDER}fn take(w : W) : Void => {}; { take(${PAIR}); } n`, 21],
   // A fn named after drop ends the value, then what it holds is dropped, once.
-  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(n * 10, 8); }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
-  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(n * 10, 8); }; type A = W drop close; { close(${PAIR}); } n`, 821],
-  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(n * 10, 8); let inner = w; }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
-  [`${BASE}fn close(v : [B; 1]) : Void => { n = plusI32(n * 10, 8); }; type A = [B; 1] drop close; { let v : A = [B { id : 1 }]; } n`, 81],
+  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(timesI32(n, 10I32), 8); }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
+  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(timesI32(n, 10I32), 8); }; type A = W drop close; { close(${PAIR}); } n`, 821],
+  [`${HOLDER}fn close(w : W) : Void => { n = plusI32(timesI32(n, 10I32), 8); let inner = w; }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
+  [`${BASE}fn close(v : [B; 1]) : Void => { n = plusI32(timesI32(n, 10I32), 8); }; type A = [B; 1] drop close; { let v : A = [B { id : 1 }]; } n`, 81],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
 });

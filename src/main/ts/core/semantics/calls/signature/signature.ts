@@ -45,6 +45,10 @@ export interface RefinedLet {
   readonly atMost?: readonly string[];
   /** The names whose sum with this one is known to be at least their type's MIN, by a narrowing on name >= L - other. */
   readonly atLeast?: readonly string[];
+  /** The names whose difference from this one is known to be at most I32::MAX, by a narrowing on name <= L + other. */
+  readonly minusAtMost?: readonly string[];
+  /** The names whose difference from this one is known to be at least I32::MIN, by a narrowing on name >= L + other. */
+  readonly minusAtLeast?: readonly string[];
   /** The range of the initializer of a let that is not mut. Only the sum proof reads it, so it satisfies no written refinement. */
   readonly known?: Range;
 }

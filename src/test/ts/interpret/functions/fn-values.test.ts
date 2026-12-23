@@ -17,7 +17,7 @@ test.each<[string, number]>([
   ["let mut total : I32 = 0; let f = (x : I32) => { total = plusI32(total, x); total }; f(5); f(6); total", 11],
   ["let mut total : I32 = 0; let f : &mut (I32) => I32 = (x : I32) => { total = plusI32(total, x); total }; f(5)", 5],
   ["let mut total : I32 = 0; let f : &mut (I32) => I32 = (x : I32) => { total = plusI32(total, x); total }; f(5); total", 5],
-  ["fn twice(x : I32) : I32 => x * 2; let f : &(I32) => I32 = twice; f(4)", 8],
+  ["fn twice(x : I32) : I32 => timesI32(x, 2I32); let f : &(I32) => I32 = twice; f(4)", 8],
 ])("interpretTuff(%p) is ok with %p", (input, value) => {
   expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
 });

@@ -5,7 +5,7 @@ import { guarded } from "../../guards.ts";
 
 test.each<[string, number]>([
   ["10I32 / 2I32", 5],
-  ["fn f(x : I32, y : I32 != 0) : I32 => x / y; f(10I32, 2I32)", 5],
+  ["fn f(x : I32, y : I32 > 0) : I32 => x / y; f(10I32, 2I32)", 5],
   ["let y : I32 != 0 = 2I32; 10I32 / y", 5],
   ["let y : I32 = 2I32; if (y != 0I32) 10I32 / y else 0I32", 5],
   ["fn f(x : U8, y : U8 > 0) : U8 => x / y; f(10U8, 2U8)", 5],
