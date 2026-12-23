@@ -1,8 +1,9 @@
 import { echoInput } from "../../../../diagnostics/diagnostic.ts";
 import { err } from "../../../../diagnostics/result.ts";
 import { describe, malformed, moduleName, parsed, RESERVED, type Context, type Step } from "../../parse-base.ts";
-import { TokenKind, type Token } from "../../tokenize.ts";
+import { TokenKind, type IdentifierToken, type Token } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../../ast.ts";
+import { PATH_SEPARATOR } from "../../ast-kinds.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { opensVoid, parseParams } from "./parse-fn.ts";
 
@@ -17,6 +18,69 @@ export function opensExtern(ctx: Context, pos: number): boolean {
   const next = ctx.tokens[pos + 1];
 
   return word?.kind === TokenKind.Identifier && word.text === "extern" && next?.kind === TokenKind.Identifier && next.text === "fn";
+}
+
+/** Whether the tokens at pos start a native import: "let {" followed by the word extern. */
+export function opensImport(ctx: Context, pos: number): boolean {
+  return isWord(ctx.tokens[pos], "let") && ctx.tokens[pos + 1]?.kind === TokenKind.OpenBrace && isWord(ctx.tokens[pos + 2], "extern");
+}
+
+function isWord(token: Token | undefined, text: string): boolean {
+  return token?.kind === TokenKind.Identifier && token.text === text;
+}
+
+/** Whether an extern fn of the name is declared from pos on, in the same block as pos. */
+function declaredAfter(ctx: Context, pos: number, name: string): boolean {
+  let depth = 0;
+  for (let at = pos; at < ctx.tokens.length && depth >= 0; at++) {
+    const kind = ctx.tokens[at]?.kind;
+    if (kind === TokenKind.OpenBrace) depth += 1;
+    if (kind === TokenKind.CloseBrace) depth -= 1;
+    if (depth === 0 && isWord(ctx.tokens[at], "extern") && isWord(ctx.tokens[at + 1], "fn") && isWord(ctx.tokens[at + 2], name)) return true;
+  }
+
+  return false;
+}
+
+const IMPORT_FIX = "write an import as let { extern get } = extern nativeLib; followed by the signature extern fn get() : I32;.";
+
+function badImport<T>(ctx: Context, cause: string, why: string): Step<T> {
+  return err(malformed(ctx.source, cause, why, IMPORT_FIX));
+}
+
+/**
+ * Parses "let { extern NAME, ... } = extern LIBRARY ;" and then the rest of the sequence, in which "extern fn NAME" declares
+ * the signature of the function NAME of the library. The import leaves no statement behind. The "let" is at pos.
+ */
+export function parseImport(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
+  const names: IdentifierToken[] = [];
+  let at = pos + 2;
+  let more = true;
+  while (more) {
+    const name = ctx.tokens[at + 1];
+    if (!isWord(ctx.tokens[at], "extern") || name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
+      return badImport(ctx, `${describe(ctx.source, ctx.tokens[at])}, where "extern" and a name are required in an import`, "an import lists each native name after the word extern, and this part of the list is not one.");
+    }
+
+    names.push(name);
+    more = ctx.tokens[at + 2]?.kind === TokenKind.Comma;
+    at += more ? 3 : 2;
+  }
+
+  const library = ctx.tokens[at + 3];
+  if (ctx.tokens[at]?.kind !== TokenKind.CloseBrace || ctx.tokens[at + 1]?.kind !== TokenKind.Equals || !isWord(ctx.tokens[at + 2], "extern") || library?.kind !== TokenKind.Identifier || ctx.tokens[at + 4]?.kind !== TokenKind.Semicolon) {
+    return badImport(ctx, `the import at index ${ctx.tokens[pos]?.index ?? 0} does not end in "} = extern LIBRARY;"`, "an import names one native library after its list, and ends with a semicolon.");
+  }
+
+  const imports = new Map(ctx.imports);
+  for (const name of names) {
+    if (imports.has(name.text)) return badImport(ctx, `"${echoInput(name.text)}" at index ${name.index} is imported twice`, "a name stands for one function of one library.");
+    if (!declaredAfter(ctx, at + 5, name.text)) return badImport(ctx, `"${echoInput(name.text)}" at index ${name.index} is imported with no extern fn that gives its signature`, "a native function has no Tuff types, so its extern fn must follow the import in the same block.");
+
+    imports.set(name.text, library.text);
+  }
+
+  return parseBody({ ...ctx, imports }, opener, at + 5, statements);
 }
 
 /**
@@ -35,7 +99,9 @@ function hostType(type: TypeExpr): boolean {
  * host function NAME, which interpretTuff is given, with the parameters. The "extern" is at pos.
  */
 export function parseExtern(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
-  if (ctx.moduleBody === true) {
+  const declared = ctx.tokens[pos + 2];
+  const library = declared?.kind === TokenKind.Identifier ? ctx.imports?.get(declared.text) : undefined;
+  if (ctx.moduleBody === true && library === undefined) {
     return err(malformed(ctx.source, `the extern fn at index ${ctx.tokens[pos]?.index ?? 0} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and no out fn can call an extern fn declared beside it.", "declare the extern fn outside the module."));
   }
 
@@ -78,7 +144,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
     return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after an extern fn`, "an extern fn has no body, so its declaration ends with a semicolon.", `end the declaration with a semicolon, such as extern fn ${name.text}() : I32;.`));
   }
 
-  const body: Expr = { kind: ExprKind.Host, name: name.text, params: params.value.node.map((param) => param.name), returnType: returned.value.node };
+  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), returnType: returned.value.node };
   const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams: [], params: params.value.node, returnType: returned.value.node, body };
 
   return parseBody(ctx, opener, returned.value.next + 1, [...statements, fn]);

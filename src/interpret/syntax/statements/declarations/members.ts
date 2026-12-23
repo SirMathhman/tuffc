@@ -113,7 +113,7 @@ function privateMethod(struct: string, fn: FnStatement): OutFnStatement {
  * The body with each member fn as a private method, in its place. A member without this stays a fn too when the body itself
  * calls it while it builds the struct.
  */
-function withPrivateMethods(struct: string, statements: readonly Statement[], result: unknown): readonly Statement[] {
+export function withPrivateMethods(struct: string, statements: readonly Statement[], result: unknown): readonly Statement[] {
   const members = memberFns(struct, statements);
   const building = callsOf([...statements.filter((stmt) => stmt.kind !== StatementKind.OutFn && !(stmt.kind === StatementKind.Fn && members.has(stmt))), result]);
 

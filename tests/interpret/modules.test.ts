@@ -98,3 +98,37 @@ test("a module reads another in its own folder by its full path", () => {
 test("a module reads another by a full path that shares only an outer folder", () => {
   expect(interpretAndCompileTuffModules("a::Main", { "a::Main": "a::x::A.a", "a::x::A": "out let a = a::y::B.b;", "a::y::B": "out let b = 1;" })).toEqual(ok(1));
 });
+
+const NATIVE_LIB = { nativeLib: "export function get() {\n  return 100;\n}\n" };
+const IMPORT_GET = "let { extern get } = extern nativeLib; extern fn get() : I32; ";
+
+test('interpretAndCompileTuffModules("src::Main", ...) calls a function of a TypeScript library', () => {
+  const main = `
+    // Where does 'get' come from?
+    let { extern get } = extern nativeLib;
+
+    // What's the Tuff signature of 'get'?
+    extern fn get() : I32;
+
+    get()
+  `;
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, NATIVE_LIB)).toEqual(ok(100));
+});
+
+test("an out fn of a source module calls a function it imports", () => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.value()", "src::Lib": `${IMPORT_GET}out fn value() => get();` }, NATIVE_LIB)).toEqual(ok(100));
+});
+
+test.each([
+  ["let { extern get } = extern nativeLib; 1", NATIVE_LIB, InterpretTuffReason.MalformedExpression],
+  ["let { extern get } = extern; extern fn get() : I32; get()", NATIVE_LIB, InterpretTuffReason.MalformedExpression],
+  ["let { extern get, get } = extern nativeLib; extern fn get() : I32; get()", NATIVE_LIB, InterpretTuffReason.MalformedExpression],
+  ["let { extern get, other } = extern nativeLib; extern fn get() : I32; get()", NATIVE_LIB, InterpretTuffReason.MalformedExpression],
+  ["extern fn get() : I32; get()", NATIVE_LIB, InterpretTuffReason.HostFailure],
+  [`${IMPORT_GET}get()`, {}, InterpretTuffReason.HostFailure],
+  [`${IMPORT_GET}get()`, { nativeLib: "export const other = 1;" }, InterpretTuffReason.HostFailure],
+  [`${IMPORT_GET}get()`, { nativeLib: "export function (" }, InterpretTuffReason.HostFailure],
+  [`${IMPORT_GET}get()`, { nativeLib: "throw new Error('no');" }, InterpretTuffReason.HostFailure],
+])("a bad native import or library is a diagnostic: %p %p", (main, natives, reason) => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, natives)).toMatchObject({ ok: false, error: { reason } });
+});

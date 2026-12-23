@@ -33,7 +33,7 @@ import { opensNamespace } from "./declarations/parse-namespace.ts";
 import { parseAfterAlias, parseAfterFn, parseAfterModuleOrExtern, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
 import { opensStruct } from "./declarations/parse-struct.ts";
 import { opensModule } from "./declarations/parse-module.ts";
-import { opensExtern } from "./declarations/parse-extern.ts";
+import { opensExtern, opensImport } from "./declarations/parse-extern.ts";
 import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
@@ -252,7 +252,7 @@ export function parseBody(
     );
   }
   if (opensNamespace(ctx, pos)) return parseAfterNamespace(ctx, opener, pos, statements, parseBody);
-  if (opensModule(ctx, pos) || opensExtern(ctx, pos)) return parseAfterModuleOrExtern(ctx, opener, pos, statements, parseBody);
+  if (opensModule(ctx, pos) || opensExtern(ctx, pos) || opensImport(ctx, pos)) return parseAfterModuleOrExtern(ctx, opener, pos, statements, parseBody);
   if (opensStruct(ctx, pos)) return parseAfterStruct(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && (token.text === "type" || (token.text === "contract" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier))) {
     return parseAfterAlias(ctx, opener, pos, statements, parseBody);

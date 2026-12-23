@@ -13,14 +13,15 @@ import { opensSatisfies, parseContract, parseSatisfies } from "./generics/parse-
 import { parseStructDeclaration } from "./parse-struct.ts";
 import { parseNamespace } from "./parse-namespace.ts";
 import { parseModule } from "./parse-module.ts";
-import { opensExtern, parseExtern } from "./parse-extern.ts";
+import { opensExtern, opensImport, parseExtern, parseImport } from "./parse-extern.ts";
 
 /** Parses the rest of a block's sequence, as parseBody does in parse-block.ts. */
 type BodyParser = (ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]) => Step<Body>;
 
-/** Parses a module or an extern fn, which both start at pos, and then the rest of the sequence. */
+/** Parses a module, an extern fn, or a native import, which starts at pos, and then the rest of the sequence. */
 export function parseAfterModuleOrExtern(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
   if (opensExtern(ctx, pos)) return parseExtern(ctx, opener, pos, statements, parseBody);
+  if (opensImport(ctx, pos)) return parseImport(ctx, opener, pos, statements, parseBody);
 
   return parseModule(ctx, opener, pos, statements, parseBody);
 }

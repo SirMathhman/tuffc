@@ -4,6 +4,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import { MAX_SOURCE_LENGTH } from "./front-end.ts";
 import { TokenKind, tokenize, type Token } from "./syntax/tokenize.ts";
+import { scanExterns, type NativeImport } from "./native-imports.ts";
 
 /** The separator of the parts of a module name, as in lib::Main. */
 const SEPARATOR = "::";
@@ -38,6 +39,13 @@ enum Visit {
 interface Reach {
   readonly order: readonly string[];
   readonly reaches: ReadonlyMap<string, readonly string[]>;
+  readonly imports: readonly NativeImport[];
+}
+
+/** The text of the linked program, and the native functions its modules import. */
+export interface LinkedProgram {
+  readonly source: string;
+  readonly imports: readonly NativeImport[];
 }
 
 /** A dependency between two names of one namespace: the name from must be declared after the name to. */
@@ -164,12 +172,18 @@ function reachFrom(entry: string, modules: Readonly<Record<string, string>>): Re
   const state = new Map<string, Visit>([[entry, Visit.Open]]);
   const reaches = new Map<string, readonly string[]>();
   const order: string[] = [];
+  const imports: NativeImport[] = [];
   let total = modules[entry]?.length ?? 0;
 
   const visit = (name: string, source: string): Result<void, InterpretTuffError> => {
     const tokens = tokenize(source);
     if (!tokens.ok) return err(name === entry ? tokens.error : relabel(tokens.error, name));
     if (name !== entry && !isBalanced(tokens.value)) return err(blockError(name));
+
+    const externs = scanExterns(tokens.value, name);
+    if (!externs.ok) return externs;
+
+    imports.push(...externs.value);
 
     const targets = [...new Set(namesIn(tokens.value).flatMap((path) => namesReachedBy(path, names)))];
     reaches.set(name, targets);
@@ -196,7 +210,7 @@ function reachFrom(entry: string, modules: Readonly<Record<string, string>>): Re
   const entered = visit(entry, modules[entry] ?? "");
   if (!entered.ok) return entered;
 
-  return ok({ order, reaches });
+  return ok({ order, reaches, imports });
 }
 
 /**
@@ -363,12 +377,12 @@ function render(members: ReadonlyMap<string, Member>, top: boolean): string {
  * The program that a run of the entry module compiles: the namespaces of the reached modules, then the entry's source. A
  * module that no reference reaches is never read. Without a reached module, the program is the entry's source alone.
  */
-export function linkSourceModules(entry: string, modules: Readonly<Record<string, string>>): Result<string, InterpretTuffError> {
+export function linkSourceModules(entry: string, modules: Readonly<Record<string, string>>): Result<LinkedProgram, InterpretTuffError> {
   if (!Object.hasOwn(modules, entry)) return err(unknownEntryError(entry));
 
   const entrySource = modules[entry] ?? "";
   // An entry too long to link is returned as it is, so the front end reports its length as it does for one source.
-  if (entrySource.length > MAX_SOURCE_LENGTH) return ok(entrySource);
+  if (entrySource.length > MAX_SOURCE_LENGTH) return ok({ source: entrySource, imports: [] });
 
   const reached = reachFrom(entry, modules);
   if (!reached.ok) return reached;
@@ -384,5 +398,5 @@ export function linkSourceModules(entry: string, modules: Readonly<Record<string
 
   const namespaces = render(ordered.value, true);
 
-  return ok(namespaces === "" ? entrySource : `${namespaces}\n${entrySource}`);
+  return ok({ source: namespaces === "" ? entrySource : `${namespaces}\n${entrySource}`, imports: reached.value.imports });
 }

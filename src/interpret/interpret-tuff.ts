@@ -14,7 +14,8 @@ import { compile, execute } from "./compile/compile.ts";
 import { ARGS, frontEnd } from "./front-end.ts";
 import { rootScope, toCell, type HostFns, type HostRecord } from "./semantics/scope.ts";
 import { argsValue } from "./semantics/arrays/text.ts";
-import { linkSourceModules } from "./source-modules.ts";
+import { linkSourceModules, type LinkedProgram } from "./source-modules.ts";
+import { loadNatives } from "./native-libraries.ts";
 
 export { MAX_ARGS, MAX_ARGS_BYTES, MAX_SOURCE_LENGTH } from "./front-end.ts";
 
@@ -31,10 +32,15 @@ export function interpretAndCompileTuff(
   const tree = frontEnd(tuffSourceCode, args);
   if (!tree.ok) return tree;
 
+  return runBoth(tuffSourceCode, tree.value, hosts, args);
+}
+
+/** Runs the tree with the interpreter and with the compiler, and gives the result when the two agree. */
+function runBoth(tuffSourceCode: string, tree: Expr, hosts: HostFns, args: readonly string[]): Result<number, TuffError> {
   // The calls of extern fns that the interpreter makes, which the compiled run replays.
   const hostLog: HostRecord[] = [];
-  const interpretedResult = interpret(tuffSourceCode, tree.value, hosts, args, hostLog);
-  const compiledResult = compileAndExecute(tuffSourceCode, tree.value, args, hostLog);
+  const interpretedResult = interpret(tuffSourceCode, tree, hosts, args, hostLog);
+  const compiledResult = compileAndExecute(tuffSourceCode, tree, args, hostLog);
   // The interpreter and the compiler agree when both return the same number, or both fail with the same message.
   if (interpretedResult.ok && compiledResult.ok && interpretedResult.value === compiledResult.value) {
     return interpretedResult;
@@ -51,14 +57,21 @@ export function interpretAndCompileTuff(
   );
 }
 
-/** Evaluates the source module that modules holds under the name entry, with the modules it reaches. No other source module is read. */
-export function interpretAndCompileTuffModules(entry: string, modules: Readonly<Record<string, string>>): Result<number, TuffError> {
+/** Evaluates the source module that modules holds under the name entry, with the modules it reaches. No other source module is read.
+ * Each native library that they import is TypeScript in natives, which is run here with full access to the process. */
+export function interpretAndCompileTuffModules(
+  entry: string,
+  modules: Readonly<Record<string, string>>,
+  natives: Readonly<Record<string, string>> = {},
+): Result<number, TuffError> {
   const program = linkSourceModules(entry, modules);
   if (!program.ok) return program;
 
-  const result = interpretAndCompileTuff(program.value);
+  // The program is checked before any library is run, so a program that does not compile runs no native code.
+  const tree = frontEnd(program.value.source, []);
+  const result = tree.ok ? runWithNatives(program.value, tree.value, natives) : tree;
   // An error in a linked program names text the caller did not write, so it is restated with the entry as its input.
-  if (result.ok || program.value === modules[entry]) return result;
+  if (result.ok || program.value.source === modules[entry]) return result;
 
   return err(
     interpretError(
@@ -70,6 +83,14 @@ export function interpretAndCompileTuffModules(entry: string, modules: Readonly<
       result.error.fix,
     ),
   );
+}
+
+/** Loads the libraries that a checked program imports from, and runs it with their functions as its hosts. */
+function runWithNatives(program: LinkedProgram, tree: Expr, natives: Readonly<Record<string, string>>): Result<number, TuffError> {
+  const hosts = loadNatives(program.imports, natives);
+  if (!hosts.ok) return hosts;
+
+  return runBoth(program.source, tree, hosts.value, []);
 }
 
 /** Describes a result as the outcome a reader compares: the number it returned, or the message it failed with. */

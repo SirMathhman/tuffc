@@ -5,6 +5,7 @@ import { TokenKind, type Token } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../ast.ts";
 import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { markOut } from "./parse-fn.ts";
+import { withPrivateMethods } from "./members.ts";
 
 /** The fix for a module that is not written in full. */
 const MODULE_FIX = `write a module as module Name { out let mut amount = 0; out fn increment() => { amount += 1; Name.this }; }`;
@@ -75,7 +76,7 @@ function lowerModule(ctx: Context, name: string, struct: StructType, inner: read
     return err(malformed(ctx.source, `the body of module "${echoInput(name)}" ends in a value that is not this`, "a module is the struct that its body builds, so its body ends in this or in nothing.", MODULE_FIX));
   }
 
-  const fn: Statement = { kind: StatementKind.Fn, name: moduleBuilder(name), typeParams: [], params: [], returnType: struct, body: blockNode(inner, marked), thisResult: true };
+  const fn: Statement = { kind: StatementKind.Fn, name: moduleBuilder(name), typeParams: [], params: [], returnType: struct, body: blockNode([...withPrivateMethods(name, inner, marked)], marked), thisResult: true };
   const value: Expr = { kind: ExprKind.Call, name: moduleBuilder(name), typeArgs: [], args: [] };
   const singleton: Statement = { kind: StatementKind.Let, name, mutable: true, value };
   return ok([fn, singleton]);
