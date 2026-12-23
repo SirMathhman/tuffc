@@ -6,6 +6,7 @@ import { ExprKind, type BinaryExpr, type BlockExpr, type CallExpr, type Expr, ty
 import { Operator } from "../../core/syntax/tokenize.ts";
 import { emitAccess, emitArray, emitStruct } from "./aggregates.ts";
 import { isCopied, isHeld } from "./kinds.ts";
+import { emitIsPattern, emitMatch } from "./matching.ts";
 import { binary, convert, literal } from "./numbers.ts";
 import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
 
@@ -34,6 +35,8 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   const expression: EmitExpression = (within, inside, inner) => emitExpression(within, inside, inner, statements);
   if (expr.kind === ExprKind.Array) return emitArray(writer, env, expr, expression);
   if (expr.kind === ExprKind.Struct) return emitStruct(writer, env, expr, expression);
+  if (expr.kind === ExprKind.Match) return emitMatch(writer, env, expr, expression);
+  if (expr.kind === ExprKind.IsPattern) return emitIsPattern(writer, env, expr, expression);
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return emitAccess(writer, env, expr, expression);
 
   return undefined;

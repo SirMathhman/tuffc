@@ -6,6 +6,7 @@ import { kindOfType } from "../../core/semantics/types/type-test.ts";
 import { StatementKind, TypeKind, type FnStatement, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../../core/syntax/ast.ts";
 import { emitAssignElement, emitFor, stored, typed } from "./aggregates.ts";
 import { isHeld } from "./kinds.ts";
+import { emitLetPattern } from "./matching.ts";
 import { convert } from "./numbers.ts";
 import { fresh, type EmitExpression, type EmitStatements, type Env, type Fn, type Writer } from "./writer.ts";
 
@@ -31,6 +32,7 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   if (stmt.kind === StatementKind.While) return emitWhile(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.Fn) return emitFn(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(writer, env, stmt, expression);
+  if (stmt.kind === StatementKind.LetPattern) return emitLetPattern(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.For) {
     const statements: EmitStatements = (within, inside, list) => emitStatements(within, inside, list, expression);
     return emitFor(writer, env, stmt, expression, statements);
