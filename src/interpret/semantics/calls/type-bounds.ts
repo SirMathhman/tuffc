@@ -82,7 +82,7 @@ function satisfies({ bound, contract }: TypeBound, arg: TypeExpr): boolean {
   // A parameter of the calling fn passes on its own bound, so the bound must be the same.
   if (arg.kind === TypeKind.Param) return arg.bound === bound || (bound === COPY_BOUND && isCopyBound(arg.bound));
   if (bound === "Int") return arg.kind === TypeKind.Sized;
-  if (bound === COPY_BOUND) return arg.kind === TypeKind.Sized || arg.kind === TypeKind.Bool || arg.kind === TypeKind.Ref || (arg.kind === TypeKind.Struct && arg.copy === true);
+  if (bound === COPY_BOUND) return arg.kind === TypeKind.Sized || arg.kind === TypeKind.Bool || arg.kind === TypeKind.Char || arg.kind === TypeKind.Ref || (arg.kind === TypeKind.Struct && arg.copy === true);
 
   return arg.kind === TypeKind.Length && arg.length <= MAX_LENGTH;
 }

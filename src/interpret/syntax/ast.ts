@@ -1,8 +1,8 @@
 import type { Operator } from "./tokenize.ts";
 import { StatementKind, ExprKind, TypeKind, type FnMode, type PatternKind, type PatternPart } from "./ast-kinds.ts";
-import type { LiteralExpr, ThisScopeExpr, BooleanExpr, VoidExpr, IdentifierExpr } from "./nodes/expr-ast.ts";
+import type { LiteralExpr, ThisScopeExpr, BooleanExpr, TextExpr, VoidExpr, IdentifierExpr } from "./nodes/expr-ast.ts";
 import type { ContractMethodOf, ContractOf, ContractParamOf, SatisfiesStatementOf, TypeBoundOf } from "./nodes/contract-ast.ts";
-import type { SizedType, BoolType, VoidType, LengthType, InferredType } from "./nodes/type-ast.ts";
+import type { SizedType, BoolType, CharType, VoidType, LengthType, InferredType } from "./nodes/type-ast.ts";
 import type { FnParamOf, FnStatementOf, MethodDeclOf, OutFnStatementOf } from "./nodes/fn-ast.ts";
 export { StatementKind, ExprKind, TypeKind, PatternKind, type PatternPart } from "./ast-kinds.ts";
 
@@ -212,6 +212,8 @@ export interface ArrayType {
   readonly lengthParam?: string;
   /** The owned types this type is, most specific first, as owned type declares them. */
   readonly owned?: readonly string[];
+  /** True for Str[L] and Str: text, which behaves as an array of Char and is not one. */
+  readonly text?: boolean;
 }
 
 /** &T, or &mut T when writable: a reference to a value of the referent type. */
@@ -302,7 +304,7 @@ export interface FnType {
   readonly result: TypeExpr;
 }
 
-export type TypeExpr = SizedType | BoolType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType | LengthType | FnType;
+export type TypeExpr = SizedType | BoolType | CharType | VoidType | ArrayType | StructType | RefType | UnionType | ParamType | LengthType | FnType;
 
 export type ReturnTypeExpr = TypeExpr | InferredType;
 
@@ -439,6 +441,7 @@ export type Expr =
   | IsExpr
   | IsPatternExpr
   | BooleanExpr
+  | TextExpr
   | IdentifierExpr
   | DerefExpr
   | RefExpr
@@ -479,5 +482,5 @@ export interface Body {
 }
 
 
-export type { SizedType, BoolType, VoidType, LengthType, InferredType } from "./nodes/type-ast.ts";
-export type { LiteralExpr, ThisScopeExpr, BooleanExpr, VoidExpr, IdentifierExpr } from "./nodes/expr-ast.ts";
+export type { SizedType, BoolType, CharType, VoidType, LengthType, InferredType } from "./nodes/type-ast.ts";
+export type { LiteralExpr, ThisScopeExpr, BooleanExpr, TextExpr, VoidExpr, IdentifierExpr } from "./nodes/expr-ast.ts";

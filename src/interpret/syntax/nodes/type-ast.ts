@@ -12,6 +12,11 @@ export interface BoolType {
   readonly kind: TypeKind.Bool;
 }
 
+/** Char: one byte of text. It is compared, but it is not a number. */
+export interface CharType {
+  readonly kind: TypeKind.Char;
+}
+
 /** The return type of a fn that gives no value: its call is only ever a statement. */
 export interface VoidType {
   readonly kind: TypeKind.Void;

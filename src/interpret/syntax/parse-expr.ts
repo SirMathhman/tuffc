@@ -1,3 +1,4 @@
+import { CHAR_SUFFIX } from "./ast-kinds.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -214,6 +215,14 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
 
     return parsed({ kind: ExprKind.Identifier, name: word, alias: isAlias(ctx, word) }, pos + 1);
   }
+
+  return parseLiteral(ctx, token, pos);
+}
+
+/** Parses a number, a quoted character, or a quoted string. */
+function parseLiteral(ctx: Context, token: Token, pos: number): Step<Expr> {
+  if (token.kind === TokenKind.Char) return parsed({ kind: ExprKind.Literal, value: token.value, suffix: CHAR_SUFFIX }, pos + 1);
+  if (token.kind === TokenKind.Text) return parsed({ kind: ExprKind.Text, bytes: token.bytes }, pos + 1);
   if (token.kind !== TokenKind.Number) {
     return fail(
       ctx,

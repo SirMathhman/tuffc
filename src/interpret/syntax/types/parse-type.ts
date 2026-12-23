@@ -2,7 +2,7 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { scanReceiver } from "../scan-receiver.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
-import { FnMode } from "../ast-kinds.ts";
+import { FnMode, TEXT_NAME } from "../ast-kinds.ts";
 import { TypeKind, type Contract, type FnType, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
 import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
@@ -68,6 +68,7 @@ const KIND_WORDS: ReadonlyMap<TypeKind, string> = new Map<TypeKind, string>([
   [TypeKind.Array, "an array"],
   [TypeKind.Struct, "a struct"],
   [TypeKind.Param, "a type parameter"],
+  [TypeKind.Char, "a Char"],
 ]);
 
 /**
@@ -245,6 +246,50 @@ function membersOf(type: TypeExpr): readonly TypeExpr[] {
   return type.kind === TypeKind.Union ? type.members : [type];
 }
 
+/** Parses "[L]" after Str, with L a number or a length parameter. Str with no length is written only behind &, as &Str. */
+function parseTextType(ctx: Context, pos: number): Step<TypeExpr> {
+  const open = ctx.tokens[pos];
+  const token = ctx.tokens[pos + 1];
+  const word = token?.kind === TokenKind.Identifier ? token.text : undefined;
+  const entry = word === undefined ? undefined : ctx.types.get(word);
+  const unbounded = lengthBoundProblem(ctx, word, entry);
+  if (unbounded !== undefined) return err(unbounded);
+
+  const lengthParam = entry?.kind === TypeKind.Param ? word : undefined;
+  const number = token?.kind === TokenKind.Number && /^[0-9]+$/.test(token.text) ? BigInt(token.text) : undefined;
+  if (open?.kind !== TokenKind.OpenBracket || (number === undefined && lengthParam === undefined) || ctx.tokens[pos + 2]?.kind !== TokenKind.CloseBracket) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, open)}, where "[" and the length of ${TEXT_NAME} are required`,
+        `${TEXT_NAME} has no length of its own, so a value of it is written ${TEXT_NAME}[L], and only a reference may leave the length out, as &${TEXT_NAME}.`,
+        `write the length, such as ${TEXT_NAME}[2], or write &${TEXT_NAME} for text of any length.`,
+      ),
+    );
+  }
+
+  return parsed({ kind: TypeKind.Array, element: { kind: TypeKind.Char }, length: number ?? 0n, lengthParam, text: true }, pos + 3);
+}
+
+/** &Str: a view of text of any length. Undefined when the tokens are not Str with no length. */
+function textSliceType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
+  const token = ctx.tokens[pos];
+  if (token?.kind !== TokenKind.Identifier || token.text !== TEXT_NAME || ctx.tokens[pos + 1]?.kind === TokenKind.OpenBracket) return undefined;
+
+  return parsed({ kind: TypeKind.Array, element: { kind: TypeKind.Char }, length: 0n, slice: true, text: true }, pos + 1);
+}
+
+/** A type named by a word of the language: a sized type, Bool, Char, or Str[L]. Undefined when the tokens at pos are none. */
+function builtInType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
+  const token = ctx.tokens[pos];
+  if (token?.kind !== TokenKind.Identifier) return undefined;
+  if (NUMBER_SUFFIXES.includes(token.text)) return parsed({ kind: TypeKind.Sized, suffix: token.text }, pos + 1);
+  if (token.text === "Bool") return parsed({ kind: TypeKind.Bool }, pos + 1);
+  if (token.text === "Char") return parsed({ kind: TypeKind.Char }, pos + 1);
+
+  return token.text === TEXT_NAME ? parseTextType(ctx, pos + 1) : undefined;
+}
+
 /** Parses one type that is not a union: a sized type, Bool, a reference, an array, an alias, or a struct. */
 function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   const token = ctx.tokens[pos];
@@ -263,12 +308,9 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
 
     return inner.ok ? parsed({ kind: TypeKind.Ref, referent: inner.value.node, writable: false }, inner.value.next) : inner;
   }
-  if (token?.kind === TokenKind.Identifier && NUMBER_SUFFIXES.includes(token.text)) {
-    return parsed({ kind: TypeKind.Sized, suffix: token.text }, pos + 1);
-  }
-  if (token?.kind === TokenKind.Identifier && token.text === "Bool") {
-    return parsed({ kind: TypeKind.Bool }, pos + 1);
-  }
+
+  const scalar = builtInType(ctx, pos);
+  if (scalar !== undefined) return scalar;
 
   const object = writableObjectType(ctx, pos);
   if (object !== undefined) return object;
@@ -409,7 +451,7 @@ function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
   const word = ctx.tokens[pos];
   const writable = word?.kind === TokenKind.Identifier && word.text === "mut";
   const at = writable ? pos + 1 : pos;
-  const referent = sliceType(ctx, at) ?? parseSingleType(ctx, at);
+  const referent = sliceType(ctx, at) ?? textSliceType(ctx, at) ?? parseSingleType(ctx, at);
   if (!referent.ok) return referent;
 
   // &mut List<I32> reaches an object that was itself made from &mut, since its methods may change what it refers to.

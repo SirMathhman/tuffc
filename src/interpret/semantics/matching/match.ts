@@ -50,7 +50,7 @@ export function patternProblem(
   // The parser accepts only number and boolean literals as patterns, so anything else is a literal.
   if (pattern.kind !== ExprKind.Literal) return ok(undefined);
 
-  if (!isScalarKind(scrutinee) || scrutinee === ValueKind.Boolean) {
+  if (!isScalarKind(scrutinee) || scrutinee === ValueKind.Boolean || (scrutinee === ValueKind.Char && pattern.suffix === "")) {
     return err(
       typeMismatch(
         source,
@@ -335,7 +335,7 @@ function caseMatches(value: Typed, pattern: Expr): boolean {
     return value.kind === ValueKind.Boolean && value.value === (pattern.value ? 1n : 0n);
   }
   if (pattern.kind !== ExprKind.Literal || value.value !== pattern.value) return false;
-  if (pattern.suffix === "") return value.kind !== ValueKind.Boolean;
+  if (pattern.suffix === "") return value.kind !== ValueKind.Boolean && value.kind !== ValueKind.Char;
 
   return value.kind === literalKind(pattern.suffix);
 }

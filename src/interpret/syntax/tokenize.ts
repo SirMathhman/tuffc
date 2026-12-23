@@ -27,6 +27,10 @@ export enum Operator {
 /** The kind of each token. Each member's value is the kind's name. */
 export enum TokenKind {
   Number = "number",
+  /** A quoted character, such as 'a'. */
+  Char = "char",
+  /** A quoted string, such as "hi". */
+  Text = "text",
   Identifier = "identifier",
   /** Names joined by "::", such as Foo::get. No declaration takes one. */
   Path = "path",
@@ -57,6 +61,20 @@ export interface NumberToken {
   readonly index: number;
 }
 
+export interface CharToken {
+  readonly kind: TokenKind.Char;
+  /** The byte of the character. */
+  readonly value: bigint;
+  readonly index: number;
+}
+
+export interface TextToken {
+  readonly kind: TokenKind.Text;
+  /** The UTF-8 bytes of the text. */
+  readonly bytes: readonly bigint[];
+  readonly index: number;
+}
+
 export interface IdentifierToken {
   readonly kind: TokenKind.Identifier;
   readonly text: string;
@@ -75,8 +93,8 @@ export interface OperatorToken {
   readonly index: number;
 }
 
-export interface PunctuationToken {
-  readonly kind:
+/** The kinds of the tokens that are punctuation, which hold nothing but their place. */
+export type PunctuationKind =
     | TokenKind.Equals
     | TokenKind.FatArrow
     | TokenKind.Colon
@@ -92,6 +110,9 @@ export interface PunctuationToken {
     | TokenKind.Ampersand
     | TokenKind.Not
     | TokenKind.Pipe;
+
+export interface PunctuationToken {
+  readonly kind: PunctuationKind;
   readonly index: number;
 }
 
@@ -103,7 +124,7 @@ export interface CompoundAssignToken {
 }
 
 export type Token =
-  NumberToken | IdentifierToken | PathToken | OperatorToken | PunctuationToken | CompoundAssignToken;
+  NumberToken | CharToken | TextToken | IdentifierToken | PathToken | OperatorToken | PunctuationToken | CompoundAssignToken;
 
 function isDigit(c: string): boolean {
   return c >= "0" && c <= "9";
@@ -224,6 +245,71 @@ function skipBlank(source: string, i: number): number {
   return end;
 }
 
+/** The characters that a "\\" escape in quotes stands for. */
+const ESCAPES: ReadonlyMap<string, string> = new Map([["n", "\n"], ["t", "\t"], ["r", "\r"], ["0", "\0"], ["\\", "\\"], ["'", "'"], ['"', '"']]);
+
+/** The bytes between a quote and the next one like it, and the index after that. */
+interface Quoted {
+  readonly bytes: readonly bigint[];
+  readonly next: number;
+}
+
+function quoteError(source: string, start: number, cause: string, why: string, fix: string): InterpretTuffError {
+  return interpretError(InterpretTuffReason.MalformedExpression, FILES.tokenize, echoInput(source), `${cause}, in the quotes at index ${start}`, why, fix);
+}
+
+/** Reads a quoted string or character whose opening quote is at start. A line may not end inside the quotes. */
+function quoted(source: string, start: number): Result<Quoted, InterpretTuffError> {
+  const quote = source.charAt(start);
+  let text = "";
+  let i = start + 1;
+  while (i < source.length && source.charAt(i) !== quote && source.charAt(i) !== "\n" && source.charAt(i) !== "\r") {
+    const escaped = source.charAt(i) === "\\" ? ESCAPES.get(source.charAt(i + 1)) : undefined;
+    if (source.charAt(i) === "\\" && escaped === undefined) {
+      return err(quoteError(source, start, `${JSON.stringify(source.slice(i, i + 2))} is not an escape`, "a \\ starts an escape, and only a few characters may follow it.", `use one of \\n \\t \\r \\0 \\\\ \\' \\", or write \\\\ for a backslash.`));
+    }
+
+    text += escaped ?? source.charAt(i);
+    i += escaped === undefined ? 1 : 2;
+  }
+  if (source.charAt(i) !== quote) return err(quoteError(source, start, "the closing quote is missing", "text in quotes ends with the same quote on the same line.", `add ${quote} before the end of the line, or write \\n for a line break.`));
+
+  return ok({ bytes: [...new TextEncoder().encode(text)].map((byte) => BigInt(byte)), next: i + 1 });
+}
+
+/** The token of the quoted text at start, and the index after it. */
+function quotedToken(source: string, start: number): Result<readonly [CharToken | TextToken, number], InterpretTuffError> {
+  const read = quoted(source, start);
+  if (!read.ok) return read;
+
+  const { bytes, next } = read.value;
+  if (source.charAt(start) === '"') return ok([{ kind: TokenKind.Text, bytes, index: start }, next]);
+
+  const [value] = bytes;
+  if (value === undefined || bytes.length !== 1) {
+    return err(quoteError(source, start, `a character literal holds ${bytes.length} bytes, where one is required`, "a Char is one byte of UTF-8, and this is none or several, as a letter outside ASCII is.", `write one ASCII character, such as 'a', or write text in double quotes, such as "ab".`));
+  }
+
+  return ok([{ kind: TokenKind.Char, value, index: start }, next]);
+}
+
+/** The tokens of one character, read where no longer token starts. */
+const PUNCTUATION: ReadonlyMap<string, PunctuationKind> = new Map<string, PunctuationKind>([
+  ["|", TokenKind.Pipe],
+  ["!", TokenKind.Not],
+  ["=", TokenKind.Equals],
+  [";", TokenKind.Semicolon],
+  [":", TokenKind.Colon],
+  ["(", TokenKind.OpenParen],
+  [")", TokenKind.CloseParen],
+  ["{", TokenKind.OpenBrace],
+  ["}", TokenKind.CloseBrace],
+  ["&", TokenKind.Ampersand],
+  ["[", TokenKind.OpenBracket],
+  ["]", TokenKind.CloseBracket],
+  [",", TokenKind.Comma],
+]);
+
 /** Splits source text into tokens. Spaces and tabs separate tokens and are dropped. */
 export function tokenize(source: string): Result<Token[], InterpretTuffError> {
   const tokens: Token[] = [];
@@ -232,8 +318,15 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     const c = source.charAt(i);
     const op = operatorAt(source, i);
     const compound = compoundAt(source, i);
+    const punctuation = PUNCTUATION.get(c);
     if (c === " " || c === "\t" || c === "\n" || c === "\r" || source.startsWith("//", i)) {
       i = skipBlank(source, i);
+    } else if (c === '"' || c === "'") {
+      const read = quotedToken(source, i);
+      if (!read.ok) return read;
+
+      tokens.push(read.value[0]);
+      i = read.value[1];
     } else if (isDigit(c)) {
       const start = i;
       while (i < source.length && isDigit(source.charAt(i))) i++;
@@ -264,47 +357,11 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
       } else tokens.push({ kind: TokenKind.Operator, op, index: i });
 
       i += op.length;
-    } else if (c === "|") {
-      tokens.push({ kind: TokenKind.Pipe, index: i });
-      i++;
-    } else if (c === "!") {
-      tokens.push({ kind: TokenKind.Not, index: i });
-      i++;
     } else if (source.startsWith("=>", i)) {
       tokens.push({ kind: TokenKind.FatArrow, index: i });
       i += 2;
-    } else if (c === "=") {
-      tokens.push({ kind: TokenKind.Equals, index: i });
-      i++;
-    } else if (c === ";") {
-      tokens.push({ kind: TokenKind.Semicolon, index: i });
-      i++;
-    } else if (c === ":") {
-      tokens.push({ kind: TokenKind.Colon, index: i });
-      i++;
-    } else if (c === "(") {
-      tokens.push({ kind: TokenKind.OpenParen, index: i });
-      i++;
-    } else if (c === ")") {
-      tokens.push({ kind: TokenKind.CloseParen, index: i });
-      i++;
-    } else if (c === "{") {
-      tokens.push({ kind: TokenKind.OpenBrace, index: i });
-      i++;
-    } else if (c === "&") {
-      tokens.push({ kind: TokenKind.Ampersand, index: i });
-      i++;
-    } else if (c === "}") {
-      tokens.push({ kind: TokenKind.CloseBrace, index: i });
-      i++;
-    } else if (c === "[") {
-      tokens.push({ kind: TokenKind.OpenBracket, index: i });
-      i++;
-    } else if (c === "]") {
-      tokens.push({ kind: TokenKind.CloseBracket, index: i });
-      i++;
-    } else if (c === ",") {
-      tokens.push({ kind: TokenKind.Comma, index: i });
+    } else if (punctuation !== undefined) {
+      tokens.push({ kind: punctuation, index: i });
       i++;
     } else if (c === "." && (source.charAt(i + 1) === "." || isLetter(source.charAt(i + 1)))) {
       tokens.push({ kind: source.charAt(i + 1) === "." ? TokenKind.DotDot : TokenKind.Dot, index: i });

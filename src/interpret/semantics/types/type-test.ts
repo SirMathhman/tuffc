@@ -25,6 +25,7 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
   // A union matches when exactly one member does: a plain number that fits two members has no one type.
   if (type.kind === TypeKind.Union) return membersHolding(value, type).length === 1;
   if (type.kind === TypeKind.Bool) return isTyped(value) && value.kind === ValueKind.Boolean;
+  if (type.kind === TypeKind.Char) return isTyped(value) && value.kind === ValueKind.Char;
   if (type.kind === TypeKind.Void) return isTyped(value) && value.kind === ValueKind.Void;
   if (type.kind === TypeKind.Fn) return isFnValue(value) && acceptsKind(kindOfType(type), value.kind);
   if (type.kind === TypeKind.Sized) {
@@ -42,7 +43,7 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
   if (!isElements(value) || !isArrayKind(value.kind)) return false;
 
   // A type parameter is replaced by its argument before any check runs, so it matches no value.
-  if (type.kind !== TypeKind.Array) return false;
+  if (type.kind !== TypeKind.Array || (type.text === true) !== (value.kind.text === true)) return false;
 
   return (
     (type.slice === true || BigInt(value.elements.length) === type.length) &&
@@ -61,6 +62,7 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
   // A reference's target is never a union: the parser reads a reference to one member only.
   if (type.kind === TypeKind.Union) return false;
   if (type.kind === TypeKind.Bool) return cell.kind === ValueKind.Boolean;
+  if (type.kind === TypeKind.Char) return cell.kind === ValueKind.Char;
   if (type.kind === TypeKind.Void) return cell.kind === ValueKind.Void;
   if (type.kind === TypeKind.Sized) {
     const kind = literalKind(type.suffix);
@@ -84,6 +86,7 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
   return (
     "elements" in cell &&
     isArrayKind(cell.kind) &&
+    (type.text === true) === (cell.kind.text === true) &&
     (type.slice === true || BigInt(cell.elements.length) === type.length) &&
     cell.elements.every((element) => holdsType(element, type.element, invariant))
   );
@@ -93,6 +96,7 @@ function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boole
 export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Union) return { members: type.members.map(kindOfType) };
   if (type.kind === TypeKind.Bool) return ValueKind.Boolean;
+  if (type.kind === TypeKind.Char) return ValueKind.Char;
   if (type.kind === TypeKind.Void) return ValueKind.Void;
   if (type.kind === TypeKind.Sized) return literalKind(type.suffix);
   if (type.kind === TypeKind.Fn) return { params: type.params.map(kindOfType), result: kindOfType(type.result), mode: type.mode };
@@ -105,10 +109,10 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Length) return ValueKind.Number;
 
   // A length parameter is not known until its type argument is given, so the kind names it instead of a length.
-  if (type.slice === true) return { element: kindOfType(type.element), slice: true };
-  if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam, owned: type.owned };
+  if (type.slice === true) return { element: kindOfType(type.element), slice: true, text: type.text };
+  if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam, owned: type.owned, text: type.text };
 
-  return { element: kindOfType(type.element), length: Number(type.length), owned: type.owned };
+  return { element: kindOfType(type.element), length: Number(type.length), owned: type.owned, text: type.text };
 }
 
 /** The value with each number given the declared sized type. The caller has checked that it matches. */
@@ -126,7 +130,7 @@ function retag(value: Value, type: TypeExpr): Value {
   if (type.kind === TypeKind.Ref) {
     // A reference declared to a slice has the slice's kind, whatever length the array it was given has.
     const sliced = type.referent.kind === TypeKind.Array && type.referent.slice === true && isRefValue(value) && isRefKind(value.kind)
-      ? { element: kindOfType(type.referent.element), slice: true }
+      ? { element: kindOfType(type.referent.element), slice: true, text: type.referent.text }
       : undefined;
     return isRefValue(value) && isRefKind(value.kind)
       ? { kind: { referent: sliced ?? value.kind.referent, writable: type.writable }, target: value.target }
@@ -144,7 +148,7 @@ function retag(value: Value, type: TypeExpr): Value {
   if (chain !== undefined && sameChain(chain, value.kind.owned)) return value;
 
   return {
-    kind: { element: kindOfType(type.element), slice: type.slice, owned: chain },
+    kind: { element: kindOfType(type.element), slice: type.slice, owned: chain, text: type.text },
     elements: value.elements.map((element) => retag(element, type.element)),
   };
 }

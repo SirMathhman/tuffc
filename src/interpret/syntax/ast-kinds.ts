@@ -33,6 +33,12 @@ export enum Suffix {
   ISize = "ISize",
 }
 
+/** The suffix that makes a number literal a Char, which a quoted character such as 'a' is read as. No source can write it after a number. */
+export const CHAR_SUFFIX = "Char";
+
+/** The type name of text: Str[L] owns L bytes, and &Str is a view of text of any length. */
+export const TEXT_NAME = "Str";
+
 /** The kind of each statement. Each member's value is the kind's name. */
 export enum StatementKind {
   Let = "let",
@@ -59,6 +65,8 @@ export enum ExprKind {
   Host = "host",
   Ref = "ref",
   Literal = "literal",
+  /** A quoted string such as "hi": a reference to its bytes. */
+  Text = "text",
   Boolean = "boolean",
   Void = "void",
   Identifier = "identifier",
@@ -84,6 +92,7 @@ export enum ExprKind {
 export enum TypeKind {
   Sized = "sized",
   Bool = "bool",
+  Char = "char",
   Void = "void",
   Array = "array",
   Struct = "struct",

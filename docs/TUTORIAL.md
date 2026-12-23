@@ -60,6 +60,25 @@ One rule decides what fits where, for variables, arguments, results, fields, ele
 
 Division drops the remainder. Plain numbers are exact only within the safe integer range. There are no decimals and no unary minus yet.
 
+### Text
+
+A **Char** is one byte of text, written in single quotes: `'a'`. It is not a number: chars are compared with `==`, `!=`, `<`, `>`, `<=`, and `>=`, and nothing else.
+
+A **string** is written in double quotes. `"hi"` is a `&Str[2]`: a reference to two bytes of text. `&Str` is text of any length, and `Str[L]` is the text itself, with `L` bytes.
+
+<!-- expect: 1 -->
+```tuff
+fn greets(word : &Str) : Bool => word == "hi";
+let s = "hi there";
+greets(&s[0..2])
+```
+
+Text behaves like an array of chars: `.length`, indexing, ranges, and `for` work on it. It is a type of its own, so it does not mix with `[Char; L]`. `==` and `!=` compare two strings byte by byte.
+
+Text is UTF-8, so a letter outside ASCII takes more than one byte: `"é".length` is 2, and `'é'` is an error. Inside quotes, `\n`, `\t`, `\r`, `\0`, `\\`, `\'`, and `\"` stand for the characters they usually do.
+
+A literal is read-only. There are no owned strings yet.
+
 ### Operators
 
 From loosest to tightest:
@@ -69,12 +88,12 @@ From loosest to tightest:
 | `\|\|` | booleans | boolean |
 | `&&` | booleans | boolean |
 | `==` `!=` `is` | two values of one type | boolean |
-| `<` `>` `<=` `>=` | two numbers of one type | boolean |
+| `<` `>` `<=` `>=` | two numbers of one type, or two chars | boolean |
 | `+` `-` | two numbers of one type | that type |
 | `*` `/` | two numbers of one type | that type |
 | `!` (prefix) | a boolean | boolean |
 
-Binary operators group from the left. `&&` and `||` stop as soon as the answer is known. Numbers never turn into booleans, or the reverse. Arrays, structs, and references take no operators, except that `==` and `!=` compare structs that [say how](#comparing-structs).
+Binary operators group from the left. `&&` and `||` stop as soon as the answer is known. Numbers never turn into booleans, or the reverse. Arrays, structs, and references take no operators, except that `==` and `!=` compare strings, and structs that [say how](#comparing-structs).
 
 ## 3. Variables and blocks
 

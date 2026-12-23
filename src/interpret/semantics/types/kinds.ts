@@ -2,7 +2,7 @@
 import { ownedName } from "../../syntax/types/owned-chain.ts";
 import type { Contract } from "../../syntax/ast.ts";
 import type { StructType } from "../../syntax/ast.ts";
-import { COPY_BOUND, FnMode, Suffix } from "../../syntax/ast-kinds.ts";
+import { CHAR_SUFFIX, COPY_BOUND, FnMode, Suffix, TEXT_NAME } from "../../syntax/ast-kinds.ts";
 import { sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 
@@ -13,6 +13,8 @@ import { typeName } from "../../syntax/types/type-name.ts";
 export enum ValueKind {
   Number = "number",
   Boolean = "boolean",
+  /** One byte of text. */
+  Char = "char",
   /** The value of a fn with no value, which is only ever a statement. */
   Void = "void",
   U8 = "u8",
@@ -76,6 +78,8 @@ export function isSizedKind(kind: ValueKind): boolean {
 
 /** The type of a number literal with this suffix, such as U8 for 100U8. Without a suffix it is a Number. */
 export function literalKind(suffix: string): ValueKind {
+  if (suffix === CHAR_SUFFIX) return ValueKind.Char;
+
   return [...RANGES.keys()].find((kind) => suffixOf(kind) === suffix) ?? ValueKind.Number;
 }
 
@@ -93,6 +97,21 @@ export interface ArrayKind {
   readonly lengthParam?: string;
   /** The owned types the array is, most specific first. */
   readonly owned?: readonly string[];
+  /** True for text, whose elements are Char. It fits only other text. */
+  readonly text?: boolean;
+}
+
+/** The type of a string literal of this many bytes: a shared reference to text of that length. */
+export function textKind(length: number): RefKind {
+  return { referent: { element: ValueKind.Char, length, text: true }, writable: false };
+}
+
+/** Whether a kind is text, or a reference to text, which == compares by content. */
+export function isText(kind: Kind | undefined): boolean {
+  if (kind === undefined) return false;
+  if (isRefKind(kind)) return isText(kind.referent);
+
+  return isArrayKind(kind) && kind.text === true;
 }
 
 /** The type of a struct value, as it was declared. */
@@ -245,7 +264,7 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
     return fits(target.referent, value.referent, inner);
   }
   if (isArrayKind(target)) {
-    if (!isArrayKind(value)) return false;
+    if (!isArrayKind(value) || (target.text === true) !== (value.text === true)) return false;
     if (value.slice === true ? target.slice !== true : target.slice === true && !rule.slices) return false;
 
     const agree = lengthOf(target) === undefined || lengthOf(value) === undefined || lengthOf(target) === lengthOf(value);
@@ -329,8 +348,8 @@ export function joinKind(a: Kind, b: Kind): Kind | undefined {
     return referent === undefined ? undefined : { referent, writable };
   }
   if (isArrayKind(a) && isArrayKind(b)) {
-    const element = joinKind(a.element, b.element);
-    return element === undefined ? undefined : { element, length: a.length === b.length ? a.length : undefined, slice: a.slice === true || b.slice === true };
+    const element = (a.text === true) === (b.text === true) ? joinKind(a.element, b.element) : undefined;
+    return element === undefined ? undefined : { element, length: a.length === b.length ? a.length : undefined, slice: a.slice === true || b.slice === true, text: a.text };
   }
 
   // A plain number takes the sized type of the other result, so 0 joins with an I32 as I32.
@@ -362,6 +381,11 @@ export function kindName(kind: Kind): string {
   if (isUnionKind(kind)) return kind.members.map(kindName).join(" | ");
   if (isFnKind(kind)) return fnName(kind);
 
+  if (kind.text === true) {
+    const length = kind.lengthParam ?? kind.length;
+    return kind.slice === true || length === undefined ? TEXT_NAME : `${TEXT_NAME}[${length}]`;
+  }
+
   return `${kind.slice === true ? "slice" : "array"} of ${kindName(kind.element)}`;
 }
 
@@ -383,7 +407,7 @@ export function aKind(kind: Kind): string {
   if (isUnionKind(kind)) return `a union of ${kindName(kind)}`;
   if (isFnKind(kind)) return `a function ${kindName(kind)}`;
 
-  return `${isArrayKind(kind) && kind.slice === true ? "a" : "an"} ${kindName(kind)}`;
+  return `${isArrayKind(kind) && (kind.slice === true || kind.text === true) ? "a" : "an"} ${kindName(kind)}`;
 }
 
 /** Whether a value of this kind is moved rather than copied: an array or a struct. */

@@ -142,6 +142,8 @@ export const RESERVED = new Set([
   "match",
   "case",
   "Bool",
+  "Char",
+  "Str",
   "struct",
   "type",
   ...Object.values(Suffix),

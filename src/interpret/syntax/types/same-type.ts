@@ -54,7 +54,7 @@ export function sameType(a: TypeExpr, b: TypeExpr): boolean {
     return a.writable === b.writable && sameType(a.referent, b.referent);
   }
   if (a.kind === TypeKind.Array && b.kind === TypeKind.Array) {
-    return a.length === b.length && a.slice === b.slice && sameType(a.element, b.element);
+    return a.length === b.length && a.slice === b.slice && a.text === b.text && sameType(a.element, b.element);
   }
   if (a.kind === TypeKind.Union && b.kind === TypeKind.Union) {
     return a.members.every((member) => b.members.some((other) => sameType(member, other))) &&
@@ -62,6 +62,8 @@ export function sameType(a: TypeExpr, b: TypeExpr): boolean {
   }
 
   if (a.kind === TypeKind.Void || b.kind === TypeKind.Void) return a.kind === b.kind;
+
+  if (a.kind === TypeKind.Char || b.kind === TypeKind.Char) return a.kind === b.kind;
 
   return a.kind === TypeKind.Bool && b.kind === TypeKind.Bool;
 }

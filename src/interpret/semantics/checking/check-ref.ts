@@ -130,7 +130,7 @@ function sliceRef(source: string, expr: RefExpr, held: Kind | undefined): Result
     return err(typeMismatch(source, `a range of "${echoInput(expr.name)}" needs an array, but the value is ${aKind(kind)}`, "a slice is part of an array, and this value is not one.", "take a range of an array, such as let a = [1, 2, 3]; &a[0..2]."));
   }
 
-  return ok({ referent: { element: kind.element, slice: true }, writable: expr.writable });
+  return ok({ referent: { element: kind.element, slice: true, text: kind.text }, writable: expr.writable });
 }
 
 /** The kind of &[mut] NAME[index]...: a reference to the name's kind, or to the element the indexes reach. */

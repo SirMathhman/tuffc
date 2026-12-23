@@ -9,6 +9,12 @@ export interface LiteralExpr {
   readonly suffix: string;
 }
 
+/** "hi": the UTF-8 bytes of the text. */
+export interface TextExpr {
+  readonly kind: ExprKind.Text;
+  readonly bytes: readonly bigint[];
+}
+
 /** A bare this: a struct of the names visible in the nearest fn, or in the root scope outside any fn. */
 export interface ThisScopeExpr {
   readonly kind: ExprKind.ThisScope;

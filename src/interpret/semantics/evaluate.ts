@@ -1,3 +1,5 @@
+import type { LiteralExpr } from "../syntax/ast.ts";
+import { compareText, textValue } from "./arrays/text.ts";
 import { isFresh, isPlace } from "../syntax/access.ts";
 import {
   FILES,
@@ -307,6 +309,15 @@ function runStatements(
   return ok(carryOn(current));
 }
 
+/** The value of a number or char literal. */
+function evaluateLiteral(source: string, expr: LiteralExpr): Result<Value, InterpretTuffError> {
+  const kind = typedLiteralKind(expr) ?? literalKind(expr.suffix);
+  const number = fitKind(kind, expr.value, source);
+  if (!number.ok) return number;
+
+  return ok({ kind, value: number.value });
+}
+
 /**
  * Computes the value of an expression tree in a scope. Each intermediate
  * result must stay in the safe integer range. A block gets its own scope.
@@ -316,16 +327,11 @@ export function evaluate(
   expr: Expr,
   scope: Scope,
 ): Result<Value, InterpretTuffError> {
-  if (expr.kind === ExprKind.Literal) {
-    const kind = typedLiteralKind(expr) ?? literalKind(expr.suffix);
-    const number = fitKind(kind, expr.value, source);
-    if (!number.ok) return number;
-
-    return ok({ kind, value: number.value });
-  }
+  if (expr.kind === ExprKind.Literal) return evaluateLiteral(source, expr);
   if (expr.kind === ExprKind.Boolean) {
     return ok(booleanValue(expr.value));
   }
+  if (expr.kind === ExprKind.Text) return ok(textValue(expr.bytes));
   if (expr.kind === ExprKind.Host) return evaluateHost(source, expr, scope);
   if (expr.kind === ExprKind.Void) return ok({ kind: ValueKind.Void, value: 0n });
   if (expr.kind === ExprKind.ThisScope) return thisValue(source, scope, expr.out === true);
@@ -403,6 +409,9 @@ export function evaluate(
 
   const right = evaluate(source, expr.right, scope);
   if (!right.ok) return right;
+
+  const same = compareText(source, expr.op, left.value, right.value, scope);
+  if (same !== undefined) return same;
 
   const operands = scalarOperands(source, expr.op, left.value, right.value);
   if (!operands.ok) return operands;

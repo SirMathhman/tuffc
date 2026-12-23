@@ -1,3 +1,4 @@
+import type { LiteralExpr } from "../../syntax/ast.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -65,7 +66,7 @@ import {
 import { aliasAsValue, misuse } from "../scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { inferContractObject } from "../structs/check-contract-object.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead } from "../types/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind } from "../types/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
@@ -203,22 +204,24 @@ function statedKind(expr: VoidExpr | HostExpr): Kind {
   return expr.kind === ExprKind.Host ? kindOfType(expr.returnType) : ValueKind.Void;
 }
 
+/** The kind of a number or char literal, which must fit a sized type it names. */
+function literalExprKind(source: string, expr: LiteralExpr): Result<Kind, InterpretTuffError> {
+  const kind = literalKind(expr.suffix);
+  if (!isSizedKind(kind)) return ok(kind);
+
+  const fit = fitKind(kind, expr.value, source);
+  return fit.ok ? ok(kind) : fit;
+}
+
 /** The kind of the value an expression gives, or undefined when it is not known before running. */
 function inferKind(
   source: string,
   expr: Expr,
   kinds: Kinds,
 ): Result<Kind | undefined, InterpretTuffError> {
-  if (expr.kind === ExprKind.Literal) {
-    const kind = literalKind(expr.suffix);
-    if (isSizedKind(kind)) {
-      const fit = fitKind(kind, expr.value, source);
-      if (!fit.ok) return fit;
-    }
-
-    return ok(kind);
-  }
+  if (expr.kind === ExprKind.Literal) return literalExprKind(source, expr);
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
+  if (expr.kind === ExprKind.Text) return ok(textKind(expr.bytes.length));
   if (expr.kind === ExprKind.Void || expr.kind === ExprKind.Host) return ok(statedKind(expr));
   if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds, expr.out === true));
   if (expr.kind === ExprKind.Identifier && expr.local === true) return localKind(source, kinds, expr.name);
@@ -248,6 +251,8 @@ function inferKind(
 
     const right = inferKind(source, expr.right, kinds);
     if (!right.ok) return right;
+
+    if ((expr.op === Operator.Equal || expr.op === Operator.NotEqual) && isText(left.value) && isText(right.value)) return ok(ValueKind.Boolean);
 
     const compared = checkEquality(source, expr, left.value, right.value, kinds, inferKind);
     if (compared !== undefined) return compared;

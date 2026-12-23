@@ -4,7 +4,7 @@ import { ExprKind, type BinaryExpr, type CallExpr, type Expr, type RefExpr, type
 import { Operator } from "../../syntax/tokenize.ts";
 import { isSignature, signatureKey, type InferKind, type NameKinds } from "../calls/signature.ts";
 import { comparedStruct, recordOperatorExpansion, structEqKey } from "../struct-equality.ts";
-import { aKind, isRefKind, isScalarKind, isStructKind, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, isText, ValueKind, type Kind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 
 /** The most fields one comparison may visit, counting the fields of nested structs. */
@@ -71,7 +71,7 @@ function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameK
       if (inner.expr === undefined) return inner;
 
       terms.push(inner.expr);
-    } else if (isScalarKind(type) && type !== ValueKind.Void) {
+    } else if ((isScalarKind(type) && type !== ValueKind.Void) || isText(type)) {
       terms.push({ kind: ExprKind.Binary, op: Operator.Equal, left: l, right: r });
     } else {
       return { reason: `field ${field.name} is ${aKind(type)}, which has no ==` };

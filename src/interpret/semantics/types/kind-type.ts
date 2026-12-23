@@ -10,6 +10,7 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
   if (kind === undefined) return undefined;
   if (kind === ValueKind.Number) return { kind: TypeKind.Sized, suffix: "I32" };
   if (kind === ValueKind.Boolean) return { kind: TypeKind.Bool };
+  if (kind === ValueKind.Char) return { kind: TypeKind.Char };
   if (kind === ValueKind.Void) return { kind: TypeKind.Void };
   if (typeof kind === "string") return isSizedKind(kind) ? { kind: TypeKind.Sized, suffix: suffixOf(kind) } : undefined;
   if (isStructKind(kind)) return kind.struct;
@@ -17,11 +18,11 @@ export function typeOfKind(kind: Kind | undefined): TypeExpr | undefined {
   if (isParamKind(kind)) return { kind: TypeKind.Param, name: kind.param, bound: kind.bound, contract: kind.contract, object: kind.object };
   if (isArrayKind(kind)) {
     const element = typeOfKind(kind.element);
-    if (element !== undefined && kind.slice === true) return { kind: TypeKind.Array, element, length: 0n, slice: true };
-    if (element !== undefined && kind.lengthParam !== undefined) return { kind: TypeKind.Array, element, length: 0n, lengthParam: kind.lengthParam };
+    if (element !== undefined && kind.slice === true) return { kind: TypeKind.Array, element, length: 0n, slice: true, text: kind.text };
+    if (element !== undefined && kind.lengthParam !== undefined) return { kind: TypeKind.Array, element, length: 0n, lengthParam: kind.lengthParam, text: kind.text };
     if (element === undefined || kind.length === undefined) return undefined;
 
-    return { kind: TypeKind.Array, element, length: BigInt(kind.length) };
+    return { kind: TypeKind.Array, element, length: BigInt(kind.length), text: kind.text };
   }
   if (isRefKind(kind)) {
     const referent = typeOfKind(kind.referent);

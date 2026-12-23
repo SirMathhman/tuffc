@@ -62,8 +62,8 @@ export function substitute(type: TypeExpr, bindings: Bindings): TypeExpr {
 function substituteArray(type: ArrayType, bindings: Bindings): ArrayType {
   const element = substitute(type.element, bindings);
   const given = type.lengthParam === undefined ? undefined : bindings.get(type.lengthParam);
-  if (given?.kind === TypeKind.Length) return { kind: TypeKind.Array, element, length: given.length, owned: type.owned };
-  if (given?.kind === TypeKind.Param) return { kind: TypeKind.Array, element, length: 0n, lengthParam: given.name, owned: type.owned };
+  if (given?.kind === TypeKind.Length) return { kind: TypeKind.Array, element, length: given.length, owned: type.owned, text: type.text };
+  if (given?.kind === TypeKind.Param) return { kind: TypeKind.Array, element, length: 0n, lengthParam: given.name, owned: type.owned, text: type.text };
 
   return { ...type, element };
 }

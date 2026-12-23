@@ -24,6 +24,7 @@ import {
   isScalarKind,
   isSizedKind,
   isStructKind,
+  isText,
   RANGES,
   sameKind,
   suffixOf,
@@ -156,6 +157,30 @@ function sizedMixFix(op: Operator, left: ValueKind, right: ValueKind): string {
   return `give both sides the same type, such as 1U8 ${op} 2U8, using one suffix for both.`;
 }
 
+/** The problem with == or != between text and a value that is not text. */
+function textMix(op: Operator, left: Kind, right: Kind): OperandProblem {
+  return {
+    reason: InterpretTuffReason.TypeMismatch,
+    cause: `${op} compares ${aKind(left)} with ${aKind(right)}, where both sides must be text`,
+    why: "text is compared only with text, byte by byte.",
+    fix: `compare two strings, such as s ${op} "hi", or compare one byte of the text, such as s[0] ${op} 'h'.`,
+  };
+}
+
+/** The problem with an operator other than == and != that has a Char side: two chars are ordered, and nothing else. */
+function charProblem(op: Operator, left: ValueKind, right: ValueKind): OperandProblem | undefined {
+  if (left === right && ORDERING.has(op)) return undefined;
+
+  return {
+    reason: InterpretTuffReason.TypeMismatch,
+    cause: `${op} is used with a ${left} and a ${right}, where a number or boolean is required`,
+    why: "a char is one byte of text, not a number: it is only compared with another char.",
+    fix: `compare two chars, such as c ${op === Operator.Plus || op === Operator.Minus ? "==" : "<"} 'a'.`,
+  };
+}
+
+const ORDERING: ReadonlySet<Operator> = new Set([Operator.Less, Operator.Greater, Operator.LessEqual, Operator.GreaterEqual]);
+
 /** The problem with applying op to operands of these kinds, or undefined when the kinds are allowed. */
 export function operandProblem(
   op: Operator,
@@ -171,6 +196,7 @@ export function operandProblem(
       fix: `test the value with is inside an if first, such as if (x is U8) (x ${op} x) else 0, so the operator has one type.`,
     };
   }
+  if ((op === Operator.Equal || op === Operator.NotEqual) && isText(left) !== isText(right)) return textMix(op, left, right);
   if (!isScalarKind(left)) return isParamKind(left) ? paramProblem(op, left) : arrayProblem(op, left);
   if (!isScalarKind(right)) return isParamKind(right) ? paramProblem(op, right) : arrayProblem(op, right);
   if (op === Operator.Equal || op === Operator.NotEqual) {
@@ -180,11 +206,14 @@ export function operandProblem(
       reason: InterpretTuffReason.TypeMismatch,
       cause: `${op} compares a ${left} with a ${right}, where both sides must have the same type`,
       why: "== and != compare two values of one type, and these two have different types.",
-      fix: isSizedKind(left) || isSizedKind(right)
+      fix: left === ValueKind.Char || right === ValueKind.Char
+        ? `compare two chars, such as 'a' ${op} 'b'.`
+        : isSizedKind(left) || isSizedKind(right)
         ? `compare two values of the same type, such as 1U8 ${op} 2U8.`
         : `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
     };
   }
+  if (left === ValueKind.Char || right === ValueKind.Char) return charProblem(op, left, right);
   if (op === Operator.And || op === Operator.Or) {
     if (left === ValueKind.Boolean && right === ValueKind.Boolean) return undefined;
 

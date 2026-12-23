@@ -1,5 +1,5 @@
 import { ownedName } from "./owned-chain.ts";
-import { FnMode } from "../ast-kinds.ts";
+import { FnMode, TEXT_NAME } from "../ast-kinds.ts";
 import { TypeKind, type TypeExpr } from "../ast.ts";
 
 /**
@@ -9,6 +9,7 @@ import { TypeKind, type TypeExpr } from "../ast.ts";
 export function typeName(type: TypeExpr): string {
   if (type.kind === TypeKind.Union) return type.members.map(typeName).join(" | ");
   if (type.kind === TypeKind.Bool) return "Bool";
+  if (type.kind === TypeKind.Char) return "Char";
   if (type.kind === TypeKind.Void) return "Void";
   if (type.kind === TypeKind.Sized) return type.suffix;
   if (type.kind === TypeKind.Struct) {
@@ -30,6 +31,8 @@ export function typeName(type: TypeExpr): string {
   }
   if (type.kind !== TypeKind.Array) return type.name;
   if (type.owned?.[0] !== undefined) return ownedName(type.owned[0]);
+
+  if (type.text === true) return type.slice === true ? TEXT_NAME : `${TEXT_NAME}[${type.lengthParam ?? type.length}]`;
 
   return type.slice === true ? `[${typeName(type.element)}]` : `[${typeName(type.element)}; ${type.lengthParam ?? type.length}]`;
 }

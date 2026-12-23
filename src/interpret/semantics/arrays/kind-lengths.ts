@@ -34,7 +34,7 @@ export function withoutLengths(kind: Kind): Kind {
     return { referent: kind.referent === undefined ? undefined : withoutLengths(kind.referent), writable: kind.writable };
   }
 
-  return isArrayKind(kind) ? { element: withoutLengths(kind.element), slice: kind.slice } : kind;
+  return isArrayKind(kind) ? { element: withoutLengths(kind.element), slice: kind.slice, text: kind.text } : kind;
 }
 
 /**

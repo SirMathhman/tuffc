@@ -52,7 +52,7 @@ export function parseStruct(ctx: Context, pos: number, copied = false): Step<Str
 
   // A copy struct is copied on every read, so each field must be copied with it: a number, a boolean, or a copy struct.
   for (const field of fields.value.node) {
-    const copyable = field.type.kind === TypeKind.Sized || field.type.kind === TypeKind.Bool || (field.type.kind === TypeKind.Struct && field.type.copy === true);
+    const copyable = field.type.kind === TypeKind.Sized || field.type.kind === TypeKind.Bool || field.type.kind === TypeKind.Char || (field.type.kind === TypeKind.Struct && field.type.copy === true);
     if (!copyable) {
       return err(
         malformed(

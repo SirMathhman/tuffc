@@ -99,7 +99,7 @@ function sliceOf(source: string, place: Place, range: SliceRange, scope: Scope, 
   }
 
   const elements = cell.elements.slice(Number(start.value), Number(end.value));
-  return ok({ cell: { kind: { element: cell.kind.element, slice: true }, elements }, writable });
+  return ok({ cell: { kind: { element: cell.kind.element, slice: true, text: cell.kind.text }, elements }, writable });
 }
 
 /** The position an end of a range gives, or the default when it is not written. */

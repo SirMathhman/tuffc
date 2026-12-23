@@ -172,7 +172,7 @@ function typeOfCell(cell: MutableCell): TypeExpr | undefined {
   if (first === undefined) return undefined;
 
   const element = typeOfCell(first);
-  return element === undefined ? undefined : { kind: TypeKind.Array, element, length: BigInt(cell.elements.length) };
+  return element === undefined ? undefined : { kind: TypeKind.Array, element, length: BigInt(cell.elements.length), text: cell.kind.text };
 }
 
 /** The value of a bare this at run time: a struct of the names visible in the nearest fn, or in the root outside any fn. */
