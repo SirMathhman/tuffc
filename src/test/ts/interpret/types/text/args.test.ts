@@ -6,10 +6,10 @@ import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/dia
 test.each<[string, string[], number]>([
   [`if (args.length == 1USize) 1 else 0`, ["hello"], 1],
   [`if (args.length == 0USize) 1 else 0`, [], 1],
-  [`if (args[0].length == 5USize) 1 else 0`, ["hello", "é"], 1],
+  [`if (args.length > 0USize && args[0].length == 5USize) 1 else 0`, ["hello", "é"], 1],
   // Length counts UTF-8 bytes.
-  [`if (args[1].length == 2USize) 1 else 0`, ["hello", "é"], 1],
-  [`if (args[0] == "hi") 1 else 0`, ["hi"], 1],
+  [`if (args.length > 1USize && args[1].length == 2USize) 1 else 0`, ["hello", "é"], 1],
+  [`if (args.length > 0USize && args[0] == "hi") 1 else 0`, ["hi"], 1],
   [`fn count(a : &[&Str]) : USize => a.length; if (count(args) == 3USize) 1 else 0`, ["a", "b", "c"], 1],
 ])("%s with args %p is %p", (source, args, value) => {
   expect(interpretAndCompileTuff(source, {}, args)).toEqual(ok(value));
@@ -32,6 +32,6 @@ test.each<[string[], string]>([
   expect(interpretAndCompileTuff("1", {}, args)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge, cause: expect.stringContaining(cause) } });
 });
 
-test("indexing args with no arguments says the array is empty", () => {
-  expect(interpretAndCompileTuff("if (args[0].length == 0USize) 1 else 0")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, fix: expect.stringContaining("the array is empty") } });
+test("indexing args without testing their length is refused before the run", () => {
+  expect(interpretAndCompileTuff("if (args[0].length == 0USize) 1 else 0")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, fix: expect.stringContaining("test its length first") } });
 });

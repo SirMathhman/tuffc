@@ -1,7 +1,6 @@
 // Writes references. A reference is an object that names a place: a container o and a key k in it, so o[k] reads and writes
 // the place. A name that is borrowed anywhere is held in a box of one element, which its references share.
 import { isArrayKind, isRefKind, sliceKind, type Kind, type RefKind } from "../../../core/semantics/types/base/kinds.ts";
-import { isProvenIndex } from "../../../core/semantics/structs/index-proof.ts";
 import { operatorExpansion } from "../../../core/semantics/state/struct-equality.ts";
 import { isReceiverName, PATH_SEPARATOR } from "../../../core/syntax/nodes/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/base/ast.ts";
@@ -84,10 +83,7 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
     if (at === undefined || typeof whole.kind === "string" || !isArrayKind(whole.kind)) return undefined;
 
     const view = isViewKind(whole.kind);
-    const proven = isProvenIndex(index);
-    if (!view && !proven) return undefined;
-
-    const key = hold(writer, view ? (proven ? `${whole.js}.s + ${at}` : `$.at(${whole.js}, ${at})`) : at, whole.kind.element).js;
+    const key = hold(writer, view ? `${whole.js}.s + ${at}` : at, whole.kind.element).js;
     place = { container: view ? `${whole.js}.o` : whole.js, key, kind: whole.kind.element };
   }
 

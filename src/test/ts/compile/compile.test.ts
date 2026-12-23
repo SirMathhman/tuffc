@@ -64,16 +64,16 @@ test.each<[string, string[], bigint | string]>([
 });
 
 test.each<[string, string[], bigint | string]>([
-  ["if (args[0].length == 3USize) 1 else 0", ["foo"], 1n],
+  ["if (args.length > 0USize && args[0].length == 3USize) 1 else 0", ["foo"], 1n],
   ["if (args[0] == \"hi\") 1 else 0", [], "index-out-of-range"],
   [`if ("hi".length == 2USize) 1 else 0`, [], 1n],
-  [`if ("hi" == args[0]) 1 else 0`, ["hi"], 1n],
+  [`if (args.length > 0USize && "hi" == args[0]) 1 else 0`, ["hi"], 1n],
   ["struct P { x : I32 } P { x : 1I32 }.x", [], 1n],
   ["let a = [1, 2]; a[0]", [], 1n],
   ["let mut a = [1, 2, 3]; a[1] = 9; let mut s = 0; for (x in a) { s = s + x; } s", [], 13n],
   ["let mut x = 1; let r = &mut x; *r = 5; x", [], 5n],
   ["struct P { mut x : I32 } let mut p = P { x : 1I32 }; p.x = 4I32; p.x", [], 4n],
-  ["fn first(a : &[I32]) => a[0]; let a = [7I32, 8I32]; first(&a)", [], 7n],
+  ["fn first(a : &[I32]) => if (a.length > 0USize) a[0] else 0I32; let a = [7I32, 8I32]; first(&a)", [], 7n],
   ["fn find(a : [I32; 3]) : I32 => { for (x in a) { if (x > 1I32) { return x; } } 0I32 } find([1I32, 2I32, 3I32])", [], 2n],
   ["let a = [[1], [2]]; let d : USize != 0 = 1USize; a[5][1 / d]", [], "index-out-of-range"],
   ["let x = 2I32; match (x) { case 1 => 10; case 2 => 20; case _ => 0; }", [], 20n],

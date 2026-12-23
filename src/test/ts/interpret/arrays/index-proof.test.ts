@@ -43,10 +43,7 @@ test("a proven array index is written without a run-time check", () => {
   expect(JSON.stringify(body)).not.toContain("$.index");
 });
 
-test("the evaluator reports an array's index outside its length as a fault of tuffc", () => {
-  expect(outOfRange("a[3]", 3n, 3, false)).toMatchObject({ reason: InterpretTuffReason.InternalError, fix: expect.stringContaining("bug in tuffc") });
+test("the evaluator reports an index outside its array or slice as a fault of tuffc", () => {
+  expect(outOfRange("a[3]", 3n, 3)).toMatchObject({ reason: InterpretTuffReason.InternalError, fix: expect.stringContaining("bug in tuffc") });
 });
 
-test("the evaluator reports a slice's index outside its length as an index out of range", () => {
-  expect(outOfRange("s[3]", 3n, 2, true)).toMatchObject({ reason: InterpretTuffReason.IndexOutOfRange });
-});

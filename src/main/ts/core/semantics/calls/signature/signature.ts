@@ -41,6 +41,8 @@ export interface RefinedLet {
   readonly refined: readonly Refinement[];
   /** The names of arrays that this index is known to be below the length of, by a narrowing on i < NAME.length. */
   readonly below?: readonly string[];
+  /** The fewest elements the array or slice this name holds can have, seen at its let or by a narrowing on NAME.length. */
+  readonly minLength?: number;
   /** The names whose sum with this one is known to be at most their type's MAX, by a narrowing on name <= L - other. */
   readonly atMost?: readonly string[];
   /** The names whose sum with this one is known to be at least their type's MIN, by a narrowing on name >= L - other. */

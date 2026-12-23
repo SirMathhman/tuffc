@@ -61,28 +61,17 @@ function placeOf(source: string, expr: RefExpr, scope: Scope, evaluateExpr: Eval
 }
 
 /**
- * The error for a range outside its array. A slice's range is checked by the run. An array's range is proven before the run, so the
- * evaluator reaching this error for an array is a fault of tuffc.
+ * The error for a range outside its array. A range of an array or a slice is proven before the run, so the evaluator reaching this
+ * error is a fault of tuffc.
  */
-function rangeOutside(source: string, start: bigint, end: bigint, length: bigint, slice: boolean): InterpretTuffError {
-  if (!slice) {
-    return interpretError(
-      InterpretTuffReason.InternalError,
-      FILES.evaluate,
-      echoInput(source),
-      `the range ${start}..${end} is outside the array, which has ${length} elements, although the checker proves every range of an array before the run`,
-      "a range of an array is refused before the run unless both its ends are proven within the length, so the evaluator should not reach this.",
-      "report the source as a bug in tuffc.",
-    );
-  }
-
+function rangeOutside(source: string, start: bigint, end: bigint, length: bigint): InterpretTuffError {
   return interpretError(
-    InterpretTuffReason.IndexOutOfRange,
+    InterpretTuffReason.InternalError,
     FILES.evaluate,
     echoInput(source),
-    `the range ${start}..${end} is outside the array, which has ${length} elements`,
-    "a range starts no later than it ends, and ends no later than the array does.",
-    `use a range within 0..${length}, such as a[0..${length}].`,
+    `the range ${start}..${end} is outside the array, which has ${length} elements, although the checker proves every range before the run`,
+    "a range is refused before the run unless both its ends are proven within the length, so the evaluator should not reach this.",
+    "report the source as a bug in tuffc.",
   );
 }
 
@@ -107,7 +96,7 @@ function sliceOf(source: string, place: Place, range: SliceRange, scope: Scope, 
   const end = rangeEnd(source, range.end, length, scope, evaluateExpr);
   if (!end.ok) return end;
   if (start.value < 0n || start.value > end.value || end.value > length) {
-    return err(rangeOutside(source, start.value, end.value, length, cell.kind.slice === true));
+    return err(rangeOutside(source, start.value, end.value, length));
   }
 
   // The view copies the element list, so each element copied spends a step of the budget.

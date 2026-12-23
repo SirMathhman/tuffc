@@ -108,7 +108,7 @@ test.each<[string, number]>([
 });
 
 // An if that proves an index below the length of a slice that is not mut, with the index not mut, lets the compiled code read the
-// element without a run-time check. Otherwise the slice keeps its check.
+// element without a run-time check.
 test("the motivating case reads a slice inside an if that proves the index, with no run-time check", () => {
   const source = "let array = [1, 2, 3]; let slice : &[I32] = &array[..]; let index = 0USize; if (index < slice.length) slice[index] else 0";
   expect(compiled(source)).not.toContain("$.at(");
@@ -121,33 +121,40 @@ test("a parameter slice proven by an if reads with no run-time check", () => {
   expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 2 });
 });
 
-test("a slice that is mut, or an index that is mut, keeps its run-time check", () => {
-  expect(compiled("let array = [1I32, 2I32, 3I32]; let mut slice : &[I32] = &array[..]; let index = 0USize; if (index < slice.length) slice[index] else 0I32")).toContain("$.at(");
-  expect(compiled("let array = [1I32, 2I32, 3I32]; let slice : &[I32] = &array[..]; let mut index = 0USize; if (index < slice.length) slice[index] else 0I32")).toContain("$.at(");
+// A slice has no length in its type, so each access is proven by a test of its length, by the length seen at its let, or by an if on
+// the index. The compiled code then has no run-time check.
+const A = "let array = [1I32, 2I32, 3I32];";
+const PARAM = "let i = 0USize; let array = [1I32, 2I32, 3I32];";
+
+test.each<[string, number]>([
+  [`${A} fn f(s : &[I32]) : I32 => if (s.length > 0USize) s[0] else 0I32; f(&array)`, 1],
+  [`${A} fn f(s : &[I32]) : I32 => if (0USize < s.length) s[0] else 0I32; f(&array)`, 1],
+  [`${A} fn f(s : &[I32]) : I32 => if (s.length >= 2USize) s[1] else 0I32; f(&array)`, 2],
+  [`${A} fn f(s : &[I32]) : I32 => if (s.length == 3USize) s[2] else 0I32; f(&array)`, 3],
+  [`${A} fn f(s : &[I32]) : I32 => if (s.length != 0USize) s[0] else 0I32; f(&array)`, 1],
+  [`${A} fn f(s : &[I32]) : I32 => { if (s.length < 2USize) { return 0I32; } s[1] } f(&array)`, 2],
+  [`${A} fn f(s : &[I32]) : I32 => if (s.length >= 1USize) { let t = &s[1..]; if (t.length > 0USize) t[0] else 0I32 } else 0I32; f(&array)`, 2],
+  [`${A} fn f(s : &[I32], i : USize < 2) : I32 => if (s.length > 1USize) s[i] else 0I32; f(&array, 1USize)`, 2],
+  [`${A} let s = &array[1..]; let r = s; r[1]`, 3],
+  [`${A} let s : &[I32] = &array; s[2]`, 3],
+  [`let g = [[1I32, 2I32]]; let s = &g[0][1..]; s[0]`, 2],
+])("a slice access proven before the run gives its element: %p", (source, value) => {
+  expect(compiled(source)).not.toContain("$.at(");
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
 });
 
-// The slice is reassigned to a shorter one inside the branch, so the proof does not hold and the run reports the index.
-test("a mut slice reassigned in the branch fails at run time instead of reading past its end", () => {
-  const source = "let array = [1I32, 2I32, 3I32]; let mut s : &[I32] = &array[..]; let index = 2USize; if (index < s.length) { s = &array[0..1]; s[index] } else 0I32";
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange } });
+test.each<[string]>([
+  [`${A} fn f(s : &[I32]) : I32 => s[0]; f(&array)`],
+  [`${A} fn f(s : &[I32]) : &[I32] => &s[1..]; f(&array); 0`],
+  [`${A} let mut s : &[I32] = &array; let i = 0USize; if (i < s.length) s[i] else 0I32`],
+  [`${A} let mut s : &[I32] = &array; if (s.length > 0USize) s[0] else 0I32`],
+  [`${PARAM} let s : &[I32] = &array; let mut j = 0USize; if (j < s.length) s[j] else 0I32`],
+  [`${PARAM} let s : &[I32] = &array; if (i < s.length) 0I32 else s[i]`],
+  // A let in the branch rebinds the slice name, so what was known of the outer slice does not hold for it.
+  [`${PARAM} let s : &[I32] = &array; if (i < s.length) { let s : &[I32] = &array[0..0]; s[i] } else 0I32`],
+  // A write through a reference to a reference can put a shorter slice where the tested one was.
+  [`fn f(s : &mut &[I32], t : &[I32]) : I32 => if (s.length > 0USize) { *s = t; s[0] } else 0I32; 0`],
+  [`fn f(s : &mut &[I32], t : &[I32], i : USize) : I32 => if (i < s.length) { *s = t; s[i] } else 0I32; 0`],
+])("a slice access that is not proven is refused before the run: %p", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, cause: expect.stringContaining("not proven") } });
 });
-
-// A let in the branch rebinds the slice name to a shorter slice, so the outer proof must not skip the check on its element.
-test("a shadowing let in the branch keeps the run-time check on the index", () => {
-  const source = "let array = [1I32, 2I32, 3I32]; let s : &[I32] = &array[..]; let index = 2USize; if (index < s.length) { let s : &[I32] = &array[0..1]; s[index] } else 0I32";
-  expect(compiled(source)).toContain("$.at(");
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange } });
-});
-
-test("a mut index with a slice proof keeps its run-time check", () => {
-  const source = "let array = [1I32, 2I32, 3I32]; let s : &[I32] = &array[..]; let mut i = 0USize; if (i < s.length) s[i] else 0I32";
-  expect(compiled(source)).toContain("$.at(");
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 1 });
-});
-
-test("the else branch of a slice proof keeps its run-time check", () => {
-  const source = "let array = [1I32, 2I32, 3I32]; let s : &[I32] = &array[..]; let i = 0USize; if (i < s.length) 0I32 else s[i]";
-  expect(compiled(source)).toContain("$.at(");
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 0 });
-});
-

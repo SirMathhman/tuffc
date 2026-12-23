@@ -7,7 +7,7 @@ import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../signature/name-keys.ts";
 import { isRefinedLet, variableKind, type NameKinds } from "../signature/signature.ts";
 import { isScalarKind, isSizedKind, suffixOf } from "../../types/base/kinds.ts";
-import { narrowBelow } from "./below.ts";
+import { lengthFrom, narrowBelow, withMinLength } from "./below.ts";
 import { narrowSum } from "./facts.ts";
 
 /** The relation with its sides swapped, as in 0 < x, which is x > 0. */
@@ -44,6 +44,9 @@ export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean
   const below = narrowBelow(kinds, condition, isThen, original);
   if (below !== kinds) return below;
 
+  const sized = narrowLength(kinds, condition, isThen);
+  if (sized !== kinds) return sized;
+
   const summed = narrowSum(kinds, condition, isThen, original);
   if (summed !== kinds) return summed;
 
@@ -60,6 +63,27 @@ export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean
   const current = kinds.get(refinedKey(name));
   const known = isRefinedLet(current) ? current.refined : [];
   return new Map(kinds).set(refinedKey(name), { ...(isRefinedLet(current) ? current : {}), refined: [...known, refined] });
+}
+
+/** The kinds in one branch of an if whose condition compares NAME.length with a literal, on either side. */
+function narrowLength(kinds: NameKinds, condition: Expr, isThen: boolean): NameKinds {
+  if (condition.kind !== ExprKind.Binary) return kinds;
+
+  const relation = RELATIONS.get(condition.op);
+  const { left, right } = condition;
+  const sides = right.kind === ExprKind.Literal
+    ? { field: left, literal: right, holds: relation }
+    : left.kind === ExprKind.Literal && relation !== undefined
+      ? { field: right, literal: left, holds: FLIPPED.get(relation) }
+      : undefined;
+  if (sides === undefined || sides.holds === undefined) return kinds;
+
+  const { field, literal } = sides;
+  if (field.kind !== ExprKind.Field || field.name !== "length" || field.target.kind !== ExprKind.Identifier || field.target.local === true) return kinds;
+
+  const holds = isThen ? sides.holds : COMPLEMENT.get(sides.holds);
+  const length = holds === undefined ? undefined : lengthFrom(holds, Number(literal.value));
+  return length === undefined ? kinds : withMinLength(kinds, field.target.name, length);
 }
 
 /**

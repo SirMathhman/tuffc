@@ -1,6 +1,5 @@
 // Writes arrays and structs: their literals, the parts read and assigned, and the for loop over an array.
 import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
-import { isProvenIndex } from "../../../core/semantics/structs/index-proof.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { accessChain, isFresh, isTemporary } from "../../../core/syntax/base/access.ts";
@@ -85,7 +84,7 @@ interface Part {
   readonly kind: Kind;
 }
 
-/** The part of whole that one step selects. An index is checked as it is reached, so it fails before later steps run. */
+/** The part of whole that one step selects. */
 function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expression: EmitExpression): Part | undefined {
   const { kind } = whole;
   if (typeof kind === "string" || isRefKind(kind)) return undefined;
@@ -94,11 +93,10 @@ function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expres
 
     const index = position(writer, env, step.index, expression);
     const view = isViewKind(kind);
-    const proven = isProvenIndex(step.index);
-    if (index === undefined || (!view && !proven)) return undefined;
+    if (index === undefined) return undefined;
 
-    // A slice index the checker proved is below the slice's length, so the position is the start of the slice plus the index.
-    const at = hold(writer, view ? (proven ? `${whole.js}.s + ${index}` : `$.at(${whole.js}, ${index})`) : index, ValueKind.Number);
+    // The checker proved the index below the length, so the position in a slice is the start of the slice plus the index.
+    const at = hold(writer, view ? `${whole.js}.s + ${index}` : index, ValueKind.Number);
     return { whole: view ? `${whole.js}.o` : whole.js, at: at.js, kind: kind.element };
   }
   if (!isStructKind(kind)) return undefined;

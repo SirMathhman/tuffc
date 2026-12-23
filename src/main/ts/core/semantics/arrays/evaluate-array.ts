@@ -246,7 +246,7 @@ export function elementCell(
   if (!position.ok) return position;
 
   const element = cell.elements[Number(position.value)];
-  if (element === undefined) return err(outOfRange(source, position.value, cell.elements.length, cell.kind.slice === true));
+  if (element === undefined) return err(outOfRange(source, position.value, cell.elements.length));
 
   return elementCell(source, element, rest, scope, evaluateExpr);
 }
@@ -268,27 +268,16 @@ export function indexValue(source: string, value: Value): Result<bigint, Interpr
 }
 
 /**
- * The error for an index outside the array. The positions run from 0 to one less than the length. A slice's index is checked by the run.
- * An array's index is proven before the run, so the evaluator reaching this error for an array is a fault of tuffc.
+ * The error for an index outside the array. An index of an array or a slice is proven before the run, so the evaluator reaching
+ * this error is a fault of tuffc.
  */
-export function outOfRange(source: string, position: bigint, length: number, slice: boolean): InterpretTuffError {
-  if (!slice) {
-    return interpretError(
-      InterpretTuffReason.InternalError,
-      FILES.evaluate,
-      echoInput(source),
-      `index ${position} is outside the array, which has ${length} elements, although the checker proves every index of an array before the run`,
-      "an index of an array is refused before the run unless it is proven below the length, so the evaluator should not reach this.",
-      "report the source as a bug in tuffc.",
-    );
-  }
-
+export function outOfRange(source: string, position: bigint, length: number): InterpretTuffError {
   return interpretError(
-    InterpretTuffReason.IndexOutOfRange,
+    InterpretTuffReason.InternalError,
     FILES.evaluate,
     echoInput(source),
-    `index ${position} is outside the array, which has ${length} elements`,
-    "the index selects an element, and no element exists at that position.",
-    length === 0 ? "the array is empty, so check .length before indexing it, such as if (a.length > 0) 1 else 0." : `use an index from 0 to ${length - 1}, such as a[0].`,
+    `index ${position} is outside the array, which has ${length} elements, although the checker proves every index before the run`,
+    "an index is refused before the run unless it is proven below the length, so the evaluator should not reach this.",
+    "report the source as a bug in tuffc.",
   );
 }

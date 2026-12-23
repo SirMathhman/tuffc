@@ -10,6 +10,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../../syntax/base/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProblem } from "../calls/refinement/problem.ts";
+import { knownLength } from "../calls/refinement/below.ts";
 import { provenRightKind } from "../calls/refinement/bounds.ts";
 import { knownValue } from "../calls/refinement/range.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
@@ -396,7 +397,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const kind = letValueKind(source, stmt.value, stmt.annotation, kinds, inferKind);
   if (!kind.ok) return kind;
   if (kind.value === ValueKind.Void) return err(voidValue(source, "the value of this let"));
-  if (stmt.annotation === undefined) return ok(knownValue(bindInferred(kinds, stmt, kind.value), stmt, kind.value, kinds));
+  if (stmt.annotation === undefined) return ok(knownLength(knownValue(bindInferred(kinds, stmt, kind.value), stmt, kind.value, kinds), stmt, kind.value, kinds));
 
   const declared = kindOfType(stmt.annotation);
   const problem = annotationMismatch(source, declared, kind.value);
@@ -414,7 +415,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   // A refined let records its refinement, which a later let may rely on. bindName has cleared any earlier one of the name.
   const annotation = stmt.annotation;
   const recorded = annotation.kind === TypeKind.Sized && annotation.refinement !== undefined ? withCapture.set(refinedKey(stmt.name), { refined: [annotation.refinement] }) : withCapture;
-  return ok(knownValue(recorded, stmt, declared, kinds));
+  return ok(knownLength(knownValue(recorded, stmt, declared, kinds), stmt, kind.value, kinds));
 }
 
 /**
