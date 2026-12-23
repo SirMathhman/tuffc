@@ -3,6 +3,11 @@ export function refinedKey(name: string): string {
   return `refined ${name}`;
 }
 
+/** The key that marks a union name as narrowed by an is test in a branch. It holds the declared type, which a bare this gives. */
+export function narrowedKey(name: string): string {
+  return `narrowed ${name}`;
+}
+
 /** The key that marks a name declared mut. It has a space, so no name equals it. */
 export function mutableKey(name: string): string {
   return `mutable ${name}`;

@@ -2,7 +2,7 @@ import { type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { type Result } from "../../../diagnostics/result.ts";
 import { type Expr, type FnStatement, type MethodDecl, type Refinement, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/ast.ts";
 import { plainKey } from "./name-keys.ts";
-import { collectWrites } from "../writes.ts";
+import { collectWrites, outerWrites } from "../writes.ts";
 import { type Kind } from "../types/kinds.ts";
 
 /** What the checker knows about a declared function before the program runs. */
@@ -16,6 +16,8 @@ export interface FnSignature {
   readonly result: ReturnTypeExpr;
   /** A superset of the names the body writes, directly or through the functions it calls. */
   readonly assigns: ReadonlySet<string>;
+  /** The names that the body writes outside its own declarations, directly or through the fns it calls. Undefined when it is not known. */
+  readonly outerAssigns?: ReadonlySet<string>;
   /** Set for an out fn: the method, with its body, that a call NAME.f(...) runs. */
   readonly method?: MethodDecl;
   /** The kind of the body, for a method whose return type is inferred. Undefined when it is not known before running. */
@@ -61,14 +63,19 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds, inferred?: Kind
   const written = new Set<string>();
   const callees = new Set<string>();
   collectWrites(stmt.body, written, callees);
+  // A name the body declares is not an outer one, unless a call the body makes writes the outer name of the same spelling.
+  const outer = new Set(outerWrites(stmt.body, new Set(stmt.params.map((param) => param.name))));
   for (const callee of callees) {
     const entry = kinds.get(signatureKey(callee));
     if (isSignature(entry)) {
-      for (const name of entry.assigns) written.add(name);
+      for (const name of entry.assigns) {
+        written.add(name);
+        outer.add(name);
+      }
     }
   }
 
-  return { typeParams: stmt.typeParams, typeBounds: stmt.typeBounds, params: stmt.params.map((param) => param.type), receiver: stmt.params[0]?.name.endsWith(".this") === true, result: stmt.returnType, assigns: written, inferred };
+  return { typeParams: stmt.typeParams, typeBounds: stmt.typeBounds, params: stmt.params.map((param) => param.type), receiver: stmt.params[0]?.name.endsWith(".this") === true, result: stmt.returnType, assigns: written, outerAssigns: outer, inferred };
 }
 
 export function isSignature(entry: NameKind): entry is FnSignature {

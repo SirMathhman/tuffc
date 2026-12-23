@@ -1,7 +1,8 @@
 // Conditions and both forms of if, checked without running them.
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { StatementKind, type Expr, type IfExpr, type IfStatement, type Statement } from "../../syntax/ast.ts";
+import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type Statement } from "../../syntax/ast.ts";
+import { mutableKey } from "../calls/name-keys.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
 import type { InferKind, NameKinds } from "../calls/signature.ts";
 import { recordSized } from "../matching/joined.ts";
@@ -65,6 +66,10 @@ export function kindsAfterIf(stmt: IfStatement, kinds: NameKinds): NameKinds {
   const last = stmt.thenBranch[stmt.thenBranch.length - 1];
   const leaves = last?.kind === StatementKind.Return || last?.kind === StatementKind.Yield;
   if (stmt.elseBranch !== undefined || !leaves) return kinds;
+
+  // A mut name is never narrowed, so the statements after the if see it as it was.
+  const tested = stmt.condition.kind === ExprKind.Is && stmt.condition.operand.kind === ExprKind.Identifier ? stmt.condition.operand.name : undefined;
+  if (tested !== undefined && kinds.has(mutableKey(tested))) return kinds;
 
   return narrowBranch(kinds, stmt.condition, false);
 }

@@ -6,7 +6,7 @@ import { TypeKind, type FieldDecl, type MethodDecl, type StructType, type TypeEx
 import { METHOD_KEY, mutOutKey, OUT_FN_PREFIX, outFnKey, outKey } from "./functions.ts";
 import { SCOPE_MARK } from "./calls/signature.ts";
 import { isKindEntry, isSignature, type NameKind, type NameKinds } from "./calls/signature.ts";
-import { capturedKey, mutableKey } from "./calls/name-keys.ts";
+import { capturedKey, mutableKey, narrowedKey } from "./calls/name-keys.ts";
 import { declaredKind, isAggregateCell, unknownName, valueOf, type Binding, type MutableCell, type Scope } from "./scope.ts";
 import { isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind, type StructKind } from "./types/kinds.ts";
 import { fitKind, isTyped, type Value } from "./types/operate.ts";
@@ -73,7 +73,9 @@ export function thisKind(kinds: NameKinds, outOnly: boolean): Kind | undefined {
     const hidden = kinds.has(capturedKey(name));
     if (!IDENTIFIER.test(name) || !isKindEntry(kind) || (outOnly && !kinds.has(outKey(name)) && !hidden)) continue;
 
-    const type = typeOfKind(kind);
+    // A union narrowed by an is test shows its declared type, so a bare this keeps the other members.
+    const declared = kinds.get(narrowedKey(name));
+    const type = typeOfKind(isKindEntry(declared) && declared !== undefined ? declared : kind);
     if (type === undefined) return undefined;
 
     fields.push([name, { name, type, mutable: kinds.has(mutOutKey(name)) || (hidden && kinds.has(mutableKey(name))), hidden }]);

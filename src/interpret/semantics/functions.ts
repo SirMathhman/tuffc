@@ -12,7 +12,7 @@ import { PATH_SEPARATOR } from "../syntax/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../syntax/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "./types/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "./types/this-result.ts";
-import { capturedKey, METHOD_KEY, mutableKey, outFieldKey, plainKey, privateKey, refinedKey } from "./calls/name-keys.ts";
+import { capturedKey, METHOD_KEY, mutableKey, narrowedKey, outFieldKey, plainKey, privateKey, refinedKey } from "./calls/name-keys.ts";
 import {
   argumentLengthMismatch,
   typeMismatch,
@@ -45,6 +45,7 @@ export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = f
   next.delete(plainKey(name));
   next.delete(capturedKey(name));
   next.delete(refinedKey(name));
+  next.delete(narrowedKey(name));
   next.set(name, kind);
 
   if (out) next.set(outKey(name), undefined);

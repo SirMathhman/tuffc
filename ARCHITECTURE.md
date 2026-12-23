@@ -225,6 +225,8 @@ Lint enforces the last three.
 - The else-branch takes the complement of a comparison. A failed `is` test says nothing about the value.
 - `&&` gives the then-branch both sides, `||` gives the else-branch both complements, and `!` swaps the branches.
 - A union name is narrowed to a member first, and then refined. An `is` test with a refinement narrows only the then-branch, since a failed test may still leave that member.
+- After an `if` statement with no `else` whose then-branch ends in `return` or `yield`, the rest of its statement list takes the else-branch's narrowing, of refinements and of union names that are not `mut`. Both leave that list, so none of it runs when the condition holds, and the narrowing ends with the list.
+- Narrowing changes only the kind a name holds. The name keeps its marks and its place among the names, so an outer name never joins a fn's locals, and a bare `this` takes the declared type of a narrowed name.
 
 ### Receivers
 
@@ -746,7 +748,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Make a fn with a refined parameter a value, with the refinement in the type of the function.
 - Keep the refinement of a value that a field, result, element, or pattern gives, so it can go where a refinement is required.
 - Accept a name declared inside a block of the value.
-- Narrow a name after an `if` whose branch leaves, such as `if (y == 0I32) { return 0I32; }`.
+- Narrow after an `if` that has an `else` when one branch always leaves, and after a branch that leaves through a nested `if`, `match`, or block.
 - Combine the refinements of one name, so `>= 5` and `<= 5` give `== 5`.
 - Allow a refinement on a `mut` let or field, checking every write of it.
 - Refine a Char.

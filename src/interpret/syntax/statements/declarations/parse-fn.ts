@@ -173,7 +173,7 @@ function parseMethodFn(ctx: Context, name: string, typeParams: readonly string[]
 
   const endsInNothing = body.value.node.kind === ExprKind.Block && body.value.node.result.kind === ExprKind.Void;
   const returnType: ReturnTypeExpr = endsInNothing ? { kind: TypeKind.Void } : { kind: TypeKind.Inferred };
-  return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: body.value.node }, next);
+  return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: outResults(body.value.node) }, next);
 }
 
 /**
@@ -234,7 +234,7 @@ function parseValueFn(ctx: Context, name: string, typeParams: readonly string[],
   // A body that ends in a statement gives no value.
   const endsInNothing = body.value.node.kind === ExprKind.Block && body.value.node.result.kind === ExprKind.Void;
   const returnType: ReturnTypeExpr = endsInNothing ? { kind: TypeKind.Void } : { kind: TypeKind.Inferred };
-  return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: body.value.node }, next);
+  return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: outResults(body.value.node) }, next);
 }
 
 /** A generic fn whose body does not end in this must write its return type, since a call gives its type arguments to that type. */
@@ -246,10 +246,34 @@ function writtenResult(ctx: Context, step: Step<Statement>): Step<Statement> {
 
 /** The body with its result marked as the result of a fn, or undefined when the body does not end in this. */
 export function markOut(body: Expr): Expr | undefined {
-  if (body.kind === ExprKind.ThisScope) return { kind: ExprKind.ThisScope, out: true };
-  if (body.kind === ExprKind.Block && body.result.kind === ExprKind.ThisScope) return { ...body, result: { kind: ExprKind.ThisScope, out: true } };
+  if (body.kind === ExprKind.ThisScope) return outResults(body);
+  if (body.kind === ExprKind.Block && body.result.kind === ExprKind.ThisScope) return outResults(body);
 
   return undefined;
+}
+
+/**
+ * The body with each this that can give the result of the fn marked out, so the result holds only the out lets. A result place
+ * is the value of the body, of an if or match leaf, of a block that holds one, and of a yield or return that leaves the body.
+ * A this in a let's value is not marked, since it stays a local value.
+ */
+export function outResults(body: Expr): Expr {
+  if (body.kind === ExprKind.ThisScope) return { kind: ExprKind.ThisScope, out: true };
+  if (body.kind === ExprKind.Block) return { ...body, statements: body.statements.map(outStatement), result: outResults(body.result) };
+  if (body.kind === ExprKind.If) return { ...body, thenBranch: outResults(body.thenBranch), elseBranch: outResults(body.elseBranch) };
+  if (body.kind === ExprKind.Match) return { ...body, arms: body.arms.map((arm) => ({ ...arm, value: outResults(arm.value) })) };
+
+  return body;
+}
+
+/** The statement with the results it leaves the body with marked, as outResults marks them. */
+function outStatement(stmt: Statement): Statement {
+  if (stmt.kind === StatementKind.Yield || stmt.kind === StatementKind.Return) return { ...stmt, value: outResults(stmt.value) };
+  if (stmt.kind === StatementKind.If) return { ...stmt, thenBranch: stmt.thenBranch.map(outStatement), elseBranch: stmt.elseBranch?.map(outStatement) };
+  if (stmt.kind === StatementKind.While || stmt.kind === StatementKind.For) return { ...stmt, body: stmt.body.map(outStatement) };
+  if (stmt.kind === StatementKind.Block) return { ...stmt, statements: stmt.statements.map(outStatement) };
+
+  return stmt;
 }
 
 /** Parses the parameters after "(", through the ")". There may be none. outFn marks the list of an out fn. */

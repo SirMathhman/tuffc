@@ -1,14 +1,11 @@
 import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr } from "../../syntax/ast.ts";
-import { bindName } from "../functions.ts";
 import { variableKind } from "../calls/signature.ts";
 import { isSignature, signatureKey, type NameKinds } from "../calls/signature.ts";
+import { narrowedKey } from "../calls/name-keys.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { isUnionKind, sameKind, type Kind } from "../types/kinds.ts";
 import { narrowRefined } from "../calls/refinement/narrow.ts";
-
-/** The key that marks a name as narrowed in a branch. The space keeps it from being a name. */
-const NARROWED_PREFIX = " narrowed ";
 
 /**
  * The kinds inside one branch of an if. In the then-branch of `x is T`, a union name x has the
@@ -38,7 +35,11 @@ function narrowUnion(kinds: NameKinds, condition: Expr, isThen: boolean): NameKi
   const [only] = rest;
   const narrowed: Kind = isThen ? tested : rest.length === 1 && only !== undefined ? only : { members: rest };
 
-  return bindName(kinds, name, narrowed).set(NARROWED_PREFIX + name, current);
+  // The name keeps its marks and its place: only its kind changes. Its declared type is kept under narrowedKey, for a bare this.
+  const next = new Map(kinds).set(name, narrowed);
+  if (!next.has(narrowedKey(name))) next.set(narrowedKey(name), current);
+
+  return next;
 }
 
 /**
@@ -50,7 +51,7 @@ export function narrowedCall(source: string, expr: CallExpr, kinds: NameKinds): 
   const callee = kinds.get(signatureKey(expr.name));
   if (!isSignature(callee)) return undefined;
 
-  const written = [...callee.assigns].find((name) => kinds.has(NARROWED_PREFIX + name));
+  const written = [...(callee.outerAssigns ?? callee.assigns)].find((name) => kinds.has(narrowedKey(name)));
   if (written === undefined) return undefined;
 
   return interpretError(
@@ -65,7 +66,7 @@ export function narrowedCall(source: string, expr: CallExpr, kinds: NameKinds): 
 
 /** The error for an assignment to a name that an enclosing is test narrowed, or undefined when the name is not narrowed. */
 export function narrowedAssignment(source: string, name: string, kinds: NameKinds): InterpretTuffError | undefined {
-  if (!kinds.has(NARROWED_PREFIX + name)) return undefined;
+  if (!kinds.has(narrowedKey(name))) return undefined;
 
   return interpretError(
     InterpretTuffReason.ImmutableAssignment,
