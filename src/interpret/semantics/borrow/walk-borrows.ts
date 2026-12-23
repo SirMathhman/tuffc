@@ -270,7 +270,10 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
     }
   }
   if (declared?.signature === undefined || declared.summary === undefined) {
-    return ok(withResult(current, unionLoans([...parts.value.loans, methodResultLoans(expr, current)])));
+    // A function value keeps the loans of the names its body captured, so a reference it returns keeps them too.
+    const callee = expr.receiver === undefined ? current.scope.get(expr.name) : undefined;
+    const calleeLoans = callee === undefined || !isFnKind(callee.kind) ? NO_LOANS : loansOfKind(callee.kind.result, loansOf(current, callee.id));
+    return ok(withResult(current, unionLoans([...parts.value.loans, calleeLoans, methodResultLoans(expr, current)])));
   }
 
   const { summary } = declared;

@@ -125,6 +125,11 @@ export interface ParamKind {
   readonly object?: boolean;
 }
 
+/** Whether a kind is a slice: an array of any length, which is only ever behind a reference. */
+export function isSliceKind(kind: Kind | undefined): boolean {
+  return kind !== undefined && isArrayKind(kind) && kind.slice === true;
+}
+
 /** Whether a kind is a contract object: a reference to some type that satisfies a contract. */
 export function isObjectKind(kind: Kind | undefined): kind is RefKind {
   if (kind === undefined || !isRefKind(kind) || kind.referent === undefined) return false;
@@ -212,6 +217,8 @@ interface FitRule {
   readonly lengths: boolean;
   /** A &mut reference is not taken as a & reference. */
   readonly invariant: boolean;
+  /** An array may be given where a slice is asked. Only the referent of the outermost &mut, or one behind a shared reference, may. */
+  readonly slices: boolean;
 }
 
 /**
@@ -228,11 +235,13 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
 
     // A shared reference to an array only reads it, so its plain numbers fit as they do by value. A &mut does not.
     const arrayOfShared = !target.writable && target.referent !== undefined && isArrayKind(target.referent);
-    const inner = { widen: rule.widen && arrayOfShared && !rule.invariant, lengths: rule.lengths, invariant: rule.invariant || target.writable };
+    const direct = target.writable ? rule.slices && isArrayKind(target.referent) : rule.slices;
+    const inner = { widen: rule.widen && arrayOfShared && !rule.invariant, lengths: rule.lengths, invariant: rule.invariant || target.writable, slices: direct };
     return fits(target.referent, value.referent, inner);
   }
   if (isArrayKind(target)) {
-    if (!isArrayKind(value) || (value.slice === true && target.slice !== true)) return false;
+    if (!isArrayKind(value)) return false;
+    if (value.slice === true ? target.slice !== true : target.slice === true && !rule.slices) return false;
 
     const agree = lengthOf(target) === undefined || lengthOf(value) === undefined || lengthOf(target) === lengthOf(value);
     return (!rule.lengths || agree) && fits(target.element, value.element, rule);
@@ -243,7 +252,7 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
 
     const modes = rule.invariant ? target.mode === value.mode : MODE_RANK[value.mode] <= MODE_RANK[target.mode];
     if (!modes || target.params.length !== value.params.length) return false;
-    if (!target.params.every((param, index) => fits(param, value.params[index] ?? param, { widen: false, lengths: rule.lengths, invariant: true }))) return false;
+    if (!target.params.every((param, index) => fits(param, value.params[index] ?? param, { widen: false, lengths: rule.lengths, invariant: true, slices: false }))) return false;
 
     return target.result === undefined || value.result === undefined || fits(target.result, value.result, rule);
   }
@@ -271,12 +280,12 @@ export function sameKind(a: Kind, b: Kind): boolean {
     return isUnionKind(a) && isUnionKind(b) && a.members.length === b.members.length && a.members.every((member) => b.members.some((other) => sameKind(member, other)));
   }
 
-  return fits(a, b, { widen: false, lengths: false, invariant: true });
+  return fits(a, b, { widen: false, lengths: false, invariant: true, slices: false });
 }
 
 /** Whether a place of the target type can take a value of this type. A &mut reference can be taken as a & reference. */
 export function acceptsKind(target: Kind, value: Kind): boolean {
-  return fits(target, value, { widen: false, lengths: false, invariant: false });
+  return fits(target, value, { widen: false, lengths: false, invariant: false, slices: true });
 }
 
 /**
@@ -284,7 +293,7 @@ export function acceptsKind(target: Kind, value: Kind): boolean {
  * plain number for a sized type, with the same length wherever both lengths are known.
  */
 export function compatibleKinds(declared: Kind, value: Kind): boolean {
-  return fits(declared, value, { widen: true, lengths: true, invariant: false });
+  return fits(declared, value, { widen: true, lengths: true, invariant: false, slices: true });
 }
 
 /**
@@ -302,14 +311,21 @@ export function joinKind(a: Kind, b: Kind): Kind | undefined {
   if (isRefKind(a) && isRefKind(b)) {
     const writable = a.writable && b.writable;
     if (a.referent === undefined || b.referent === undefined) return { referent: undefined, writable };
-    if (writable) return sameKind(a.referent, b.referent) ? a : undefined;
+    if (writable) {
+      if (sameKind(a.referent, b.referent)) return a;
+
+      // A &mut array and a &mut slice join as a &mut slice, the only form both can be given as.
+      const sliced = isSliceKind(a.referent) || isSliceKind(b.referent);
+      const joined = sliced && a.referent !== undefined && b.referent !== undefined ? joinKind(a.referent, b.referent) : undefined;
+      return joined === undefined ? undefined : { referent: joined, writable };
+    }
 
     const referent = joinKind(a.referent, b.referent);
     return referent === undefined ? undefined : { referent, writable };
   }
   if (isArrayKind(a) && isArrayKind(b)) {
     const element = joinKind(a.element, b.element);
-    return element === undefined ? undefined : { element, length: a.length === b.length ? a.length : undefined };
+    return element === undefined ? undefined : { element, length: a.length === b.length ? a.length : undefined, slice: a.slice === true || b.slice === true };
   }
 
   // A plain number takes the sized type of the other result, so 0 joins with an I32 as I32.

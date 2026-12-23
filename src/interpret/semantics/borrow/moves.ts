@@ -331,7 +331,7 @@ function walkAssignElement(source: string, stmt: AssignElementStatement, flow: F
   if (entry === undefined) return ok(indexed.value);
 
   const current = stored(indexed.value, entry.id, value.value.result);
-  if (entry.kind !== undefined && isRefKind(entry.kind)) return ok(withEvent(current, { kind: EventKind.Use, id: entry.id }));
+  if (entry.kind !== undefined && isRefKind(entry.kind)) return ok(withWritesTo(withEvent(current, { kind: EventKind.Use, id: entry.id }), entry.id));
 
   const written = withEvent(current, accessAt(current, stmt.name, entry.id, true, false));
   const moved = current.moved.get(entry.id) ?? new Set<string>();
@@ -359,6 +359,20 @@ function walkAssignDeref(source: string, stmt: AssignDerefStatement, flow: Flow)
 
   const owners = [...target.value.result].filter(([, writable]) => writable).map(([owner]) => owner);
   return ok(storedIn(target.value, owners, value.value.result));
+}
+
+/**
+ * The flow with a write of each place that the reference id may write. The reference itself is not a borrower the write
+ * conflicts with, since the write goes through it; the other holders of the place are.
+ */
+function withWritesTo(flow: Flow, id: number): Flow {
+  return [...loansOf(flow, id)].filter(([, writable]) => writable).reduce((current, [owner]) => {
+    const name = [...current.scope].find(([, entry]) => entry.id === owner)?.[0];
+    if (name === undefined) return current;
+
+    const write = accessAt(current, name, owner, true, false);
+    return withEvent(current, { ...write, borrowers: write.borrowers.filter((borrower) => borrower.id !== id) });
+  }, flow);
 }
 
 /** The program itself: its names live as long as its value, so the top level is not closed. */

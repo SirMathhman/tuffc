@@ -123,8 +123,12 @@ function retag(value: Value, type: TypeExpr): Value {
   }
   // A &mut reference taken as & cannot be written through.
   if (type.kind === TypeKind.Ref) {
+    // A reference declared to a slice has the slice's kind, whatever length the array it was given has.
+    const sliced = type.referent.kind === TypeKind.Array && type.referent.slice === true && isRefValue(value) && isRefKind(value.kind)
+      ? { element: kindOfType(type.referent.element), slice: true }
+      : undefined;
     return isRefValue(value) && isRefKind(value.kind)
-      ? { kind: { referent: value.kind.referent, writable: type.writable }, target: value.target }
+      ? { kind: { referent: sliced ?? value.kind.referent, writable: type.writable }, target: value.target }
       : value;
   }
   // A struct's fields took their declared types when it was built, and a type parameter never gets here.

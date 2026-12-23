@@ -10,7 +10,7 @@ import { TypeKind, type Expr, type FnParam, type FnStatement, type ReturnTypeExp
 import { ok, type Result } from "../../diagnostics/result.ts";
 import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "./struct-equality.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
-import { acceptsKind, aKind, compatibleKinds, isArrayKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, sameKind, ValueKind, type Kind } from "./types/kinds.ts";
+import { acceptsKind, aKind, compatibleKinds, isArrayKind, isSliceKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, sameKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type AggregateCell, type FnCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
@@ -337,6 +337,8 @@ export function mismatchInto(
  * difference found is returned as [length in the cell, length in the value].
  */
 function firstLengthMismatch(cell: MutableCell, value: Value): readonly [number, number] | undefined {
+  // A reference to a slice has no length of its own, so the array it points to may have another one.
+  if (isRefCell(cell) && isSliceKind(cell.kind.referent)) return undefined;
   if (isRefCell(cell) && isRefValue(value)) return firstLengthMismatch(cell.target, valueOf(value.target));
   if (!isAggregateCell(cell) || !isElements(value)) return undefined;
   if (cell.elements.length !== value.elements.length) return [cell.elements.length, value.elements.length];

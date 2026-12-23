@@ -427,6 +427,7 @@ total(&a) + total(&a[2..])
 - A slice borrows the whole array, so two slices of one array cannot both be written, even when their ranges do not overlap.
 - A range outside the array is an error when the program runs.
 - A range is only borrowed: `a[1..3]` without `&` is an error.
+- A `for` loop goes through a slice, as in `for (x in &a[1..])`, and a write to the array in the body is an error while the loop runs.
 
 ## 11. Moves and borrows
 

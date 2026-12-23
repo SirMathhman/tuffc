@@ -23,6 +23,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Private member:** a `let`, parameter, or fn of a struct-fn that is not `out` and that a method uses. It is a field or method that only the methods of that struct type reach.
 - **Contract:** a named list of method signatures. `type NAME satisfies CONTRACT;` states that the struct of a struct-fn has them.
 - **Contract object:** `List<I32>(&x)` or `List<I32>(&mut x)`, a reference to a value whose type satisfies the contract, with the type forgotten. It borrows and never owns. It is written `List<I32>` when made from `&`, and `mut List<I32>` from `&mut`.
+- **Slice:** `&[T]` or `&mut [T]`, a reference to part of an array, or to a whole array of any length. A range borrow, `&a[1..3]`, makes one, with the end excluded and either end optional.
 - **Module:** a singleton. `module M { ... this }` builds one struct value, held under the name `M`.
 
 ## Invariants
@@ -77,7 +78,7 @@ Lint enforces the last three.
 
 ### Loops
 
-- A `for` loop borrows the place it iterates, down to the name it starts from, for every run of the body. The body cannot write it, move it, or borrow it with `&mut`, directly or through a call.
+- A `for` loop borrows the place it iterates, down to the name it starts from, for every run of the body. The body cannot write it, move it, or borrow it with `&mut`, directly, through a call, or through a reference that reaches it. A write through a reference is a write to each place it may reach.
 - The loop variable is read-only, and borrows whatever the elements borrow.
 - A holder the borrow checker makes for itself is never a name in scope, so no `this` or lookup can reach it.
 - Every element of a `for` loop spends a step of the budget, even when the body is empty.
@@ -165,6 +166,15 @@ Lint enforces the last three.
 - An object has no value of its own: `*object` is an error, and dropping an object does nothing.
 - An object type is written wherever a type is, a method's parameters and result included.
 
+### Slices
+
+- `[T]` has no length, so it is written only behind `&`, and no value of it is read or written as a whole.
+- An array fits a slice, and a slice never fits an array of a length. This holds for joins too: two results of which one is a slice give a slice.
+- An array is taken as a slice only behind the outermost reference, or behind shared ones. Anywhere a write could put a slice where an array is expected, the two are different types.
+- A binding, field, or parameter declared as a slice stays one, whatever array is first given to it.
+- A slice shares the cells of its array's elements. Making one costs steps of the budget in proportion to the elements it holds.
+- A slice borrows its whole array.
+
 ### Operators that stand for calls
 
 `==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
@@ -219,7 +229,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `parse-match.ts`, `parse-struct-literal.ts`: match and struct literals.
 - `parse-call.ts`: calls, with optional type arguments, their arguments and the `_` form of one, comma-separated lists, method calls on a value that is not a name, and values reached by a path.
 - `parse-pattern.ts`: let patterns, the `is` test, and their name checks.
-- `parse-ref.ts`: `&[mut] NAME[index]...`.
+- `parse-ref.ts`: `&[mut] NAME[index]...`, where the last index may be a range.
 - `parse-array.ts`: `[element, ...]` and `[value; length]`.
 - `parse-contract-object.ts`: `List<I32>(value)`.
 - `parse-lambda.ts`: closures, with or without parameter types.
@@ -328,7 +338,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `types/kind-type.ts`: the type that writes a kind, for inference and for fields read off a fn body.
 - `types/this-result.ts`: the checked struct of a this-fn. The parser gives it a placeholder return type, checking records the result on it, and readers use `resolveStruct`.
 - `types/shared-view.ts`: the kind of a value seen through a shared path, with every `&mut` in it as `&`.
-- `arrays/evaluate-array.ts`, `assign-element.ts`, `references.ts`: array access, element writes, and `&` and `*` at run time.
+- `arrays/evaluate-array.ts`, `assign-element.ts`, `references.ts`: array access, element writes, and `&`, slices, and `*` at run time.
 - `arrays/field-cell.ts`, `kind-lengths.ts`: field lookup and length compatibility.
 - `structs/`: literal and path-write checks, the checks of a `satisfies` statement and of a contract object, and struct evaluation.
 
@@ -404,6 +414,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Pattern moves:** `let { x } = p;` leaves `p.y` unusable. A partial move would need per-field tracking.
 - **Borrowing patterns:** the subject cannot be written while a name is still used.
 - **Exclusivity is undecided:** `&mut x` can be written through while `&x` is still used later.
+- **Whole-array slices:** two ranges of one array are never told apart, so two that do not overlap cannot both be written.
 - **Return signal:** a return unwinds as one shared error value. A pass that rewraps an error would turn the return into a diagnostic, so each pass must pass errors on unchanged.
 - **Inferred results:** the borrow checker gives a fn with no declared result no result kind, so a call of it keeps the loans of its arguments, though the checker now gives it a type. `{ let p = P(3); P::g(&p) }` is a reference-misuse, though `P::g(&p) + 0I32` runs.
 
@@ -468,7 +479,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Loops
 
-- Iterate an array through a reference, `for (x in r)`, and over a range of numbers.
+- Iterate over a range of numbers.
+- Borrow two disjoint ranges of one array at once.
 - Bind each element by reference, so a loop can read a large element without copying it, or change it.
 
 #### Receivers
