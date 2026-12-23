@@ -28,9 +28,9 @@ export interface PlainLet {
   readonly let: LetStatement;
 }
 
-/** A let whose annotation is refined, kept under refinedKey(name): the refinement its value satisfies. */
+/** A name refined by a let or an if, kept under refinedKey(name): each refinement its value is known to satisfy. */
 export interface RefinedLet {
-  readonly refined: Refinement;
+  readonly refined: readonly Refinement[];
 }
 
 export type NameKind = Kind | undefined | FnSignature | PlainLet | RefinedLet;

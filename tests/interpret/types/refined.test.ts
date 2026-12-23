@@ -110,3 +110,26 @@ test.each<[string, string]>([
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
+
+test.each<[string, number]>([
+  ["let u : I32 | Bool = 3I32; if (u is I32 != 0) { let x : I32 != 0 = u; x } else 0I32", 3],
+  ["let y : I32 = 5; let x : I32 != 0 = if (y != 0I32) y else 1I32; x", 5],
+  ["let y : I32 = 5; let x : I32 != 0 = if (y == 0I32) 1I32 else y; x", 5],
+  ["let y : I32 = 5; if (y > 0I32 && y < 10I32) { let x : I32 < 10 = y; x } else 0I32", 5],
+  ["let y : I32 = 5; if (y >= 5I32 && y != 7I32) { let x : I32 != 7 = y; x } else 0I32", 5],
+  ["let y : I32 > 5 = 6; if (y != 10I32) { let x : I32 > 0 = y; x } else 0I32", 6],
+])("%s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+test.each<[string, string]>([
+  ["let u : I32 | Bool = 0I32; fn f() => { if (u is I32 != 0) 1 else { let b : Bool = u; 2 } } 7", "is a union of"],
+  ["let mut u : I32 | Bool = 3I32; if (u is I32 != 0) { let x : I32 != 0 = u; x } else 0I32", "is not refined"],
+  ["let y : I32 = 5; let x : I32 != 0 = if (y > 0I32) 1I32 else y; x", "does not imply"],
+  ["let y : U8 = 5; fn f() => { if (y is I32 > 300) { let x : U8 == 0 = y; x } else 2U8 } 7", "is not refined"],
+  ["let y : U8 = 5; if (y is U8 > -5) 1 else 2", "outside the range of U8"],
+])("%s is refused: %p", (source, text) => {
+  const result = interpretAndCompileTuff(source);
+  expect(result.ok).toBe(false);
+  expect(!result.ok && result.error.message.includes(text)).toBe(true);
+});

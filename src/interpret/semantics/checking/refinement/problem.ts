@@ -7,7 +7,8 @@ import { refinedKey } from "../../calls/name-keys.ts";
 import { isRefinedLet, type NameKinds } from "../../calls/signature.ts";
 import { inRange, literalKind } from "../../types/kinds.ts";
 import { impliesRefinement } from "../../types/refinement/implies.ts";
-import { refinementHolds } from "../../types/refinement/refinement.ts";
+import { boundProblem, refinementHolds } from "../../types/refinement/refinement.ts";
+import { narrowRefined } from "./narrow.ts";
 
 /**
  * The static check of the value of a let with a refined annotation. A literal is checked against the refinement, and so is a
@@ -17,17 +18,8 @@ import { refinementHolds } from "../../types/refinement/refinement.ts";
 export function refinementProblem(source: string, type: SizedType, value: Expr, kinds: NameKinds, scoped = false): InterpretTuffError | undefined {
   if (type.refinement === undefined) return undefined;
 
-  // A bound outside the type's range is no value of the type, so the refinement would not describe the type's values.
-  if (!inRange(literalKind(type.suffix), type.refinement.value)) {
-    return interpretError(
-      InterpretTuffReason.TypeMismatch,
-      FILES.check,
-      echoInput(source),
-      `the bound ${type.refinement.value} of ${typeName(type)} is outside the range of ${type.suffix}`,
-      "a refinement compares the values of its type, and a bound outside the type's range is not one of them.",
-      `write a bound inside the range of ${type.suffix}, or use a wider type.`,
-    );
-  }
+  const bound = boundProblem(source, type);
+  if (bound !== undefined) return bound;
 
   if (value.kind === ExprKind.Literal) {
     if (refinementHolds(type.refinement, value.value)) return undefined;
@@ -42,7 +34,8 @@ export function refinementProblem(source: string, type: SizedType, value: Expr, 
     );
   }
   if (value.kind === ExprKind.Identifier) return identifierProblem(source, type, value.name, kinds, scoped);
-  if (value.kind === ExprKind.If) return refinementProblem(source, type, value.thenBranch, kinds, scoped) ?? refinementProblem(source, type, value.elseBranch, kinds, scoped);
+  // Each branch of an if sees the condition that holds in it, so its names may be refined by that condition.
+  if (value.kind === ExprKind.If) return refinementProblem(source, type, value.thenBranch, narrowRefined(kinds, value.condition, true), scoped) ?? refinementProblem(source, type, value.elseBranch, narrowRefined(kinds, value.condition, false), scoped);
   if (value.kind === ExprKind.Block) return yieldProblem(source, type, value.statements, kinds) ?? refinementProblem(source, type, value.result, kinds, true);
   // A case that binds names gives them the values of its pattern, so a refinement of the same name does not reach it.
   if (value.kind === ExprKind.Match) return value.arms.map((arm) => refinementProblem(source, type, arm.value, arm.shape === undefined ? kinds : unrefined(kinds, arm.shape), scoped)).find((problem) => problem !== undefined);
@@ -130,7 +123,9 @@ function identifierProblem(source: string, type: SizedType, name: string, kinds:
       `declare "${echoInput(name)}" with the refinement, or with a refinement that implies ${typeName(type)}.`,
     );
   }
-  if (impliesRefinement(held.refined, type.refinement, type.suffix)) return undefined;
+
+  const wanted = type.refinement;
+  if (held.refined.some((given) => impliesRefinement(given, wanted, type.suffix))) return undefined;
 
   return interpretError(
     InterpretTuffReason.TypeMismatch,

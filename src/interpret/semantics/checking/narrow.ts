@@ -1,5 +1,5 @@
 import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { ExprKind, type CallExpr, type Expr } from "../../syntax/ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr } from "../../syntax/ast.ts";
 import { bindName } from "../functions.ts";
 import { variableKind } from "../calls/signature.ts";
 import { isSignature, signatureKey, type NameKinds } from "../calls/signature.ts";
@@ -16,11 +16,15 @@ const NARROWED_PREFIX = " narrowed ";
  * an assignment to it inside the branch is rejected.
  */
 export function narrowBranch(kinds: NameKinds, condition: Expr, isThen: boolean): NameKinds {
-  return narrowUnion(narrowRefined(kinds, condition, isThen), condition, isThen);
+  // The union is narrowed first, so a refinement then applies to the type it leaves. Mutability is read before that narrowing.
+  return narrowRefined(narrowUnion(kinds, condition, isThen), condition, isThen, kinds);
 }
 
 /** The kinds inside one branch of an if, for a union name that the condition tests. */
 function narrowUnion(kinds: NameKinds, condition: Expr, isThen: boolean): NameKinds {
+  // A refinement excludes some values of its type, not all of them, so the else-branch keeps the type.
+  if (!isThen && condition.kind === ExprKind.Is && condition.type.kind === TypeKind.Sized && condition.type.refinement !== undefined) return kinds;
+
   if (condition.kind !== ExprKind.Is || condition.operand.kind !== ExprKind.Identifier || condition.operand.alias) return kinds;
 
   const name = condition.operand.name;

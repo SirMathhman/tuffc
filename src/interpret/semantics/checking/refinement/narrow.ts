@@ -7,7 +7,6 @@ import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../../calls/name-keys.ts";
 import { isRefinedLet, variableKind, type NameKinds } from "../../calls/signature.ts";
 import { isScalarKind, isSizedKind, suffixOf } from "../../types/kinds.ts";
-import { impliesRefinement } from "../../types/refinement/implies.ts";
 
 /** The relation with its sides swapped, as in 0 < x, which is x > 0. */
 const FLIPPED: ReadonlyMap<Relation, Relation> = new Map([
@@ -29,12 +28,15 @@ const COMPLEMENT: ReadonlyMap<Relation, Relation> = new Map([
   [Relation.Greater, Relation.LessEqual],
 ]);
 
-/** The kinds inside one branch of an if, with each plain integer name that the condition refines marked by its refinement. */
-export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean): NameKinds {
-  if (condition.kind === ExprKind.Not) return narrowRefined(kinds, condition.operand, !isThen);
+/**
+ * The kinds inside one branch of an if, with each plain integer name that the condition refines given the refinement. original
+ * holds the names as they were before any narrowing, which says whether a name is mut.
+ */
+export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean, original: NameKinds = kinds): NameKinds {
+  if (condition.kind === ExprKind.Not) return narrowRefined(kinds, condition.operand, !isThen, original);
   // Both sides of && hold in the then-branch, and both fail in the else-branch of ||.
   if (condition.kind === ExprKind.Binary && condition.op === (isThen ? Operator.And : Operator.Or)) {
-    return narrowRefined(narrowRefined(kinds, condition.left, isThen), condition.right, isThen);
+    return narrowRefined(narrowRefined(kinds, condition.left, isThen, original), condition.right, isThen, original);
   }
 
   const found = conditionRefinement(condition, isThen);
@@ -42,28 +44,26 @@ export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean
 
   const [name, refined, suffix] = found;
   const held = variableKind(kinds, name);
-  if (held === undefined || !isScalarKind(held) || !isSizedKind(held) || kinds.has(mutableKey(name))) return kinds;
+  if (held === undefined || !isScalarKind(held) || !isSizedKind(held) || original.has(mutableKey(name))) return kinds;
   // A comparison takes both sides of one type, so the literal must carry the name's own suffix.
   if (suffix !== undefined && suffix !== suffixOf(held)) return kinds;
 
-  // A name already refined keeps its refinement unless the new one is narrower. With && neither may imply the other, so the
-  // first one stays: it is still a true refinement, just a looser one than both together.
+  // Each refinement that holds is kept, so && holds both, and a later let may rely on any of them.
   const current = kinds.get(refinedKey(name));
-  if (isRefinedLet(current) && !impliesRefinement(refined, current.refined, suffixOf(held))) return kinds;
-
-  return new Map(kinds).set(refinedKey(name), { refined });
+  const known = isRefinedLet(current) ? current.refined : [];
+  return new Map(kinds).set(refinedKey(name), { refined: [...known, refined] });
 }
 
 /**
  * The name a condition refines, the refinement that holds for it in the branch, and the suffix of the literal it compares with
- * (undefined for an is test, which has no literal). Undefined when the condition refines no name.
+ * (for an is test, the suffix of its type). Undefined when the condition refines no name.
  */
 function conditionRefinement(condition: Expr, isThen: boolean): readonly [string, Refinement, string | undefined] | undefined {
   if (condition.kind === ExprKind.Is) {
     const { operand, type } = condition;
     if (!isThen || operand.kind !== ExprKind.Identifier || type.kind !== TypeKind.Sized || type.refinement === undefined) return undefined;
 
-    return [operand.name, type.refinement, undefined];
+    return [operand.name, type.refinement, type.suffix];
   }
   if (condition.kind !== ExprKind.Binary) return undefined;
 

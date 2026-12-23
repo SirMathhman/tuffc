@@ -20,6 +20,20 @@ export function refinementHolds(refinement: Refinement, value: bigint): boolean 
   return HOLDS.get(refinement.relation)?.(value, refinement.value) === true;
 }
 
+/** The error for a bound outside the range of its type, which is no value of the type, or undefined when the bound is in range. */
+export function boundProblem(source: string, type: SizedType): InterpretTuffError | undefined {
+  if (type.refinement === undefined || inRange(literalKind(type.suffix), type.refinement.value)) return undefined;
+
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `the bound ${type.refinement.value} of ${typeName(type)} is outside the range of ${type.suffix}`,
+    "a refinement compares the values of its type, and a bound outside the type's range is not one of them.",
+    `write a bound inside the range of ${type.suffix}, or use a wider type.`,
+  );
+}
+
 /** The run-time error for a number of the refined type that fails the refinement, or undefined when none applies. */
 export function runtimeRefinement(source: string, type: SizedType, value: Value): InterpretTuffError | undefined {
   if (type.refinement === undefined || !isTyped(value)) return undefined;
