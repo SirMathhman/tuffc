@@ -279,19 +279,9 @@ function inferExpr(
   if (expr.kind === ExprKind.Not) {
     const operand = inferKind(source, expr.operand, kinds);
     if (!operand.ok) return operand;
-    if (operand.value !== undefined && isRefKind(operand.value)) return err(notBooleanReference(source, operand.value));
-    if (operand.value !== undefined && isUnionKind(operand.value)) {
-      return err(
-        typeMismatch(
-          source,
-          `! is used with ${aKind(operand.value)}, where a boolean is required`,
-          "a union value may hold any one of its members, so ! cannot know which type to use.",
-          "test the value with is inside an if first, such as if (x is Bool) !x else false.",
-        ),
-      );
-    }
 
-    return ok(ValueKind.Boolean);
+    const problem = notProblem(source, operand.value);
+    return problem === undefined ? ok(ValueKind.Boolean) : err(problem);
   }
   if (expr.kind === ExprKind.Binary) {
     const left = inferKind(source, expr.left, kinds);
@@ -360,6 +350,22 @@ function inferExpr(
   if (expr.kind === ExprKind.Lambda) return checkLambda(source, expr, kinds, inferKind);
 
   return checkIf(source, expr, kinds, inferKind);
+}
+
+/** The error for a ! of a value that is not a boolean, which the checker refuses before the run, or none for a boolean or an unknown value. */
+function notProblem(source: string, value: Kind | undefined): InterpretTuffError | undefined {
+  if (value === undefined || value === ValueKind.Boolean) return undefined;
+  if (isRefKind(value)) return notBooleanReference(source, value);
+  if (isUnionKind(value)) {
+    return typeMismatch(
+      source,
+      `! is used with ${aKind(value)}, where a boolean is required`,
+      "a union value may hold any one of its members, so ! cannot know which type to use.",
+      "test the value with is inside an if first, such as if (x is Bool) !x else false.",
+    );
+  }
+
+  return typeMismatch(source, `! is used with ${aKind(value)}, where a boolean is required`, "! inverts a boolean, and this value is not one.", "use ! on a boolean, such as !true or !(1 < 2).");
 }
 
 /** The error for a ! on a reference: a reference is not a boolean, so the value must be read with * first. */

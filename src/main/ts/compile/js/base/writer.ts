@@ -40,6 +40,17 @@ export const CHECKED_DEREF: Refusal = {
   fix: "report the source as a bug in tuffc.",
 };
 
+/**
+ * The refusal of a ! that the checker refuses before the run, on a value which is not a boolean. The compiler reaches one only
+ * if the checker has a hole, so the program is not written rather than written to fail at run time.
+ */
+export const CHECKED_NOT: Refusal = {
+  reason: InterpretTuffReason.InternalError,
+  cause: "a ! reaches a value that is not a boolean, which the checker refuses before the run, so the compiler was asked to write code for it",
+  why: "the checker refuses every ! of a value that is not a boolean, before the run.",
+  fix: "report the source as a bug in tuffc.",
+};
+
 export interface Writer {
   readonly lines: string[];
   readonly types: KindTable;

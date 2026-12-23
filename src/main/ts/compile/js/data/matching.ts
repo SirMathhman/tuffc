@@ -1,5 +1,6 @@
 // Writes match, the let of a pattern, and the test of a pattern.
 import { isArrayKind, isStructKind, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
+import { coversEveryValue } from "../../../core/semantics/control/match.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../../core/syntax/base/ast.ts";
 import { isFresh } from "../../../core/syntax/base/access.ts";
@@ -29,7 +30,8 @@ function shapeTest(writer: Writer, pattern: Pattern, value: Emitted): string | u
 
   const named = namedIn(writer, pattern);
   if (named !== undefined && !(isStructKind(kind) && sameStruct(kind.struct, named))) return "false";
-  if (pattern.kind === PatternKind.Array) return isArrayKind(kind) ? `${value.js}.length === ${pattern.parts.length}` : "false";
+  // An array of a known length has the shape of a pattern with as many parts, so no test is written.
+  if (pattern.kind === PatternKind.Array) return !isArrayKind(kind) ? "false" : kind.length === pattern.parts.length ? "true" : `${value.js}.length === ${pattern.parts.length}`;
   if (!isStructKind(kind)) return "false";
 
   return `${pattern.parts.every((part) => kind.struct.fields.some((field) => field.name === part.field))}`;
@@ -171,7 +173,10 @@ export function emitMatch(writer: Writer, env: Env, expr: MatchExpr, expression:
     writer.lines.push(`break b${result};`, "}");
   }
 
-  writer.lines.push("$.unmatched();", "}");
+  // A match whose cases cover every value, as the checker proves, has no value left for a fall through.
+  if (!coversEveryValue(expr.arms, value.kind)) writer.lines.push("$.unmatched();");
+
+  writer.lines.push("}");
   return { js: result, kind };
 }
 

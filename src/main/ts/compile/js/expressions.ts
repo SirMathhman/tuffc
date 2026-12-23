@@ -18,7 +18,7 @@ import { typedLiteralKind } from "../../core/semantics/types/type-test.ts";
 import { binary, convert, literal } from "./data/numbers.ts";
 import { isTest, narrowed } from "./data/unions.ts";
 import { emitDeref, emitRef, followed } from "./data/references.ts";
-import { CHECKED_DEREF, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
+import { CHECKED_DEREF, CHECKED_NOT, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
@@ -47,8 +47,9 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
       return undefined;
     }
 
-    writer.lines.push("$.mistyped();");
-    return { js: "false", kind: ValueKind.Boolean };
+    // A ! on a value that is not a boolean is refused before the run, so the compiler is not asked to write it.
+    writer.refusal = CHECKED_NOT;
+    return undefined;
   }
   if (expr.kind === ExprKind.Binary) return emitBinary(writer, expr, emit);
   if (expr.kind === ExprKind.Block) return emitBlock(writer, env, expr, statements);
