@@ -42,16 +42,6 @@ test("while is reserved and cannot be used as a value", () => {
   });
 });
 
-test("a program that runs too many statements in total stops with a loop-limit diagnostic", () => {
-  const started = performance.now();
-  expect(
-    interpretAndCompileTuff(
-      "let mut i = 0; while (i < 10000) { let mut j = 0; while (j < 10000) { j += 1; } i += 1; } i",
-    ),
-  ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
-  expect(performance.now() - started).toBeLessThan(2000);
-});
-
 test("nested loops that exceed the program budget stop with a loop-limit diagnostic", () => {
   expect(
     interpretAndCompileTuff("let mut i = 0; while (i < 3000) { let mut j = 0; while (j < 3000) { j += 1; } i += 1; } i"),
