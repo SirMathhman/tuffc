@@ -3,7 +3,7 @@
 import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
 import { movedReads } from "../../core/semantics/types/move-reads.ts";
 import { isFresh } from "../../core/syntax/access.ts";
-import { ValueKind } from "../../core/semantics/types/kinds.ts";
+import { ARGS, argsKind, isRefKind, isText, textKind, ValueKind } from "../../core/semantics/types/kinds.ts";
 import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
 import { emitAccess, emitArray, emitStruct, position } from "./data/aggregates.ts";
@@ -13,13 +13,14 @@ import { isCopied, isHeld } from "./base/kinds.ts";
 import { emitIsPattern, emitMatch } from "./data/matching.ts";
 import { binary, convert, literal } from "./data/numbers.ts";
 import { isTest, narrowed } from "./data/unions.ts";
-import { emitDeref, emitRef } from "./data/references.ts";
+import { emitDeref, emitRef, followed } from "./data/references.ts";
 import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
   if (expr.kind === ExprKind.Boolean) return { js: `${expr.value}`, kind: ValueKind.Boolean };
   if (expr.kind === ExprKind.Void) return { js: "undefined", kind: ValueKind.Void };
+  if (expr.kind === ExprKind.Text) return hold(writer, `{ o: [[${expr.bytes.join(", ")}]], k: 0 }`, textKind(expr.bytes.length));
   if (expr.kind === ExprKind.Literal) {
     const kind = writer.types.get(expr);
     const js = typeof kind === "string" ? literal(expr.value, kind) : undefined;
@@ -27,7 +28,7 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   }
   if (expr.kind === ExprKind.Identifier) {
     const local = expr.local === true ? undefined : env.locals.get(expr.name);
-    if (local === undefined) return fnValue(env, expr);
+    if (local === undefined) return expr.name === ARGS && expr.local !== true && !env.fns.has(ARGS) ? { js: "$.args", kind: argsKind() } : fnValue(env, expr);
 
     const value = hold(writer, isCopied(local.kind) ? `$.copy(${local.name})` : local.name, local.kind);
     if (local.moved !== undefined && movedReads.has(expr)) writer.lines.push(`${local.moved} = true;`);
@@ -72,7 +73,9 @@ function emitBinary(writer: Writer, expr: BinaryExpr, emit: Emit): Emitted | und
   if (left === undefined) return undefined;
   if (expr.op !== Operator.And && expr.op !== Operator.Or) {
     const right = emit(expr.right);
-    return right === undefined ? undefined : binary(writer, expr.op, left, right);
+    if (right === undefined) return undefined;
+
+    return isText(left.kind) ? compareText(writer, expr.op, left, right) : binary(writer, expr.op, left, right);
   }
   if (left.kind !== ValueKind.Boolean) return undefined;
 
@@ -84,6 +87,19 @@ function emitBinary(writer: Writer, expr: BinaryExpr, emit: Emit): Emitted | und
 
   writer.lines.push(`${result} = ${right.js};`, "}");
   return { js: result, kind: ValueKind.Boolean };
+}
+
+/** == and != of two strings compare their bytes, seen through any references. */
+function compareText(writer: Writer, op: Operator, left: Emitted, right: Emitted): Emitted | undefined {
+  if ((op !== Operator.Equal && op !== Operator.NotEqual) || !isText(right.kind)) return undefined;
+
+  const bytes = [left, right].map((side) => {
+    let value: Emitted | undefined = side;
+    while (value !== undefined && typeof value.kind !== "string" && isRefKind(value.kind)) value = followed(writer, value);
+
+    return value?.js;
+  });
+  return bytes.includes(undefined) ? undefined : hold(writer, `${op === Operator.Equal ? "" : "!"}$.sameText(${bytes.join(", ")})`, ValueKind.Boolean);
 }
 
 function emitBlock(writer: Writer, env: Env, expr: BlockExpr, statements: EmitStatements): Emitted | undefined {

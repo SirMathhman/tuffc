@@ -1,10 +1,10 @@
 // Writes references. A reference is an object that names a place: a container o and a key k in it, so o[k] reads and writes
 // the place. A name that is borrowed anywhere is held in a box of one element, which its references share. A slice and a
 // borrowed text are not written yet.
-import { isArrayKind, isRefKind, type Kind, type RefKind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isRefKind, sliceKind, type Kind, type RefKind } from "../../../core/semantics/types/kinds.ts";
 import { isReceiverName } from "../../../core/syntax/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/ast.ts";
-import { isHeld } from "../base/kinds.ts";
+import { isHeld, isViewKind } from "../base/kinds.ts";
 import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 
 /** The names borrowed anywhere under node, whose lets and parameters are boxed. */
@@ -24,7 +24,10 @@ export function borrowedNames(node: unknown, names = new Set<string>(), seen = n
 /** The value a reference of this kind points to, read where it is. */
 export function followed(writer: Writer, value: Emitted): Emitted | undefined {
   const { kind } = value;
-  if (typeof kind === "string" || !isRefKind(kind) || !isHeld(kind.referent)) return undefined;
+  if (typeof kind === "string" || !isRefKind(kind) || kind.referent === undefined) return undefined;
+  // A reference to a slice is itself the view of the slice.
+  if (isViewKind(kind.referent)) return { js: value.js, kind: kind.referent };
+  if (!isHeld(kind.referent)) return undefined;
 
   return hold(writer, `${value.js}.o[${value.js}.k]`, kind.referent);
 }
@@ -32,7 +35,7 @@ export function followed(writer: Writer, value: Emitted): Emitted | undefined {
 /** &[mut] NAME[index]...: the box of the name, or the array and position the indexes reach. */
 export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: EmitExpression, position: (index: Expr) => string | undefined): Emitted | undefined {
   const local = env.locals.get(expr.name);
-  if (local?.box === undefined || expr.range !== undefined) return undefined;
+  if (local?.box === undefined) return undefined;
 
   // &T.this of a receiver that already is a reference is that same reference.
   if (isReceiverName(expr.name) && expr.indexes.length === 0 && typeof local.kind !== "string" && isRefKind(local.kind)) return hold(writer, local.name, local.kind);
@@ -54,13 +57,41 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
     const at = typeof whole.kind !== "string" && isArrayKind(whole.kind) ? position(index) : undefined;
     if (at === undefined || typeof whole.kind === "string" || !isArrayKind(whole.kind)) return undefined;
 
-    place = { container: whole.js, key: hold(writer, `$.index(${whole.js}, ${at})`, whole.kind.element).js, kind: whole.kind.element };
+    const view = isViewKind(whole.kind);
+    const key = hold(writer, view ? `$.at(${whole.js}, ${at})` : `$.index(${whole.js}, ${at})`, whole.kind.element).js;
+    place = { container: view ? `${whole.js}.o` : whole.js, key, kind: whole.kind.element };
   }
 
+  if (expr.range === undefined) {
+    if (expr.writable && !writable) writer.lines.push("$.immutable();");
+
+    const kind: RefKind = { referent: place.kind, writable: expr.writable };
+    return hold(writer, `{ o: ${place.container}, k: ${place.key} }`, kind);
+  }
+
+  let whole = hold(writer, `${place.container}[${place.key}]`, place.kind);
+  while (typeof whole.kind !== "string" && isRefKind(whole.kind)) {
+    writable = whole.kind.writable;
+    const inner = followed(writer, whole);
+    if (inner === undefined) return undefined;
+
+    whole = inner;
+  }
+  if (typeof whole.kind === "string" || !isArrayKind(whole.kind)) return undefined;
+
+  const ends: string[] = [];
+  for (const end of [expr.range.start, expr.range.end]) {
+    const at = end === undefined ? "undefined" : position(end);
+    if (at === undefined) return undefined;
+
+    ends.push(at);
+  }
+
+  const slice: RefKind = { referent: sliceKind(whole.kind), writable: expr.writable };
+  const view = hold(writer, `$.slice(${isViewKind(whole.kind) ? whole.js : `$.view(${whole.js})`}, ${ends.join(", ")})`, slice);
   if (expr.writable && !writable) writer.lines.push("$.immutable();");
 
-  const kind: RefKind = { referent: place.kind, writable: expr.writable };
-  return hold(writer, `{ o: ${place.container}, k: ${place.key} }`, kind);
+  return view;
 }
 
 export function emitDeref(writer: Writer, env: Env, expr: DerefExpr, expression: EmitExpression): Emitted | undefined {

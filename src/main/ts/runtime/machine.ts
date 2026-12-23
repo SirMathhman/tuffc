@@ -1,6 +1,7 @@
 // The checks a compiled program calls: ranges, division, and the limits on a run. They fail where the interpreter fails, with
 // the same reason.
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
+import { argsView, viewChecks, type View, type ViewChecks } from "./views.ts";
 import { fail } from "./trap.ts";
 
 /** The most statements and calls one run takes, as in the interpreter. */
@@ -37,7 +38,7 @@ export interface Tagged {
 }
 
 /** The checks of one run, which hold what is left of its limits. */
-export interface Machine {
+export interface Machine extends ViewChecks {
   /** Spends the step that a statement or a call costs. */
   step(): void;
   /** Stops a while loop that has already run its body this many times too often. */
@@ -54,8 +55,8 @@ export interface Machine {
   div(left: number, right: number): number;
   divBig(left: bigint, right: bigint): bigint;
   /** The position an index selects, which the array must have. */
-  /** The arguments the program was given. */
-  readonly args: readonly string[];
+  /** The arguments the program was given: a view of a view of the bytes of each. */
+  readonly args: View;
   index(array: readonly unknown[], position: number): number;
   /** Fails a write to a part of a name that was declared without mut. */
   immutable(): never;
@@ -110,7 +111,8 @@ export function newMachine(args: readonly string[]): Machine {
   };
 
   return {
-    args,
+    args: argsView(args),
+    ...viewChecks(step),
     step,
     index(array, position) {
       return position >= 0 && position < array.length ? position : fail(InterpretTuffReason.IndexOutOfRange, `index ${position} is outside the array, which has ${array.length} elements`, "the index selects an element, and no element exists at that position.", `use an index from 0 to ${array.length - 1}.`);

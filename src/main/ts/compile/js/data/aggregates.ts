@@ -4,7 +4,7 @@ import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { accessChain, isFresh, isTemporary } from "../../../core/syntax/access.ts";
 import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr } from "../../../core/syntax/ast.ts";
-import { isCopied, isHeld } from "../base/kinds.ts";
+import { isCopied, isHeld, isViewKind } from "../base/kinds.ts";
 import { emitDrop, emitDue, emitLeaving, holding, needsDrop } from "../base/drops.ts";
 import { convert } from "./numbers.ts";
 import { narrowed } from "./unions.ts";
@@ -91,22 +91,15 @@ function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expres
     const index = position(writer, env, step.index, expression);
     if (index === undefined) return undefined;
 
-    const at = hold(writer, `$.index(${whole.js}, ${index})`, ValueKind.Number);
-    return { whole: whole.js, at: at.js, kind: kind.element };
+    const view = isViewKind(kind);
+    const at = hold(writer, view ? `$.at(${whole.js}, ${index})` : `$.index(${whole.js}, ${index})`, ValueKind.Number);
+    return { whole: view ? `${whole.js}.o` : whole.js, at: at.js, kind: kind.element };
   }
   if (!isStructKind(kind)) return undefined;
 
   const at = kind.struct.fields.findIndex((declared) => declared.name === step.field);
   const field = kind.struct.fields[at];
   return field === undefined ? undefined : { whole: whole.js, at: `${at}`, kind: kindOfType(field.type) };
-}
-
-/** args.length, where args is the program's and not a name declared over it. */
-function isArgsLength(env: Env, root: Expr, path: readonly Accessor[]): boolean {
-  const [step] = path;
-  if (root.kind !== ExprKind.Identifier || root.name !== ARGS || env.locals.has(ARGS) || env.fns.has(ARGS)) return false;
-
-  return path.length === 1 && step !== undefined && !("index" in step) && step.field === "length";
 }
 
 /** The value an access starts from. (*r).x reaches what r points to, which is not read as a whole. */
@@ -122,10 +115,8 @@ function rootValue(writer: Writer, env: Env, root: Expr, expression: EmitExpress
 /** Reads the part that a chain of [index] and .field selects. A name is read where it is held, and only the part is copied. */
 export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr, expression: EmitExpression): Emitted | undefined {
   const { root, path } = accessChain(expr);
-  if (isArgsLength(env, root, path)) return hold(writer, "BigInt($.args.length)", ValueKind.USize);
-
   const local = root.kind === ExprKind.Identifier && root.local !== true ? env.locals.get(root.name) : undefined;
-  let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier ? undefined : rootValue(writer, env, root, expression);
+  let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier && root.name !== ARGS ? undefined : rootValue(writer, env, root, expression);
   if (whole !== undefined && local !== undefined) whole = narrowed(writer, root, whole);
 
   // A new value that the access starts from ends here, without the part that is moved out of it.
@@ -138,7 +129,7 @@ export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr
 
     if (whole === undefined) return undefined;
     if (!("index" in step) && step.field === "length" && typeof whole.kind !== "string" && isArrayKind(whole.kind)) {
-      return index === path.length - 1 ? hold(writer, `BigInt(${whole.js}.length)`, ValueKind.USize) : undefined;
+      return index === path.length - 1 ? hold(writer, `BigInt(${whole.js}.${isViewKind(whole.kind) ? "n" : "length"})`, ValueKind.USize) : undefined;
     }
 
     const part = partOf(writer, inside, whole, step, expression);
@@ -217,8 +208,10 @@ export function emitFor(writer: Writer, env: Env, stmt: ForStatement, expression
 
   const index = fresh(writer, "n");
   const { element } = array.kind;
-  writer.lines.push(`for (let ${index} = 0; ${index} < ${array.js}.length; ${index} += 1) {`, "$.step();");
-  const local = declare(writer, stmt.name, isCopied(element) ? `$.copy(${array.js}[${index}])` : `${array.js}[${index}]`, element, false);
+  const view = isViewKind(array.kind);
+  writer.lines.push(`for (let ${index} = 0; ${index} < ${array.js}.${view ? "n" : "length"}; ${index} += 1) {`, "$.step();");
+  const next = view ? `${array.js}.o[${array.js}.s + ${index}]` : `${array.js}[${index}]`;
+  const local = declare(writer, stmt.name, isCopied(element) ? `$.copy(${next})` : next, element, false);
   const inner = statements(writer, { ...env, frames: [...env.frames, ending], locals: new Map(env.locals).set(stmt.name, local) }, stmt.body);
   if (inner === undefined) return undefined;
 

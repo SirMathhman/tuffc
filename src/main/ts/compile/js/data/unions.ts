@@ -1,9 +1,9 @@
 // Writes unions: a value of one is { t, v }, the tag of its member and the member's value. Also writes the is test.
 import { acceptsKind, isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, literalKind, RANGES, sameKind, ValueKind, type Kind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { TypeKind, type Expr, type ArrayType, type Refinement, type SizedType, type TypeExpr } from "../../../core/syntax/ast.ts";
+import { TypeKind, type Expr, type Refinement, type SizedType, type TypeExpr } from "../../../core/syntax/ast.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
-import { sameForm } from "../base/kinds.ts";
+import { isViewKind, sameForm } from "../base/kinds.ts";
 import { tagOf } from "../base/tags.ts";
 import { hold, type Emitted, type Writer } from "../base/writer.ts";
 
@@ -58,18 +58,21 @@ function sizedTest(js: string, kind: Kind, type: SizedType): string {
   return tests.length === 0 ? "true" : tests.join(" && ");
 }
 
-function arrayTest(writer: Writer, value: Emitted, type: ArrayType): string | undefined {
+function arrayTest(writer: Writer, value: Emitted, type: TypeExpr): string | undefined {
   const { kind } = value;
-  if (typeof kind === "string" || !isArrayKind(kind) || (type.text === true) !== (kind.text === true)) return "false";
+  if (type.kind !== TypeKind.Array || typeof kind === "string" || !isArrayKind(kind) || (type.text === true) !== (kind.text === true)) return "false";
 
+  const view = kind.slice === true;
   const length = type.slice === true ? undefined : Number(type.length);
-  if (length !== undefined && kind.length !== undefined && kind.length !== length) return "false";
+  if (length !== undefined && !view && kind.length !== undefined && kind.length !== length) return "false";
 
   const element = isTest(writer, { js: "e", kind: kind.element }, type.element);
   if (element === undefined) return undefined;
 
-  const tests = length === undefined || kind.length !== undefined ? [] : [`${value.js}.length === ${length}`];
-  if (element !== "true") tests.push(element === "false" ? `${value.js}.length === 0` : `${value.js}.every((e) => ${element})`);
+  const count = `${value.js}.${view ? "n" : "length"}`;
+  const tests = length === undefined || (!view && kind.length !== undefined) ? [] : [`${count} === ${length}`];
+  const elements = view ? `${value.js}.o.slice(${value.js}.s, ${value.js}.s + ${value.js}.n)` : value.js;
+  if (element !== "true") tests.push(element === "false" ? `${count} === 0` : `${elements}.every((e) => ${element})`);
 
   return tests.length === 0 ? "true" : tests.join(" && ");
 }
@@ -102,10 +105,11 @@ export function isTest(writer: Writer, value: Emitted, type: TypeExpr): string |
   if (type.kind === TypeKind.Array) return arrayTest(writer, value, type);
   if (type.kind === TypeKind.Ref) {
     if (typeof kind === "string" || !isRefKind(kind) || kind.referent === undefined || (type.writable && !kind.writable)) return "false";
+    if (typeof kind.referent !== "string" && isArrayKind(kind.referent)) return arrayTest(writer, { js: isViewKind(kind.referent) ? value.js : `${value.js}.o[${value.js}.k]`, kind: kind.referent }, type.referent);
     if (sameKind(kindOfType(type.referent), kind.referent)) return "true";
 
     // A plain number behind the reference is tested by its value, which is not written.
-    return kind.referent === ValueKind.Number || (typeof kind.referent !== "string" && isArrayKind(kind.referent)) ? undefined : "false";
+    return kind.referent === ValueKind.Number ? undefined : "false";
   }
   if (type.kind === TypeKind.Struct) {
     const target = kindOfType(type);

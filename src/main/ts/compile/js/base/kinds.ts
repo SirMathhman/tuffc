@@ -1,17 +1,21 @@
 // Which types the standalone compiler holds, and how: a number, a bigint, or a boolean for a single value, and a JavaScript
 // array for an array, or for a struct, with its fields in the order they are declared.
-import { isArrayKind, isFnKind, isRefKind, isStructKind, isText, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isFnKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import type { TypeExpr } from "../../../core/syntax/ast.ts";
 
-/** Whether a value of the kind has a form here. Text and a struct with methods do not yet. */
+/** Whether a kind is a slice, whose value is a view { o, s, n }: the n elements of the array o from s. */
+export function isViewKind(kind: Kind | undefined): kind is ArrayKind {
+  return kind !== undefined && typeof kind !== "string" && isArrayKind(kind) && kind.slice === true;
+}
+
+/** Whether a value of the kind has a form here. A struct with methods do not yet. */
 export function isHeld(kind: Kind | undefined, seen: ReadonlySet<number> = new Set()): kind is ValueKind | ArrayKind | StructKind | RefKind | FnKind | UnionKind {
   if (kind === undefined) return false;
   if (typeof kind === "string") return true;
-  if (isText(kind)) return false;
   if (isUnionKind(kind)) return kind.members.every((member) => isHeld(member, seen));
   if (isFnKind(kind)) return kind.params.every((param) => isHeld(param, seen)) && isHeld(kind.result, seen);
-  if (isRefKind(kind)) return isHeld(kind.referent, seen);
+  if (isRefKind(kind)) return isViewKind(kind.referent) ? isHeld(kind.referent.element, seen) : isHeld(kind.referent, seen);
   if (isArrayKind(kind)) return kind.slice !== true && isHeld(kind.element, seen);
   if (!isStructKind(kind)) return false;
 
@@ -33,7 +37,7 @@ export function sameForm(left: Kind, right: Kind): boolean {
   if (isUnionKind(left)) return isUnionKind(right) && left.members.length === right.members.length && left.members.every((member) => right.members.some((other) => sameForm(member, other)));
   if (isFnKind(left)) return isFnKind(right) && left.params.length === right.params.length && sameForms([...left.params, left.result], [...right.params, right.result]);
   if (isRefKind(left)) return isRefKind(right) && left.referent !== undefined && right.referent !== undefined && sameForm(left.referent, right.referent);
-  if (isArrayKind(left)) return isArrayKind(right) && sameForm(left.element, right.element);
+  if (isArrayKind(left)) return isArrayKind(right) && (left.slice === true) === (right.slice === true) && sameForm(left.element, right.element);
   if (!isStructKind(left) || !isStructKind(right) || left.struct.id !== right.struct.id) return false;
 
   return left.struct.fields.every((field, index) => {

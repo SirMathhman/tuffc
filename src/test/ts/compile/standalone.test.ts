@@ -77,6 +77,10 @@ test.each<[string, number | InterpretTuffReason]>([
   ["let mut x : U8 | Bool = 1U8; x = true; x is Bool", 1],
   ["struct Some<T> { field : T } struct None<T> {} type Option<T> = Some<T> | None<T>; let v : Option<I32> = Some<I32> { field : 4I32 }; match (v) { case Some<I32> { field } => field; case None<I32> {} => 0I32; }", 4],
   ["let n = 5; let x : U8 | I32 = n; 0", InterpretTuffReason.TypeMismatch],
+  ["let mut a = [1, 2, 3, 4]; { let s = &mut a[1..3]; s[0] = 20; } a[1] + a[3]", 24],
+  ["let a = [1, 2]; let s = &a[1..]; s[1]", InterpretTuffReason.IndexOutOfRange],
+  ["let mut n = 0; for (c in \"abca\") { if (c == 'a') { n += 1; } } if (\"ab\" != \"abc\") n else 0", 2],
+  ["fn len(s : &Str) => s.length; len(\"hello\") + args.length", 5],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);

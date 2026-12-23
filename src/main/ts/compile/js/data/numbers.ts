@@ -2,10 +2,10 @@
 // checks that keep each inside its type.
 import { wrap } from "./unions.ts";
 import { sameChain, storedChain } from "../../../core/syntax/types/owned-chain.ts";
-import { isSizedKind, ValueKind, type Kind, isUnionKind, ownedChainOf } from "../../../core/semantics/types/kinds.ts";
+import { isSizedKind, ValueKind, type Kind, isArrayKind, isRefKind, isUnionKind, ownedChainOf } from "../../../core/semantics/types/kinds.ts";
 import { ARITHMETIC, arithmeticKind } from "../../../core/semantics/types/operate.ts";
 import { Operator } from "../../../core/syntax/tokenize.ts";
-import { sameForm } from "../base/kinds.ts";
+import { isViewKind, sameForm } from "../base/kinds.ts";
 import { hold, type Emitted, type Writer } from "../base/writer.ts";
 
 const BIG: ReadonlySet<ValueKind> = new Set([ValueKind.U64, ValueKind.I64, ValueKind.USize, ValueKind.ISize]);
@@ -29,11 +29,21 @@ export function convert(writer: Writer, value: Emitted, wanted: Kind, consumed =
   if (!consumed && owned !== undefined && !sameChain(storedChain(ownedChainOf(wanted), owned), ownedChainOf(wanted))) return undefined;
   if (sameForm(value.kind, wanted)) return { js: value.js, kind: wanted };
   if (typeof wanted !== "string" && isUnionKind(wanted)) return wrap(writer, value, wanted);
+
+  // A reference to an array taken as a reference to a slice is a view of all of it.
+  const from = referent(value.kind);
+  const to = referent(wanted);
+  if (isViewKind(to) && from !== undefined && typeof from !== "string" && isArrayKind(from) && from.slice !== true && sameForm(from.element, to.element)) return hold(writer, `$.view(${value.js}.o[${value.js}.k])`, wanted);
   // A union that the check has narrowed to one member is that member's value.
   if (typeof value.kind !== "string" && isUnionKind(value.kind)) return value.kind.members.some((member) => sameForm(member, wanted)) ? { js: `${value.js}.v`, kind: wanted } : undefined;
   if (value.kind !== ValueKind.Number || typeof wanted !== "string" || !isSizedKind(wanted)) return undefined;
 
   return hold(writer, BIG.has(wanted) ? `$.fitBig(BigInt(${value.js}), "${wanted}")` : `$.fit(${value.js}, "${wanted}")`, wanted);
+}
+
+/** What a reference kind points to. */
+function referent(kind: Kind): Kind | undefined {
+  return typeof kind !== "string" && isRefKind(kind) ? kind.referent : undefined;
 }
 
 /** The JavaScript of a literal of the type, or undefined for one this backend does not write. */
