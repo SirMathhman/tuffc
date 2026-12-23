@@ -12,6 +12,11 @@ import type { NativeImport } from "./syntax/parse-base.ts";
 /** The text of each native library, by its name. */
 export type Natives = Readonly<Record<string, string>>;
 
+/** Names the compiled code that a file holds. The body picks its helpers by index, so it runs only with the code they were built for. */
+function fingerprint(code: string): string {
+  return Bun.hash(code).toString();
+}
+
 /** The JavaScript file of a linked program, whose runtime is imported from the specifier. */
 function fileOf(entry: string, source: string, natives: Natives, code: string, runtime: string): string {
   return `// Compiled by tuffc from the Tuff module ${JSON.stringify(entry)}. Run it with Bun.
@@ -25,7 +30,7 @@ function program(${HELPERS.join(", ")}) {
 ${code}
 }
 
-runEmittedMain(source, natives, program);
+runEmittedMain(source, natives, program, ${JSON.stringify(fingerprint(code))});
 `;
 }
 
@@ -48,8 +53,8 @@ export function emitTuffModules(entry: string, modules: Natives, natives: Native
   return ok(fileOf(entry, source, used, program.code, runtime));
 }
 
-/** Runs body, the compiled JavaScript of source, whose extern fns call the functions of the natives. */
-export function runEmitted(source: string, natives: Natives, body: Body): Result<number, InterpretTuffError> {
+/** Runs body, the compiled JavaScript of source that compiled names, whose extern fns call the functions of the natives. */
+export function runEmitted(source: string, natives: Natives, body: Body, compiled: string): Result<number, InterpretTuffError> {
   const imports: NativeImport[] = [];
   const tree = frontEnd(source, [], imports);
   if (!tree.ok) return tree;
@@ -59,7 +64,10 @@ export function runEmitted(source: string, natives: Natives, body: Body): Result
 
   try {
     const program = compile(source, tree.value, hosts.value);
-    return program === undefined ? err(uncompiled(source)) : runProgram(source, program, [], [], body);
+    if (program === undefined) return err(uncompiled(source));
+    if (fingerprint(program.code) !== compiled) return err(stale(source));
+
+    return runProgram(source, program, [], [], body);
   } catch (thrown) {
     const why = "the compiled code calls the runtime, and the call did not give a result.";
     const fix = "compile the module again with the runtime that runs it.";
@@ -67,9 +75,15 @@ export function runEmitted(source: string, natives: Natives, body: Body): Result
   }
 }
 
+/** The error for a compiled file whose code is not what this runtime compiles from its source. */
+function stale(source: string): InterpretTuffError {
+  const why = "the compiled code picks its helpers by position, and this runtime builds them for other code.";
+  return interpretError(InterpretTuffReason.BackendMismatch, FILES.emitted, echoInput(source), "the compiled file does not match its runtime", why, "run tuffc again to compile the module.");
+}
+
 /** Runs a compiled file as a program: it prints the number, or the error and a failing exit code. */
-export function runEmittedMain(source: string, natives: Natives, body: Body): void {
-  const result = runEmitted(source, natives, body);
+export function runEmittedMain(source: string, natives: Natives, body: Body, compiled: string): void {
+  const result = runEmitted(source, natives, body, compiled);
   if (result.ok) {
     console.log(result.value);
     return;

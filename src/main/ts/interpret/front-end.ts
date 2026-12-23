@@ -1,6 +1,6 @@
 // The front end: the limits on the source and the arguments, then tokenize, parse, check, and the move and borrow check.
 // The interpreter and the compiler both start from the tree it gives.
-import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError as TuffError, echoInput, thrownText } from "../diagnostics/diagnostic.ts";
+import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError as TuffError, echoInput } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import { check } from "./semantics/checking/check.ts";
 import { checkMoves } from "./semantics/borrow/moves.ts";
@@ -8,7 +8,7 @@ import { argsKind } from "./semantics/types/kinds.ts";
 import type { Expr } from "./syntax/ast.ts";
 import { parse } from "./syntax/parse.ts";
 import type { NativeImport } from "./syntax/parse-base.ts";
-import { bracketProblem, tooDeep, treeProblem } from "./syntax/nesting.ts";
+import { bracketProblem, thrownError, treeProblem } from "./syntax/nesting.ts";
 import { tokenize, type Token } from "./syntax/tokenize.ts";
 
 /** The name a program reads its command-line arguments by. */
@@ -75,9 +75,7 @@ export function frontEnd(tuffSourceCode: string, args: readonly string[], requir
     return checkedTree(tuffSourceCode, tokens.value, required);
   } catch (thrown) {
     // A run of prefixes, such as !!!!x, nests without brackets, and can overflow before the tree can be measured.
-    if (!(thrown instanceof RangeError)) return err(tooDeep(tuffSourceCode, `the program could not be read: ${thrownText(thrown)}`));
-
-    return err(tooDeep(tuffSourceCode, "the program nests too deeply to be read"));
+    return err(thrownError(tuffSourceCode, thrown));
   }
 }
 

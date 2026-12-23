@@ -21,6 +21,7 @@ export enum InterpretTuffReason {
   HostFailure = "host-failure",
   BackendMismatch = "backend-mismatch",
   FileFailure = "file-failure",
+  InternalError = "internal-error",
 }
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */
@@ -99,6 +100,7 @@ export interface StageFiles {
   readonly host: string;
   readonly nesting: string;
   readonly cli: string;
+  readonly emitted: string;
 }
 
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
@@ -114,4 +116,5 @@ export const FILES: StageFiles = {
   host: "src/main/ts/interpret/semantics/calls/host/host.ts",
   nesting: "src/main/ts/interpret/syntax/nesting.ts",
   cli: "src/main/ts/cli/tuffc.ts",
+  emitted: "src/main/ts/interpret/emitted.ts",
 };

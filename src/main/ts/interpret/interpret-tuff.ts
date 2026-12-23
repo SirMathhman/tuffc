@@ -17,6 +17,7 @@ import { argsValue } from "./semantics/arrays/text.ts";
 import { linkSourceModules } from "./source-modules.ts";
 import type { NativeImport } from "./syntax/parse-base.ts";
 import { loadNatives } from "./native-libraries.ts";
+import { thrownError } from "./syntax/nesting.ts";
 
 export { MAX_ARGS, MAX_ARGS_BYTES, MAX_SOURCE_LENGTH } from "./front-end.ts";
 
@@ -40,7 +41,13 @@ export function interpretAndCompileTuff(
 function runBoth(tuffSourceCode: string, tree: Expr, hosts: HostFns, args: readonly string[]): Result<number, TuffError> {
   // The calls of extern fns that the interpreter makes, which the compiled run replays.
   const hostLog: HostRecord[] = [];
-  const interpretedResult = interpret(tuffSourceCode, tree, hosts, args, hostLog);
+  let interpretedResult: Result<number, TuffError>;
+  try {
+    interpretedResult = interpret(tuffSourceCode, tree, hosts, args, hostLog);
+  } catch (thrown) {
+    // Nesting adds up across calls, so a program within every limit on its text can still overflow while it runs.
+    return err(thrownError(tuffSourceCode, thrown));
+  }
   const compiledResult = compileAndExecute(tuffSourceCode, tree, args, hostLog);
   // The interpreter and the compiler agree when both return the same number, or both fail with the same message.
   if (interpretedResult.ok && compiledResult.ok && interpretedResult.value === compiledResult.value) {
@@ -108,6 +115,13 @@ function mismatch(tuffSourceCode: string, cause: string): TuffError {
   );
 }
 
+/** The error for what compiled code threw: an overflow of the stack is depth, and anything else is a difference of the two runs. */
+function compiledThrew(tuffSourceCode: string, thrown: unknown): TuffError {
+  if (thrown instanceof RangeError) return thrownError(tuffSourceCode, thrown);
+
+  return mismatch(tuffSourceCode, `the compiled code threw: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
+}
+
 /** Compiles the source to JavaScript and runs it. A program the compiler compiles no code for is a mismatch. */
 function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly string[], hostLog: readonly HostRecord[]): Result<number, TuffError> {
   try {
@@ -116,8 +130,7 @@ function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly st
 
     return runProgram(tuffSourceCode, program, args, hostLog);
   } catch (e) {
-    const thrown = e instanceof Error ? e.message : String(e);
-    return err(mismatch(tuffSourceCode, `the compiled code threw: ${thrown}`));
+    return err(compiledThrew(tuffSourceCode, e));
   }
 }
 
@@ -134,8 +147,7 @@ export function runProgram(tuffSourceCode: string, program: Program, args: reado
 
     return value.ok ? toResult(tuffSourceCode, value.value) : value;
   } catch (e) {
-    const thrown = e instanceof Error ? e.message : String(e);
-    return err(mismatch(tuffSourceCode, `the compiled code threw: ${thrown}`));
+    return err(compiledThrew(tuffSourceCode, e));
   }
 }
 

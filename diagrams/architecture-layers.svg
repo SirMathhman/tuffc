@@ -6,12 +6,12 @@
     </marker>
   </defs>
   <rect x="200" y="20" width="240" height="60" rx="6" fill="#e8f0fe" stroke="#333"/>
-  <text x="320" y="46" text-anchor="middle" font-weight="bold">Public entry (index.ts)</text>
-  <text x="320" y="66" text-anchor="middle">re-exports the public API only</text>
+  <text x="320" y="46" text-anchor="middle" font-weight="bold">Public entry and tuffc command</text>
+  <text x="320" y="66" text-anchor="middle">index.ts and cli/</text>
 
   <rect x="200" y="150" width="240" height="60" rx="6" fill="#e6f4ea" stroke="#333"/>
   <text x="320" y="176" text-anchor="middle" font-weight="bold">Interpreter</text>
-  <text x="320" y="196" text-anchor="middle">interpretTuff: source text to number</text>
+  <text x="320" y="196" text-anchor="middle">source text to number or file</text>
 
   <rect x="200" y="280" width="240" height="60" rx="6" fill="#fef7e0" stroke="#333"/>
   <text x="320" y="306" text-anchor="middle" font-weight="bold">Diagnostics</text>

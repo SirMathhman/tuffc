@@ -1,6 +1,6 @@
 // The tuffc command: reads the Tuff modules and native libraries of a project, writes the compiled JavaScript of the entry
 // module to out, and runs the module.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
@@ -80,8 +80,9 @@ export function tuffc(root: string, args: readonly string[]): CommandResult {
   const modules = readTexts(join(root, TUFF_FOLDER), TUFF_EXTENSION, true, (path) => path.split(/[\\/]/).join(PATH_SEPARATOR));
   if (!modules.ok) return failed(modules.error);
 
-  // A library is a file at the top of the folder. The folders there hold the compiler.
-  const natives = readTexts(join(root, NATIVE_FOLDER), NATIVE_EXTENSION, false, (path) => path);
+  // A library is a file at the top of the folder. The folders there hold the compiler. A project may have none.
+  const folder = join(root, NATIVE_FOLDER);
+  const natives: Result<Natives, InterpretTuffError> = existsSync(folder) ? readTexts(folder, NATIVE_EXTENSION, false, (path) => path) : ok({});
   if (!natives.ok) return failed(natives.error);
 
   const written = writeCompiled(root, entry, modules.value, natives.value);

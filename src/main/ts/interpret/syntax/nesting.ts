@@ -1,6 +1,6 @@
 // The nesting-depth limit. The parser, checker, interpreter, and compiler recurse once per level of nesting, so source nested
 // too deeply would overflow the stack. Brackets are counted before parsing and the levels of the tree after it.
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, type Token } from "./tokenize.ts";
 
 /** Most levels of nesting that source may have. */
@@ -16,6 +16,18 @@ export function tooDeep(source: string, cause: string): InterpretTuffError {
     "each level of nesting takes stack space to read and run, so deeper source could overflow the stack.",
     `nest at most ${MAX_NESTING} levels, such as by naming inner expressions with let or grouping a long chain in parentheses.`,
   );
+}
+
+/**
+ * The error for what was thrown while source was read or run. A RangeError is the stack overflowing, which nesting causes, and
+ * anything else is a fault of tuffc.
+ */
+export function thrownError(source: string, thrown: unknown): InterpretTuffError {
+  if (thrown instanceof RangeError) return tooDeep(source, "the program nests too deeply to be read or run");
+
+  const why = "tuffc threw, which no program should make it do.";
+  const fix = "report the source as a bug in tuffc.";
+  return interpretError(InterpretTuffReason.InternalError, FILES.interpretTuff, echoInput(source), `tuffc failed: ${thrownText(thrown)}`, why, fix);
 }
 
 const OPENING: ReadonlySet<TokenKind> = new Set([TokenKind.OpenParen, TokenKind.OpenBrace, TokenKind.OpenBracket]);

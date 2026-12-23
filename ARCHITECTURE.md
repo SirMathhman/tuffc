@@ -1,6 +1,6 @@
 # Architecture: tuffc
 
-Tuffc is an interpreter and a compiler for the Tuff language. The language itself is described in [the tutorial](docs/TUTORIAL.md); this document describes the two programs. It has five parts:
+Tuffc is an interpreter and a compiler for the Tuff language. The language itself is described in [the tutorial](docs/TUTORIAL.md); this document describes the two programs and the `tuffc` command over them. It has five parts:
 
 - [Definitions](#definitions): the terms of the interpreter.
 - [Invariants](#invariants): the rules the code must always hold.
@@ -21,6 +21,13 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Public entry:** the module that exports the public API and nothing else.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
+
+### The command
+
+- **Command:** `tuffc`, run at a project root with the name of an entry module, `Main` when none is given.
+- **Project:** Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and native libraries as the `.ts` files directly in `src/main/ts`.
+- **Compiled file:** the JavaScript the command writes under `out/`. It holds the linked source, the libraries it imports, and the compiled function.
+- **Runtime:** the part of tuffc a compiled file imports to check the source again and build the helpers its function takes. The file is not standalone.
 
 ### Source modules
 
@@ -66,7 +73,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 
 ### Code
 
-- Dependencies run one way: public entry, interpreter, diagnostics. No layer imports from one above it.
+- Dependencies run one way: command and public entry, interpreter, diagnostics. No layer imports from one above it.
 - Tuff source text is parsed, never executed as code. The only JavaScript run is what the compiler emits and the [native libraries](#native-libraries) the caller gives.
 - Every diagnostic carries all four parts.
 - The grammar consumes every token. Input with leftover tokens is rejected whole, never partly evaluated.
@@ -86,6 +93,12 @@ Lint enforces the last three.
 - Seeded tests generate programs, order-sensitive drops included, and fail on any `backend-mismatch`.
 - Compiled operations use the interpreter's own helpers for arithmetic, conversions, assignment, limits, and diagnostics.
 
+#### Compiled files
+
+- A compiled file runs the compiled function alone, with no interpreter to agree with. Its code calls each host itself, once for each call.
+- The runtime runs a compiled function only when it is the one the runtime would emit for the embedded source. Otherwise it is a `backend-mismatch`.
+- Writing a compiled file runs no native library.
+
 #### What compiled code must keep
 
 - A fn, a fn value, and a drop body see the fns visible where they were declared, never a later fn of the same name.
@@ -94,7 +107,7 @@ Lint enforces the last three.
 
 ### Source modules
 
-- Code reaches a run only from the text the caller gives. A module name is a key of the module set, never a file path or a URL, and nothing is read from disk or the network to find one.
+- The public functions take code only from the text the caller gives. A module name is a key of the module set, never a file path or a URL, and nothing is read from disk or the network to find one. Only the command reads files, and only from the project's two source folders.
 - A name is looked up only among the set's own keys, so no inherited property such as `constructor` is a module.
 - An entry name that is not a key is an `unknown-module` diagnostic.
 - A source module that no run reaches is never read, so it changes no result.
@@ -104,12 +117,19 @@ Lint enforces the last three.
 
 ### Native libraries
 
-- Only the third argument of `interpretAndCompileTuffModules` is ever run as TypeScript. No text from a module set is, and a module can name only a library the caller gave.
+- The only TypeScript run is what the caller of `interpretAndCompileTuffModules` gives as libraries, or the libraries of the project the command runs in, which a compiled file carries with it. No text from a module set is, and a module can name only a library that was given.
 - A program that does not pass the front end runs no library.
 - Every import is resolved before the program starts, and each library is run once for each call.
 - In a module set, every extern fn takes its function from a native import in scope. The import comes first, and each imported name has a signature. The parser alone decides this.
 - `module.exports` is the host object. Only its own functions are taken, and each is called with it as `this`.
 - A library that fails to parse, run, or export is a diagnostic. Nothing a library throws passes the public entry, whether it throws when run or when its exports are read.
+
+### Limits
+
+- Source text is at most 65,536 characters, checked before it is scanned.
+- Source nests at most 1024 levels, counted on brackets before parsing and on the tree after it.
+- No input overflows the host stack. Nesting that adds up across calls, when running as well as when reading, ends in a `too-deep` diagnostic.
+- `too-deep` is reported only for depth. A fault inside tuffc is reported as one.
 
 ### Checking
 
@@ -382,7 +402,9 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Top level
 
 - `index.ts`: public entry. Re-exports only.
-- `src/main/ts/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. The entry point and the compiler tests share it.
+- `src/main/ts/cli/`: the command. `main.ts` prints and exits, and `tuffc.ts` reads the project, writes the compiled file, and runs the program. A project with no native libraries needs no folder for them.
+- `src/main/ts/interpret/emitted.ts`: writes the text of a compiled file, and is the runtime that file imports.
+- `src/main/ts/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. Every run and every compiled file starts here.
 - `src/main/ts/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
 - `src/main/ts/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
 - `src/main/ts/interpret/native-libraries.ts`: runs the libraries that a checked program imports from, and gives their functions as hosts. It alone runs caller TypeScript. The imports are those the parser read.
@@ -458,6 +480,7 @@ A method body is compiled where the fn that returns its struct is declared. The 
 - `parse.ts`: parser entry point.
 - `parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Suffixes live here.
 - `parse-base.ts`: parser context and error helpers.
+- `nesting.ts`: the nesting limit, on tokens and on the tree, without recursion.
 - `access.ts`: the path of an assignment or read, shared with the checks.
 
 ### Syntax: forms
@@ -634,6 +657,8 @@ Loans form a graph, so a change to what a holder borrows reaches everyone who bo
 
 Syntax modules live in `src/main/ts/interpret/syntax/` and semantic modules in `src/main/ts/interpret/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration, this document, and the public entry. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
 
+The example project the command runs is `src/main/tuff/`, with its library in `src/main/ts/nativeLib.ts`. A library beside the compiler's folders belongs to that example, not to the compiler.
+
 Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/` grouped by language feature, and a feature with many files split into subfolders, such as `src/test/ts/interpret/structs/methods/`, lint-rule tests in `src/test/ts/config/`, and script tests in `src/test/ts/scripts/`. Production modules never sit beside tests or import from `src/test/ts/`.
 
 ## Potential Problems
@@ -644,7 +669,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 - **Unchosen branch names:** an unknown name in an unrun branch, `zz` in `if (true) 1U8 else zz`, is reported only when that branch runs.
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
-- **Nesting depth:** the parser and evaluator recurse per level, bounded only by `MAX_SOURCE_LENGTH`. Raising it needs a depth limit first, or a `RangeError` escapes as a non-diagnostic.
+- **Two dimensions of depth:** the source limit and the call limit each bound one direction, and their product still exceeds the host stack.
 
 ### Source modules
 
@@ -656,6 +681,13 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 - **Isolated out fns:** a source module's out fn cannot read another module, or a `let` of its own module that is not `out`, and a source module takes no private fn of its own. An imported extern fn is the exception.
 - **Silent modules:** a module that is not reached is not checked, so its errors go unreported.
 - **Narrower entry:** `interpretAndCompileTuffModules` takes no arguments, and no host functions except through native libraries.
+
+### Command and compiled files
+
+- **Unchecked output:** the command runs the program from the source, not from the file it wrote.
+- **Tied to one runtime:** a compiled file imports tuffc by a relative path, so moving it, or changing the compiler, ends its use until it is compiled again.
+- **Embedded libraries:** a compiled file carries the text of its libraries, and anyone who edits the file changes what runs.
+- **Bun only:** the runtime and the written file assume Bun.
 
 ### Native libraries
 
@@ -736,7 +768,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ### Runtime and tooling
 
-- **Loop budget:** only statement runs and calls are counted. Conditions and operands are bounded by the source cap alone.
+- **Loop budget:** only statement runs and calls are counted. Conditions and operands are bounded by the source cap alone, which is 64 KiB.
 - **Copy struct cost:** each read of a `copy` struct copies all of its nested fields.
 - **Array copies:** reading an array name copies it recursively, even after a move was proved.
 - **Moves through references:** `let x = r[0];` copies and is never a static move.
@@ -866,6 +898,13 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let an exported fn return a struct with out fns. Today a private fn must build it.
 - Reach a member from a later member of the same namespace by its full path.
 
+#### The command
+
+- Emit a standalone compiled file, which needs no tuffc and no second check of its source.
+- Compile and run a project without the interpreter, once the compiler is trusted alone.
+- Let the project name its folders, entry module, and libraries in a configuration file.
+- Report every module's errors with its file path and line.
+
 #### Source modules
 
 - Parse each source module on its own and link the trees, so modules need no text wrapping.
@@ -930,7 +969,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Compute each block's drop points once, not on every run of a loop body.
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, compiling, and error formatting near linear in input length. Nested loop checks are exponential now.
-- Profile and benchmark before changing structure for speed.
+- Profile and benchmark before changing structure for speed, now with sources near the 64 KiB limit.
+- Check, compile, and run a command's program once, not once to write the file and again to run it.
 - Load the TypeScript compiler only when a native library is given, and transpile a library once, not on every call.
 - Parse and check only the source modules that are reached, each once, however many import it.
 
@@ -938,7 +978,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ##### Tuff source
 
-- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
+- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a host function's throw included.
+- **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget, as the run has.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
 - **Textual linking:** splicing source into source lets one module change how another is read. A check of each module's braces prevents it until modules are parsed apart.
@@ -946,6 +987,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 ##### Native libraries
 
 - **Code execution:** a native library runs with the full rights of the process. Whoever supplies one is as trusted as the caller's own code, so none may come from a network client, a model, or a file of unknown origin. This covers prompt injection: text a model wrote must never become a library.
+- **Projects and compiled files:** running the command in a project, or running a compiled file, is running that author's TypeScript. Treat either from someone else as a program, not as data.
 - **Reach from source:** a module set can call any function it imports from a given library, with any values of the signature it declares. A library given to untrusted modules must export only what is safe for them.
 - **Missing controls:** there is no isolation, time limit, memory limit, or size limit, and the public entry takes libraries without a separate opt-in. The target runs them in a separate process or worker, with only the rights and time the caller grants.
 

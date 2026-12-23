@@ -3,6 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { tuffc } from "../../../main/ts/cli/tuffc.ts";
+import { InterpretTuffReason } from "../../../main/ts/diagnostics/diagnostic.ts";
+import { err } from "../../../main/ts/diagnostics/result.ts";
+import { runEmitted } from "../../../main/ts/interpret/emitted.ts";
+import { tooDeep } from "../../../main/ts/interpret/syntax/nesting.ts";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -68,4 +72,17 @@ test("tuffc reports a root without the Tuff folder", () => {
   const result = tuffc(join(tmpdir(), "tuffc-no-such-project"), []);
   expect(result.exitCode).toBe(1);
   expect(result.lines.join("\n")).toContain("src/main/tuff");
+});
+
+test("a compiled body from another runtime is a diagnostic, and is not run", () => {
+  const result = runEmitted("1", {}, () => err(tooDeep("", "the body ran")), "stale");
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.BackendMismatch } });
+});
+
+test("tuffc runs a project that has no native folder", () => {
+  const root = mkdtempSync(join(tmpdir(), "tuffc-"));
+  roots.push(root);
+  mkdirSync(join(root, "src/main/tuff"), { recursive: true });
+  writeFileSync(join(root, "src/main/tuff/Main.tuff"), "1 + 2");
+  expect(tuffc(root, [])).toEqual({ exitCode: 0, lines: ["wrote out/Main.js", "3"] });
 });
