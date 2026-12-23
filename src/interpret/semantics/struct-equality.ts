@@ -1,4 +1,5 @@
 import { TypeKind, type BinaryExpr, type Expr, type FnParam, type TypeExpr } from "../syntax/ast.ts";
+import { isArrayKind, isScalarKind, isStructKind, subChainOf, type Kind } from "./types/kinds.ts";
 
 /**
  * The record of the == and != that the checker reads as another expression, and the names of the eq fn of each struct.
@@ -28,14 +29,51 @@ export function structDropKey(struct: string): string {
 }
 
 /**
- * The struct that a fn drops, when the fn is named drop and takes its struct by value as its receiver (W.this). Undefined
- * for any other fn.
+ * The struct or array subtype that a fn drops, when the fn is named drop and takes it by value as its receiver (W.this).
+ * Undefined for any other fn. A subtype is named by itself, and a struct by its own name.
  */
 export function droppedStructOf(name: string, params: readonly FnParam[]): string | undefined {
   const receiver = params[0];
   if (name !== "drop" || receiver === undefined || !receiver.name.endsWith(".this")) return undefined;
+  if (receiver.type.kind === TypeKind.Array) return receiver.type.sub?.[0];
 
-  return receiver.type.kind === TypeKind.Struct ? receiver.type.name : undefined;
+  return receiver.type.kind === TypeKind.Struct ? receiver.type.sub?.[0] ?? receiver.type.name : undefined;
+}
+
+/** The names of the drops a value of this kind takes, most specific first: each subtype it is, then its struct. */
+export function dropNames(kind: Kind): readonly string[] {
+  return [...(subChainOf(kind) ?? []), ...(isScalarKind(kind) || !isStructKind(kind) ? [] : [kind.struct.name])];
+}
+
+/**
+ * The name under which the borrow check holds what every drop of one struct and its subtypes does, since a value of the struct
+ * may have been given any of them. Array subtypes share one family. Undefined for a kind that is never dropped.
+ */
+export function dropFamilyKey(kind: Kind): string | undefined {
+  if (isScalarKind(kind)) return undefined;
+  if (isStructKind(kind)) return `drops ${kind.struct.id}`;
+
+  return isArrayKind(kind) ? "drops array" : undefined;
+}
+
+/** The name that marks a family as holding the drop of a subtype, which travels with a value into fns declared before it. */
+export function subDropKey(family: string): string {
+  return `sub ${family}`;
+}
+
+/** The family that a drop belongs to, and whether it drops a subtype. */
+export interface DeclaredDrop {
+  readonly family: string;
+  readonly subtype: boolean;
+}
+
+/** The family of the drop that a fn declares, and whether it drops a subtype. Undefined for a fn that is no drop. */
+export function declaredDrop(name: string, params: readonly FnParam[]): DeclaredDrop | undefined {
+  const type = params[0]?.type;
+  if (droppedStructOf(name, params) === undefined || type === undefined) return undefined;
+  if (type.kind === TypeKind.Struct) return { family: `drops ${type.id}`, subtype: type.sub !== undefined };
+
+  return { family: "drops array", subtype: true };
 }
 
 /**

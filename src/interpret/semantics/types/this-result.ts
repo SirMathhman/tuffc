@@ -13,9 +13,9 @@ export function setResult(placeholder: StructType, struct: StructType): void {
 export function resolveStruct(struct: StructType): StructType {
   // An instance of a generic struct-fn was made before its fields were known, so it is made again from what the body gave.
   const generic = struct.template?.resolution;
-  if (generic !== undefined) return instantiate(generic, struct.args);
+  if (generic !== undefined) return { ...instantiate(generic, struct.args), sub: struct.sub };
 
-  return struct.resolution ?? struct;
+  return struct.resolution === undefined ? struct : { ...struct.resolution, sub: struct.sub };
 }
 
 /** The value of a fn's result, labelled with the struct its placeholder resolves to, so the return check accepts it. */

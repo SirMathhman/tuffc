@@ -62,8 +62,8 @@ export function substitute(type: TypeExpr, bindings: Bindings): TypeExpr {
 function substituteArray(type: ArrayType, bindings: Bindings): ArrayType {
   const element = substitute(type.element, bindings);
   const given = type.lengthParam === undefined ? undefined : bindings.get(type.lengthParam);
-  if (given?.kind === TypeKind.Length) return { kind: TypeKind.Array, element, length: given.length };
-  if (given?.kind === TypeKind.Param) return { kind: TypeKind.Array, element, length: 0n, lengthParam: given.name };
+  if (given?.kind === TypeKind.Length) return { kind: TypeKind.Array, element, length: given.length, sub: type.sub };
+  if (given?.kind === TypeKind.Param) return { kind: TypeKind.Array, element, length: 0n, lengthParam: given.name, sub: type.sub };
 
   return { ...type, element };
 }
@@ -75,5 +75,5 @@ function substituteArray(type: ArrayType, bindings: Bindings): ArrayType {
 export function substituteStruct(type: StructType, bindings: Bindings): StructType {
   if (type.template === undefined) return type;
 
-  return instantiate(type.template, type.args.map((arg) => substitute(arg, bindings)));
+  return { ...instantiate(type.template, type.args.map((arg) => substitute(arg, bindings))), sub: type.sub };
 }

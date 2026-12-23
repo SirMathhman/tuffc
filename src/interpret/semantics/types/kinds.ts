@@ -90,6 +90,8 @@ export interface ArrayKind {
   readonly slice?: boolean;
   /** The length parameter that names the length, such as L in [T; L]. Two arrays agree on length only when they name the same one. */
   readonly lengthParam?: string;
+  /** The subtypes the array is, most specific first. */
+  readonly sub?: readonly string[];
 }
 
 /** The type of a struct value, as it was declared. */
@@ -350,6 +352,7 @@ export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;
   if (isParamKind(kind)) return kind.param;
   if (isStructKind(kind)) return typeName(kind.struct);
+  if (isArrayKind(kind) && kind.sub?.[0] !== undefined) return kind.sub[0];
   // An object is named by its contract, with how it was made, which decides what it can call.
   if (isObjectKind(kind) && kind.referent !== undefined) return `${kind.writable ? "mut " : ""}${kindName(kind.referent)}`;
   // &mut List<I32> reaches a writable object, so mut is written once, and an object made from & is marked.
@@ -397,4 +400,17 @@ export function movesOnRead(kind: Kind | undefined): boolean {
   if (kind !== undefined && isParamKind(kind) && isCopyBound(kind.bound)) return false;
 
   return isAggregate(kind) && !(kind !== undefined && isStructKind(kind) && kind.struct.copy === true);
+}
+
+/** The subtypes that a struct or array kind is, or undefined for any other kind. */
+export function subChainOf(kind: Kind): readonly string[] | undefined {
+  if (isScalarKind(kind)) return undefined;
+  if (isStructKind(kind)) return kind.struct.sub;
+
+  return isArrayKind(kind) ? kind.sub : undefined;
+}
+
+/** The struct or array kind with the subtypes chain in place of its own. */
+export function withSubChain<Aggregate extends ArrayKind | StructKind>(kind: Aggregate, chain: readonly string[] | undefined): ArrayKind | StructKind {
+  return isStructKind(kind) ? { struct: { ...kind.struct, sub: chain } } : { ...kind, sub: chain };
 }

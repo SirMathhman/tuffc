@@ -4,26 +4,26 @@ import { ok, err, type Result } from "../../../diagnostics/result.ts";
 import type { Expr, FnStatement, LetStatement, Statement } from "../../syntax/ast.ts";
 import { lastUse } from "../drop/last-use.ts";
 import { signatureKey } from "../calls/signature.ts";
-import { droppedStructOf, structDropKey } from "../struct-equality.ts";
-import { isStructKind } from "../types/kinds.ts";
+import { dropFamilyKey, dropNames, droppedStructOf } from "../struct-equality.ts";
 import { usable, withResult, type Flow } from "./flow.ts";
 import { walkFnName } from "./walk-borrows.ts";
 
-/** A let whose struct has a drop, and the statement position after which its value is dropped. */
+/** A let whose value may have a drop, and the statement position after which its value is dropped. */
 export interface PendingDrop {
-  readonly struct: string;
+  /** The drops that the value may run. */
+  readonly family: string;
   readonly id: number;
   readonly at: number;
 }
 
-/** The drop that a let makes due, when its value is a struct with a drop. flow is the flow after the let. */
+/** The drop that a let makes due, when its value may have one. flow is the flow after the let. */
 export function pendingDrop(flow: Flow, stmt: LetStatement, statements: readonly Statement[], index: number, result: Expr): PendingDrop | undefined {
   const entry = flow.scope.get(stmt.name);
-  const kind = entry?.kind;
-  if (entry === undefined || kind === undefined || !isStructKind(kind)) return undefined;
-  if (flow.scope.get(signatureKey(structDropKey(kind.struct.name)))?.summary === undefined) return undefined;
+  const family = entry?.kind === undefined ? undefined : dropFamilyKey(entry.kind);
+  if (entry === undefined || family === undefined) return undefined;
+  if (flow.scope.get(signatureKey(family))?.summary === undefined) return undefined;
 
-  return { struct: kind.struct.name, id: entry.id, at: lastUse(stmt.name, statements, index, result) };
+  return { family, id: entry.id, at: lastUse(stmt.name, statements, index, result) };
 }
 
 /**
@@ -55,7 +55,7 @@ export function replayDrops(source: string, pending: readonly PendingDrop[], pos
   for (const drop of [...pending].reverse()) {
     if (drop.at !== position || !usable(current, drop.id)) continue;
 
-    const replayed = walkFnName(source, structDropKey(drop.struct), current);
+    const replayed = walkFnName(source, drop.family, current);
     if (!replayed.ok) return err(replayed.error);
 
     current = withResult(replayed.value, current.result);
@@ -73,10 +73,11 @@ export function replayParamDrops(source: string, stmt: FnStatement, inside: Flow
   const pending = stmt.params.flatMap((param) => {
     const entry = inside.scope.get(param.name);
     const kind = entry?.kind;
-    if (entry === undefined || kind === undefined || !isStructKind(kind) || kind.struct.name === own) return [];
-    if (inside.scope.get(signatureKey(structDropKey(kind.struct.name)))?.summary === undefined) return [];
+    const family = kind === undefined ? undefined : dropFamilyKey(kind);
+    if (entry === undefined || kind === undefined || family === undefined || dropNames(kind)[0] === own) return [];
+    if (inside.scope.get(signatureKey(family))?.summary === undefined) return [];
 
-    return [{ struct: kind.struct.name, id: entry.id, at: 0 }];
+    return [{ family, id: entry.id, at: 0 }];
   });
 
   return replayDrops(source, pending, 0, ended);

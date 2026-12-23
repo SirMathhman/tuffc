@@ -34,8 +34,11 @@ export interface ScalarCell {
  * assigned on its own.
  */
 export interface AggregateCell {
-  readonly kind: ArrayKind | StructKind;
+  /** Changes only in the subtype it is, when a value of a more specific one is stored. */
+  kind: ArrayKind | StructKind;
   elements: MutableCell[];
+  /** The subtypes of the place the cell is, which a value stored in it takes. */
+  readonly slot?: readonly string[];
 }
 
 /** The storage of a reference: the cell it points to, which assignment can change. */

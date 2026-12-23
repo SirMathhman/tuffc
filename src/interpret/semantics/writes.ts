@@ -1,7 +1,7 @@
 // The names a tree of syntax writes, the names it refers to, and the mode of a fn that writes them.
 import { ExprKind, StatementKind, type Expr, type Statement } from "../syntax/ast.ts";
 import { FnMode } from "../syntax/ast-kinds.ts";
-import { operatorExpansion, structDropKey } from "./struct-equality.ts";
+import { operatorExpansion } from "./struct-equality.ts";
 
 /**
  * Finds the names a tree writes and the functions it calls, at any depth. It visits every
@@ -30,9 +30,10 @@ export function collectWrites(node: unknown, written: Set<string>, callees: Set<
   // call is not known to be read-only until the method is checked.
   if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") written.add(node.receiver);
   // A struct value is dropped by its drop, so building one calls that drop, which may write names.
-  if ("kind" in node && node.kind === ExprKind.Struct && "type" in node && typeof node.type === "object" && node.type !== null && "name" in node.type) {
-    callees.add(structDropKey(String(node.type.name)));
+  if ("kind" in node && node.kind === ExprKind.Struct && "type" in node && typeof node.type === "object" && node.type !== null && "id" in node.type) {
+    callees.add(`drops ${String(node.type.id)}`);
   }
+  if ("kind" in node && node.kind === ExprKind.Array) callees.add("drops array");
 
   for (const child of Object.values(node)) collectWrites(child, written, callees, seen);
 }

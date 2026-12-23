@@ -3,7 +3,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { err, ok, type Result } from "../../../../diagnostics/result.ts";
 import type { OutFnStatement } from "../../../syntax/ast.ts";
 import { signatureKey, type FnSignature } from "../../calls/signature.ts";
-import { structDropKey } from "../../struct-equality.ts";
+import { dropFamilyKey } from "../../struct-equality.ts";
 import { isStructKind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
@@ -86,7 +86,8 @@ function withMethodEntry(flow: Flow, stmt: OutFnStatement, accesses: readonly Ou
 function movedField(body: Flow, fields: ReadonlyMap<number, string>): string | undefined {
   const moved = [...fields].find(([id, name]) => {
     const kind = body.scope.get(name)?.kind;
-    return !usable(body, id) && kind !== undefined && isStructKind(kind) && body.scope.has(signatureKey(structDropKey(kind.struct.name)));
+    const family = kind === undefined ? undefined : dropFamilyKey(kind);
+    return !usable(body, id) && family !== undefined && body.scope.has(signatureKey(family));
   });
 
   return moved?.[1];

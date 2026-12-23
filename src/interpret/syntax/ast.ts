@@ -210,6 +210,8 @@ export interface ArrayType {
   readonly slice?: boolean;
   /** The length parameter, such as L in [T; L], which a type argument gives. Undefined when the length is a number. */
   readonly lengthParam?: string;
+  /** The subtypes this type is, most specific first, as sub type declares them. */
+  readonly sub?: readonly string[];
 }
 
 /** &T, or &mut T when writable: a reference to a value of the referent type. */
@@ -288,6 +290,8 @@ export interface StructType {
   readonly shared?: boolean;
   /** True for a struct declared copy: reading it copies it, so it does not move. Its fields are numbers, booleans, or copy structs. */
   readonly copy?: boolean;
+  /** The subtypes this struct is, most specific first, as sub type declares them. The name stays the struct's own. */
+  readonly sub?: readonly string[];
 }
 
 /** &(A, B) => R, &mut (A, B) => R, or (A, B) => R, for the modes Fn, FnMut and FnOnce. */

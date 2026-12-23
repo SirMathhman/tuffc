@@ -10,7 +10,7 @@ import { signatureKey, signatureOf } from "../calls/signature.ts";
 import { type Entry, type Flow, accessAt, declare, declareEntry, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn } from "./flow.ts";
 import { walkBody, type Walk } from "./walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "../struct-equality.ts";
+import { declaredDrop, dropFamilyKey, droppedStructOf, eqStructOf, structDropKey, subDropKey, structEqKey } from "../struct-equality.ts";
 import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
@@ -157,10 +157,10 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow): Result
 
   // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
   for (const param of lambdaParams(expr) ?? []) {
-    const kind = kindOfType(param.type);
-    if (!isStructKind(kind)) continue;
+    const family = dropFamilyKey(kindOfType(param.type));
+    if (family === undefined) continue;
 
-    const dropped = walkFnName(source, structDropKey(kind.struct.name), current);
+    const dropped = walkFnName(source, family, current);
     if (!dropped.ok) return dropped;
 
     current = dropped.value;
@@ -257,7 +257,10 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   const parts = walkParts(source, expr.args, receiver.value, walk);
   if (!parts.ok) return parts;
 
-  let current = writtenByMethodValues(expr, storedByMethod(expr, parts.value.flow, unionLoans(parts.value.loans)));
+  const taken = dropTaken(source, expr, parts.value.flow);
+  if (!taken.ok) return taken;
+
+  let current = writtenByMethodValues(expr, storedByMethod(expr, taken.value, unionLoans(parts.value.loans)));
   const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
   if (declared?.signature === undefined && expr.receiver === undefined) {
     // Calling a function value reads it, which keeps its loans alive, and a FnOnce one is moved by the call.
@@ -385,5 +388,58 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const withEq = struct === undefined ? declared : declareEntry(declared, signatureKey(structEqKey(struct)), entry, captured);
   const dropped = droppedStructOf(stmt.name, stmt.params);
 
-  return ok(dropped === undefined ? withEq : declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured));
+  if (dropped === undefined) return ok(withEq);
+
+  return ok(declareDrop(declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured), stmt, entry, captured));
+}
+
+/** The kinds of the parameters that a call passes its arguments to: of a declared fn or a function value. */
+function paramKinds(expr: CallExpr, flow: Flow): readonly Kind[] {
+  // The parameters of a method drop nothing.
+  if (expr.receiver !== undefined) return [];
+
+  const signature = flow.scope.get(signatureKey(expr.name))?.signature;
+  if (signature !== undefined) {
+    const typeArgs = bindTypes(signature.typeParams, typeArgsOf(expr));
+    return signature.params.map((type) => kindOfType(substitute(type, typeArgs)));
+  }
+
+  const value = flow.scope.get(expr.name)?.kind;
+  return isFnKind(value) ? value.params : [];
+}
+
+/**
+ * The flow after the drops that a call may run for the values it takes. A value of a subtype keeps its drop when it moves into a
+ * fn declared before that drop, so what the fn is known to do leaves it out, and it is replayed where the value is passed.
+ */
+function dropTaken(source: string, expr: CallExpr, flow: Flow): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const kind of paramKinds(expr, flow)) {
+    const family = dropFamilyKey(kind);
+    if (family === undefined || !current.scope.has(signatureKey(subDropKey(family)))) continue;
+
+    const dropped = walkFnName(source, family, current);
+    if (!dropped.ok) return dropped;
+
+    current = dropped.value;
+  }
+
+  return ok(current);
+}
+
+/**
+ * The flow after a drop is declared, with what it does added to what the drops of its family do. A value may have been given
+ * any of them, so the borrow check runs them all.
+ */
+function declareDrop(flow: Flow, stmt: FnStatement, entry: Entry, captured: Loans): Flow {
+  const drop = declaredDrop(stmt.name, stmt.params);
+  const summary = entry.summary;
+  if (drop === undefined || summary === undefined) return flow;
+
+  const key = signatureKey(drop.family);
+  const accesses = [...(flow.scope.get(key)?.summary?.accesses ?? []), ...summary.accesses];
+  const family: Entry = { ...entry, id: flow.next, summary: { ...summary, accesses } };
+  const declared = declareEntry(flow, key, family, captured);
+
+  return drop.subtype ? declareEntry(declared, signatureKey(subDropKey(drop.family)), { ...family, id: declared.next }, captured) : declared;
 }

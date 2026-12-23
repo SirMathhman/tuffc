@@ -12,7 +12,7 @@ import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupL
 import { RETURNING, bodyValue } from "../drop/returns.ts";
 import { type Value } from "../types/operate.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { dropOwnerOf, invokeDrop } from "../drop/owner.ts";
+import { dropOwnerOf, invokeDrop, keepDrop } from "../drop/owner.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
 
 /**
@@ -43,7 +43,7 @@ export function evaluateCall(
     const value = evaluateExpr(source, argument, scope);
     if (!value.ok) return leaveArguments(source, scope, values, value.error, evaluateExpr);
 
-    values.push(value.value);
+    values.push(keepDrop(scope, value.value));
   }
 
   return runFn(source, declared, values, typeArgs, evaluateExpr);
@@ -159,7 +159,7 @@ function callFnValue(source: string, expr: CallExpr, scope: Scope, evaluateExpr:
     const value = evaluateExpr(source, argument, scope);
     if (!value.ok) return leaveArguments(source, scope, args, value.error, evaluateExpr);
 
-    args.push(value.value);
+    args.push(keepDrop(scope, value.value));
   }
 
   return cell.call(source, args);

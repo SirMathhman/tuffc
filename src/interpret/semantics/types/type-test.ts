@@ -10,6 +10,7 @@ import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "..
 import { resolveStruct } from "./this-result.ts";
 import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
+import { sameChain, storedChain } from "../../syntax/types/sub-chain.ts";
 import { acceptsKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
 
@@ -105,9 +106,9 @@ export function kindOfType(type: TypeExpr): Kind {
 
   // A length parameter is not known until its type argument is given, so the kind names it instead of a length.
   if (type.slice === true) return { element: kindOfType(type.element), slice: true };
-  if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam };
+  if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam, sub: type.sub };
 
-  return { element: kindOfType(type.element), length: Number(type.length) };
+  return { element: kindOfType(type.element), length: Number(type.length), sub: type.sub };
 }
 
 /** The value with each number given the declared sized type. The caller has checked that it matches. */
@@ -132,10 +133,18 @@ function retag(value: Value, type: TypeExpr): Value {
       : value;
   }
   // A struct's fields took their declared types when it was built, and a type parameter never gets here.
-  if (type.kind !== TypeKind.Array || !isElements(value)) return value;
+  if (type.kind === TypeKind.Struct && isElements(value) && isStructKind(value.kind)) {
+    const chain = storedChain(type.sub, value.kind.struct.sub);
+    return sameChain(chain, value.kind.struct.sub) ? value : { kind: { struct: { ...value.kind.struct, sub: chain } }, elements: value.elements };
+  }
+  if (type.kind !== TypeKind.Array || !isElements(value) || !isArrayKind(value.kind)) return value;
+
+  const chain = storedChain(type.sub, value.kind.sub);
+  // A value that is already this subtype keeps its kind, which may hold the drop it was given.
+  if (chain !== undefined && sameChain(chain, value.kind.sub)) return value;
 
   return {
-    kind: { element: kindOfType(type.element), slice: type.slice },
+    kind: { element: kindOfType(type.element), slice: type.slice, sub: chain },
     elements: value.elements.map((element) => retag(element, type.element)),
   };
 }

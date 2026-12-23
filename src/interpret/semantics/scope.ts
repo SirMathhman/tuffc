@@ -12,6 +12,8 @@ import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "./struc
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, compatibleKinds, isArrayKind, isSliceKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, sameKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
+import { sameChain, storedChain } from "../syntax/types/sub-chain.ts";
+import { subChainOf, withSubChain } from "./types/kinds.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type AggregateCell, type FnCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
 export type { MutableCell, ScalarCell, AggregateCell, RefCell };
@@ -43,7 +45,9 @@ export function toCell(value: Value, declared?: Kind): MutableCell {
   if (isRefValue(value)) return { kind: value.kind, target: value.target };
   if (isFnValue(value)) return { kind: value.kind, call: value.call };
 
-  return { kind: value.kind, elements: value.elements.map((element, index) => toCell(element, elementKind(value.kind, index))) };
+  const elements = value.elements.map((element, index) => toCell(element, elementKind(value.kind, index)));
+
+  return { kind: value.kind, elements, slot: subChainOf(declared ?? value.kind) };
 }
 
 /** The declared kind of an element or field of an array or struct, which a union can give. */
@@ -111,6 +115,11 @@ export function storeInto(cell: MutableCell, value: Value): void {
     cell.call = value.call;
   }
   if (isAggregateCell(cell) && isElements(value)) {
+    const chain = subChainOf(value.kind);
+    const stored = storedChain(cell.slot, chain);
+    // The value keeps its own kind, with the drop it was given, unless the place makes it a more specific subtype.
+    if (chain !== undefined || subChainOf(cell.kind) !== undefined) cell.kind = sameChain(stored, chain) ? value.kind : withSubChain(value.kind, stored);
+
     cell.elements.splice(0, cell.elements.length, ...value.elements.map((element, index) => toCell(element, elementKind(cell.kind, index))));
   }
 }
@@ -123,14 +132,17 @@ export interface Binding {
   readonly cell: MutableCell;
   /** True for out let: the name is a field of the struct that a fn's bare this returns. */
   readonly out?: boolean;
-  /** Set when the name owns a struct value that has a drop, which runs once, after the last use of the name. */
+  /** Set when the name owns a struct or array value, whose drop, if it has one, runs once, after the last use of the name. */
   readonly owner?: DropOwner;
 }
 
-/** The owner of a struct value with a drop. moved is set when the value is moved out of its name, so the name does not drop it. */
+/**
+ * The owner of a struct or array value, which drops it if it has a drop. moved is set when the value is moved out of its name,
+ * so the name does not drop it. scope is where the name was declared, which decides the drops it sees.
+ */
 export interface DropOwner {
   moved: boolean;
-  readonly drop: FunctionDef;
+  readonly scope: Scope;
 }
 
 /** The most statements one program may run. Every scope of the program draws on the same budget. */

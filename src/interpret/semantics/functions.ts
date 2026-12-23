@@ -19,17 +19,18 @@ import {
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
+import { typeName } from "../syntax/types/type-name.ts";
 import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, noMethod, referenceMethod, typeArityMismatch, unknownFunction } from "./calls/call-errors.ts";
 import { plainCall, plainCallOnValue, takesReceiver } from "./calls/receiver-call.ts";
 import { boundProblem, firstParam, receiverProblem } from "./calls/type-bounds.ts";
 import { evaluateMethodCall } from "./calls/method-call.ts";
-import { droppedStructOf, eqStructOf, operatorExpansion, structDropKey, structEqKey } from "./struct-equality.ts";
+import { declaredDrop, droppedStructOf, eqStructOf, operatorExpansion, structDropKey, structEqKey } from "./struct-equality.ts";
 import { dropProblem } from "./drop/check-drop.ts";
 import { annotateArgument, childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "./scope.ts";
 import { aKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { type Value } from "./types/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "./types/type-test.ts";
-import { type FnSignature, type NameKind, isKindEntry, type NameKinds, type InferKind, signatureKey, signatureOf, variableKind, SCOPE_MARK } from "./calls/signature.ts";
+import { type FnSignature, type NameKind, isKindEntry, type NameKinds, type InferKind, signatureKey, signatureOf, variableKind, isSignature, SCOPE_MARK } from "./calls/signature.ts";
 
 /** The names with name bound to kind: a copy of kinds in which the name is the last one declared. */
 export function bindName(kinds: NameKinds, name: string, kind: NameKind, out = false, mutable = false): Map<string, NameKind> {
@@ -137,6 +138,20 @@ function setThisResult(source: string, stmt: FnStatement, body: Kind | undefined
   return undefined;
 }
 
+/** The problem with an eq declared for a sub type, which takes the eq of its struct. Undefined for any other fn. */
+function eqOfSubType(source: string, stmt: FnStatement): InterpretTuffError | undefined {
+  const receiver = stmt.params[0];
+  const type = receiver?.type.kind === TypeKind.Ref ? receiver.type.referent : receiver?.type;
+  if (stmt.name !== "eq" || receiver?.name.endsWith(".this") !== true || type?.kind !== TypeKind.Struct || type.sub === undefined) return undefined;
+
+  return typeMismatch(
+    source,
+    `the eq of "${echoInput(typeName(type))}" is declared on a sub type`,
+    "a sub type overrides only drop, and takes the eq of its struct, so this eq would replace the struct's own.",
+    `declare the eq on the struct, such as fn eq(&${echoInput(type.name)}.this, other : &${echoInput(type.name)}).`,
+  );
+}
+
 /**
  * Checks a declaration: the body is checked with the parameters in scope, and it must give
  * the return type. The result is the names that the statements after the declaration see.
@@ -158,6 +173,9 @@ export function checkFn(
 
   const receiver = stmt.params[0];
   const receiverType = receiver?.type.kind === TypeKind.Ref ? receiver.type.referent : receiver?.type;
+  const overridden = eqOfSubType(source, stmt);
+  if (overridden !== undefined) return err(overridden);
+
   if (receiver?.name.endsWith(".this") && receiverType?.kind === TypeKind.Struct) {
     const struct = resolveStruct(receiverType);
     if (struct.methods?.some((method) => method.name === stmt.name) === true) return err(methodShadowed(source, stmt.name, struct.name));
@@ -231,6 +249,17 @@ export function checkFn(
   const dropped = droppedStructOf(stmt.name, stmt.params);
   const bound = bindName(kinds, signatureKey(stmt.name), signature);
   const withEq = struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature);
-  return ok(dropped === undefined ? withEq : bindName(withEq, signatureKey(structDropKey(dropped)), signature));
+  return ok(dropped === undefined ? withEq : bindDrop(withEq, stmt, dropped, signature));
 }
 
+/** The names with a drop declared: under its own name, and in what the drops of its family write. */
+function bindDrop(kinds: NameKinds, stmt: FnStatement, dropped: string, signature: FnSignature): NameKinds {
+  const named = bindName(kinds, signatureKey(structDropKey(dropped)), signature);
+  const drop = declaredDrop(stmt.name, stmt.params);
+  if (drop === undefined) return named;
+
+  const key = signatureKey(drop.family);
+  const earlier = named.get(key);
+  const assigns = new Set([...(isSignature(earlier) ? earlier.assigns : []), ...signature.assigns]);
+  return bindName(named, key, { ...signature, assigns });
+}

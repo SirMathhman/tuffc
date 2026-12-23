@@ -112,7 +112,9 @@ export function parseAfterAlias(
     return stated.ok ? parseBody(ctx, opener, stated.value.next, [...statements, stated.value.node]) : stated;
   }
 
-  const declared = parseAlias(ctx, pos);
+  // "sub type" is read as an alias from its "type" word.
+  const subtype = word?.kind === TokenKind.Identifier && word.text === "sub";
+  const declared = parseAlias(ctx, subtype ? pos + 1 : pos, subtype);
   if (!declared.ok) return declared;
 
   const { name, params, type } = declared.value.node;

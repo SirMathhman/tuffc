@@ -372,6 +372,35 @@ p[0] + p[1]
 
 An alias is just another spelling of the same type. It follows the same scope rules as a struct, and may name any type, including another alias. Every parameter of a generic alias must appear in its type. An alias cannot be used to build a struct literal: use the struct's own name.
 
+### Sub types
+
+`sub type A = B;` declares `A` as a subtype of `B`, where `B` is a struct or an array. The two hold the same data and can be used in place of each other. What sets `A` apart is that it can have a `drop` of its own (see [Moves and borrows](#11-moves-and-borrows)):
+
+<!-- expect: 100 -->
+```tuff
+struct Handle { id : I32 }
+sub type File = Handle;
+let mut n = 0;
+fn drop(Handle.this) : Void => {
+  n += 1;
+};
+fn drop(File.this) : Void => {
+  n += 100;
+};
+{
+  let file : File = Handle { id : 3 };
+}
+n
+```
+
+- A value becomes an `A` where `A` is declared: a `let`, a parameter, or a result of that type.
+- Once it is an `A`, it stays one. Passing it where a `B` is expected keeps the drop of `A`.
+- An `A` with no `drop` uses the drop of `B`. Everything else, such as `==` and receiver functions, comes from `B`.
+- Inside the drop of `A`, the receiver counts as a `B` again, so moving it into another name runs the drop of `B`.
+- A struct literal uses the struct's own name, not the subtype's.
+
+A subtype may be generic, as in `sub type Owned<T> = Pair<T>;`, and may have a subtype of its own. Numbers, booleans, and references cannot be the base yet.
+
 ## 10. References
 
 `&x` points to `x`, and `&mut x` also lets you change it. `*r` reads or writes through a reference:
