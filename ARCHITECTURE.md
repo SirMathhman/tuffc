@@ -301,7 +301,7 @@ Lint enforces the last three.
 
 - Each element read, write, or borrow `NAME[index]` must have its index proven below the array's length before the run, and each end of a range must be at most that length. A literal below the length proves it, and so does a name whose refinement implies it, or a name that an `if` narrowed by `i < NAME.length` when `i` is not `mut`. The else-branch of `i >= NAME.length` takes the complement.
 - An array with no known length, such as an element of mixed lengths or a generic length, is refused before the run. A slice has no length in its type, so its indexes are checked by the run, which reports an index out of range, unless an if proves them: in `if (i < s.length) s[i]` with `s` and `i` not mut, the length of `s` cannot change in the branch.
-- The checker marks each index it proves below the length of an array, or of a slice that such an if narrows. A compiled file writes such an element with no run-time check, and an unmarked array index is refused rather than checked, so compiled code has no run-time check for an array index. An unmarked slice index keeps its run-time check.
+- The checker marks each index it proves below the length of an array, or of a slice that such an if narrows. The slice's name and the index must both be not mut, and a shadowing let in the branch ends the proof, since a rebound name drops its facts. A compiled file writes such an element with no run-time check, and an unmarked array index is refused rather than checked, so compiled code has no run-time check for an array index. An unmarked slice index keeps its run-time check.
 
 ### Receivers
 
@@ -892,6 +892,11 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
 - Make the copy of a large array cheaper than its length, if reads of one in a loop prove costly.
+
+#### Index proof gaps
+
+- Prove a slice index from the range that made the slice, `let s = &a[1..3]`, so that `s[i]` with `i < 2` needs no check, and an if is not required.
+- Prove a slice index from a condition on a mut slice or mut index, once the proof can see that nothing in the branch writes them.
 
 #### Arithmetic proof gaps
 

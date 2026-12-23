@@ -132,3 +132,22 @@ test("a mut slice reassigned in the branch fails at run time instead of reading 
   expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange } });
 });
 
+// A let in the branch rebinds the slice name to a shorter slice, so the outer proof must not skip the check on its element.
+test("a shadowing let in the branch keeps the run-time check on the index", () => {
+  const source = "let array = [1I32, 2I32, 3I32]; let s : &[I32] = &array[..]; let index = 2USize; if (index < s.length) { let s : &[I32] = &array[0..1]; s[index] } else 0I32";
+  expect(compiled(source)).toContain("$.at(");
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange } });
+});
+
+test("a mut index with a slice proof keeps its run-time check", () => {
+  const source = "let array = [1I32, 2I32, 3I32]; let s : &[I32] = &array[..]; let mut i = 0USize; if (i < s.length) s[i] else 0I32";
+  expect(compiled(source)).toContain("$.at(");
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 1 });
+});
+
+test("the else branch of a slice proof keeps its run-time check", () => {
+  const source = "let array = [1I32, 2I32, 3I32]; let s : &[I32] = &array[..]; let i = 0USize; if (i < s.length) 0I32 else s[i]";
+  expect(compiled(source)).toContain("$.at(");
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 0 });
+});
+
