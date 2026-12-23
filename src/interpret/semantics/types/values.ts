@@ -34,10 +34,10 @@ export interface ScalarCell {
  * assigned on its own.
  */
 export interface AggregateCell {
-  /** Changes only in the subtype it is, when a value of a more specific one is stored. */
+  /** Changes only in the owned type it is, when a value of a more specific one is stored. */
   kind: ArrayKind | StructKind;
   elements: MutableCell[];
-  /** The subtypes of the place the cell is, which a value stored in it takes. */
+  /** The owned types of the place the cell is, which a value stored in it takes. */
   readonly slot?: readonly string[];
 }
 

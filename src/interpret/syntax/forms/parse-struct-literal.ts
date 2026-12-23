@@ -61,13 +61,13 @@ function aliasLiteral<T>(ctx: Context, name: string, declared: TypeExpr | undefi
   );
 }
 
-/** The error for a literal that names a subtype. A value of its base becomes one where the subtype is declared. */
-function subtypeLiteral<T>(ctx: Context, name: string, declared: StructType): Step<T> {
+/** The error for a literal that names an owned type. A value of its base becomes one where the owned type is declared. */
+function ownedLiteral<T>(ctx: Context, name: string, declared: StructType): Step<T> {
   return problem(
     ctx,
-    `"${name}" is a sub type, and a struct literal needs the struct's own name`,
-    "a literal builds a value of a struct, which becomes the sub type where a place declares that type.",
-    `write the struct's literal under the sub type, such as let x : ${name} = ${example(declared)};`,
+    `"${name}" is an owned type, and a struct literal needs the struct's own name`,
+    "a literal builds a value of a struct, which becomes the owned type where a place declares that type.",
+    `write the struct's literal under the owned type, such as let x : ${name} = ${example(declared)};`,
   );
 }
 
@@ -83,7 +83,7 @@ function example(type: StructType): string {
 /** Parses "NAME { field : expression, ... }", which gives every field of the struct once. The name is at pos. */
 export function parseStructLiteral(ctx: Context, name: string, pos: number, expression: ExpressionParser): Step<Expr> {
   const declared = plainType(ctx, name);
-  if (declared?.kind === TypeKind.Struct && declared.sub?.[0] === name) return subtypeLiteral(ctx, name, declared);
+  if (declared?.kind === TypeKind.Struct && declared.owned?.[0] === name) return ownedLiteral(ctx, name, declared);
   if (isAlias(ctx, name)) return aliasLiteral(ctx, name, declared);
 
   if (declared?.kind !== TypeKind.Struct) {

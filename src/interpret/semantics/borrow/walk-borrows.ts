@@ -10,7 +10,7 @@ import { signatureKey, signatureOf } from "../calls/signature.ts";
 import { type Entry, type Flow, accessAt, declare, declareEntry, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn } from "./flow.ts";
 import { walkBody, type Walk } from "./walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
-import { declaredDrop, dropFamilyKey, droppedStructOf, eqStructOf, structDropKey, subDropKey, structEqKey } from "../struct-equality.ts";
+import { declaredDrop, dropFamilyKey, droppedStructOf, eqStructOf, structDropKey, ownedDropKey, structEqKey } from "../struct-equality.ts";
 import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
@@ -409,14 +409,14 @@ function paramKinds(expr: CallExpr, flow: Flow): readonly Kind[] {
 }
 
 /**
- * The flow after the drops that a call may run for the values it takes. A value of a subtype keeps its drop when it moves into a
+ * The flow after the drops that a call may run for the values it takes. A value of an owned type keeps its drop when it moves into a
  * fn declared before that drop, so what the fn is known to do leaves it out, and it is replayed where the value is passed.
  */
 function dropTaken(source: string, expr: CallExpr, flow: Flow): Result<Flow, InterpretTuffError> {
   let current = flow;
   for (const kind of paramKinds(expr, flow)) {
     const family = dropFamilyKey(kind);
-    if (family === undefined || !current.scope.has(signatureKey(subDropKey(family)))) continue;
+    if (family === undefined || !current.scope.has(signatureKey(ownedDropKey(family)))) continue;
 
     const dropped = walkFnName(source, family, current);
     if (!dropped.ok) return dropped;
@@ -441,5 +441,5 @@ function declareDrop(flow: Flow, stmt: FnStatement, entry: Entry, captured: Loan
   const family: Entry = { ...entry, id: flow.next, summary: { ...summary, accesses } };
   const declared = declareEntry(flow, key, family, captured);
 
-  return drop.subtype ? declareEntry(declared, signatureKey(subDropKey(drop.family)), { ...family, id: declared.next }, captured) : declared;
+  return drop.owned ? declareEntry(declared, signatureKey(ownedDropKey(drop.family)), { ...family, id: declared.next }, captured) : declared;
 }

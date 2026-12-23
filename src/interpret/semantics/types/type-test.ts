@@ -10,7 +10,7 @@ import { ExprKind, TypeKind, type Expr, type TypeExpr, type UnionType } from "..
 import { resolveStruct } from "./this-result.ts";
 import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
-import { sameChain, storedChain } from "../../syntax/types/sub-chain.ts";
+import { sameChain, storedChain } from "../../syntax/types/owned-chain.ts";
 import { acceptsKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
 
@@ -106,9 +106,9 @@ export function kindOfType(type: TypeExpr): Kind {
 
   // A length parameter is not known until its type argument is given, so the kind names it instead of a length.
   if (type.slice === true) return { element: kindOfType(type.element), slice: true };
-  if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam, sub: type.sub };
+  if (type.lengthParam !== undefined) return { element: kindOfType(type.element), lengthParam: type.lengthParam, owned: type.owned };
 
-  return { element: kindOfType(type.element), length: Number(type.length), sub: type.sub };
+  return { element: kindOfType(type.element), length: Number(type.length), owned: type.owned };
 }
 
 /** The value with each number given the declared sized type. The caller has checked that it matches. */
@@ -134,17 +134,17 @@ function retag(value: Value, type: TypeExpr): Value {
   }
   // A struct's fields took their declared types when it was built, and a type parameter never gets here.
   if (type.kind === TypeKind.Struct && isElements(value) && isStructKind(value.kind)) {
-    const chain = storedChain(type.sub, value.kind.struct.sub);
-    return sameChain(chain, value.kind.struct.sub) ? value : { kind: { struct: { ...value.kind.struct, sub: chain } }, elements: value.elements };
+    const chain = storedChain(type.owned, value.kind.struct.owned);
+    return sameChain(chain, value.kind.struct.owned) ? value : { kind: { struct: { ...value.kind.struct, owned: chain } }, elements: value.elements };
   }
   if (type.kind !== TypeKind.Array || !isElements(value) || !isArrayKind(value.kind)) return value;
 
-  const chain = storedChain(type.sub, value.kind.sub);
-  // A value that is already this subtype keeps its kind, which may hold the drop it was given.
-  if (chain !== undefined && sameChain(chain, value.kind.sub)) return value;
+  const chain = storedChain(type.owned, value.kind.owned);
+  // A value that is already this owned type keeps its kind, which may hold the drop it was given.
+  if (chain !== undefined && sameChain(chain, value.kind.owned)) return value;
 
   return {
-    kind: { element: kindOfType(type.element), slice: type.slice, sub: chain },
+    kind: { element: kindOfType(type.element), slice: type.slice, owned: chain },
     elements: value.elements.map((element) => retag(element, type.element)),
   };
 }

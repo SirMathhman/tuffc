@@ -25,10 +25,10 @@ export interface AliasDecl {
  * so an alias cannot name itself. An alias is transparent: NAME stands for exactly TYPE, with each
  * parameter replaced by its argument at each use. Each parameter must be used by TYPE.
  *
- * With subtype, the declaration is "sub type NAME = TYPE;", where TYPE is a struct or array and NAME stands for TYPE as a
- * subtype of it.
+ * With owned, the declaration is "owned type NAME = TYPE;", where TYPE is a struct or array and NAME stands for TYPE as a
+ * owned type of it.
  */
-export function parseAlias(ctx: Context, pos: number, subtype = false): Step<AliasDecl> {
+export function parseAlias(ctx: Context, pos: number, owned = false): Step<AliasDecl> {
   const name = ctx.tokens[pos + 1];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return err(malformed(ctx.source, `${describe(ctx.source, name)}, where a name is required after "type"`, "an alias is declared by a plain name, and the token after type is not one.", ALIAS_FIX));
@@ -76,24 +76,24 @@ export function parseAlias(ctx: Context, pos: number, subtype = false): Step<Ali
     return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after a type alias`, "an alias ends with a semicolon, and the token after its type is not one.", ALIAS_FIX));
   }
 
-  const named = subtype ? asSubtype(ctx, name.text, type.value.node) : parsed(type.value.node, 0);
+  const named = owned ? asOwnedType(ctx, name.text, type.value.node) : parsed(type.value.node, 0);
   if (!named.ok) return named;
 
   return parsed({ name: name.text, params: params.value.node, type: named.value.node }, type.value.next + 1);
 }
 
 /** The base type with name added to its chain. Only a struct or an array moves, so only they can have a drop of their own. */
-function asSubtype(ctx: Context, name: string, base: TypeExpr): Step<TypeExpr> {
+function asOwnedType(ctx: Context, name: string, base: TypeExpr): Step<TypeExpr> {
   if (base.kind === TypeKind.Struct || (base.kind === TypeKind.Array && base.slice !== true)) {
-    return parsed({ ...base, sub: [name, ...(base.sub ?? [])] }, 0);
+    return parsed({ ...base, owned: [name, ...(base.owned ?? [])] }, 0);
   }
 
   return err(
     malformed(
       ctx.source,
-      `the base of the sub type "${name}" is ${typeName(base)}, which is not a struct or an array`,
-      "a sub type has its own drop, and only a struct or an array is moved, so only they can be dropped once.",
-      `use a struct or an array as the base, such as sub type ${name} = [I32; 2];, or write type ${name} = ${typeName(base)}; for an alias.`,
+      `the base of the owned type "${name}" is ${typeName(base)}, which is not a struct or an array`,
+      "an owned type has its own drop, and only a struct or an array is moved, so only they can be dropped once.",
+      `use a struct or an array as the base, such as owned type ${name} = [I32; 2];, or write type ${name} = ${typeName(base)}; for an alias.`,
     ),
   );
 }

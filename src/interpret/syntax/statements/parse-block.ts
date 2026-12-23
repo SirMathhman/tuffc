@@ -244,7 +244,7 @@ export function parseBody(
   if (opensNamespace(ctx, pos)) return parseAfterNamespace(ctx, opener, pos, statements, parseBody);
   if (opensModule(ctx, pos) || opensExtern(ctx, pos)) return parseAfterModuleOrExtern(ctx, opener, pos, statements, parseBody);
   if (opensStruct(ctx, pos)) return parseAfterStruct(ctx, opener, pos, statements, parseBody);
-  if (token.kind === TokenKind.Identifier && (token.text === "type" || opensSubType(ctx, pos) || (token.text === "contract" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier))) {
+  if (token.kind === TokenKind.Identifier && (token.text === "type" || opensOwnedType(ctx, pos) || (token.text === "contract" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier))) {
     return parseAfterAlias(ctx, opener, pos, statements, parseBody);
   }
   if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield" || token.text === "return")) {
@@ -452,10 +452,10 @@ function finishBody(
   return parsed({ statements, result: expr.value.node }, expr.value.next);
 }
 
-/** Whether the tokens at pos are "sub type", which declares a subtype. Elsewhere sub is a name. */
-function opensSubType(ctx: Context, pos: number): boolean {
+/** Whether the tokens at pos are "owned type", which declares an owned type. Elsewhere owned is a name. */
+function opensOwnedType(ctx: Context, pos: number): boolean {
   const word = ctx.tokens[pos];
   const next = ctx.tokens[pos + 1];
 
-  return word?.kind === TokenKind.Identifier && word.text === "sub" && next?.kind === TokenKind.Identifier && next.text === "type";
+  return word?.kind === TokenKind.Identifier && word.text === "owned" && next?.kind === TokenKind.Identifier && next.text === "type";
 }

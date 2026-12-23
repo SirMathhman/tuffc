@@ -138,16 +138,16 @@ function setThisResult(source: string, stmt: FnStatement, body: Kind | undefined
   return undefined;
 }
 
-/** The problem with an eq declared for a sub type, which takes the eq of its struct. Undefined for any other fn. */
-function eqOfSubType(source: string, stmt: FnStatement): InterpretTuffError | undefined {
+/** The problem with an eq declared for an owned type, which takes the eq of its struct. Undefined for any other fn. */
+function eqOfOwnedType(source: string, stmt: FnStatement): InterpretTuffError | undefined {
   const receiver = stmt.params[0];
   const type = receiver?.type.kind === TypeKind.Ref ? receiver.type.referent : receiver?.type;
-  if (stmt.name !== "eq" || receiver?.name.endsWith(".this") !== true || type?.kind !== TypeKind.Struct || type.sub === undefined) return undefined;
+  if (stmt.name !== "eq" || receiver?.name.endsWith(".this") !== true || type?.kind !== TypeKind.Struct || type.owned === undefined) return undefined;
 
   return typeMismatch(
     source,
-    `the eq of "${echoInput(typeName(type))}" is declared on a sub type`,
-    "a sub type overrides only drop, and takes the eq of its struct, so this eq would replace the struct's own.",
+    `the eq of "${echoInput(typeName(type))}" is declared on an owned type`,
+    "an owned type overrides only drop, and takes the eq of its struct, so this eq would replace the struct's own.",
     `declare the eq on the struct, such as fn eq(&${echoInput(type.name)}.this, other : &${echoInput(type.name)}).`,
   );
 }
@@ -173,7 +173,7 @@ export function checkFn(
 
   const receiver = stmt.params[0];
   const receiverType = receiver?.type.kind === TypeKind.Ref ? receiver.type.referent : receiver?.type;
-  const overridden = eqOfSubType(source, stmt);
+  const overridden = eqOfOwnedType(source, stmt);
   if (overridden !== undefined) return err(overridden);
 
   if (receiver?.name.endsWith(".this") && receiverType?.kind === TypeKind.Struct) {

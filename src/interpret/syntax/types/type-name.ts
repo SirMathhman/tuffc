@@ -11,8 +11,8 @@ export function typeName(type: TypeExpr): string {
   if (type.kind === TypeKind.Void) return "Void";
   if (type.kind === TypeKind.Sized) return type.suffix;
   if (type.kind === TypeKind.Struct) {
-    // A subtype is shown by its own name, which stands for its type arguments too.
-    if (type.sub?.[0] !== undefined) return type.sub[0];
+    // An owned type is shown by its own name, which stands for its type arguments too.
+    if (type.owned?.[0] !== undefined) return type.owned[0];
 
     const shown = type.display ?? type.name;
     return type.args.length === 0 ? shown : `${shown}<${type.args.map(typeName).join(", ")}>`;
@@ -28,7 +28,7 @@ export function typeName(type: TypeExpr): string {
     return `${prefix}(${type.params.map(typeName).join(", ")}) => ${typeName(type.result)}`;
   }
   if (type.kind !== TypeKind.Array) return type.name;
-  if (type.sub?.[0] !== undefined) return type.sub[0];
+  if (type.owned?.[0] !== undefined) return type.owned[0];
 
   return type.slice === true ? `[${typeName(type.element)}]` : `[${typeName(type.element)}; ${type.lengthParam ?? type.length}]`;
 }

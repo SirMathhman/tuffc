@@ -12,8 +12,8 @@ import { droppedStructOf, eqStructOf, structDropKey, structEqKey } from "./struc
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { acceptsKind, aKind, compatibleKinds, isArrayKind, isSliceKind, isScalarKind, isSizedKind, isStructKind, isUnionKind, sameKind, ValueKind, type Kind } from "./types/kinds.ts";
 import { annotate, kindOfType } from "./types/type-test.ts";
-import { sameChain, storedChain } from "../syntax/types/sub-chain.ts";
-import { subChainOf, withSubChain } from "./types/kinds.ts";
+import { sameChain, storedChain } from "../syntax/types/owned-chain.ts";
+import { ownedChainOf, withOwnedChain } from "./types/kinds.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type AggregateCell, type FnCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
 
 export type { MutableCell, ScalarCell, AggregateCell, RefCell };
@@ -47,7 +47,7 @@ export function toCell(value: Value, declared?: Kind): MutableCell {
 
   const elements = value.elements.map((element, index) => toCell(element, elementKind(value.kind, index)));
 
-  return { kind: value.kind, elements, slot: subChainOf(declared ?? value.kind) };
+  return { kind: value.kind, elements, slot: ownedChainOf(declared ?? value.kind) };
 }
 
 /** The declared kind of an element or field of an array or struct, which a union can give. */
@@ -115,10 +115,10 @@ export function storeInto(cell: MutableCell, value: Value): void {
     cell.call = value.call;
   }
   if (isAggregateCell(cell) && isElements(value)) {
-    const chain = subChainOf(value.kind);
+    const chain = ownedChainOf(value.kind);
     const stored = storedChain(cell.slot, chain);
-    // The value keeps its own kind, with the drop it was given, unless the place makes it a more specific subtype.
-    if (chain !== undefined || subChainOf(cell.kind) !== undefined) cell.kind = sameChain(stored, chain) ? value.kind : withSubChain(value.kind, stored);
+    // The value keeps its own kind, with the drop it was given, unless the place makes it a more specific owned type.
+    if (chain !== undefined || ownedChainOf(cell.kind) !== undefined) cell.kind = sameChain(stored, chain) ? value.kind : withOwnedChain(value.kind, stored);
 
     cell.elements.splice(0, cell.elements.length, ...value.elements.map((element, index) => toCell(element, elementKind(cell.kind, index))));
   }

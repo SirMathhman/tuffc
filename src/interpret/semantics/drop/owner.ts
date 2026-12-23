@@ -6,7 +6,7 @@ import { ok, type Result } from "../../../diagnostics/result.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { lookupFunction, valueOf, type Binding, type DropOwner, type FunctionDef, type Scope } from "../scope.ts";
 import { dropNames, structDropKey } from "../struct-equality.ts";
-import { sameKind, subChainOf, withSubChain, type Kind } from "../types/kinds.ts";
+import { sameKind, ownedChainOf, withOwnedChain, type Kind } from "../types/kinds.ts";
 import { isElements, type Value } from "../types/operate.ts";
 import { kindOfType } from "../types/type-test.ts";
 
@@ -20,10 +20,10 @@ export type RunFunction = (
   ownsArguments: boolean,
 ) => Result<Value, InterpretTuffError>;
 
-/** The drop given to each value of a subtype, kept with its kind so that it goes wherever the value is moved. */
+/** The drop given to each value of an owned type, kept with its kind so that it goes wherever the value is moved. */
 const given = new WeakMap<object, FunctionDef>();
 
-/** The nearest drop that the scope sees for a value of this kind: of the most specific subtype that has one, then of the struct. */
+/** The nearest drop that the scope sees for a value of this kind: of the most specific owned type that has one, then of the struct. */
 function visibleDrop(scope: Scope, kind: Kind): FunctionDef | undefined {
   for (const name of dropNames(kind)) {
     const drop = lookupFunction(scope, structDropKey(name));
@@ -36,16 +36,16 @@ function visibleDrop(scope: Scope, kind: Kind): FunctionDef | undefined {
 }
 
 /**
- * The value with the drop that scope sees for its subtype kept with it. A value of a subtype keeps its drop when it moves
- * into a fn declared before that drop. A value that is no subtype is given back as it is.
+ * The value with the drop that scope sees for its owned type kept with it. A value of an owned type keeps its drop when it moves
+ * into a fn declared before that drop. A value that is no owned type is given back as it is.
  */
 export function keepDrop(scope: Scope, value: Value): Value {
-  if (!isElements(value) || subChainOf(value.kind) === undefined || given.has(value.kind)) return value;
+  if (!isElements(value) || ownedChainOf(value.kind) === undefined || given.has(value.kind)) return value;
 
   const drop = visibleDrop(scope, value.kind);
   if (drop === undefined) return value;
 
-  const kind = withSubChain(value.kind, subChainOf(value.kind));
+  const kind = withOwnedChain(value.kind, ownedChainOf(value.kind));
   given.set(kind, drop);
   return { kind, elements: value.elements };
 }
@@ -70,6 +70,6 @@ export function invokeDrop(source: string, binding: Binding, evaluateExpr: Evalu
   if (drop === undefined) return ok(undefined);
 
   owner.moved = true;
-  const received: Value = { kind: withSubChain(value.kind, subChainOf(value.kind)), elements: value.elements };
+  const received: Value = { kind: withOwnedChain(value.kind, ownedChainOf(value.kind)), elements: value.elements };
   return run(source, drop, [received], drop.scope.typeArgs, evaluateExpr, false);
 }
