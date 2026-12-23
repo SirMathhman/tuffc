@@ -23,3 +23,21 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+// Reviewer-provided (architectural review of 6710b90): the cases the review asked to pin down.
+test.each<[string, number]>([
+  ["let x = U64::MAX; 0", 0],
+  ["let v = I32::MAX; match (v) { case I32::MAX => 1; case _ => 0; }", 1],
+  ["let v = I32::MIN; match (v) { case I32::MIN => 1; case _ => 0; }", 1],
+])("interpretTuff(%p) returns %p (reviewer-provided)", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason]>([
+  ["0I32 - I32::MIN", InterpretTuffReason.Overflow],
+  ["let x : U8 = U8::MAX + 1U8; x", InterpretTuffReason.Overflow],
+  ["let I32 = 1; I32", InterpretTuffReason.MalformedExpression],
+  ["namespace I32 { out let MAX = 1; } 0", InterpretTuffReason.MalformedExpression],
+])("interpretTuff(%p) is a %p error (reviewer-provided)", (input, reason) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});

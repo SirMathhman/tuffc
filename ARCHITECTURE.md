@@ -155,6 +155,7 @@ Lint enforces the last three.
 
 - One list in the syntax layer names each sized type's suffix, and one table there, `SUFFIX_RANGES`, gives each its range. `types/base/kinds.ts` maps each suffix to its kind. The tokenizer, the reserved names, the kinds, and every message read them, and none spells a suffix from a kind's name.
 - `TYPE::MAX` and `TYPE::MIN`, for any sized type's suffix, such as `I32::MAX`, are that type's largest and smallest values. The parser gives each as a literal with the type's suffix, so the checker, the run, and the compiler need no rule for them.
+- A sized type's suffix, such as `I32`, is a reserved word, so no name can be bound to it, and `I32::MAX` cannot be bound, assigned, or shadowed. A `match` case may be `I32::MAX`, as any literal may.
 - Integers are computed as `bigint`, so a sized value is exact through its whole range. A plain number stays within the safe integer range.
 - A plain literal that the checker gives a sized type is evaluated in that type, so its range is the type's own.
 - A program whose result cannot be held exactly by the public entry's `number` gets a diagnostic. It is never rounded.
@@ -496,7 +497,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `nodes/type-ast.ts`, `nodes/expr-ast.ts`: the type and expression nodes that refer to no other node, such as a sized type or a boolean, re-exported by `ast.ts`. The other nodes refer to each other, so they stay in `ast.ts`.
 - `nodes/contract-ast.ts`: contracts, their methods, type bounds, and the `satisfies` statement, generic over the type node.
 - `nodes/fn-ast.ts`: fns, their parameters, out fns, and methods, generic over the type and expression nodes.
-- `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types, pattern parts, and the path separator, which import nothing.
+- `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types with their ranges (`SUFFIX_RANGES`), `sizedBound` for `TYPE::MAX` and `TYPE::MIN`, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
 - `forms/parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Suffixes live here.
 - `parse-base.ts`: parser context and error helpers.
@@ -508,7 +509,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 `syntax/forms/` holds the forms that an expression is built from, and `parse-expr.ts`, which dispatches to them.
 
 - `match/parse-match.ts`, `parse-struct-literal.ts`: match and struct literals.
-- `parse-call.ts`: calls, with optional type arguments, their arguments and the `_` form of one, comma-separated lists, method calls on a value that is not a name, and values reached by a path.
+- `parse-call.ts`: calls, with optional type arguments, their arguments and the `_` form of one, comma-separated lists, method calls on a value that is not a name, values reached by a path, and `TYPE::MAX` or `TYPE::MIN`, which become literals.
 - `match/parse-pattern.ts`: let patterns, the `is` test, and their name checks.
 - `parse-ref.ts`: `&[mut] NAME[index]...`, where the last index may be a range.
 - `parse-array.ts`: `[element, ...]` and `[value; length]`.
@@ -643,7 +644,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 ### Semantics: types and parts
 
-- `types/base/kinds.ts`: kinds of values, the compatibility relation, and the join of two kinds.
+- `types/base/kinds.ts`: kinds of values, the compatibility relation, and the join of two kinds. It maps each sized suffix to its kind, with the ranges from `SUFFIX_RANGES`.
 - `types/base/values.ts`: the values that evaluate produces and the cells that hold them.
 - `types/base/operate.ts`: operator meaning on values.
 - `types/type-test.ts`: type matching, annotation, and `is`.
