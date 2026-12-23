@@ -26,7 +26,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 
 - **Command:** `tuffc`, run at a project root with the name of an entry module, `Main` when none is given.
 - **Project:** Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and native libraries as the `.ts` files directly in `src/main/ts`.
-- **Compiled file:** the JavaScript the command writes under `out/`. It holds the linked source, the libraries it imports, and the compiled function.
+- **Compiled file:** the JavaScript the command writes under `out/`. It holds the linked source, the scripts of the libraries it imports, and the compiled function.
 - **Bundle:** what `--bundle` writes beside a compiled file: that file and everything it imports, so it runs without the project.
 - **Runtime:** the part of tuffc a compiled file imports to check the source again and build the helpers its function takes. The file is not standalone.
 
@@ -412,7 +412,10 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `index.ts`: public entry. Re-exports only.
 - `src/main/ts/cli/`: the command. `main.ts` prints and exits, and `tuffc.ts` reads the project, writes the compiled file, and runs the program. A project with no native libraries needs no folder for them.
-- `src/main/ts/interpret/emitted.ts`: writes the text of a compiled file, and is the runtime that file imports.
+- `src/main/ts/interpret/emit-modules.ts`: writes the text of a compiled file.
+- `src/main/ts/interpret/emitted.ts`: the runtime that a compiled file imports.
+- `src/main/ts/interpret/run-program.ts`: runs a compiled program and gives its number. The runtime and the entry share it.
+- `src/main/ts/interpret/native-transpile.ts`: turns a library's TypeScript into its script. It alone imports the TypeScript compiler, and the runtime never imports it.
 - `src/main/ts/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. Every run and every compiled file starts here.
 - `src/main/ts/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
 - `src/main/ts/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.

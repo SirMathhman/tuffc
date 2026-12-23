@@ -111,3 +111,12 @@ test("tuffc refuses an option it does not know", async () => {
   expect(result.exitCode).toBe(1);
   expect(result.lines.join("\n")).toContain("--bundel");
 });
+
+test("a bundle holds no TypeScript transpiler", async () => {
+  const root = project(EXAMPLE);
+  expect((await tuffc(root, ["--bundle"])).exitCode).toBe(0);
+
+  const bundle = readFileSync(join(root, "out/Main.bundle.js"), "utf8");
+  expect(bundle).not.toContain("transpileModule");
+  expect(bundle.length).toBeLessThan(1_000_000);
+});

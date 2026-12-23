@@ -1,7 +1,7 @@
 // Runs the native libraries that source modules import. A library is TypeScript given by the caller: it is turned into a
-// CommonJS module and run in this process, and its module.exports is the object its host functions are taken from. There is no
-// sandbox, so a caller must give only code it trusts as much as its own.
-import ts from "typescript";
+// CommonJS script and run in this process, and its module.exports is the object its host functions are taken from. There is no
+// sandbox, so a caller must give only code it trusts as much as its own. A compiled file imports this, and it holds scripts that
+// were transpiled when it was written, so this module does not import the transpiler.
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import type { HostFns } from "../core/semantics/scope.ts";
@@ -13,26 +13,27 @@ interface CommonJsModule {
   exports: unknown;
 }
 
-function failure(library: string, cause: string, why: string, fix: string): InterpretTuffError {
+export const nativeWhy = "a native library is TypeScript that is run as a CommonJS module before the program, and this one could not be.";
+
+export function nativeFix(library: string): string {
+  return `correct the TypeScript given for "${echoInput(library)}", which must not import other modules or use top-level await.`;
+}
+
+/** The CommonJS script of a library's text. */
+export type ScriptOf = (library: string, text: string) => Result<string, InterpretTuffError>;
+
+export function failure(library: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.HostFailure, FILES.host, echoInput(library), cause, why, fix);
 }
 
-/** The module.exports that running the TypeScript of a library leaves. */
-function run(library: string, source: string): Result<unknown, InterpretTuffError> {
-  const why = "a native library is TypeScript that is run as a CommonJS module before the program, and this one could not be.";
-  const fix = `correct the TypeScript given for "${echoInput(library)}", which must not import other modules or use top-level await.`;
-  const transpiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }, reportDiagnostics: true });
-  const problem = transpiled.diagnostics?.[0];
-  if (problem !== undefined) {
-    return err(failure(library, `the native library "${echoInput(library)}" does not parse: ${ts.flattenDiagnosticMessageText(problem.messageText, " ")}`, why, fix));
-  }
-
+/** The module.exports that running the script of a library leaves. */
+function run(library: string, script: string): Result<unknown, InterpretTuffError> {
   try {
     const module: CommonJsModule = { exports: {} };
-    new Function("module", "exports", transpiled.outputText)(module, module.exports);
+    new Function("module", "exports", script)(module, module.exports);
     return ok(module.exports);
   } catch (thrown) {
-    return err(failure(library, `the native library "${echoInput(library)}" threw: ${thrownText(thrown)}`, why, fix));
+    return err(failure(library, `the native library "${echoInput(library)}" threw: ${thrownText(thrown)}`, nativeWhy, nativeFix(library)));
   }
 }
 
@@ -70,7 +71,7 @@ function hostOf(library: string, exports: unknown, name: string): Result<HostFn,
 }
 
 /** The host functions of the imports, each under its library's path, such as nativeLib::get. Each library is run once. */
-export function loadNatives(imports: readonly NativeImport[], natives: Readonly<Record<string, string>>): Result<HostFns, InterpretTuffError> {
+export function loadNatives(imports: readonly NativeImport[], natives: Readonly<Record<string, string>>, scriptOf: ScriptOf): Result<HostFns, InterpretTuffError> {
   const loaded = new Map<string, unknown>();
   const hosts: [string, HostFn][] = [];
   for (const { name, library } of imports) {
@@ -80,7 +81,10 @@ export function loadNatives(imports: readonly NativeImport[], natives: Readonly<
     }
 
     if (!loaded.has(library)) {
-      const ran = run(library, source);
+      const script = scriptOf(library, source);
+      if (!script.ok) return script;
+
+      const ran = run(library, script.value);
       if (!ran.ok) return ran;
 
       loaded.set(library, ran.value);

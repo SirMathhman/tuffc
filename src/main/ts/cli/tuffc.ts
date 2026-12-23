@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
-import { emitTuffModules, type Natives } from "../interpret/emitted.ts";
+import { emitTuffModules } from "../interpret/emit-modules.ts";
+import type { Natives } from "../interpret/emitted.ts";
 import { interpretAndCompileTuffModules } from "../interpret/interpret-tuff.ts";
 import { PATH_SEPARATOR } from "../core/syntax/ast-kinds.ts";
 
