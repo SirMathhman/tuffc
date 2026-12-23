@@ -6,6 +6,7 @@ import { arityMismatch, tooDeepCalls, unknownFunction } from "../semantics/calls
 import { MAX_CALL_DEPTH } from "../semantics/calls/evaluate-call.ts";
 import { annotateArgument, toCell } from "../semantics/scope.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
+import { plainCall } from "../semantics/calls/receiver-call.ts";
 import { typeArgsOf } from "../semantics/calls/infer-type-args.ts";
 import { bindTypes, substitute, type Bindings } from "../syntax/types/instantiate.ts";
 import { TypeKind, type CallExpr } from "../syntax/ast.ts";
@@ -16,7 +17,8 @@ import type { Value } from "../semantics/types/operate.ts";
 import type { EmitExpression, CompiledFn, Names } from "./names.ts";
 
 export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
-  if (expr.receiver !== undefined || expr.local === true) return undefined;
+  if (expr.local === true) return undefined;
+  if (expr.receiver !== undefined) return emitReceiverCall(emitter, names, expr, expr.receiver, expression);
 
   const fn = names.functions.get(expr.name);
   if (fn === undefined) return expr.typeArgs.length === 0 ? emitValueCall(emitter, names, expr, expression) : undefined;
@@ -26,6 +28,17 @@ export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, express
   const inputs = emitArguments(emitter, names, expr, expression);
 
   return inputs === undefined ? undefined : emitCallOf(emitter, callOfFn(emitter, fn, (outer) => bindTypes(fn.declared.typeParams, typeArgsOf(expr).map((type) => substitute(type, outer)))), fn.name, inputs);
+}
+
+/**
+ * Emits NAME.f(...) as the plain call f(&NAME, ...) or f(NAME, ...). A struct with methods of its own is not compiled, so a
+ * receiver call that compiles is always the call of a declared fn.
+ */
+function emitReceiverCall(emitter: Emitter, names: Names, expr: CallExpr, receiver: string, expression: EmitExpression): string | undefined {
+  const first = names.functions.get(expr.name)?.declared.params[0];
+  if (first === undefined || !names.variables.has(receiver)) return undefined;
+
+  return emitCall(emitter, names, plainCall(expr, receiver, first.type), expression);
 }
 
 function emitArguments(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): readonly string[] | undefined {

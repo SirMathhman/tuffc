@@ -78,6 +78,8 @@ test.each<[string, string[], bigint | string]>([
   ["let x = { let y = 1; if (y > 0) yield y + 4; 0 }; x", [], 5n],
   ["let k = 10I32; let f = (x : I32) => x + k; f(1I32)", [], 11n],
   ["namespace N { out fn f() => 1I32; } N::f()", [], 1n],
+  ["struct P { x : I32 } fn get(p : &P) => p.x; let p = P { x : 4I32 }; p.get()", [], 4n],
+  ["struct P { x : I32 } fn eq(&P.this, other : &P) : Bool => true; let a = P { x : 1I32 }; let b = P { x : 2I32 }; a == b", [], 1n],
   ["fn id<T>(x : T) : T => x; id<I32>(3I32) + id(4I32)", [], 7n],
   ["fn z<T : Int, L : USize>(v : T) : USize => { let a = [v; L]; a.length } z<I32, 3>(1I32)", [], 3n],
   ["fn f<T : Int>(x : T) : T => { let mut n = 1; n = x; n + 254 } f(1U8)", [], 255n],
