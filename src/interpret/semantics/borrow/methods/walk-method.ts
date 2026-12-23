@@ -1,5 +1,4 @@
 // The move check's walk of a method, and what the methods after it do when they call it by name.
-import { dropFamilyKey } from "../../types/drop-keys.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../../diagnostics/result.ts";
 import type { OutFnStatement } from "../../../syntax/ast.ts";
@@ -7,7 +6,8 @@ import { signatureKey, type FnSignature } from "../../calls/signature.ts";
 import { isStructKind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
-import { declare, declareEntry, usable, type Flow, type OuterAccess } from "../flow.ts";
+import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary } from "../flow.ts";
+import { endValues, familiesOf, hasDrop } from "../drops/drop-effects.ts";
 import { NO_LOANS } from "../loans.ts";
 import { walkBody, type Walk } from "../walk-yield.ts";
 
@@ -34,7 +34,15 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   if (stmt.receiver !== undefined) inside = declare(inside, stmt.receiver.name, kindOfType(stmt.receiver.type), NO_LOANS);
   for (const param of stmt.params) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
 
-  const walked = walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk);
+  const body = walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk);
+  if (!body.ok) return body;
+
+  // A parameter that owns its value drops it as the body ends, unless the body moved it out.
+  const owned = stmt.params.flatMap((param) => {
+    const entry = inside.scope.get(param.name);
+    return entry === undefined || !usable(body.value, entry.id) ? [] : familiesOf(entry.kind);
+  });
+  const walked = endValues(source, body.value, owned);
   if (!walked.ok) return walked;
 
   const events = walked.value.events.slice(flow.events.length);
@@ -51,7 +59,11 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
     return event.kind === EventKind.Access && name !== undefined ? [{ name, owner: event.owner, write: event.write, moving: event.moving, exclusive: event.exclusive }] : [];
   });
 
-  return ok(withMethodEntry({ ...flow, next: walked.value.next }, stmt, accesses));
+  const drops = [...new Set(events.flatMap((event) => (event.kind === EventKind.Ends ? [event.family] : [])))];
+  const copies = [...new Set(events.flatMap((event) => (event.kind === EventKind.Copies ? [event.family] : [])))];
+  const methodDrops = new Map(flow.methodDrops).set(stmt.name, [...(flow.methodDrops?.get(stmt.name) ?? []), ...drops]);
+
+  return ok(withMethodEntry({ ...flow, next: walked.value.next, ownedDrops: walked.value.ownedDrops, methodDrops }, stmt, { accesses, uses: [], stores: [], params: [], drops, copies }));
 }
 
 /** The flow with each method declared before this one callable by name, where a call does its accesses to the fields here. */
@@ -73,12 +85,11 @@ function withSiblings(inside: Flow, fields: ReadonlyMap<number, string>, start: 
 }
 
 /** The flow that remembers what a method does to the fields. */
-function withMethodEntry(flow: Flow, stmt: OutFnStatement, accesses: readonly OuterAccess[]): Flow {
+function withMethodEntry(flow: Flow, stmt: OutFnStatement, summary: Summary): Flow {
   const result = stmt.returnType;
   if (result === undefined) return flow;
 
   const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), receiver: false, result, assigns: new Set<string>() };
-  const summary = { accesses, uses: [], stores: [], params: [] };
   return declareEntry(flow, signatureKey(`${METHOD_ENTRY}${stmt.name}`), { id: flow.next, kind: undefined, signature, summary }, NO_LOANS);
 }
 
@@ -86,8 +97,7 @@ function withMethodEntry(flow: Flow, stmt: OutFnStatement, accesses: readonly Ou
 function movedField(body: Flow, fields: ReadonlyMap<number, string>): string | undefined {
   const moved = [...fields].find(([id, name]) => {
     const kind = body.scope.get(name)?.kind;
-    const family = kind === undefined ? undefined : dropFamilyKey(kind);
-    return !usable(body, id) && family !== undefined && body.scope.has(signatureKey(family));
+    return !usable(body, id) && familiesOf(kind).some((family) => hasDrop(body, family));
   });
 
   return moved?.[1];

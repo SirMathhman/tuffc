@@ -9,6 +9,7 @@ import { evaluateRef } from "../arrays/references.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { bindName } from "../functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
+import { runFn } from "../calls/evaluate-call.ts";
 import { evaluateMethodCall } from "../calls/method-call.ts";
 import { aKind, isArrayKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type FnKind, type Kind, type RefKind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
@@ -310,7 +311,7 @@ function moduleCall(name: string, method: string, scope: Scope, evaluate: Evalua
     const bindings = new Map(scope.bindings);
     const call: CallExpr = { kind: ExprKind.Call, name: method, typeArgs: [], args: args.map((arg, index) => argumentNamed(bindings, index, arg)) };
 
-    return evaluateMethodCall(source, call, name, { ...scope, bindings }, evaluate);
+    return evaluateMethodCall(source, call, name, { ...scope, bindings }, evaluate, runFn);
   };
 }
 

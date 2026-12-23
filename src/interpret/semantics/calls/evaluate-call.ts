@@ -69,7 +69,7 @@ function evaluateReceiverCall(
   const plain = plainCallOnValue(expr, receiver, scope);
   if (plain !== undefined) return evaluateCall(source, plain, scope, evaluateExpr);
 
-  return evaluateMethodCall(source, expr, receiver, scope, evaluateExpr);
+  return evaluateMethodCall(source, expr, receiver, scope, evaluateExpr, runFn);
 }
 
 /** The most calls that may nest, through each other or through function values, before the run is stopped. */

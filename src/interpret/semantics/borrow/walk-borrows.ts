@@ -1,5 +1,5 @@
 // The move check's walk of the expressions that create or pass on references.
-import { familyOfDrop, dropFamilyKey, droppedBy, structDropKey } from "../types/drop-keys.ts";
+import { droppedBy, structDropKey } from "../types/drop-keys.ts";
 import { typeArgsOf } from "../calls/infer-type-args.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
@@ -7,13 +7,15 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 
 import { plainCallOnHeld } from "../calls/check-call.ts";
-import { signatureKey, signatureOf } from "../calls/signature.ts";
+import { signatureKey, signatureOf, type FnSignature } from "../calls/signature.ts";
 import { type Entry, type Flow, accessAt, declare, declareEntry, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn } from "./flow.ts";
 import { walkBody, type Walk } from "./walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { eqStructOf, structEqKey } from "../struct-equality.ts";
 import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
-import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
+import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
+import { declareDrop, endValue, endValues, familiesOf, reachableFamilies, replayValues } from "./drops/drop-effects.ts";
+import { containsParam } from "../../syntax/types/same-type.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
 import { FnMode } from "../../syntax/ast-kinds.ts";
@@ -21,60 +23,10 @@ import { captures } from "../fn-values/fn-mode.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
 import { writesThrough } from "../writes.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { writableOwners, mayHoldRef, storedByMethod, writtenByMethodValues, receiverMoves, methodResultLoans, writtenReceiver } from "./methods/method-loans.ts";
+import { writableOwners, mayHoldRef, storedByMethod, writtenByMethodValues, receiverMoves, methodResultLoans, writtenReceiver, calledMethod } from "./methods/method-loans.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type RefExpr } from "../../syntax/ast.ts";
 
 export type { Walk };
-
-/**
- * The error for a use of a moved name. path is the moved path: "" for the whole value, or
- * the path of a part such as "1" or "0.x", whose fix reassigns that part. noun says what
- * the name holds.
- */
-export function useAfterMove(source: string, name: string, path: string, through: boolean, noun = "array", field = false): InterpretTuffError {
-  if (field && path === "" && !through) {
-    return interpretError(
-      InterpretTuffReason.UseAfterMove,
-      FILES.moves,
-      echoInput(source),
-      `${echoInput(name)} was moved, but an out fn reads it, so it is a field of the struct that cannot be moved`,
-      "an out fn reads the name as a field of its struct, which the struct keeps while it lives, so moving the name would leave the field empty.",
-      `read ${echoInput(name)} in place instead of moving it, since an out fn reads it as a field.`,
-    );
-  }
-
-  const example = noun === "struct" ? "Name { ... }" : noun === "function value" ? "<another function value>" : "[1]";
-  if (through) {
-    return interpretError(
-      InterpretTuffReason.UseAfterMove,
-      FILES.moves,
-      echoInput(source),
-      `${echoInput(name)} refers to ${noun === "array" ? "an" : "a"} ${noun} that was moved, so the reference cannot be used`,
-      "the reference points into a value that was moved out, so reading it would read a value that no longer exists.",
-      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = ${example};, or stop using it after the move.`,
-    );
-  }
-  if (path === "") {
-    return interpretError(
-      InterpretTuffReason.UseAfterMove,
-      FILES.moves,
-      echoInput(source),
-      `${echoInput(name)} was moved, so its ${noun} cannot be used until it is given a new value`,
-      "the whole value was moved out of its name, so the name holds nothing usable until it is given a new value.",
-      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = ${example};, or stop using it after the move.`,
-    );
-  }
-
-  const indexes = path.split(".").map((part) => (/^[0-9]+$/.test(part) ? `[${part}]` : `.${part}`)).join("");
-  return interpretError(
-    InterpretTuffReason.UseAfterMove,
-    FILES.moves,
-    echoInput(source),
-    `${echoInput(name)}${indexes} was moved out of ${echoInput(name)}, so ${echoInput(name)} cannot be used until ${echoInput(name)}${indexes} is given a new value`,
-    "a part of the value was moved out, and that part is not usable until it is given a new value.",
-    `give ${echoInput(name)}${indexes} a new value, such as ${echoInput(name)}${indexes} = ...;, which makes ${echoInput(name)} usable again, or stop using ${echoInput(name)} after the move.`,
-  );
-}
 
 /** The first moved path of a binding. The caller has checked that the set is not empty. */
 export function firstPath(paths: ReadonlySet<string> | undefined): string {
@@ -157,11 +109,8 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow): Result
   }
 
   // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
-  for (const param of lambdaParams(expr) ?? []) {
-    const family = dropFamilyKey(kindOfType(param.type));
-    if (family === undefined) continue;
-
-    const dropped = walkFnName(source, family, current);
+  for (const family of (lambdaParams(expr) ?? []).flatMap((param) => familiesOf(kindOfType(param.type)))) {
+    const dropped = endValue(source, current, family);
     if (!dropped.ok) return dropped;
 
     current = dropped.value;
@@ -274,11 +223,22 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
     // A function value keeps the loans of the names its body captured, so a reference it returns keeps them too.
     const callee = expr.receiver === undefined ? current.scope.get(expr.name) : undefined;
     const calleeLoans = callee === undefined || !isFnKind(callee.kind) ? NO_LOANS : loansOfKind(callee.kind.result, loansOf(current, callee.id));
-    return ok(withResult(current, unionLoans([...parts.value.loans, calleeLoans, methodResultLoans(expr, current)])));
+    const ended = endValues(source, current, endedByCall(expr, current));
+    if (!ended.ok) return ended;
+
+    return ok(withResult(ended.value, unionLoans([...parts.value.loans, calleeLoans, methodResultLoans(expr, ended.value)])));
   }
 
   const { summary } = declared;
-  current = replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary);
+  const replayed = replayValues(source, replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary), summary);
+  if (!replayed.ok) return replayed;
+
+  // A generic parameter hides what its value is from the body, so what the value holds may end in the call.
+  const generic = genericFamilies(declared.signature, expr);
+  const ended = endValues(source, replayed.value, generic);
+  if (!ended.ok) return ended;
+
+  current = ended.value;
   const captured = loansOf(current, declared.id);
   const reached = [...captured.keys(), ...summary.uses].map((id) => loansOf(current, id));
   const all = unionLoans([...parts.value.loans, captured, ...reached]);
@@ -378,7 +338,7 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
 
   const summary = summarize(flow, result, inside.externals, mark);
   const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
-  const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next };
+  const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next, ownedDrops: result.ownedDrops, methodDrops: result.methodDrops };
   const signature = signatureOf(stmt, kindsOf(flow));
   const entry: Entry = { id: outer.next, kind: undefined, signature, summary };
   const declared = declareEntry(outer, signatureKey(stmt.name), entry, captured);
@@ -391,13 +351,22 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   return ok(declareDrop(declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured), stmt, entry, captured));
 }
 
-/** The flow after a drop is declared, with what it does added to what the drops of its family do. A value may have been given any of them, so the borrow check runs them all. */
-function declareDrop(flow: Flow, stmt: FnStatement, entry: Entry, captured: Loans): Flow {
-  const drop = familyOfDrop(stmt);
-  const summary = entry.summary;
-  if (drop === undefined || summary === undefined) return flow;
+/** The families of the values that may end in a call through a type parameter of the fn. */
+function genericFamilies(signature: FnSignature, expr: CallExpr): readonly string[] {
+  const typeArgs = bindTypes(signature.typeParams, typeArgsOf(expr));
+  return signature.params.filter(containsParam).flatMap((type) => reachableFamilies(kindOfType(substitute(type, typeArgs))));
+}
 
-  const key = signatureKey(drop);
-  const accesses = [...(flow.scope.get(key)?.summary?.accesses ?? []), ...summary.accesses];
-  return declareEntry(flow, key, { ...entry, id: flow.next, summary: { ...summary, accesses } }, captured);
+/**
+ * The families of the values that may end in a call whose fn has no summary. A method drops what it takes by value and what it
+ * ends itself. A function value may run any owned drop, and drops what it takes by value.
+ */
+function endedByCall(expr: CallExpr, flow: Flow): readonly string[] {
+  if (expr.receiver !== undefined) {
+    const params = calledMethod(expr, flow)?.method.params ?? [];
+    return [...params.flatMap((param) => familiesOf(kindOfType(param.type))), ...(flow.methodDrops?.get(expr.name) ?? [])];
+  }
+
+  const value = flow.scope.get(expr.name)?.kind;
+  return isFnKind(value) ? [...value.params.flatMap(familiesOf), ...(flow.ownedDrops?.keys() ?? [])] : [];
 }

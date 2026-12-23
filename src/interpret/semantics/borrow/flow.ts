@@ -27,6 +27,10 @@ export interface Summary {
   readonly stores: readonly (readonly [number, Loans])[];
   /** What the body stores through each parameter's references, in the order of the parameters. */
   readonly params: readonly Loans[];
+  /** The drop families of the values that end in the body. */
+  readonly drops?: readonly string[];
+  /** The drop families of the values that the body gives a second owner. */
+  readonly copies?: readonly string[];
 }
 
 /** A name in scope for the move check: the id of the binding it names, and the kind of its value. */
@@ -39,6 +43,8 @@ export interface Entry {
   readonly mutable?: boolean;
   /** Set for a declared function, stored under its signature key. */
   readonly signature?: FnSignature;
+  /** Set for the element of a for loop, which is a copy of what the array still holds. */
+  readonly element?: boolean;
   /** Set for a declared function: what a call of it does to the names outside it. */
   readonly summary?: Summary;
 }
@@ -73,6 +79,10 @@ export interface Flow {
   readonly exits?: readonly Flow[];
   /** Set on the flow of an exit: the yield or return statement that made it. A return leaves the fn body, not only the braced block. */
   readonly origin?: YieldStatement | ReturnStatement;
+  /** What the drops of owned types do, by family. It outlives the block of the type, since a value of it can too. */
+  readonly ownedDrops?: ReadonlyMap<string, Summary>;
+  /** The families of the values that end in a call of a method, by the name of the method. */
+  readonly methodDrops?: ReadonlyMap<string, readonly string[]>;
   /** Set when a yield has run on every path here, so the statements after it are not on this path. */
   readonly unreachable?: boolean;
 }
@@ -293,5 +303,7 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
     events: [...a.events, ...b.events.slice(base.events.length)],
     result: unionLoans([a.result, b.result]),
     exits: unionExits(a, b),
+    ownedDrops: new Map([...(a.ownedDrops ?? []), ...(b.ownedDrops ?? [])]),
+    methodDrops: new Map([...(a.methodDrops ?? []), ...(b.methodDrops ?? [])]),
   };
 }

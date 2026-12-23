@@ -26,10 +26,17 @@ function outside(loans: Loans, mark: number): Loans {
 export function summarize(before: Flow, body: Flow, externals: readonly (number | undefined)[], mark: number): Summary {
   const accesses = new Map<string, OuterAccess>();
   const uses = new Set<number>();
+  const drops = new Set<string>();
+  const copies = new Set<string>();
   for (const event of body.events.slice(before.events.length)) {
     if (event.kind === EventKind.Use) {
       if (!isOwn(event.id, mark) && before.holders.has(event.id)) uses.add(event.id);
 
+      continue;
+    }
+
+    if (event.kind !== EventKind.Access) {
+      (event.kind === EventKind.Ends ? drops : copies).add(event.family);
       continue;
     }
 
@@ -43,7 +50,7 @@ export function summarize(before: Flow, body: Flow, externals: readonly (number 
   });
   const params = externals.map((id) => (id === undefined ? NO_LOANS : outside(body.holders.get(id)?.loans ?? NO_LOANS, mark)));
 
-  return { accesses: [...accesses.values()], uses: [...uses], stores, params };
+  return { accesses: [...accesses.values()], uses: [...uses], stores, params, drops: [...drops], copies: [...copies] };
 }
 
 /** Does again what a function's body does to the outer bindings: its accesses, its uses, and its stores. */

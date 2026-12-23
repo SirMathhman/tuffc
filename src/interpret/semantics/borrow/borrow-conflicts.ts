@@ -16,6 +16,8 @@ export interface Borrower {
 export enum EventKind {
   Use = "use",
   Access = "access",
+  Ends = "ends",
+  Copies = "copies",
 }
 
 /** A use of the reference with this id, in program order. */
@@ -39,7 +41,16 @@ export interface AccessEvent {
   readonly borrowers: readonly Borrower[];
 }
 
-export type FlowEvent = UseEvent | AccessEvent;
+/**
+ * A value of the family ends here, or gets a second owner here. It is recorded whether or not the family has a drop yet, so
+ * a fn declared before a drop still says what its calls do to the values that reach it.
+ */
+export interface FamilyEvent {
+  readonly kind: EventKind.Ends | EventKind.Copies;
+  readonly family: string;
+}
+
+export type FlowEvent = UseEvent | AccessEvent | FamilyEvent;
 
 /** The name of the borrow that a for loop holds on its array. It has a space, so no name in the source can clash with it. */
 export const LOOP_BORROWER = "the loop";
@@ -114,6 +125,56 @@ export function borrowConflicts(source: string, events: readonly FlowEvent[]): I
   }
 
   return undefined;
+}
+
+/**
+ * The error for a use of a moved name. path is the moved path: "" for the whole value, or
+ * the path of a part such as "1" or "0.x", whose fix reassigns that part. noun says what
+ * the name holds.
+ */
+export function useAfterMove(source: string, name: string, path: string, through: boolean, noun = "array", field = false): InterpretTuffError {
+  if (field && path === "" && !through) {
+    return interpretError(
+      InterpretTuffReason.UseAfterMove,
+      FILES.moves,
+      echoInput(source),
+      `${echoInput(name)} was moved, but an out fn reads it, so it is a field of the struct that cannot be moved`,
+      "an out fn reads the name as a field of its struct, which the struct keeps while it lives, so moving the name would leave the field empty.",
+      `read ${echoInput(name)} in place instead of moving it, since an out fn reads it as a field.`,
+    );
+  }
+
+  const example = noun === "struct" ? "Name { ... }" : noun === "function value" ? "<another function value>" : "[1]";
+  if (through) {
+    return interpretError(
+      InterpretTuffReason.UseAfterMove,
+      FILES.moves,
+      echoInput(source),
+      `${echoInput(name)} refers to ${noun === "array" ? "an" : "a"} ${noun} that was moved, so the reference cannot be used`,
+      "the reference points into a value that was moved out, so reading it would read a value that no longer exists.",
+      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = ${example};, or stop using it after the move.`,
+    );
+  }
+  if (path === "") {
+    return interpretError(
+      InterpretTuffReason.UseAfterMove,
+      FILES.moves,
+      echoInput(source),
+      `${echoInput(name)} was moved, so its ${noun} cannot be used until it is given a new value`,
+      "the whole value was moved out of its name, so the name holds nothing usable until it is given a new value.",
+      `give ${echoInput(name)} a new value with let mut, such as ${echoInput(name)} = ${example};, or stop using it after the move.`,
+    );
+  }
+
+  const indexes = path.split(".").map((part) => (/^[0-9]+$/.test(part) ? `[${part}]` : `.${part}`)).join("");
+  return interpretError(
+    InterpretTuffReason.UseAfterMove,
+    FILES.moves,
+    echoInput(source),
+    `${echoInput(name)}${indexes} was moved out of ${echoInput(name)}, so ${echoInput(name)} cannot be used until ${echoInput(name)}${indexes} is given a new value`,
+    "a part of the value was moved out, and that part is not usable until it is given a new value.",
+    `give ${echoInput(name)}${indexes} a new value, such as ${echoInput(name)}${indexes} = ...;, which makes ${echoInput(name)} usable again, or stop using ${echoInput(name)} after the move.`,
+  );
 }
 
 /** The error for a reference that would still point to a binding after the binding's scope has ended. */

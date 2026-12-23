@@ -88,7 +88,9 @@ export function walkFor(source: string, stmt: ForStatement, flow: Flow, walk: Lo
 
   const run = (entry: Flow): Walked => {
     const bound = declare(entry, stmt.name, elementKind, elementLoans);
-    const inner = walk.statements(source, stmt.body, bound);
+    const element = bound.scope.get(stmt.name);
+    const marked = element === undefined ? bound : { ...bound, scope: new Map(bound.scope).set(stmt.name, { ...element, element: true }) };
+    const inner = walk.statements(source, stmt.body, marked);
     if (!inner.ok) return inner;
 
     const used = withEvent(withResult(inner.value, NO_LOANS), { kind: EventKind.Use, id: holder });

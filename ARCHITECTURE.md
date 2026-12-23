@@ -10,14 +10,30 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 
 ## Definitions
 
+### Running a program
+
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
 - **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point.
-- **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
-- **Copy type:** a number, a boolean, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
+- **Public entry:** the module that exports the public API and nothing else.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
-- **Public entry:** the module that exports the public API and nothing else.
-- **Drop:** a struct's own `fn drop(T.this) : Void`, which runs once on each value of that struct when its owner is done with it.
+
+### Values
+
+- **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
+- **Copy type:** a number, a boolean, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
+
+### Ownership
+
+- **Drop:** what ends a value when its owner is done with it: a struct's `fn drop(T.this) : Void`, or the fn that an owned type names. It runs once on each value.
+- **Owned type:** `type A = B drop f;`, where `B` is an array or a struct that is not `copy` and `f` takes a `B`. `A` and `B` hold the same data and fit each other's places. `f` ends the values of `A`.
+- **Owned chain:** the owned types a struct or array type is, most specific first. Type checks ignore it.
+- **Lexical drop:** a struct's own drop, chosen by what is declared where the owner is.
+- **Owned drop:** an owned type's drop, found by its declaration from anywhere in the run.
+- **Drop family:** the drops one static type may run: those of a struct and its owned types, of the arrays, or of each member of a union.
+
+### Names and structs
+
 - **Path:** names joined by `::`, such as `Foo::get`, that reach an `out` member of a namespace (a fn, type, struct, namespace, or module) or a method of a struct-fn. It is one token, so no declaration can take one.
 - **Struct-fn:** a fn whose body ends in `this`. It builds a struct of its members, and its `out fn`s are the methods of that struct. It may have type parameters.
 - **Private member:** a `let`, parameter, or fn of a struct-fn that is not `out` and that a method uses. It is a field or method that only the methods of that struct type reach.
@@ -47,8 +63,14 @@ Lint enforces the last three.
 - The checker's passes over the program are the only writers of what later passes read. A query of a kind, as the move check makes, records nothing.
 - `match` cases and `if` branches that give different structs give their union.
 - The parser resolves type aliases, so no check sees an alias name.
+
+#### Names and modules
+
 - A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. Member names clash exactly where they would at the top level. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope. One helper builds a path, and one lists the members a pass exports under it, so no pass can miss a kind of member.
 - A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding. A let pattern whose value is a module is marked as one, so the checks read its fields and methods in place and never move it. This holds wherever it is declared, and a path reaches an `out` module exactly as a name reaches a top-level one: the same reads, writes, calls, and diagnostics.
+
+#### Generics and soundness
+
 - Generic struct arguments replace parameters before any check runs, and an instance of a generic struct-fn takes its fields and methods from the one check of its body. A generic function body is checked once, with each type parameter opaque.
 - The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
 - Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
@@ -70,11 +92,31 @@ Lint enforces the last three.
 
 ### Drop
 
-- Each struct has its own `drop`, chosen by the receiver's type. A fn named `drop` that takes a struct by value in any other shape is an error, and a `copy` struct has none.
-- A let or a by-value parameter owns its value. The value is dropped after the last use of the name, where a reference, fn, or closure that holds the name counts as a use until the block ends.
+- Each struct and each owned type has its own drop, chosen by the receiver's declaration, never by the spelling of its name. A fn named `drop` that takes a value by value in any other shape is an error, as is one for an owned type. A `copy` struct has none.
+- A let or a by-value parameter owns its value, the parameters of methods and closures included. The value is dropped after the last use of the name, where a reference, fn, or closure that holds the name counts as a use until the block ends.
 - A move hands the drop to the new owner, including a move through a bare `this`. Assigning to an owner drops the old value, and the name owns the new one.
-- A drop is a call that every pass sees: its writes and moves are borrow-checked and count toward the mode of the fn or closure that owns the value.
+- A value with a drop has one owner. No read copies it out of a reference or a loop element.
+- Only an owner runs a drop. Source cannot call `drop`, and a drop's receiver is not owned.
 - Where a value is dropped is decided before running. The run only tracks whether a move on the taken path has passed ownership on.
+
+### Owned types
+
+![How a value gets its drop and how the borrow check sees it](diagrams/drop-resolution.svg)
+
+- An owned type is declared together with its drop, so no value of one is ever without it, and it cannot have two.
+- A generic owned type drops every instance, and takes its type arguments from the value it ends.
+- Owned chains choose drops and nothing else. `==`, receiver fns, and every type check come from the base.
+- A value takes a longer chain where a more specific owned type is declared, and never loses one.
+- A fn named after `drop` ends what it takes: its parameters are not owned, so the base's drop does not run, also when source calls it.
+- The parser turns the declaration into a fn that passes the value, as its base type, to the fn named after `drop`. Every pass treats it as any other fn.
+
+### Drop effects
+
+- A drop is a call that every pass sees: its writes, stores, and moves are borrow-checked and count toward the mode of the fn or closure that owns the value.
+- The borrow checker binds drops late. Each point that ends a value, assignment over an old value included, records "runs the drops of this family", in the flow and in the summary of the fn or method, whether or not a drop is declared yet.
+- The record is expanded where it happens and again at each call, with every drop declared by then. An owned drop stays in the flow after its block ends, since a value can take it out.
+- A call of a generic fn also ends the families its type parameters can reach, through fields and elements. A call of a function value, whose body is unknown, expands every owned drop.
+- A copy out of a reference or a loop element is recorded the same way, and is an error once its family has a drop.
 
 ### Loops
 
@@ -129,6 +171,9 @@ Lint enforces the last three.
 - A declared fn and a closure are values of one kind: parameter types, result, and mode. One code path runs both, with the type arguments of the scope that defined them, which replace parameters in a closure's parameter and result types too.
 - The mode comes from what the body does, including through the fns it calls. A declared fn that writes an outer name is `&mut`.
 - A function value borrows the outer names it uses for as long as it lives, so the borrow checker sees the loans at every holder, whatever path the call takes.
+
+#### Closures
+
 - A closure body is checked where it is written, by the same rules as a fn body.
 - A closure parameter written without a type takes it from the function type of the parameter the closure is passed to. The call check reads such arguments after the others, so these may give the callee's type parameters first, repeating while a closure gives a type another one needs, and records the types for the run. Where nothing gives a type, the check rejects the closure.
 - `_` as a value is a placeholder. The innermost call argument that holds one, and is more than the `_` itself, is a closure with one parameter for each, so `f(o.map(_ + 1))` maps inside `f`. The parser decides this from the parsed tree, so a `_` that is a wildcard, a field, or a declared name is not one. The parameters have names no source can write, and messages call them `_`. No later pass knows about the form.
@@ -252,12 +297,16 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `statements/declarations/`: `fn`, `extern fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
 - `statements/declarations/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
+
+#### Names and types
+
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
 - `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.
 - `statements/declarations/parse-out-receiver.ts`: the receiver of an `out fn`.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/object-type.ts`: the type of a contract object.
+- `types/owned-chain.ts`: the owned chain of a type, and which chain a stored value takes.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
 
 ### Semantics: core
@@ -275,13 +324,20 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `check.ts`: infers types in every branch.
 - `check-if.ts`: conditions and both forms of `if`.
+- `types/drop-keys.ts`: the name of each drop and drop family, shared by checking, running, and the borrow checker.
 - `plain-let.ts`: binds an unannotated `let` of a plain number, and records the sized type an assignment gives it.
 - `adoption.ts` (semantics): the record of each `let`'s adopted type, which the run reads when it creates the binding.
 - `query.ts` (semantics): marks a kind query, so the records of the check are not written during it.
+
+#### Constructs
+
 - `check-for.ts`: the iterable and body of a `for` loop.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `is` test, and assignment to narrowed names.
+
+#### Values and scopes
+
 - `out-fn.ts`: checks an out fn.
 - `void-call.ts`: refuses a Void call wherever its value is used.
 - `scoped.ts`: blocks and namespaces, whose names end with them.
@@ -310,6 +366,9 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `calls/evaluate-call.ts`: runs a call.
 - `calls/method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees its fields, its params, and the methods before it.
 - `calls/receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
+
+#### Hosts and bounds
+
 - `calls/host/host.ts`: runs an extern fn's host call, and turns anything it throws into a diagnostic.
 - `calls/host/convert.ts`: converts Tuff values to JS for the arguments, and JS results back to the declared type.
 - `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
@@ -322,7 +381,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 `semantics/drop/` holds what a value's owner does when it is done with it.
 
-- `owner.ts`: which struct values have a drop, and running it.
+- `owner.ts`: which values have a drop, and running it.
 - `last-use.ts`: the statement after which a name's value is dropped, and the statements that keep a name alive.
 - `run-block.ts`: runs a block and its due drops, on every way out.
 - `returns.ts`: the slot a fn call reads a return's value from, and the error value that unwinds to the call.
@@ -330,7 +389,11 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `completion.ts`: how a statement completed, carried on or yielded. The blocks and statements that run another statement read it, and so does `yield`.
 - `move-reads.ts`: the reads the borrow checker found to move, which the run consults.
 - `check-drop.ts`: the rules a drop declaration keeps, checked with the fn.
-- `borrow/drop-points.ts` (borrow checker): replays each due drop's writes and accesses where it runs.
+
+#### In the borrow checker
+
+- `borrow/drops/drop-points.ts` (borrow checker): records each due drop where it runs.
+- `borrow/drops/drop-effects.ts` (borrow checker): the drops declared so far, and the expansion of a record into their accesses and stores, at a drop point or a call.
 - `borrow/methods/walk-method.ts` (borrow checker): walks a method body, and keeps what it does to the fields so that a sibling's call does the same.
 - `borrow/methods/method-loans.ts` (borrow checker): what a call `NAME.f(...)` does to the loans of `NAME` and of its arguments.
 
@@ -389,6 +452,13 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Nesting depth:** the parser and evaluator recurse per level, bounded only by `MAX_SOURCE_LENGTH`. Raising it needs a depth limit first, or a `RangeError` escapes as a non-diagnostic.
 
+### Owned types
+
+- **Consuming fns:** whether a fn owns its parameters is set where a type names it, not where it is declared, so its signature does not show it.
+- **Coarse array family:** all array owned types share one family, so declaring one drop makes every array count as writing what it writes. Some safe programs are rejected.
+- **Conservative expansion:** a record expands to every drop of its family, though one value runs one of them.
+- **Hidden upcast:** a type says `B` while the value is an `A`, so no signature or diagnostic shows which drop will run.
+
 ### Methods
 
 - **Two meanings of `this`:** `this` in a receiver position names the struct, and `this` as a value names the method's scope. `this is Wrapper` is false where `Wrapper.this is Wrapper` is true.
@@ -434,6 +504,9 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Loop cost:** each loop body is walked at least twice, so check time doubles per nesting level.
 - **Opaque moves:** `T` may be an array, so `[x, x]` with `x : T` is a use-after-move even if every call passes a number.
 - **Pattern moves:** `let { x } = p;` leaves `p.y` unusable. A partial move would need per-field tracking.
+
+#### Precision
+
 - **Borrowing patterns:** the subject cannot be written while a name is still used.
 - **Exclusivity is undecided:** `&mut x` can be written through while `&x` is still used later.
 - **Whole-array slices:** two ranges of one array are never told apart, so two that do not overlap cannot both be written.
@@ -463,31 +536,45 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ### Functional Requirements
 
-#### Language
+#### Closures and function values
 
 - Give an untyped closure parameter its type from a `let` annotation, or from the parameter types of a call of a function value.
 - Give an untyped closure in a branch or block of an argument its type, `f(if (c) x => x else y => y)`.
-- Let a union member be an array or reference. The move and borrow checks must then treat union values.
-- Accept a mixed-member array literal as an argument or return value, not only under a let annotation.
 - Let a closure use `return`, and let a body that ends in `this` return early with a struct.
-- Let `return;` leave a `Void` fn without a value.
-- Allow `&mut` of a union name, checking writes while it is narrowed.
-- Accept the full Tuff grammar: unary `-`, decimals, and `/* */` comments.
-- Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
-- Let a loop stop early with `break` and `continue`, as further ways a statement completes.
-- Let a block end without a final value when every path yields, `{ yield 1; }`.
-- Let a pattern take the parts of a reference, `let [a, b] = r;`, without moving the array. Until then, the fix text must name the index form.
-- Allow compound assignment to an element or field, `a[i] += 1;`.
-- Allow `&pt.x`, so a field can be borrowed like an element.
 - Make a closure that moves a captured array or struct a FnOnce value, and stop a closure from outliving the names it borrows, since it can be returned now.
-- Read a field of the struct that a fn without a return type returns, as in `mk().x`. Today the field read fails, for a call and for a let alike.
-- Reject `&mut x` while a shared reference to `x` is still used later. Today the borrow check accepts it.
-- Drop a value wherever it ends: in a temporary no name holds, in a let pattern, and inside a struct or array that is itself dropped. A closure that holds a name then delays the drop only as long as the closure lives.
-- Allow a drop on a generic struct.
 - Call any expression that gives a function, such as `pick()()`, `(f)(1)`, and `a[0](x)`.
 - Use a generic or receiver fn as a value, with its type arguments or receiver given.
 - Give a mutating method a value that takes `&mut` of the receiver first.
 - Give the methods of each instance of a generic struct-fn their paths.
+
+#### Borrowing and access
+
+- Let a pattern take the parts of a reference, `let [a, b] = r;`, without moving the array. Until then, the fix text must name the index form.
+- Allow compound assignment to an element or field, `a[i] += 1;`.
+- Allow `&pt.x`, so a field can be borrowed like an element.
+- Read a field of the struct that a fn without a return type returns, as in `mk().x`. Today the field read fails, for a call and for a let alike.
+- Reject `&mut x` while a shared reference to `x` is still used later. Today the borrow check accepts it.
+- Let a union member be an array or reference. The move and borrow checks must then treat union values.
+- Allow `&mut` of a union name, checking writes while it is narrowed.
+- Accept a mixed-member array literal as an argument or return value, not only under a let annotation.
+
+#### Ownership and drops
+
+- Drop a value wherever it ends: in a temporary no name holds, in a let pattern, and inside a struct or array that is itself dropped. A closure that holds a name then delays the drop only as long as the closure lives.
+- Allow a drop on a generic struct.
+- Let an owned type have a number, boolean, or reference base, so a C handle or an allocation such as `type Alloc<T> = &mut T drop free;` can have a drop. Each then moves instead of copying.
+- Declare an owned type, with its drop, in a namespace.
+- Allow an owned type on an `extern type`, and let a drop call an extern fn.
+- Let an extern fn leave `: Void` out, and a drop body end in a Void call.
+- Let a program end without a final expression.
+
+#### Language
+
+- Let `return;` leave a `Void` fn without a value.
+- Accept the full Tuff grammar: unary `-`, decimals, and `/* */` comments.
+- Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
+- Let a loop stop early with `break` and `continue`, as further ways a statement completes.
+- Let a block end without a final value when every path yields, `{ yield 1; }`.
 - Let a method that builds a struct name the type parameters of its struct-fn.
 - Let a contract method say that it takes `this` by value.
 - Accept a struct-fn's name as a type anywhere in its own body, as after `is` today.
@@ -563,6 +650,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Maintainability
 
+##### Types and passes
+
 - Make `InterpretTuffError` a discriminated union on `reason`.
 - Separate what a run shares, such as the host functions, from the step budget that now carries it.
 - Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
@@ -570,8 +659,12 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
 - Resolve every decision the checker makes into one typed tree, so later passes need no side tables.
 - Lower implicit work, such as drops and operator calls, into explicit calls before any check, so no pass has to know it is implicit.
+- Hold the owned chain in one type that every rebuild of a kind or value must pass on.
 - Fail to type-check when a semantic pass does not handle a statement kind.
-- Enforce folder-size and nesting-depth limits by lint.
+
+##### Tooling and tests
+
+- Enforce nesting-depth limits by lint.
 - Run every lint check through the one `lint` script.
 - Restore a lint check that declarations are readonly, independent of file order.
 - Keep each parser and evaluator function to one grammar rule, with cursor and scope passed explicitly.
@@ -580,6 +673,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Performance
 
+- Key array drop families by element type and length, so one array drop does not make unrelated arrays conflict.
 - Compare struct values directly at run time instead of expanding every field into syntax.
 - Iterate an array in place. A `for` loop copies it first, though the borrow rules forbid changing it.
 - Move an array to its new owner without copying it.

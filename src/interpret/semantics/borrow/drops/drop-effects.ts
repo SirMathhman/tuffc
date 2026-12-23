@@ -1,0 +1,132 @@
+// What ending a value does: the drops of its family, which may be declared after the fn that ends it.
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../../diagnostics/result.ts";
+import type { FnStatement } from "../../../syntax/ast.ts";
+import { signatureKey } from "../../calls/signature.ts";
+import { dropFamilyKey, familyOfDrop } from "../../types/drop-keys.ts";
+import { isArrayKind, isStructKind, isUnionKind, type Kind } from "../../types/kinds.ts";
+import { kindOfType } from "../../types/type-test.ts";
+import { EventKind, useAfterMove } from "../borrow-conflicts.ts";
+import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Flow, type Summary } from "../flow.ts";
+import { unionLoans, type Loans } from "../loans.ts";
+
+/** The drop families of a value of this kind: its own, or one for each member of a union. */
+export function familiesOf(kind: Kind | undefined): readonly string[] {
+  if (kind === undefined) return [];
+  if (isUnionKind(kind)) return kind.members.flatMap(familiesOf);
+
+  const family = dropFamilyKey(kind);
+  return family === undefined ? [] : [family];
+}
+
+/** The families of a value and of everything it holds by value, which a generic fn may take out of it and end. */
+export function reachableFamilies(kind: Kind, seen: Set<number> = new Set()): readonly string[] {
+  if (isUnionKind(kind)) return kind.members.flatMap((member) => reachableFamilies(member, seen));
+  if (isArrayKind(kind)) return [...familiesOf(kind), ...reachableFamilies(kind.element, seen)];
+  if (!isStructKind(kind) || seen.has(kind.struct.id)) return familiesOf(kind);
+
+  seen.add(kind.struct.id);
+  return [...familiesOf(kind), ...kind.struct.fields.flatMap((field) => reachableFamilies(kindOfType(field.type), seen))];
+}
+
+/** What the drops of a family do, as far as they are declared: the ones in scope, and those of owned types. */
+function effectsOf(flow: Flow, family: string): readonly Summary[] {
+  return [flow.scope.get(signatureKey(family))?.summary, flow.ownedDrops?.get(family)].filter((summary) => summary !== undefined);
+}
+
+export function hasDrop(flow: Flow, family: string): boolean {
+  return effectsOf(flow, family).length > 0;
+}
+
+/**
+ * The flow after a value of the family ends: the end is recorded, and each drop declared for the family does its accesses and
+ * stores. The result of the flow is what those accesses borrow. A move inside a drop stays in it.
+ */
+export function endValue(source: string, flow: Flow, family: string, seen: Set<string> = new Set()): Result<Flow, InterpretTuffError> {
+  let current = withEvent(flow, { kind: EventKind.Ends, family });
+  const loans: Loans[] = [];
+  if (seen.has(family)) return ok(withResult(current, unionLoans(loans)));
+
+  seen.add(family);
+  for (const summary of effectsOf(current, family)) {
+    for (const access of summary.accesses) {
+      if (access.moving) continue;
+      if (!usable(current, access.owner)) return err(useAfterMove(source, access.name, "", false, "value"));
+
+      current = withEvent(current, { kind: EventKind.Use, id: access.owner });
+      current = withEvent(current, accessAt(current, access.name, access.owner, access.write, false, false));
+      loans.push(new Map([[access.owner, access.write]]));
+    }
+    for (const [id, stored] of summary.stores) current = storedIn(current, [id], stored);
+    for (const nested of summary.drops ?? []) {
+      const ended = endValue(source, current, nested, seen);
+      if (!ended.ok) return ended;
+
+      current = ended.value;
+    }
+  }
+
+  return ok(withResult(current, unionLoans(loans)));
+}
+
+/** The flow after a value of each family ends, in order. The result of the flow stays what it was. */
+export function endValues(source: string, flow: Flow, families: Iterable<string>): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const family of families) {
+    const ended = endValue(source, current, family);
+    if (!ended.ok) return ended;
+
+    current = withResult(ended.value, current.result);
+  }
+
+  return ok(current);
+}
+
+/**
+ * The flow after a value gets a second owner: a copy taken out of a reference or a loop element, which the first owner keeps.
+ * Each owner would drop it, so it is an error when a drop of its family is declared.
+ */
+export function copyValues(source: string, flow: Flow, families: Iterable<string>): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  for (const family of families) {
+    if (hasDrop(current, family)) return err(secondOwner(source));
+
+    current = withEvent(current, { kind: EventKind.Copies, family });
+  }
+
+  return ok(current);
+}
+
+/** The flow after a call does what the values that end or are copied in the body of its fn make happen. */
+export function replayValues(source: string, flow: Flow, summary: Summary): Result<Flow, InterpretTuffError> {
+  const ended = endValues(source, flow, summary.drops ?? []);
+  return ended.ok ? copyValues(source, ended.value, summary.copies ?? []) : ended;
+}
+
+function secondOwner(source: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MoveRejected,
+    FILES.moves,
+    echoInput(source),
+    "a value with a drop is copied out of a reference or a loop element, which gives it a second owner",
+    "the array or struct it is read from still holds the value, so the drop would run once for each owner.",
+    "use the value in place, such as r[0].x, or take a reference to it, such as &held[0].",
+  );
+}
+
+/**
+ * The flow after a drop is declared, with what it does added to what the drops of its family do. A value may have been given any
+ * of them, so the borrow check runs them all.
+ */
+export function declareDrop(flow: Flow, stmt: FnStatement, entry: Entry, captured: Loans): Flow {
+  const family = familyOfDrop(stmt);
+  const summary = entry.summary;
+  if (family === undefined || summary === undefined) return flow;
+
+  const joined = (earlier: Summary | undefined): Summary => ({ ...summary, accesses: [...(earlier?.accesses ?? []), ...summary.accesses] });
+  const key = signatureKey(family);
+  const declared = declareEntry(flow, key, { ...entry, id: flow.next, summary: joined(flow.scope.get(key)?.summary) }, captured);
+  if (stmt.drops === undefined) return declared;
+
+  return { ...declared, ownedDrops: new Map(declared.ownedDrops).set(family, joined(declared.ownedDrops?.get(family))) };
+}

@@ -3,6 +3,7 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr, type MethodDecl } from "../../syntax/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type ReturnSlot, type Scope } from "../scope.ts";
+import { dropOwnerOf, invokeDrop, type RunFunction } from "../drop/owner.ts";
 import { bodyValue } from "../drop/returns.ts";
 import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-errors.ts";
 import { receiverArg } from "./receiver-call.ts";
@@ -23,6 +24,7 @@ export function evaluateMethodCall(
   receiver: string,
   scope: Scope,
   evaluateExpr: EvaluateExpr,
+  run: RunFunction,
 ): Result<Value, InterpretTuffError> {
   const spent = spendStep(source, scope);
   if (spent !== undefined) return err(spent);
@@ -79,6 +81,7 @@ export function evaluateMethodCall(
   }
 
   const bindings = new Map<string, Binding>();
+  const owned: Binding[] = [];
   for (const [index, param] of method.params.entries()) {
     const argument = expr.args[index];
     if (argument === undefined) continue;
@@ -89,7 +92,9 @@ export function evaluateMethodCall(
     const given = annotateArgument(source, param.type, value.value);
     if (!given.ok) return given;
 
-    bindings.set(param.name, { mutable: false, cell: toCell(given.value, kindOfType(param.type)) });
+    const binding: Binding = { mutable: false, cell: toCell(given.value, kindOfType(param.type)), owner: dropOwnerOf(scope, given.value) };
+    bindings.set(param.name, binding);
+    if (binding.owner !== undefined) owned.push(binding);
   }
 
   // The body sees only the fields, the methods declared before it, and its params, never the caller's names.
@@ -100,6 +105,12 @@ export function evaluateMethodCall(
   const methodScope: Scope = { parent: memberScope(held.kind.struct.methods ?? [], method, fields, typeArgs, scope), bindings, functions: new Map(), typeArgs, budget: scope.budget, fnScope: true, returns: slot };
   const body = bodyValue(evaluateExpr(source, method.body, methodScope), slot);
   if (!body.ok) return body;
+
+  // A method owns what it takes by value, so it drops it when the body ends, last first, unless the body moved it out.
+  for (const binding of owned.reverse()) {
+    const dropped = invokeDrop(source, binding, evaluateExpr, run);
+    if (!dropped.ok) return dropped;
+  }
 
   return annotate(source, method.returnType, method.thisResult === true ? labelResult(body.value, method.returnType) : body.value);
 }

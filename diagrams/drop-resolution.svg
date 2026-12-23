@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" width="760" height="360" font-family="sans-serif" font-size="13">
+  <title>How a value gets its drop and how the borrow check sees it</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#444"/></marker>
+  </defs>
+  <rect width="760" height="360" fill="#fff"/>
+  <text x="20" y="24" font-weight="bold">Run</text>
+  <g fill="#eef4ff" stroke="#3366aa">
+    <rect x="20" y="36" width="210" height="60" rx="6"/>
+    <rect x="275" y="36" width="210" height="60" rx="6"/>
+    <rect x="530" y="36" width="210" height="60" rx="6"/>
+  </g>
+  <g text-anchor="middle" fill="#111">
+    <text x="125" y="62">type A = B drop f</text>
+    <text x="125" y="80">declares the drop of A</text>
+    <text x="380" y="62">a value of A</text>
+    <text x="380" y="80">keeps A in its chain</text>
+    <text x="635" y="62">owner ends: owned drop,</text>
+    <text x="635" y="80">else the lexical drop</text>
+  </g>
+  <g stroke="#444" fill="none" marker-end="url(#a)">
+    <path d="M230 66H275"/>
+    <path d="M485 66H530"/>
+  </g>
+  <text x="20" y="152" font-weight="bold">Borrow check</text>
+  <g fill="#fff6e5" stroke="#aa7722">
+    <rect x="20" y="166" width="210" height="60" rx="6"/>
+    <rect x="275" y="166" width="210" height="60" rx="6"/>
+    <rect x="530" y="166" width="210" height="60" rx="6"/>
+    <rect x="275" y="276" width="210" height="60" rx="6"/>
+  </g>
+  <g text-anchor="middle" fill="#111">
+    <text x="125" y="192">point that ends a value,</text>
+    <text x="125" y="210">or call that takes one</text>
+    <text x="380" y="192">record: runs the drops</text>
+    <text x="380" y="210">of family F</text>
+    <text x="635" y="192">expand: accesses and stores</text>
+    <text x="635" y="210">checked against live loans</text>
+    <text x="380" y="302">drops of F declared so far</text>
+    <text x="380" y="320">owned ones outlive their block</text>
+  </g>
+  <g stroke="#444" fill="none" marker-end="url(#a)">
+    <path d="M230 196H275"/>
+    <path d="M485 196H530"/>
+    <path d="M485 306H635V226"/>
+  </g>
+  <path d="M380 226V254H125V226" stroke="#444" fill="none" stroke-dasharray="5 4" marker-end="url(#a)"/>
+  <text x="140" y="270" fill="#444">kept in the fn summary, expanded again at each call</text>
+</svg>

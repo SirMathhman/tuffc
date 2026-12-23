@@ -23,18 +23,19 @@ import {
   storedIn,
   leave,
   merge,
+  usable,
 } from "./flow.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
-import { EventKind, borrowConflicts, outlives } from "./borrow-conflicts.ts";
+import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
 import { movedReads } from "../drop/move-reads.ts";
-import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drop-points.ts";
+import { copyValues, endValues, familiesOf } from "./drops/drop-effects.ts";
+import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drops/drop-points.ts";
 import {
   accessProblem,
   firstPath,
   nounFor,
-  useAfterMove,
   walkCall,
   walkElements,
   walkFnName,
@@ -152,6 +153,11 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
   if (problem !== undefined) return err(problem);
 
   const move = moving && movesOnRead(entry.kind);
+  if (move && entry.element === true) {
+    const copied = copyValues(source, flow, familiesOf(entry.kind));
+    if (!copied.ok) return copied;
+  }
+
   const used = withEvent(flow, { kind: EventKind.Use, id: entry.id });
   const next = withEvent(used, accessAt(used, name, entry.id, move, move));
   const read = withResult(next, loansOfKind(entry.kind, loansOf(next, entry.id)));
@@ -214,8 +220,13 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
   if (problem !== undefined) return err(problem);
 
   const kind = kindOf(source, expr, kindsOf(current));
-  const move = moving && movesOnRead(kind) && !passesRef(source, expr, current);
-  const used = withEvent(current, { kind: EventKind.Use, id: entry.id });
+  const taken = moving && movesOnRead(kind);
+  const copy = taken && (entry.element === true || passesRef(source, expr, current));
+  const move = taken && !passesRef(source, expr, current);
+  const owned = copy ? copyValues(source, current, familiesOf(kind)) : ok(current);
+  if (!owned.ok) return owned;
+
+  const used = withEvent(owned.value, { kind: EventKind.Use, id: entry.id });
   const next = withEvent(used, accessAt(used, name, entry.id, move, move));
   const read = withResult(next, loansOfKind(kind, loansOf(next, entry.id)));
   if (!move) return ok(read);
@@ -312,7 +323,11 @@ function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<F
   if (entry === undefined) return ok(value.value);
 
   const loans = loansOfKind(entry.kind, value.value.result);
-  const written = withEvent(value.value, accessAt(value.value, stmt.name, entry.id, true, false));
+  // The value that the name held is dropped as the new one takes its place.
+  const ended = usable(value.value, entry.id) ? endValues(source, value.value, familiesOf(entry.kind)) : ok(value.value);
+  if (!ended.ok) return ended;
+
+  const written = withEvent(ended.value, accessAt(ended.value, stmt.name, entry.id, true, false));
   return ok(withMoved(rebound(written, entry.id, stmt.name, loans), entry.id, new Set<string>()));
 }
 

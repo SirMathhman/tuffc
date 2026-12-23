@@ -21,7 +21,7 @@ export function mayHoldRef(flow: Flow, owner: number): boolean {
 }
 
 /** The method NAME.f that a call reaches, on a struct or through a contract, and the binding of NAME. */
-function calledMethod(expr: CallExpr, flow: Flow) {
+export function calledMethod(expr: CallExpr, flow: Flow) {
   const name = expr.receiver;
   const entry = name === undefined ? undefined : flow.scope.get(name);
   const held = name === undefined ? undefined : variableKind(kindsOf(flow), name);
