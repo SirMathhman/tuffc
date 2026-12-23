@@ -193,14 +193,14 @@ test("a pointer to a pointer cannot be dereferenced past its value", () => {
   expectInterpretError("let x = 1; let y = &x; let v = **y; 0", InterpretTuffReason.ReferenceMisuse);
 });
 
-test("a pointer chain that stops at a reference cannot be read as a number", () => {
-  expectInterpretError("let x = 1; let y = &x; let z = &y; let v = *z; 0", InterpretTuffReason.ReferenceMisuse);
+test("a pointer chain that stops at a reference reads that reference, as in Rust", () => {
+  expect(interpretAndCompileTuff("let x = 1; let y = &x; let z = &y; let v = *z; 0")).toMatchObject({ ok: true, value: 0 });
 });
 
 test("a pointer chain cannot write a reference", () => {
   expectInterpretError(
     "let mut x = 1; let mut y = &mut x; let mut z = &mut y; *z = 2; x",
-    InterpretTuffReason.ReferenceMisuse,
+    InterpretTuffReason.TypeMismatch,
   );
 });
 

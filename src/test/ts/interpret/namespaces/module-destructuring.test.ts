@@ -28,7 +28,6 @@ test.each<[string, number]>([
 });
 
 test.each<[string, InterpretTuffReason, string]>([
-  [`module M { out let a = [1, 2]; } let { a } = M; 1`, InterpretTuffReason.TypeMismatch, "is not copy"],
   [`${COUNTER}let { nope } = Counter; 1`, InterpretTuffReason.TypeMismatch, "has no field or method named \"nope\""],
   [`${COUNTER}let [a] = Counter; 1`, InterpretTuffReason.TypeMismatch, "is taken in brackets"],
   [`struct P { x : I32 } let p = P { x: 1 }; let &mut { x } = p; 1`, InterpretTuffReason.TypeMismatch, "takes the fields of a module"],
@@ -43,4 +42,8 @@ test.each<[string, InterpretTuffReason, string]>([
   const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
+});
+
+test("destructuring an out array of copy elements from a module copies it", () => {
+  expect(interpretAndCompileTuff(`module M { out let a = [1, 2]; } let { a } = M; 1`)).toMatchObject({ ok: true, value: 1 });
 });

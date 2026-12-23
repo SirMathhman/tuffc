@@ -7,7 +7,7 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { elementCell, indexValue, type DropReplaced, type EvaluateExpr } from "./evaluate-array.ts";
-import { isArrayKind, isStructKind, kindName, sliceKind } from "../types/base/kinds.ts";
+import { isArrayKind, isStructKind, kindName, movesOnRead, sliceKind } from "../types/base/kinds.ts";
 import { isRefValue, type RefValue, type Value } from "../types/base/operate.ts";
 import {
   isAggregateCell,
@@ -209,25 +209,15 @@ export function evaluateDeref(
 
   const { cell } = found.value;
   const name = echoInput(placeText(expr.operand));
-  if (isRefCell(cell)) {
+  // The check before the run refuses a value that moves, so this copies the value that is read.
+  if (movesOnRead(cell.kind) || (isRefCell(cell) && cell.kind.writable === true)) {
     return err(
       misuse(
         FILES.evaluate,
         source,
-        `the * chain on "${name}" ends at a reference, not a number`,
-        "a number is read by *, and the chain stops one level early, at a reference.",
-        `add one more * to reach the number, such as ${echoInput("*".repeat(expr.levels + 1))}${name}.`,
-      ),
-    );
-  }
-  if (!isScalarCell(cell)) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"}, which cannot be read as a whole with *`,
-        "a struct or an array is not read as a whole, so the chain must reach one of its parts.",
-        isStructKind(cell.kind) ? `read one field instead, such as ${name}.x.` : `read one element instead, such as ${name}[0].`,
+        `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, so it would move out of a reference`,
+        "a value that is not copy cannot be read through a reference, since the reference would lose it.",
+        `read one of its parts instead, or borrow it with & instead of reading it through *.`,
       ),
     );
   }
@@ -265,14 +255,15 @@ export function runAssignDeref(
       ),
     );
   }
-  if (!isScalarCell(cell) && !isRefCell(cell)) {
+  // A copy array or struct is written whole, as in Rust; one that is not copy would drop the value it replaces, which is refused before the run.
+  if (movesOnRead(cell.kind) && !isRefCell(cell)) {
     return err(
       misuse(
         FILES.evaluate,
         source,
-        `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"}, which cannot be written as a whole with *`,
-        "a struct or an array is not written as a whole, so the chain must reach one of its parts.",
-        isStructKind(cell.kind) ? `write one field instead, such as ${name}.x = ...;` : `write one element instead, such as ${name}[0] = ...;`,
+        `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, which cannot be written through *`,
+        "a value that is not copy is owned by its name, so a write through a reference would take the owner's value.",
+        `write one of its parts instead, such as ${name}.x = ... or ${name}[0] = ..., or make the struct copy.`,
       ),
     );
   }

@@ -37,7 +37,6 @@ test.each<[string, InterpretTuffReason]>([
   ["fn P(v : I32) => { out fn get() => v; this } P(3).v", InterpretTuffReason.TypeMismatch],
   ["fn P() => { let mut c = 0; fn inc(&mut this) => { c += 1; }; out fn bad() => { inc(); 1 }; this } 1", InterpretTuffReason.ImmutableAssignment],
   ["fn f(out x : I32) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
-  ["let x = [1]; let a = [x; 2]; 1", InterpretTuffReason.TypeMismatch],
   ["let a = [1; 0]; 1", InterpretTuffReason.MalformedExpression],
   ["let a = [1; 2000000]; 1", InterpretTuffReason.LoopLimit],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
@@ -74,4 +73,8 @@ test.each<[string, InterpretTuffReason, string]>([
 test("satisfies in a closure body is not beside its struct-fn", () => {
   const result = interpretAndCompileTuff(`${A} contract P { fn size() : I32; } let f = () => { type A satisfies P; 0 }; 1`);
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});
+
+test("an array repeated from a copy array is copy, as in Rust", () => {
+  expect(interpretAndCompileTuff("let x = [1]; let a = [x; 2]; 1")).toMatchObject({ ok: true, value: 1 });
 });

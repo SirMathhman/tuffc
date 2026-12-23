@@ -30,8 +30,6 @@ test.each<[string, InterpretTuffReason, string]>([
   ["struct P { x : U8 } let this = P { x : 1U8 }; this.x", InterpretTuffReason.MalformedExpression, "where a name is required"],
   ["let x = 1; this.if", InterpretTuffReason.MalformedExpression, "where a field name is required"],
   ["let x = 1; this", InterpretTuffReason.TypeMismatch, "ends with a struct this"],
-  ["let array = [1, 2, 3]; let moved = this; array[0]", InterpretTuffReason.UseAfterMove, "array was moved"],
-  ["fn f() : I32 => { let a = [1, 2]; let t = this; a[1] }; f()", InterpretTuffReason.UseAfterMove, "a was moved"],
   ["let x = 3000000000; let t = this; 1", InterpretTuffReason.Overflow, "outside the range of i32"],
   ["let x = 3000000000; let m = this; 1U8", InterpretTuffReason.Overflow, "outside the range of i32"],
   ["let x = 1U8; fn f(a: U8) : U8 => { this.x }; f(3U8)", InterpretTuffReason.UnknownIdentifier, "x"],
@@ -44,4 +42,12 @@ test.each<[string, InterpretTuffReason, string]>([
   const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
+});
+
+test("this copies an array of copy elements, which stays usable", () => {
+  expect(interpretAndCompileTuff("let array = [1, 2, 3]; let moved = this; array[0]")).toMatchObject({ ok: true, value: 1 });
+});
+
+test("this in a fn copies an array of copy elements, which stays usable", () => {
+  expect(interpretAndCompileTuff("fn f() : I32 => { let a = [1, 2]; let t = this; a[1] }; f()")).toMatchObject({ ok: true, value: 2 });
 });

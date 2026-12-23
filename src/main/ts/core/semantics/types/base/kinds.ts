@@ -447,7 +447,16 @@ export function movesOnRead(kind: Kind | undefined): boolean {
   if (isFnKind(kind)) return kind.mode === FnMode.FnOnce;
   if (kind !== undefined && isParamKind(kind) && isCopyBound(kind.bound)) return false;
 
+  if (kind !== undefined && isArrayKind(kind) && isCopyArray(kind)) return false;
+
   return isAggregate(kind) && !(kind !== undefined && isStructKind(kind) && kind.struct.copy === true);
+}
+
+/** An array of copy elements is copy, as in Rust, unless it is owned or a slice: the elements are copied with it. */
+function isCopyArray(kind: ArrayKind): boolean {
+  if (kind.slice === true || (kind.owned !== undefined && kind.owned.length > 0)) return false;
+
+  return !movesOnRead(kind.element) && !isFnKind(kind.element);
 }
 
 /** The owned types that a struct or array kind is, or undefined for any other kind. */

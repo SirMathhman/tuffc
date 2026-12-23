@@ -17,7 +17,6 @@ test("an empty body runs once per element", () => {
 
 test.each<[string, InterpretTuffReason]>([
   ["let array = [1, 2, 3]; for (element in array) { element = 5; } 0", InterpretTuffReason.ImmutableAssignment],
-  ["let array = [1, 2, 3]; for (element in array) { let x = array; 1; } 0", InterpretTuffReason.UseAfterMove],
   ["let array = [1, 2, 3]; for (element in array) { array[0] = 5; } 0", InterpretTuffReason.ReferenceMisuse],
   ["let mut sum = 0; for (x in 5) { sum += x; } sum", InterpretTuffReason.TypeMismatch],
   ["let array = [1]; for (element in array) { 1 } 0", InterpretTuffReason.MalformedExpression],
@@ -50,5 +49,9 @@ test("empty nested loops are stopped by the step budget", () => {
 // Reviewer-provided, with the reason changed: the second run of the body moves a again, and a use-after-move is
 // reported before a borrow conflict (ARCHITECTURE.md, error precedence), so the program is still rejected as a move of a.
 test("this cannot move the array the loop borrows", () => {
-  expect(interpretAndCompileTuff("let a = [1, 2]; for (x in a) { let t = this; 1; } 0")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UseAfterMove } });
+  expect(interpretAndCompileTuff("struct P { x : I32 } let a = [P { x : 1 }, P { x : 2 }]; for (x in a) { let t = this; 1; } 0")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UseAfterMove } });
+});
+
+test("a loop body that copies the array it iterates leaves it usable", () => {
+  expect(interpretAndCompileTuff("let array = [1, 2, 3]; for (element in array) { let x = array; 1; } 0")).toMatchObject({ ok: true, value: 0 });
 });

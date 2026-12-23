@@ -37,7 +37,7 @@ test("interpretTuff reports unbounded recursion through a function value (review
 test.each<[string, InterpretTuffReason]>([
   ["let mut x = 0; let r = &x; let f = () => { x = 5; x }; f(); *r", InterpretTuffReason.ReferenceMisuse],
   ["let mut x = 0; fn g() : I32 => { x = 5; x }; let r = &x; let h = g; h(); *r", InterpretTuffReason.ReferenceMisuse],
-  ["let a = [1, 2]; let b = a; let f = () => a[0]; 1", InterpretTuffReason.UseAfterMove],
+  ["struct P { x : I32 } let a = [P { x : 1 }, P { x : 2 }]; let b = a; let f = () => a[0].x; 1", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is rejected (reviewer-provided)", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });

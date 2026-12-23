@@ -18,8 +18,6 @@ test.each<[string, number]>([
 test.each<[string, InterpretTuffReason]>([
   ["let a = [1]; let r = &mut a; 0", InterpretTuffReason.ImmutableAssignment],
   ["let a = [1]; let r = &a; r[0] = 2; 0", InterpretTuffReason.ImmutableAssignment],
-  ["let a = [1]; let r = &a; let v = *r; 0", InterpretTuffReason.ReferenceMisuse],
-  ["let mut a = [1]; let r = &mut a; *r = [2]; 0", InterpretTuffReason.ReferenceMisuse],
   ["let mut a = [1, 2]; let r = &a[0]; r", InterpretTuffReason.TypeMismatch],
   ["let a = [1]; let r = &a[5]; 0", InterpretTuffReason.IndexOutOfRange],
   ["let a = [1]; let r = &a[true]; 0", InterpretTuffReason.TypeMismatch],
@@ -27,4 +25,11 @@ test.each<[string, InterpretTuffReason]>([
   ["let mut x = 1; let r = &mut x; r[0] = 2; 0", InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test.each<[string, number]>([
+  ["let a = [1]; let r = &a; let v = *r; 0", 0],
+  ["let mut a = [1]; let r = &mut a; *r = [2]; 0", 0],
+])("%p", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: true, value: expected });
 });

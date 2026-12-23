@@ -54,7 +54,10 @@ test.each<[string, InterpretTuffReason]>([
   ["let x = 1; let r = &x; !r", InterpretTuffReason.ReferenceMisuse],
   ["let x = 1; let r = &x; match (r) { case _ => 1; }", InterpretTuffReason.ReferenceMisuse],
   ["let x = 1; &x", InterpretTuffReason.TypeMismatch],
-  ["let a = [1]; let r = [&a]; let b = a; let v = *r[0]; 0", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test("a reference inside an array reads the array it points to, and a copy of the array stays usable", () => {
+  expect(interpretAndCompileTuff("let a = [1]; let r = [&a]; let b = a; let v = *r[0]; 0")).toMatchObject({ ok: true, value: 0 });
 });

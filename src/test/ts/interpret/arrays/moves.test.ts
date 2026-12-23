@@ -15,31 +15,32 @@ test.each<[string, number]>([
   ["let a = [1]; { let b = a; } 0", 0],
   ["let a = [1]; let r = &a[0]; let b = a; 0", 0],
   ["let mut a = [1, 2]; let r = &a[0]; let b = a; 1", 1],
+  // An array of copy elements is copy, as in Rust, so reading it leaves its name usable.
+  ["let a = [1]; let b = a; a[0]", 1],
+  ["let a = [1]; let b = a; let c = a; 0", 0],
+  ["let a = [1]; let b = [a]; a[0]", 1],
+  ["let a = [1]; let c = if (true) a else [2]; a[0]", 1],
+  ["let mut a = [[1], [2]]; let x = a[0]; a[1][0]", 2],
+  ["let a = [1]; let r = &a; let b = a; r[0]", 1],
+  ["let a = [1]; let r = &a; let b = a; let c = r; 0", 0],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
-  ["let a = [1]; let b = a; a[0]", InterpretTuffReason.UseAfterMove],
-  ["let a = [1]; let b = a; let c = a; 0", InterpretTuffReason.UseAfterMove],
-  ["let a = [1]; let b = [a]; a[0]", InterpretTuffReason.UseAfterMove],
-  ["let a = [1]; let c = if (true) a else [2]; a[0]", InterpretTuffReason.UseAfterMove],
-  ["let mut a = [[1], [2]]; let x = a[0]; a[1][0]", InterpretTuffReason.UseAfterMove],
-  ["let a = [1]; let r = &a; let b = a; r[0]", InterpretTuffReason.UseAfterMove],
-  ["let mut a = [1]; let r = &a; let b = &a; a = [2]; let c = a; r[0]", InterpretTuffReason.UseAfterMove],
-  ["let a = [1]; let r = &a; let b = a; let c = r; 0", InterpretTuffReason.UseAfterMove],
+  ["let mut a = [1]; let r = &a; let b = &a; a = [2]; let c = a; r[0]", InterpretTuffReason.ReferenceMisuse],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
 
-// Reviewer-provided (architectural review of the arrays change). Finding 1 tests follow the
-// current per-element restoration rule, which is pending the user's decision.
+// Reviewer-provided (architectural review of the arrays change). A struct that is not copy is the element that moves,
+// so these tests follow the per-element restoration rule, which is pending the user's decision.
 test.each<[string, InterpretTuffReason]>([
-  ["let mut a = [[1], [2]]; let b = a[1]; a[0] = [5]; a[1][0]", InterpretTuffReason.UseAfterMove],
-  ["let mut a = [[1], [2]]; let x = a[1]; a[1][0]", InterpretTuffReason.UseAfterMove],
-  ["let a = [1, 2]; if (false) { let b = a; } a[0]", InterpretTuffReason.UseAfterMove],
-  ["let a = [1]; let mut i = 0; while (i < 2) { let b = a; i += 1; } i", InterpretTuffReason.UseAfterMove],
-  ["let mut a = [[1], [2]]; let b = a[1]; a[0][0]", InterpretTuffReason.UseAfterMove],
+  ["struct P { x : I32 } let mut a = [P { x : 1 }, P { x : 2 }]; let b = a[1]; a[0] = P { x : 5 }; a[1].x", InterpretTuffReason.UseAfterMove],
+  ["struct P { x : I32 } let mut a = [P { x : 1 }, P { x : 2 }]; let x = a[1]; a[1].x", InterpretTuffReason.UseAfterMove],
+  ["struct P { x : I32 } let a = [P { x : 1 }, P { x : 2 }]; if (false) { let b = a; } a[0].x", InterpretTuffReason.UseAfterMove],
+  ["struct P { x : I32 } let a = [P { x : 1 }]; let mut i = 0; while (i < 2) { let b = a; i += 1; } i", InterpretTuffReason.UseAfterMove],
+  ["struct P { x : I32 } let mut a = [[P { x : 1 }], [P { x : 2 }]]; let b = a[1]; a[0][0].x", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
@@ -66,7 +67,7 @@ test("reassigning an element other than the moved one does not restore it (revie
 });
 
 test("the fix for an element move names that element (reviewer-provided)", () => {
-  const result = interpretAndCompileTuff("let mut a = [[1], [2]]; let b = a[1]; a[1][0]");
+  const result = interpretAndCompileTuff("struct P { x : I32 } let mut a = [P { x : 1 }, P { x : 2 }]; let b = a[1]; a[1].x");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UseAfterMove } });
   expect(result.ok ? "" : result.error.fix).toContain("a[1] =");
 });

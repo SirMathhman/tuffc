@@ -5,7 +5,7 @@ import { isProvenIndex } from "../../../core/semantics/structs/index-proof.ts";
 import { operatorExpansion } from "../../../core/semantics/state/struct-equality.ts";
 import { isReceiverName, PATH_SEPARATOR } from "../../../core/syntax/nodes/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/base/ast.ts";
-import { isHeld, isViewKind } from "../base/kinds.ts";
+import { isCopied, isHeld, isViewKind } from "../base/kinds.ts";
 import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 
 /** Adds a borrowed name. A member of a namespace is named by its path here, and by its own name where it is declared. */
@@ -134,10 +134,21 @@ export function emitDeref(writer: Writer, env: Env, expr: DerefExpr, expression:
     value = followed(writer, value);
   }
 
-  // The chain must reach a number or boolean: an array, a struct, or another reference is not read with *.
-  if (value !== undefined && typeof value.kind !== "string") writer.lines.push("$.misused();");
+  // The chain reaches a copy: a number, boolean, reference, or copy array or struct, which is copied as it is read.
+  if (value === undefined || typeof value.kind === "string") return value;
+  if (isRefKind(value.kind)) {
+    // A &mut would move out of its reference, which the check before the run refuses.
+    if (value.kind.writable) writer.lines.push("$.misused();");
 
-  return value;
+    return value;
+  }
+  if (!isCopied(value.kind)) {
+    writer.lines.push("$.misused();");
+
+    return value;
+  }
+
+  return hold(writer, `$.copy(${value.js})`, value.kind);
 }
 
 /** *TARGET = value: the last reference passed through must be &mut, which the check has seen. */
@@ -149,7 +160,7 @@ export function emitAssignDeref(writer: Writer, env: Env, stmt: AssignDerefState
   if (reference === undefined || kind === undefined || typeof kind === "string" || !isRefKind(kind) || !isHeld(kind.referent)) return undefined;
 
   if (!kind.writable) writer.lines.push("$.immutable();");
-  else if (typeof kind.referent !== "string" && !isRefKind(kind.referent)) writer.lines.push("$.misused();");
+  else if (typeof kind.referent !== "string" && !isRefKind(kind.referent) && !isCopied(kind.referent)) writer.lines.push("$.misused();");
 
   const value = expression(writer, env, stmt.value);
   // A number cannot be written over a reference that the chain ends at.

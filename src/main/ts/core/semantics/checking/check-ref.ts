@@ -7,7 +7,7 @@ import { type InferKind, type NameKinds } from "../calls/signature/signature.ts"
 import { recordKind } from "../state/query.ts";
 import { checkIndexKinds } from "../structs/check-place.ts";
 import { provenPath, rangeProblem } from "../structs/index-proof.ts";
-import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind, sliceKind } from "../types/base/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, movesOnRead, type Kind, sliceKind } from "../types/base/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/base/ast.ts";
 import { placeText } from "../../syntax/base/access.ts";
 import { isReceiverName } from "../../syntax/nodes/ast-kinds.ts";
@@ -32,7 +32,10 @@ function reach(kind: Kind | undefined, levels: number): Reached | undefined {
   return { kind: current, writable };
 }
 
-/** The kind a * chain reaches, when it is a number or boolean. Anything else is left to the run, which reports it. */
+/**
+ * The kind a * chain reaches, as in Rust: each * passes through a reference, and the value reached is copied, so it must be
+ * a copy type. A chain whose kind is not known yet is left to the run.
+ */
 export function inferDeref(
   source: string,
   expr: DerefExpr,
@@ -42,10 +45,47 @@ export function inferDeref(
   const operand = inferKind(source, expr.operand, kinds);
   if (!operand.ok) return operand;
 
-  const kind = reach(operand.value, expr.levels)?.kind;
-  if (kind !== undefined && isParamKind(kind) && kind.object === true) return err(derefObject(source, kind.param));
+  let current = operand.value;
+  for (let level = 0; level < expr.levels && current !== undefined; level++) {
+    if (!isRefKind(current)) return err(notReference(source, expr));
 
-  return ok(kind !== undefined && isScalarKind(kind) ? kind : undefined);
+    current = current.referent;
+  }
+
+  if (current !== undefined && isParamKind(current) && current.object === true) return err(derefObject(source, current.param));
+  if (current !== undefined && (movesOnRead(current) || (isRefKind(current) && current.writable === true))) {
+    return err(movesOutOfReference(source, expr, current));
+  }
+
+  return ok(current);
+}
+
+/** The error for a * on a value that is not a reference, such as a number. */
+function notReference(source: string, expr: DerefExpr): InterpretTuffError {
+  const name = echoInput(placeText(expr.operand));
+
+  return interpretError(
+    InterpretTuffReason.ReferenceMisuse,
+    FILES.check,
+    echoInput(source),
+    `* is applied to "${name}", which is not a reference`,
+    "* reads the value that a reference points to, and this value is not a reference.",
+    `remove the * from ${name}, or make ${name} a reference with &.`,
+  );
+}
+
+/** The error for a * that would move a value which is not copy out of its reference. */
+function movesOutOfReference(source: string, expr: DerefExpr, kind: Kind): InterpretTuffError {
+  const name = echoInput(placeText(expr.operand));
+
+  return interpretError(
+    InterpretTuffReason.ReferenceMisuse,
+    FILES.check,
+    echoInput(source),
+    `* on "${name}" would move ${aKind(kind)} out of a reference`,
+    "a value that is not copy cannot be read through a reference, since the reference would lose it.",
+    `read one of its parts instead, or borrow it with & instead of reading it through *.`,
+  );
 }
 
 /** The error for *object, which would copy a value whose size is not known. */
@@ -112,7 +152,7 @@ export function checkAssignDeref(
   const place = reached.kind;
   const given = value.value;
   if (place === undefined || given === undefined) return ok(undefined);
-  if (!isScalarKind(place) && !(isRefKind(place) && isRefKind(given))) return ok(undefined);
+  if (movesOnRead(place)) return ok(undefined);
   if (!compatibleKinds(place, given)) {
     return err(
       typeMismatch(

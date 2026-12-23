@@ -51,10 +51,13 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn outer<T>(x: T) : T => { fn inner(y: T) : T => y; inner(x) }; outer<U8>(1U8)", InterpretTuffReason.MalformedExpression, "names the type parameter T of an enclosing function"],
   ["fn outer<T>(x: T) : U8 => { fn inner() : U8 => { let y: T = x; 1U8 }; inner() }; outer<U8>(1U8)", InterpretTuffReason.MalformedExpression, "names the type T"],
   ["fn g<T>(x: T) : U8 => { let mut a: [T; 2] = [x, x]; 1U8 }; g<U8>(1U8)", InterpretTuffReason.UseAfterMove, "was moved"],
-  ["fn g<T>(x: T) : T => x; let a = [1U8, 2U8]; let b = g<[U8; 2]>(a); a[0]", InterpretTuffReason.UseAfterMove, "a was moved"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
   const result = interpretAndCompileTuff(input);
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
+});
+
+test("a generic fn that returns a copy array leaves the argument usable", () => {
+  expect(interpretAndCompileTuff("fn g<T>(x: T) : T => x; let a = [1U8, 2U8]; let b = g<[U8; 2]>(a); a[0]")).toMatchObject({ ok: true, value: 1 });
 });

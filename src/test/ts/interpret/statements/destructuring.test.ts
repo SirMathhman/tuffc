@@ -28,7 +28,6 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let [a]: [U8; 1] = [1U8]; a", InterpretTuffReason.MalformedExpression, "where \"=\" is required after a pattern"],
   ["let [a] = 1U8; a", InterpretTuffReason.TypeMismatch, "takes the parts of an array, but the value is a u8"],
   [`${POINT}let { x } = [1U8]; 1`, InterpretTuffReason.TypeMismatch, "takes the fields of a struct, but the value is an array of u8"],
-  ["let arr = [1U8, 2U8]; let [a, b] = arr; arr[0]", InterpretTuffReason.UseAfterMove, "arr was moved"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
   const result = interpretAndCompileTuff(input);
 
@@ -56,4 +55,8 @@ test("destructuring a reference gives a fix that names the indexed form", () => 
 
 test("the indexed form through a reference is accepted", () => {
   expect(interpretAndCompileTuff("let arr = [1U8, 2U8]; let r = &arr; r[0]")).toEqual(ok(1));
+});
+
+test("a destructuring of copy elements leaves the array usable", () => {
+  expect(interpretAndCompileTuff("let arr = [1U8, 2U8]; let [a, b] = arr; arr[0]")).toMatchObject({ ok: true, value: 1 });
 });

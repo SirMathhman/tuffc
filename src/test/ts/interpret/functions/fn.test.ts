@@ -31,8 +31,6 @@ test.each<[string, InterpretTuffReason]>([
   ["fn f(x: U8) : U8 => x; f(300)", InterpretTuffReason.Overflow],
   ["fn f() : U8 => 300; 1", InterpretTuffReason.Overflow],
   ["fn f(x: U8) : U8 => x + 1U8; f(255)", InterpretTuffReason.Overflow],
-  ["let a = [1I32, 2I32]; fn f(xs: [I32; 2]) : I32 => xs[0]; f(a) + a[0]", InterpretTuffReason.UseAfterMove],
-  ["fn p() : [I32; 1] => [1]; let a = p(); let b = a; a[0]", InterpretTuffReason.UseAfterMove],
   ["fn f(x: I32, x: I32) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
   ["fn f(x) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
   ["fn f(x: I32) : I32 { x }; 1", InterpretTuffReason.MalformedExpression],
@@ -63,7 +61,15 @@ test.each<[string, number]>([
 test.each<[string, InterpretTuffReason]>([
   ["fn f(a : I32) : I32 => zz; 1", InterpretTuffReason.UnknownIdentifier],
   ["fn f() : I32 => 1; f", InterpretTuffReason.TypeMismatch],
-  ["fn f(a : [I32; 2]) : I32 => { let b = a; let c = a; c[0] }; f([1, 2])", InterpretTuffReason.UseAfterMove],
+  ["struct P { x : I32 } fn f(a : [P; 2]) : I32 => { let b = a; let c = a; c[0].x }; f([P { x : 1 }, P { x : 2 }])", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is an error with reason %p (reviewer-provided)", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test("an array of copy elements passed to a fn is copied, so its name stays usable", () => {
+  expect(interpretAndCompileTuff("let a = [1I32, 2I32]; fn f(xs: [I32; 2]) : I32 => xs[0]; f(a) + a[0]")).toMatchObject({ ok: true, value: 2 });
+});
+
+test("a fn that returns a copy array leaves the array it returned usable", () => {
+  expect(interpretAndCompileTuff("fn p() : [I32; 1] => [1]; let a = p(); let b = a; a[0]")).toMatchObject({ ok: true, value: 1 });
 });

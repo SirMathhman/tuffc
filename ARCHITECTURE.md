@@ -47,7 +47,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Refinement:** a comparison with a literal that the values of an integer type satisfy, such as `!= 0` in `I32 != 0`. It is written after the type of a let, a struct field, or a parameter, or after the type of an `is` test.
 - **Char:** one byte of UTF-8 text. It is compared, and it is not a number.
 - **Text:** `Str[L]`, `L` bytes of UTF-8 that behave as an array of Char and are a type of their own. `&Str` is text of any length, and the literal `"hi"` is a `&Str[2]`.
-- **Copy type:** a number, a boolean, a char, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
+- **Copy type:** a number, a boolean, a char, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. An array is copy when its elements are copy, as in Rust, and is then copied in full on each read. Any other array, struct, or function value moves.
 
 ### Ownership
 
@@ -166,6 +166,7 @@ Lint enforces the last three.
 - `copy` belongs to the declaration. Every struct type built from it, including each generic instance and namespace path, keeps it.
 - A `copy` struct's fields are copy types, checked where it is declared. It is valid wherever a struct is, including in a namespace.
 - The run copies every aggregate it reads, so each copy has its own `mut` fields.
+- A `*` reads a copy of the value its chain reaches, as in Rust, and writes a whole copy array or copy struct through `&mut`. A `*` that would move a value out of its reference, such as a non-copy struct or a `&mut`, and a `*` on a value that is not a reference, are refused before the run.
 
 ### Drop
 
@@ -688,7 +689,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 ### Statements and blocks
 
 - **Operator surprises:** the [tutorial](docs/TUTORIAL.md#15-when-something-goes-wrong) lists common mistakes. The diagnostic for each must say the way out.
-- **Unrun branches:** a static error that only the evaluator finds, such as `*x` on a number, is silent in a branch that does not run.
+- **Unrun branches:** a static error that only the evaluator finds is silent in a branch that does not run. The checks of `*` run before the run, so `*x` on a number is refused even in a branch that does not run.
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Two dimensions of depth:** the source limit and the call limit each bound one direction, and their product still exceeds the host stack.
@@ -872,8 +873,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Copy types
 
 - Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
-- Read a whole `copy` struct through a reference, `*r`.
-- Let an array of copy types be a copy type, once its length limits the cost.
+- Make the copy of a large array cheaper than its length, if reads of one in a loop prove costly.
 
 #### Refinement types
 

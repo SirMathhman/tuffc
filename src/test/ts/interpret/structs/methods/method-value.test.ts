@@ -26,7 +26,6 @@ test.each<[string, InterpretTuffReason]>([
   // A method that changes its struct has no path to read as a value.
   ["fn P(x : I32) => { out let mut n = x; out fn inc() : Void => { n += 1; }; this } let f : (&P.this) => I32 = P::inc; 1", InterpretTuffReason.MalformedExpression],
   // An out fn reads the array as a field, so the array cannot be moved out of its name.
-  ["fn P(a : [I32; 2]) => { out fn g() => a[0]; let b = a; this } 1", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is rejected with %p (a method as a function value)", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
@@ -37,7 +36,7 @@ test("a method that changes its struct says so in its path error", () => {
 });
 
 test("a moved name that an out fn reads says that it is a field", () => {
-  const result = interpretAndCompileTuff("fn P(a : [I32; 2]) => { out fn g() => a[0]; let b = a; this } 1");
+  const result = interpretAndCompileTuff("struct Q { x : I32 } fn P(a : [Q; 2]) => { out fn g() => a[0].x; let b = a; this } 1");
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("field") } });
 });
 

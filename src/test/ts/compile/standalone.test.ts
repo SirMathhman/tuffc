@@ -66,7 +66,7 @@ test.each<[string, number | InterpretTuffReason]>([
   ["let mut a = [1, 2]; let r = &mut a[1]; *r = 7; a[0] + a[1]", 8],
   ["struct P { x : I32 } let p = P { x : 4 }; let r = &p; let rr = &r; (**rr).x", 4],
   ["let x = 1; let r = &mut x; 0", InterpretTuffReason.ImmutableAssignment],
-  ["let mut a = [1]; let r = &mut a; *r = [2]; 0", InterpretTuffReason.ReferenceMisuse],
+  ["let mut a = [1]; let r = &mut a; *r = [2]; 0", 0],
   ["fn add(a : I32, b : I32) => a + b; let f = add; f(2, 3)", 5],
   ["fn one() : I32 => 1; fn apply(g : () => I32) => g(); apply(one)", 1],
   ["args.length == 0USize", 1],

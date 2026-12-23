@@ -24,8 +24,6 @@ test.each<[string, number]>([
 
 test.each<[string, InterpretTuffReason, string]>([
   // A move or a store on a path that yields reaches the end of the block, as it would on any other path.
-  ["let p = [1]; let v = { if (true) { let m = p; yield 1; } 0 }; p[0]", InterpretTuffReason.UseAfterMove, "p"],
-  ["let p = [1]; let v = { while (true) { let m = p; yield 1; } 0 }; p[0]", InterpretTuffReason.UseAfterMove, "p"],
   ["let a = 1I32; let mut r = &a; let v = { let b = 2I32; if (true) { r = &b; yield 1; } 0 }; *r", InterpretTuffReason.ReferenceMisuse, "b"],
   ["let a = 1I32; let mut x = 2I32; let mut r = &a; let v = { if (true) { r = &x; yield 1; } 0 }; x = 5; *r", InterpretTuffReason.ReferenceMisuse, "x"],
   // The yield and the final value must have one type.
@@ -42,4 +40,12 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn g(a : &I32) : &I32 => { let y = 7I32; yield &y; a } let z = 1I32; *g(&z)", InterpretTuffReason.ReferenceMisuse, "y"],
 ])("interpretTuff(%p) fails with %p (yield)", (input, reason, cause) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+});
+
+test("a yield of an array copy leaves the array usable after a branch", () => {
+  expect(interpretAndCompileTuff("let p = [1]; let v = { if (true) { let m = p; yield 1; } 0 }; p[0]")).toMatchObject({ ok: true, value: 1 });
+});
+
+test("a yield of an array copy leaves the array usable after a loop", () => {
+  expect(interpretAndCompileTuff("let p = [1]; let v = { while (true) { let m = p; yield 1; } 0 }; p[0]")).toMatchObject({ ok: true, value: 1 });
 });
