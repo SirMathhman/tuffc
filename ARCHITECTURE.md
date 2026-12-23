@@ -48,7 +48,7 @@ Lint enforces the last three.
 - `match` cases and `if` branches that give different structs give their union.
 - The parser resolves type aliases, so no check sees an alias name.
 - A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. Member names clash exactly where they would at the top level. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope. One helper builds a path, and one lists the members a pass exports under it, so no pass can miss a kind of member.
-- A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding, so no semantic pass knows about modules. This holds wherever it is declared, and a path reaches an `out` module exactly as a name reaches a top-level one: the same reads, writes, calls, and diagnostics.
+- A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding. A let pattern whose value is a module is marked as one, so the checks read its fields and methods in place and never move it. This holds wherever it is declared, and a path reaches an `out` module exactly as a name reaches a top-level one: the same reads, writes, calls, and diagnostics.
 - Generic struct arguments replace parameters before any check runs, and an instance of a generic struct-fn takes its fields and methods from the one check of its body. A generic function body is checked once, with each type parameter opaque.
 - The borrow checks are conservative: they may reject a safe program, never accept an unsafe one.
 - Out fn bodies are checked after their struct is known. A fn without a return type is therefore checked twice: once to find its struct, then with the out fn bodies. A nested such fn is skipped in the first pass, so nesting cost grows linearly.
@@ -395,6 +395,7 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Lowering leaks:** a module lowers to a fn and a let, so any rule for either applies to it unless the parser forbids it.
 - **Isolated methods:** like every out fn, a module's method sees only fields, params, and earlier methods. It cannot call a later sibling, an outer fn, or another module.
 - **Whole-value borrows:** a method takes `&mut` of the whole module, so a reference to one field blocks every method call.
+- **Pattern access:** a module pattern reads the module's cell where it lives. A method value is a function value that runs the method on that cell, so it holds a loan on the module for as long as it is used.
 
 ### Struct operators
 

@@ -394,9 +394,22 @@ export function checkMoves(source: string, expr: Expr): Result<undefined, Interp
   return ok(undefined);
 }
 
-/** A let of a pattern moves its value whole, except a pattern test's let, which only reads it. Then it binds each name. */
+/**
+ * The subject of a let of a pattern. A module is never moved: a borrowing or &mut pattern borrows it, with a writable loan for &mut,
+ * and a by-name pattern only reads the fields it copies and the methods it binds, so it borrows it too. Other values are moved.
+ */
+function walkPatternSubject(source: string, stmt: LetPatternStatement, flow: Flow): Result<Flow, InterpretTuffError> {
+  if (stmt.pattern.writable === true && stmt.value.kind === ExprKind.Identifier) {
+    return walkRef(source, { ...borrowedSubject(stmt.value.name), writable: true }, flow, NESTED_WALK.expr);
+  }
+  if (stmt.pattern.borrowed === true || stmt.pattern.module === true) return walkBorrowed(NESTED_WALK, source, stmt.value, flow);
+
+  return walkExpr(source, stmt.value, flow, stmt.test !== true);
+}
+
+/** A let of a pattern moves its value whole, except a pattern test's let, which only reads it, and a module, which is never moved. Then it binds each name. */
 function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const value = stmt.pattern.borrowed === true ? walkBorrowed(NESTED_WALK, source, stmt.value, flow) : walkExpr(source, stmt.value, flow, stmt.test !== true);
+  const value = walkPatternSubject(source, stmt, flow);
   if (!value.ok) return value;
 
   const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)), stmt.lenient === true);

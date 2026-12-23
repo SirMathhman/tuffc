@@ -4,7 +4,7 @@ import { moduleName } from "../parse-base.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../ast.ts";
 import { parseType } from "../types/parse-type.ts";
 import {
   RESERVED,
@@ -51,6 +51,16 @@ function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Stat
   const eq = ctx.tokens[pattern.value.next];
   if (eq?.kind !== TokenKind.Equals) {
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required after a pattern`, "a let binds its value with =, and a pattern is followed by it directly, with no type annotation.");
+  }
+
+  // A module is read whole only by a pattern, which takes its fields and methods and never moves it, so a module name is the value here.
+  const named = ctx.tokens[pattern.value.next + 1];
+  if (named?.kind === TokenKind.Identifier && ctx.modules.has(named.text) && ctx.tokens[pattern.value.next + 2]?.kind === TokenKind.Semicolon) {
+    const module: Pattern = { ...pattern.value.node, module: true };
+    const moduleSemi = expectSemicolon(ctx, pattern.value.next + 2);
+    if (!moduleSemi.ok) return moduleSemi;
+
+    return parsed({ kind: StatementKind.LetPattern, pattern: module, value: { kind: ExprKind.Identifier, name: named.text, alias: false } }, moduleSemi.value);
   }
 
   const value = parseExpression(ctx, pattern.value.next + 1);

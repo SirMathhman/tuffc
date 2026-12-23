@@ -30,6 +30,10 @@ export interface Pattern {
   readonly borrowed?: boolean;
   /** The struct the pattern names, such as Some<I32> in Some<I32> { field }. The value must be that struct. */
   readonly named?: StructType;
+  /** Set for a pattern whose value is a module, which the pattern reads by its fields and methods, and never moves. */
+  readonly module?: boolean;
+  /** Set for &mut { ... } on a module: each name is a writable reference to its field, or a method that changes the module. */
+  readonly writable?: boolean;
 }
 
 /**

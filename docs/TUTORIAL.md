@@ -552,6 +552,24 @@ MySingleton
 - A module's members must be `out fn`. A plain `fn` in a module is rejected.
 - The module's name is the value itself. It cannot be called, copied, assigned, or declared again, so read it through its members, such as `MySingleton.amount` or `MySingleton.increment()`, or take a reference with `&MySingleton`.
 - A member sees only the module's fields, the members declared before it, and its own parameters. It cannot call an outer fn or another module, so a member that calls `A.bump()` from `B` fails with `no binding named "A"`.
+- A `let` may take the fields and methods of a module with a pattern, and the module itself is never moved. `let { amount } = MySingleton;` copies each field by name, so a field must be `copy`: a number, a boolean, or a `copy` struct. An array or other struct is an error, and a borrowing pattern takes it instead.
+- `let &{ amount } = MySingleton;` binds a reference to every field, and `let &mut { amount } = MySingleton;` binds a writable one. Both forms also bind methods, which are function values that run on the module. A method value keeps the module borrowed, so writing the module while the method value is used later is an error.
+- The pattern names fields and methods in braces, so `let [a] = MySingleton;` is an error, and `&mut` takes only a module, so `let &mut { x } = p;` on a struct is an error.
+
+<!-- expect: 2 -->
+```tuff
+module MySingleton {
+  out let mut amount = 0I32;
+
+  out fn increment(by : I32) : Void => {
+    amount += by;
+  }
+}
+
+let &mut { amount, increment } = MySingleton;
+increment(2I32);
+*amount
+```
 
 ## 13. Methods
 

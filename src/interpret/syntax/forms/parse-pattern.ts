@@ -52,7 +52,20 @@ export function parsePattern(ctx: Context, pos: number, mutable: boolean): Step<
 export function parseAnyPattern(ctx: Context, pos: number, mutable: boolean): Step<Pattern> {
   if (ctx.tokens[pos]?.kind !== TokenKind.Ampersand) return parsePattern(ctx, pos, mutable);
 
-  const open = ctx.tokens[pos + 1];
+  // &mut { ... } is a writable borrow, which only a module takes: its braces hold the fields and methods it writes through.
+  const writable = isMut(ctx.tokens[pos + 1]);
+  const start = writable ? pos + 2 : pos + 1;
+  const open = ctx.tokens[start];
+  if (writable && open?.kind !== TokenKind.OpenBrace) {
+    return err(
+      malformed(
+        ctx.source,
+        `${describe(ctx.source, open)}, where "{" is required after "&mut" in a pattern`,
+        "a writable borrowing pattern takes the fields of a module in braces, and the token after &mut is not a brace.",
+        "write the pattern as let &mut { x, y } = Module;, with the braces after &mut.",
+      ),
+    );
+  }
   if (open?.kind !== TokenKind.OpenBracket && open?.kind !== TokenKind.OpenBrace) {
     return err(
       malformed(
@@ -74,7 +87,7 @@ export function parseAnyPattern(ctx: Context, pos: number, mutable: boolean): St
     );
   }
 
-  const pattern = parsePattern(ctx, pos + 1, false);
+  const pattern = parsePattern(ctx, start, false);
   if (!pattern.ok) return pattern;
 
   if (pattern.value.node.parts.some((part) => part.mutable)) {
@@ -88,7 +101,7 @@ export function parseAnyPattern(ctx: Context, pos: number, mutable: boolean): St
     );
   }
 
-  return parsed({ ...pattern.value.node, borrowed: true }, pattern.value.next);
+  return parsed({ ...pattern.value.node, borrowed: true, ...(writable ? { writable: true } : {}) }, pattern.value.next);
 }
 
 /**

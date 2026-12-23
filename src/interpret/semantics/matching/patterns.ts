@@ -1,16 +1,19 @@
 import { substituteStruct, type Bindings } from "../../syntax/types/instantiate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type Pattern, type PatternPart, type RefExpr } from "../../syntax/ast.ts";
+import { ExprKind, PatternKind, type CallExpr, type Expr, type IsPatternExpr, type LetPatternStatement, type MethodDecl, type Pattern, type PatternPart, type RefExpr, type StructType } from "../../syntax/ast.ts";
+import { FnMode } from "../../syntax/ast-kinds.ts";
 import type { Scope, Binding } from "../scope.ts";
-import { isAggregateCell, toCell } from "../scope.ts";
+import { isAggregateCell, toCell, valueOf } from "../scope.ts";
 import { evaluateRef } from "../arrays/references.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { bindName } from "../functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
-import { aKind, isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind, type RefKind } from "../types/kinds.ts";
+import { evaluateMethodCall } from "../calls/method-call.ts";
+import { aKind, isArrayKind, isRefKind, isScalarKind, isStructKind, isUnionKind, ValueKind, type FnKind, type Kind, type RefKind } from "../types/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { booleanValue, type MutableCell, type Value } from "../types/operate.ts";
+import type { FnCall, FnValue, RefValue } from "../types/values.ts";
 import { sameStruct } from "../../syntax/types/same-type.ts";
 
 /** A name that a pattern binds, with its kind when the value's kind is known before running. */
@@ -79,6 +82,8 @@ function bindKind(pattern: Pattern, kind: Kind | undefined): Kind | undefined {
  */
 export function boundNames(file: string, source: string, pattern: Pattern, value: Kind | undefined, lenient: boolean): Result<readonly Bound[], InterpretTuffError> {
   if (value === undefined) return ok(unknownKinds(pattern));
+  if (pattern.writable === true && pattern.module !== true) return err(writableNotModule(file, source, value));
+  if (pattern.module === true) return isStructKind(value) ? moduleBound(file, source, pattern, value.struct) : err(shapeMismatch(file, source, pattern, aKind(value), false));
 
   const named = pattern.named;
   if (named !== undefined && isUnionKind(value)) {
@@ -199,6 +204,129 @@ export function borrowedSubject(name: string): RefExpr {
   return { kind: ExprKind.Ref, name, indexes: [], writable: false };
 }
 
+/** The prefix of the names a method value gives its arguments. A source cannot spell it, since # starts no name. */
+const ARGUMENT_PREFIX = "#arg";
+
+/** The diagnostic for a &mut pattern whose value is not a module, which is the only value that it can write. */
+function writableNotModule(file: string, source: string, value: Kind): InterpretTuffError {
+  return mismatch(file, source, `a &mut pattern takes the fields of a module, but the value is ${aKind(value)}`, "a writable borrowing pattern writes through the fields of a module, and only a module has them to write.", "remove mut after &, such as let &{ x } = value;, or name a module as the value.");
+}
+
+/** Whether a field kind is copy, which a let by name copies: a number or boolean, or a copy struct. */
+function isCopyKind(kind: Kind): boolean {
+  return isScalarKind(kind) || (isStructKind(kind) && kind.struct.copy === true);
+}
+
+/** The names a module pattern can take: its fields that are not hidden, and its methods that are not private. */
+function moduleMembers(struct: StructType): readonly string[] {
+  const fields = struct.fields.filter((field) => field.hidden !== true).map((field) => field.name);
+  const methods = (struct.methods ?? []).filter((method) => method.private !== true).map((method) => method.name);
+
+  return [...fields, ...methods];
+}
+
+/** The kind of a method value: its parameter kinds, its result kind, and FnMut when it writes the module. */
+function methodKind(method: MethodDecl): FnKind {
+  return { params: method.params.map((param) => kindOfType(param.type)), result: kindOfType(method.returnType), mode: method.mutates === true ? FnMode.FnMut : FnMode.Fn };
+}
+
+/** The diagnostic for a module pattern that names a field or method the module does not declare. */
+function unknownMember(file: string, source: string, struct: StructType, name: string): InterpretTuffError {
+  const members = moduleMembers(struct);
+  const fix = members.length > 0 ? `name one of ${members.join(", ")}, or remove this name.` : "remove this name, since the module declares no fields or methods to bind.";
+  return mismatch(file, source, `the module "${struct.name}" has no field or method named "${name}"`, "a pattern names the fields and methods that a module declares, and this name is neither, so it has nothing to bind.", fix);
+}
+
+/** The diagnostic for a field a let by name would copy, which is not copy: an array, a reference, or a struct that is not copy. */
+function notCopy(file: string, source: string, struct: StructType, name: string): InterpretTuffError {
+  return mismatch(file, source, `the field "${name}" of module "${struct.name}" is not copy, so a let by name cannot take it`, "a let by name copies its field, and only a number, a boolean, or a copy struct can be copied this way.", `take it with a borrowing pattern, such as let &{ ${name} } = ${struct.name};, or write let &mut { ${name} } = ${struct.name}; to write it.`);
+}
+
+/**
+ * The names a module pattern binds, checked against the module's struct: a field by name must be copy, a borrowed field is a reference
+ * (writable for &mut), and a method is a function value. A bracket pattern is refused, since a module's members are named.
+ */
+function moduleBound(file: string, source: string, pattern: Pattern, struct: StructType): Result<readonly Bound[], InterpretTuffError> {
+  if (pattern.kind === PatternKind.Array) return err(mismatch(file, source, `the module "${struct.name}" is taken in brackets, where braces are required`, "a module has named fields and methods, not numbered parts, so a pattern names them in braces.", `write the names in braces, such as let { x } = ${struct.name};.`));
+
+  const bound: Bound[] = [];
+  for (const part of pattern.parts) {
+    const name = part.field ?? "";
+    const field = struct.fields.find((declared) => declared.name === name && declared.hidden !== true);
+    const method = struct.methods?.find((declared) => declared.name === name && declared.private !== true);
+    if (field === undefined && method === undefined) return err(unknownMember(file, source, struct, name));
+    if (part.name === undefined) continue;
+
+    if (field !== undefined) {
+      const kind = kindOfType(field.type);
+      if (pattern.borrowed !== true && !isCopyKind(kind)) return err(notCopy(file, source, struct, name));
+
+      const bindingKind: Kind = pattern.borrowed === true ? { referent: kind, writable: pattern.writable === true } : kind;
+      bound.push({ name: part.name, mutable: part.mutable, kind: bindingKind });
+    } else if (method !== undefined) {
+      bound.push({ name: part.name, mutable: part.mutable, kind: methodKind(method) });
+    }
+  }
+
+  return ok(bound);
+}
+
+/**
+ * Runs a let of a module pattern. The module is read in place and never moved: a by-name field is copied, a borrowed one is a
+ * reference to its cell (writable for &mut), and a method is a function value that runs it on the module.
+ */
+function runModuleLet(source: string, pattern: Pattern, name: string, scope: Scope, evaluate: EvaluateExpr): Result<readonly BoundValue[], InterpretTuffError> {
+  const place = evaluateRef(source, borrowedSubject(name), scope, evaluate);
+  if (!place.ok) return place;
+
+  const target = place.value.target;
+  if (!isAggregateCell(target) || !isStructKind(target.kind)) return err(mismatch(FILES.evaluate, source, `the module "${name}" is not a struct when it is run`, "a module is always the one struct that its let builds, so its name holds a struct.", "this is a bug in how the module is lowered: the name must hold the struct its module builds."));
+
+  const struct = target.kind.struct;
+  const bound: BoundValue[] = [];
+  for (const part of pattern.parts) {
+    if (part.name === undefined) continue;
+
+    const index = struct.fields.findIndex((declared) => declared.name === part.field && declared.hidden !== true);
+    const element = target.elements[index];
+    const method = struct.methods?.find((declared) => declared.name === part.field && declared.private !== true);
+    if (index >= 0 && element !== undefined) {
+      bound.push({ name: part.name, mutable: part.mutable, value: moduleField(pattern, element) });
+    } else if (method !== undefined) {
+      const value: FnValue = { kind: methodKind(method), call: moduleCall(name, method.name, scope, evaluate) };
+      bound.push({ name: part.name, mutable: part.mutable, value });
+    }
+  }
+
+  return ok(bound);
+}
+
+/** The value a module field binds to: a copy of it, or a reference to its cell when the pattern borrows, writable for &mut. */
+function moduleField(pattern: Pattern, element: MutableCell): Value {
+  if (pattern.borrowed !== true) return valueOf(element);
+
+  const reference: RefValue = { kind: { referent: element.kind, writable: pattern.writable === true }, target: element };
+  return reference;
+}
+
+/** The call of a method value: it binds its arguments under names of its own, then runs the method on the module in the scope it was bound in. */
+function moduleCall(name: string, method: string, scope: Scope, evaluate: EvaluateExpr): FnCall {
+  return (source, args) => {
+    const bindings = new Map(scope.bindings);
+    const call: CallExpr = { kind: ExprKind.Call, name: method, typeArgs: [], args: args.map((arg, index) => argumentNamed(bindings, index, arg)) };
+
+    return evaluateMethodCall(source, call, name, { ...scope, bindings }, evaluate);
+  };
+}
+
+/** Binds one argument of a method value under its own name, and returns the expression that reads it. */
+function argumentNamed(bindings: Map<string, Binding>, index: number, value: Value): Expr {
+  const key = `${ARGUMENT_PREFIX}${index}`;
+  bindings.set(key, { mutable: false, cell: toCell(value) });
+
+  return { kind: ExprKind.Identifier, name: key, alias: false };
+}
+
 /** The names a borrowing pattern binds from the subject, bound in the scope they are used in. */
 export function borrowBound(source: string, pattern: Pattern, subject: Expr, scope: Scope, evaluate: EvaluateExpr): Result<readonly BoundValue[], InterpretTuffError> {
   const cell = subjectCell(source, subject, scope, evaluate);
@@ -228,6 +356,12 @@ export function checkLetPattern(source: string, stmt: LetPatternStatement, kinds
 
 /** Runs a let of a pattern: the value is evaluated once, and each name it binds takes its part. */
 export function runLetPattern(source: string, stmt: LetPatternStatement, scope: Scope, evaluate: EvaluateExpr): Result<Scope, InterpretTuffError> {
+  if (stmt.pattern.module === true && stmt.value.kind === ExprKind.Identifier) {
+    const bound = runModuleLet(source, stmt.pattern, stmt.value.name, scope, evaluate);
+    if (!bound.ok) return bound;
+
+    return ok(withBound(scope, bound.value));
+  }
   if (stmt.pattern.borrowed === true) {
     const borrowed = borrowBound(source, stmt.pattern, stmt.value, scope, evaluate);
     if (!borrowed.ok) return borrowed;
