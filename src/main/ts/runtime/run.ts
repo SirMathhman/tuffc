@@ -30,7 +30,11 @@ function numberOf(value: unknown): number {
   }
   if (typeof value === "boolean") return value ? 1 : 0;
 
-  return typeof value === "number" ? value : 0;
+  if (typeof value === "number" || value === undefined) return value ?? 0;
+  // A union that the program ends with gives its member's value.
+  if (typeof value === "object" && value !== null && "t" in value && "v" in value) return numberOf(value.v);
+
+  return fail(InterpretTuffReason.TypeMismatch, "the program ends with an array, a struct, a reference, or a fn, but a number or boolean is returned", "a program returns a single number or boolean.", "end the program with one, such as an element or a field of the value.");
 }
 
 function failed(entry: string, reason: InterpretTuffReason, cause: string, why: string, fix: string): Outcome {

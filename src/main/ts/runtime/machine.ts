@@ -49,6 +49,8 @@ export interface Machine extends ViewChecks {
   /** A plain number, which is exact only within the safe integer range. */
   safe(value: number): number;
   fit(value: number, type: string): number;
+  /** An array of plain numbers, or of such arrays, with each number fitted to the type. */
+  fitAll(value: unknown, type: string): unknown;
   fitBig(value: bigint, type: string): bigint;
   /** A plain number as a member of a union: the one sized type among members whose range holds it. */
   member(value: number, members: readonly (readonly [number, string])[]): Tagged;
@@ -103,6 +105,20 @@ function overflow(value: number | bigint, type: string, low: number | bigint, hi
 
 function byZero(): never {
   return fail(InterpretTuffReason.DivisionByZero, "the divisor after / is 0", "a number cannot be divided by zero, so the division has no result.", "use a non-zero divisor.");
+}
+
+function fitted(value: unknown, type: string): unknown {
+  if (Array.isArray(value)) return value.map((part) => fitted(part, type));
+  if (typeof value !== "number") return value;
+
+  const big = BIG_RANGES.get(type);
+  if (big !== undefined) {
+    const whole = BigInt(value);
+    return whole >= big[0] && whole <= big[1] ? whole : overflow(value, type, big[0], big[1]);
+  }
+
+  const [low, high] = RANGES.get(type) ?? [0, 0];
+  return value >= low && value <= high ? value : overflow(value, type, low, high);
 }
 
 /** A new set of checks, with its limits unspent. */
@@ -169,6 +185,9 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     fit(value, type) {
       const [low, high] = RANGES.get(type) ?? [0, 0];
       return value >= low && value <= high ? value + 0 : overflow(value, type, low, high);
+    },
+    fitAll(value, type) {
+      return fitted(value, type);
     },
     fitBig(value, type) {
       const [low, high] = BIG_RANGES.get(type) ?? [0n, 0n];

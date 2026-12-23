@@ -111,7 +111,10 @@ function callee(env: Env, name: string): Fn | undefined {
   if (local === undefined) return env.fns.get(name);
 
   const { kind } = local;
-  return typeof kind !== "string" && isFnKind(kind) && kind.result !== undefined ? { name: local.name, params: kind.params, result: kind.result } : undefined;
+  // A name that holds no fn does not hide the fn declared by that name.
+  if (typeof kind === "string" || !isFnKind(kind)) return env.fns.get(name);
+
+  return kind.result === undefined ? undefined : { name: local.name, params: kind.params, result: kind.result };
 }
 
 /**

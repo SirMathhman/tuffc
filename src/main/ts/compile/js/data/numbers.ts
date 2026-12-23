@@ -35,6 +35,9 @@ export function convert(writer: Writer, value: Emitted, wanted: Kind, consumed =
   const to = referent(wanted);
   if (isViewKind(to) && from !== undefined && typeof from !== "string" && isArrayKind(from) && from.slice !== true && sameForm(from.element, to.element)) return hold(writer, `$.view(${value.js}.o[${value.js}.k])`, wanted);
   if (readsAsSized(value.kind, wanted)) return { js: value.js, kind: wanted };
+
+  const element = sizedElement(value.kind, wanted);
+  if (element !== undefined) return hold(writer, `$.fitAll(${value.js}, "${element}")`, wanted);
   // A union that the check has narrowed to one member is that member's value.
   if (typeof value.kind !== "string" && isUnionKind(value.kind)) return value.kind.members.some((member) => sameForm(member, wanted)) ? { js: `${value.js}.v`, kind: wanted } : undefined;
   if (value.kind !== ValueKind.Number || typeof wanted !== "string" || !isSizedKind(wanted)) return undefined;
@@ -53,6 +56,14 @@ function readsAsSized(value: Kind, wanted: Kind): boolean {
   if (typeof from === "string" || typeof to === "string" || !isArrayKind(from) || !isArrayKind(to) || from.slice !== to.slice) return false;
 
   return from.element === ValueKind.Number && typeof to.element === "string" && isSizedKind(to.element) && !BIG.has(to.element);
+}
+
+/** The type that each plain number of an array, or of its nested arrays, takes where sized ones are wanted. */
+function sizedElement(value: Kind, wanted: Kind): ValueKind | undefined {
+  if (typeof value === "string" || typeof wanted === "string" || !isArrayKind(value) || !isArrayKind(wanted) || value.slice === true || wanted.slice === true) return undefined;
+  if (value.element !== ValueKind.Number) return sizedElement(value.element, wanted.element);
+
+  return typeof wanted.element === "string" && isSizedKind(wanted.element) ? wanted.element : undefined;
 }
 
 /** What a reference kind points to. */

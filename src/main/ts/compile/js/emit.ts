@@ -32,9 +32,9 @@ export function emitProgram(tree: Expr, types: TypeTable): string | undefined {
   const env = program === undefined ? root : statements(writer, root, program.statements, program.result);
   if (env === undefined) return undefined;
 
-  // A program that ends with an array or a struct fails, which this backend does not write.
+  // A program that ends with anything but a number or a boolean fails when it is run.
   const value = expression(writer, env, program === undefined ? tree : program.result);
-  if (value === undefined || typeof value.kind !== "string") return undefined;
+  if (value === undefined) return undefined;
 
   emitLeaving(writer, env, 0);
   writer.lines.push("return " + value.js + ";");
