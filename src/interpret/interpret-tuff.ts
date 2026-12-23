@@ -50,18 +50,18 @@ export function interpretAndCompileTuff(
   );
 }
 
-/** Evaluates the program that modules holds under the name entry. No other module is read. */
+/** Evaluates the source module that modules holds under the name entry. No other source module is read. */
 export function interpretAndCompileTuffModules(entry: string, modules: Readonly<Record<string, string>>): Result<number, TuffError> {
   const source = Object.hasOwn(modules, entry) ? modules[entry] : undefined;
   if (source === undefined) {
     return err(
       interpretError(
-        InterpretTuffReason.UnknownIdentifier,
+        InterpretTuffReason.UnknownModule,
         FILES.interpretTuff,
         echoInput(entry),
-        `no module is named "${echoInput(entry)}"`,
-        "the entry name is not a key of the modules that were given.",
-        "pass the name of one of the given modules as the entry, or add the entry's source to the modules.",
+        `no source module is named "${echoInput(entry)}"`,
+        "the entry name is not a key of the module set that was given.",
+        "pass the name of one of the given source modules as the entry, or add the entry's source to the set.",
       ),
     );
   }

@@ -7,6 +7,7 @@ export enum InterpretTuffReason {
   Overflow = "overflow",
   DivisionByZero = "division-by-zero",
   UnknownIdentifier = "unknown-identifier",
+  UnknownModule = "unknown-module",
   ImmutableAssignment = "immutable-assignment",
   ReferenceMisuse = "reference-misuse",
   TypeMismatch = "type-mismatch",

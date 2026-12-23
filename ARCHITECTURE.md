@@ -22,6 +22,12 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 
+### Source modules
+
+- **Source module:** a source text given under a name, such as `lib::Main`. It is not the Tuff construct `module M { ... this }`, defined under [Names and structs](#names-and-structs).
+- **Module set:** the map from names to source texts that the caller gives.
+- **Entry module:** the source module a run starts from, named by the caller. `interpretAndCompileTuffModules` takes its name and the module set, and runs it as `interpretTuff` runs a source text.
+
 ### Values
 
 - **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
@@ -79,6 +85,13 @@ Lint enforces the last three.
 - A fn, a fn value, and a drop body see the fns visible where they were declared, never a later fn of the same name.
 - Drops run in the interpreter's order on every way out of a block, loop, or call.
 - The size of the emitted code grows linearly with the source. No expression is emitted twice for two branches of one call.
+
+### Source modules
+
+- Code reaches a run only from the text the caller gives. A module name is a key of the module set, never a file path or a URL, and nothing is read from disk or the network to find one.
+- A name is looked up only among the set's own keys, so no inherited property such as `constructor` is a module.
+- An entry name that is not a key is an `unknown-module` diagnostic.
+- A source module that no run reaches is never read, so it changes no result.
 
 ### Checking
 
@@ -352,10 +365,22 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 - `index.ts`: public entry. Re-exports only.
 - `src/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. The entry point and the compiler tests share it.
-- `src/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
+- `src/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, the comparison of the two, and the choice of the entry module from a module set.
 - `src/interpret/compile/`: the compiler. The syntax and semantic modules never import it.
 - `src/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/` imports it.
+
+### Source modules
+
+Today only the entry module is read, and Tuff has no import. The target is one front end over a whole module set, with both backends unchanged.
+
+![Target flow from a module set to the two backends](diagrams/source-modules.svg)
+
+- A loader, in a `src/interpret/modules/` folder, starts at the entry module, follows its imports through the module set, and parses each reached module once.
+- It orders the modules so that each follows those it imports. An import cycle, or a name that is not a key, is a diagnostic.
+- It links them into one checked program. A source module is a namespace named by its key, so paths, `out`, and name clashes follow the namespace rules and no pass learns a second kind of scope.
+- A single source text is a module set of one. Every public function then shares one path, with the same host functions, arguments, limits, and comparison of the backends.
+- Each syntax node keeps the name of its source module, so a diagnostic can say where it arose.
 
 ### Compiler
 
@@ -593,6 +618,12 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Nesting depth:** the parser and evaluator recurse per level, bounded only by `MAX_SOURCE_LENGTH`. Raising it needs a depth limit first, or a `RangeError` escapes as a non-diagnostic.
 
+### Source modules
+
+- **Two meanings of module:** a source module is a named text, and a Tuff `module` is a singleton value. Messages and names must say which they mean.
+- **Silent modules:** a module that is not reached is not checked, so its errors go unreported.
+- **Narrower entry:** `interpretAndCompileTuffModules` takes no host functions and no arguments, so an entry module that needs either cannot run through it.
+
 ### Owned types
 
 - **Consuming fns:** whether a fn owns its parameters is set where a type names it, not where it is declared, so its signature does not show it.
@@ -793,7 +824,13 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Allow generic out fns in a namespace, `out fn id<T>(out x : T)`.
 - Let an exported fn return a struct with out fns. Today a private fn must build it.
 - Reach a member from a later member of the same namespace by its full path.
-- Decide how a namespace spans several source files, once a program can have more than one.
+
+#### Source modules
+
+- Let a source module import the `out` members of another in the module set.
+- Give `interpretAndCompileTuffModules` the host functions and arguments that `interpretTuff` takes.
+- Name the source module in every diagnostic that arises in one.
+- Decide whether one namespace can span several source modules.
 
 #### Modules
 
@@ -850,10 +887,12 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, compiling, and error formatting near linear in input length. Nested loop checks are exponential now.
 - Profile and benchmark before changing structure for speed.
+- Parse and check only the source modules that are reached, each once, however many import it.
 
 #### Security Concerns
 
 - **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed. The arguments are capped in count and total bytes before any is built. The source is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
+- **Module sets:** `MAX_SOURCE_LENGTH` bounds the one module that runs. Once imports are followed, cap the number of modules reached and their total length, since the set may come from a network client.
 - **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
 - **Missing controls:** the generated programs cover only part of the language. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.
