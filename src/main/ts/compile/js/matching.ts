@@ -6,7 +6,7 @@ import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternSt
 import { sameStruct } from "../../core/syntax/types/same-type.ts";
 import { isCopied, isHeld } from "./kinds.ts";
 import { convert, literal } from "./numbers.ts";
-import { fresh, hold, type EmitExpression, type Emitted, type Env, type Local, type Writer } from "./writer.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Local, type Writer } from "./writer.ts";
 
 /** The test of whether a value has the shape of a pattern, or undefined for a pattern this backend does not write. */
 function shapeTest(pattern: Pattern, value: Emitted): string | undefined {
@@ -33,9 +33,7 @@ function bind(writer: Writer, env: Env, pattern: Pattern, value: Emitted): Env |
     const taken = isArrayKind(kind) ? kind.element : field === undefined ? undefined : kindOfType(field.type);
     if (!isHeld(taken)) return undefined;
 
-    const name = fresh(writer, "x");
-    writer.lines.push(`let ${name} = ${isCopied(taken) ? `$.copy(${value.js}[${at}])` : `${value.js}[${at}]`};`);
-    locals.set(part.name, { name, kind: taken, mutable: part.mutable });
+    locals.set(part.name, declare(writer, part.name, isCopied(taken) ? `$.copy(${value.js}[${at}])` : `${value.js}[${at}]`, taken, part.mutable));
   }
 
   return { ...env, locals };

@@ -4,10 +4,11 @@ import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
 import { ValueKind } from "../../core/semantics/types/kinds.ts";
 import { ExprKind, type BinaryExpr, type BlockExpr, type CallExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
-import { emitAccess, emitArray, emitStruct } from "./aggregates.ts";
+import { emitAccess, emitArray, emitStruct, position } from "./aggregates.ts";
 import { isCopied, isHeld } from "./kinds.ts";
 import { emitIsPattern, emitMatch } from "./matching.ts";
 import { binary, convert, literal } from "./numbers.ts";
+import { emitDeref, emitRef } from "./references.ts";
 import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
@@ -37,6 +38,8 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Struct) return emitStruct(writer, env, expr, expression);
   if (expr.kind === ExprKind.Match) return emitMatch(writer, env, expr, expression);
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(writer, env, expr, expression);
+  if (expr.kind === ExprKind.Ref) return emitRef(writer, env, expr, expression, (index) => position(writer, env, index, expression));
+  if (expr.kind === ExprKind.Deref) return emitDeref(writer, env, expr, expression);
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return emitAccess(writer, env, expr, expression);
 
   return undefined;

@@ -2,6 +2,7 @@
 import type { TypeTable } from "../../core/semantics/query.ts";
 import { ExprKind, type Expr } from "../../core/syntax/ast.ts";
 import { emitExpression } from "./expressions.ts";
+import { borrowedNames } from "./references.ts";
 import { emitStatements } from "./statements.ts";
 import { type EmitExpression, type EmitStatements, type Env, type Writer } from "./writer.ts";
 
@@ -10,7 +11,7 @@ import { type EmitExpression, type EmitStatements, type Env, type Writer } from 
  * when the program uses something this compiler does not write yet.
  */
 export function emitProgram(tree: Expr, types: TypeTable): string | undefined {
-  const writer: Writer = { lines: [], types, names: 0 };
+  const writer: Writer = { lines: [], types, borrowed: borrowedNames(tree), names: 0 };
   const expression: EmitExpression = (within, env, expr) => emitExpression(within, env, expr, statements);
   const statements: EmitStatements = (within, env, list) => emitStatements(within, env, list, expression);
 

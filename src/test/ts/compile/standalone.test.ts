@@ -57,6 +57,12 @@ test.each<[string, number | InterpretTuffReason]>([
   ["struct P { x : I32, y : I32 } match (P { x : 1I32, y : 2I32 }) { case { x, y } => x + y * 10I32; }", 21],
   ["let a = [1, 2, 3]; let mut n = 0; if (a is [x, y, z]) { n = x + y + z; } n", 6],
   ["let a = [[1], [2, 3]]; let [b, c] = a; let [d] = c; d", InterpretTuffReason.TypeMismatch],
+  ["let mut x = 1; let r = &mut x; *r = 5; x", 5],
+  ["fn bump(r : &mut I32) => { *r = *r + 1I32; 0 } let mut n = 1I32; bump(&mut n); bump(&mut n); n", 3],
+  ["let mut a = [1, 2]; let r = &mut a[1]; *r = 7; a[0] + a[1]", 8],
+  ["struct P { x : I32 } let p = P { x : 4 }; let r = &p; let rr = &r; (**rr).x", 4],
+  ["let x = 1; let r = &mut x; 0", InterpretTuffReason.ImmutableAssignment],
+  ["let mut a = [1]; let r = &mut a; *r = [2]; 0", InterpretTuffReason.ReferenceMisuse],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);

@@ -7,8 +7,9 @@ import { StatementKind, TypeKind, type FnStatement, type IfStatement, type LetSt
 import { emitAssignElement, emitFor, stored, typed } from "./aggregates.ts";
 import { isHeld } from "./kinds.ts";
 import { emitLetPattern } from "./matching.ts";
+import { emitAssignDeref } from "./references.ts";
 import { convert } from "./numbers.ts";
-import { fresh, type EmitExpression, type EmitStatements, type Env, type Fn, type Writer } from "./writer.ts";
+import { declare, fresh, type EmitExpression, type EmitStatements, type Env, type Fn, type Writer } from "./writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
 export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression): Env | undefined {
@@ -33,6 +34,10 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   if (stmt.kind === StatementKind.Fn) return emitFn(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.LetPattern) return emitLetPattern(writer, env, stmt, expression);
+  if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(writer, env, stmt, expression, (old, value, wanted) => {
+    const given = convert(writer, value, wanted);
+    return given === undefined ? undefined : stored(old, given);
+  });
   if (stmt.kind === StatementKind.For) {
     const statements: EmitStatements = (within, inside, list) => emitStatements(within, inside, list, expression);
     return emitFor(writer, env, stmt, expression, statements);
@@ -87,9 +92,7 @@ function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitE
   const held = wanted === undefined ? undefined : convert(writer, value, wanted);
   if (held === undefined) return undefined;
 
-  const name = fresh(writer, "x");
-  writer.lines.push(`let ${name} = ${held.js};`);
-  return { ...env, locals: new Map(env.locals).set(stmt.name, { name, kind: held.kind, mutable: stmt.mutable }) };
+  return { ...env, locals: new Map(env.locals).set(stmt.name, declare(writer, stmt.name, held.js, held.kind, stmt.mutable)) };
 }
 
 function emitIf(writer: Writer, env: Env, stmt: IfStatement, expression: EmitExpression): Env | undefined {
@@ -139,15 +142,19 @@ function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExp
     const kind = param.out === true || param.name.endsWith(".this") ? undefined : annotated(param.type);
     if (kind === undefined) return undefined;
 
-    const name = fresh(writer, "x");
     params.push(kind);
-    names.push(name);
-    locals.set(param.name, { name, kind, mutable: false });
+    names.push(fresh(writer, "a"));
   }
   if (result === undefined) return undefined;
 
   const fn: Fn = { name: fresh(writer, "f"), params, result };
   writer.lines.push(`const ${fn.name} = (${names.join(", ")}) => {`);
+  for (const [index, param] of stmt.params.entries()) {
+    const kind = params[index];
+    const name = names[index];
+    if (kind !== undefined && name !== undefined) locals.set(param.name, declare(writer, param.name, name, kind, false));
+  }
+
   const value = typed(writer, { locals, fns: env.fns, returns: result }, stmt.body, result, expression);
   if (value === undefined) return undefined;
 

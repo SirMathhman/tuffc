@@ -1,11 +1,12 @@
 // Writes arrays and structs: their literals, the parts read and assigned, and the for loop over an array.
-import { isArrayKind, isStructKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
+import { isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../core/semantics/types/type-test.ts";
 import { accessChain } from "../../core/syntax/access.ts";
 import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr } from "../../core/syntax/ast.ts";
 import { isCopied, isHeld } from "./kinds.ts";
 import { convert } from "./numbers.ts";
-import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
+import { followed } from "./references.ts";
+import { declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
 
 /** The value of an expression as the type wanted. */
 export function typed(writer: Writer, env: Env, expr: Expr, wanted: Kind, expression: EmitExpression): Emitted | undefined {
@@ -58,7 +59,7 @@ export function emitStruct(writer: Writer, env: Env, expr: StructExpr, expressio
 }
 
 /** The position an index gives, as a number. */
-function position(writer: Writer, env: Env, index: Expr, expression: EmitExpression): string | undefined {
+export function position(writer: Writer, env: Env, index: Expr, expression: EmitExpression): string | undefined {
   const value = expression(writer, env, index);
   if (value?.kind === ValueKind.Number) return value.js;
 
@@ -75,7 +76,7 @@ interface Part {
 /** The part of whole that one step selects. An index is checked as it is reached, so it fails before later steps run. */
 function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expression: EmitExpression): Part | undefined {
   const { kind } = whole;
-  if (typeof kind === "string") return undefined;
+  if (typeof kind === "string" || isRefKind(kind)) return undefined;
   if ("index" in step) {
     if (!isArrayKind(kind)) return undefined;
 
@@ -92,13 +93,25 @@ function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expres
   return field === undefined ? undefined : { whole: whole.js, at: `${at}`, kind: kindOfType(field.type) };
 }
 
+/** The value an access starts from. (*r).x reaches what r points to, which is not read as a whole. */
+function rootValue(writer: Writer, env: Env, root: Expr, expression: EmitExpression): Emitted | undefined {
+  if (root.kind !== ExprKind.Deref) return expression(writer, env, root);
+
+  let value = expression(writer, env, root.operand);
+  for (let level = 0; level < root.levels && value !== undefined; level += 1) value = followed(writer, value);
+
+  return value;
+}
+
 /** Reads the part that a chain of [index] and .field selects. A name is read where it is held, and only the part is copied. */
 export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr, expression: EmitExpression): Emitted | undefined {
   const { root, path } = accessChain(expr);
   const local = root.kind === ExprKind.Identifier && root.local !== true ? env.locals.get(root.name) : undefined;
-  let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier ? undefined : expression(writer, env, root);
+  let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier ? undefined : rootValue(writer, env, root, expression);
 
   for (const [index, step] of path.entries()) {
+    while (whole !== undefined && typeof whole.kind !== "string" && isRefKind(whole.kind)) whole = followed(writer, whole);
+
     if (whole === undefined) return undefined;
     if (!("index" in step) && step.field === "length" && typeof whole.kind !== "string" && isArrayKind(whole.kind)) {
       return index === path.length - 1 ? hold(writer, `BigInt(${whole.js}.length)`, ValueKind.USize) : undefined;
@@ -125,17 +138,24 @@ export function emitAssignElement(writer: Writer, env: Env, stmt: AssignElementS
   if (local === undefined) return undefined;
 
   let part: Part | undefined;
-  let whole: Emitted = { js: local.name, kind: local.kind };
+  let whole: Emitted | undefined = { js: local.name, kind: local.kind };
+  // The name's mut says whether its parts may be written, until a reference is passed through, which then says it.
+  let writable = local.mutable;
   for (const step of stmt.path) {
     if (part !== undefined) whole = hold(writer, `${part.whole}[${part.at}]`, part.kind);
 
-    part = partOf(writer, env, whole, step, expression);
+    while (whole !== undefined && typeof whole.kind !== "string" && isRefKind(whole.kind)) {
+      writable = whole.kind.writable;
+      whole = followed(writer, whole);
+    }
+
+    part = whole === undefined ? undefined : partOf(writer, env, whole, step, expression);
     if (part === undefined) return undefined;
   }
 
   if (part === undefined) return undefined;
   // The check leaves a write to a part of a name without mut to the run, which fails here before the value runs.
-  if (!local.mutable) {
+  if (!writable) {
     writer.lines.push("$.immutable();");
     return env;
   }
@@ -149,14 +169,17 @@ export function emitAssignElement(writer: Writer, env: Env, stmt: AssignElementS
 
 /** The elements are taken once, and each run spends a step and binds a copy of the next one. */
 export function emitFor(writer: Writer, env: Env, stmt: ForStatement, expression: EmitExpression, statements: EmitStatements): Env | undefined {
-  const array = expression(writer, env, stmt.iterable);
+  let array = expression(writer, env, stmt.iterable);
+  // A loop over a reference goes through the array it points to.
+  while (array !== undefined && typeof array.kind !== "string" && isRefKind(array.kind)) array = followed(writer, array);
+
   if (array === undefined || typeof array.kind === "string" || !isArrayKind(array.kind)) return undefined;
 
   const index = fresh(writer, "n");
-  const name = fresh(writer, "x");
   const { element } = array.kind;
-  writer.lines.push(`for (let ${index} = 0; ${index} < ${array.js}.length; ${index} += 1) {`, "$.step();", `const ${name} = ${isCopied(element) ? `$.copy(${array.js}[${index}])` : `${array.js}[${index}]`};`);
-  const inner = statements(writer, { ...env, locals: new Map(env.locals).set(stmt.name, { name, kind: element, mutable: false }) }, stmt.body);
+  writer.lines.push(`for (let ${index} = 0; ${index} < ${array.js}.length; ${index} += 1) {`, "$.step();");
+  const local = declare(writer, stmt.name, isCopied(element) ? `$.copy(${array.js}[${index}])` : `${array.js}[${index}]`, element, false);
+  const inner = statements(writer, { ...env, locals: new Map(env.locals).set(stmt.name, local) }, stmt.body);
   if (inner === undefined) return undefined;
 
   writer.lines.push("}");

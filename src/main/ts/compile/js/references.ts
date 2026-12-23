@@ -1,0 +1,88 @@
+// Writes references. A reference is an object that names a place: a container o and a key k in it, so o[k] reads and writes
+// the place. A name that is borrowed anywhere is held in a box of one element, which its references share. A slice and a
+// borrowed text are not written yet.
+import { isArrayKind, isRefKind, type Kind, type RefKind } from "../../core/semantics/types/kinds.ts";
+import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../core/syntax/ast.ts";
+import { isHeld } from "./kinds.ts";
+import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "./writer.ts";
+
+/** The names borrowed anywhere under node, whose lets and parameters are boxed. */
+export function borrowedNames(node: unknown, names = new Set<string>(), seen = new Set<object>()): ReadonlySet<string> {
+  if (typeof node !== "object" || node === null || seen.has(node)) return names;
+
+  seen.add(node);
+  if ("kind" in node && node.kind === ExprKind.Ref && "name" in node && typeof node.name === "string") names.add(node.name);
+
+  for (const child of Object.values(node)) borrowedNames(child, names, seen);
+
+  return names;
+}
+
+/** The value a reference of this kind points to, read where it is. */
+export function followed(writer: Writer, value: Emitted): Emitted | undefined {
+  const { kind } = value;
+  if (typeof kind === "string" || !isRefKind(kind) || !isHeld(kind.referent)) return undefined;
+
+  return hold(writer, `${value.js}.o[${value.js}.k]`, kind.referent);
+}
+
+/** &[mut] NAME[index]...: the box of the name, or the array and position the indexes reach. */
+export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: EmitExpression, position: (index: Expr) => string | undefined): Emitted | undefined {
+  const local = env.locals.get(expr.name);
+  if (local?.box === undefined || expr.range !== undefined) return undefined;
+
+  let place = { container: local.box, key: "0", kind: local.kind };
+  // The name's mut says whether the place may be written, until a reference is passed through, which then says it.
+  let writable = local.mutable;
+  for (const index of expr.indexes) {
+    let whole = hold(writer, `${place.container}[${place.key}]`, place.kind);
+    // An index reaches through references to the array they point to.
+    while (typeof whole.kind !== "string" && isRefKind(whole.kind)) {
+      writable = whole.kind.writable;
+      const inner = followed(writer, whole);
+      if (inner === undefined) return undefined;
+
+      whole = inner;
+    }
+
+    const at = typeof whole.kind !== "string" && isArrayKind(whole.kind) ? position(index) : undefined;
+    if (at === undefined || typeof whole.kind === "string" || !isArrayKind(whole.kind)) return undefined;
+
+    place = { container: whole.js, key: hold(writer, `$.index(${whole.js}, ${at})`, whole.kind.element).js, kind: whole.kind.element };
+  }
+
+  if (expr.writable && !writable) writer.lines.push("$.immutable();");
+
+  const kind: RefKind = { referent: place.kind, writable: expr.writable };
+  return hold(writer, `{ o: ${place.container}, k: ${place.key} }`, kind);
+}
+
+export function emitDeref(writer: Writer, env: Env, expr: DerefExpr, expression: EmitExpression): Emitted | undefined {
+  let value = expression(writer, env, expr.operand);
+  for (let level = 0; level < expr.levels && value !== undefined; level += 1) value = followed(writer, value);
+
+  // The chain must reach a number or boolean: an array, a struct, or another reference is not read with *.
+  if (value !== undefined && typeof value.kind !== "string") writer.lines.push("$.misused();");
+
+  return value;
+}
+
+/** *TARGET = value: the last reference passed through must be &mut, which the check has seen. */
+export function emitAssignDeref(writer: Writer, env: Env, stmt: AssignDerefStatement, expression: EmitExpression, store: (old: string, value: Emitted, wanted: Kind) => string | undefined): Env | undefined {
+  let reference = expression(writer, env, stmt.target);
+  for (let level = 1; level < stmt.levels && reference !== undefined; level += 1) reference = followed(writer, reference);
+
+  const kind = reference?.kind;
+  if (reference === undefined || kind === undefined || typeof kind === "string" || !isRefKind(kind) || !isHeld(kind.referent)) return undefined;
+
+  if (!kind.writable) writer.lines.push("$.immutable();");
+  else if (typeof kind.referent !== "string" && !isRefKind(kind.referent)) writer.lines.push("$.misused();");
+
+  const value = expression(writer, env, stmt.value);
+  const place = `${reference.js}.o[${reference.js}.k]`;
+  const given = value === undefined ? undefined : store(place, value, kind.referent);
+  if (given === undefined) return undefined;
+
+  writer.lines.push(`${place} = ${given};`);
+  return env;
+}

@@ -7,12 +7,17 @@ import type { Expr, Statement } from "../../core/syntax/ast.ts";
 export interface Writer {
   readonly lines: string[];
   readonly types: TypeTable;
+  /** The names borrowed anywhere, which are boxed. */
+  readonly borrowed: ReadonlySet<string>;
   names: number;
 }
 
 /** A let or a parameter: its JavaScript name, and the type it holds. */
 export interface Local {
+  /** The JavaScript that reads and writes the value. */
   readonly name: string;
+  /** The box that holds it, for a name that is borrowed somewhere. */
+  readonly box?: string;
   readonly kind: Kind;
   /** Whether the parts of the value may be assigned. */
   readonly mutable: boolean;
@@ -47,6 +52,18 @@ export interface Emitted {
 export function fresh(writer: Writer, prefix: string): string {
   writer.names += 1;
   return `${prefix}${writer.names}`;
+}
+
+/** Writes the let of a Tuff name that starts as js, in a box when the name is borrowed somewhere. */
+export function declare(writer: Writer, source: string, js: string, kind: Kind, mutable: boolean): Local {
+  const name = fresh(writer, "x");
+  if (!writer.borrowed.has(source)) {
+    writer.lines.push(`let ${name} = ${js};`);
+    return { name, kind, mutable };
+  }
+
+  writer.lines.push(`const ${name} = [${js}];`);
+  return { name: `${name}[0]`, box: name, kind, mutable };
 }
 
 /** Writes a const that holds the value of js now, before anything later can change what it reads. */

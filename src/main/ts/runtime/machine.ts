@@ -49,6 +49,8 @@ export interface Machine {
   index(array: readonly unknown[], position: number): number;
   /** Fails a write to a part of a name that was declared without mut. */
   immutable(): never;
+  /** Fails a * that reaches an array, a struct, or a reference, none of which is read or written as a whole. */
+  misused(): never;
   /** Fails a value that no case of a match, or no shape of a pattern, takes. */
   unmatched(): never;
   /** The value to store over old, which must have the lengths old has. */
@@ -102,6 +104,9 @@ export function newMachine(): Machine {
     copy: copyOf,
     immutable() {
       return fail(InterpretTuffReason.ImmutableAssignment, "a part of a name declared without mut was assigned", "only a name declared with mut has parts that can be assigned.", "declare the name with let mut.");
+    },
+    misused() {
+      return fail(InterpretTuffReason.ReferenceMisuse, "a * reaches an array, a struct, or another reference", "a * reads and writes one number, boolean, or reference.", "reach one element or field instead, or add one more *.");
     },
     unmatched() {
       return fail(InterpretTuffReason.TypeMismatch, "no case matches the value", "a match, and a let of a pattern, must take every value they are given, and this one took none.", "add a case _ => value; as the last case, or write a pattern of the value's shape.");
