@@ -1,6 +1,6 @@
 import { type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { type Result } from "../../../diagnostics/result.ts";
-import { type Expr, type FnStatement, type MethodDecl, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/ast.ts";
+import { type Expr, type FnStatement, type MethodDecl, type Refinement, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/ast.ts";
 import { plainKey } from "./name-keys.ts";
 import { collectWrites } from "../writes.ts";
 import { type Kind } from "../types/kinds.ts";
@@ -28,12 +28,19 @@ export interface PlainLet {
   readonly let: LetStatement;
 }
 
-export type NameKind = Kind | undefined | FnSignature | PlainLet;
+/** A let whose annotation is refined, kept under refinedKey(name): the refinement its value satisfies. */
+export interface RefinedLet {
+  readonly refined: Refinement;
+}
+
+export type NameKind = Kind | undefined | FnSignature | PlainLet | RefinedLet;
 
 export function isPlainLet(entry: NameKind): entry is PlainLet { return typeof entry === "object" && "let" in entry; }
 
-/** Whether an entry holds a kind, rather than a signature or a plain let. */
-export function isKindEntry(entry: NameKind): entry is Kind | undefined { return !isSignature(entry) && !isPlainLet(entry); }
+export function isRefinedLet(entry: NameKind): entry is RefinedLet { return typeof entry === "object" && entry !== undefined && "refined" in entry; }
+
+/** Whether an entry holds a kind, rather than a signature, a plain let, or a refinement. */
+export function isKindEntry(entry: NameKind): entry is Kind | undefined { return !isSignature(entry) && !isPlainLet(entry) && !isRefinedLet(entry); }
 
 /** The names the checker sees at one point. */
 export type NameKinds = ReadonlyMap<string, NameKind>;

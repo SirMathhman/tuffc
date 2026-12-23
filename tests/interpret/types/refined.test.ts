@@ -25,7 +25,7 @@ test.each<[string, string]>([
   ["let x : I32 < 10 = 10; x", "10 is not allowed by I32 < 10"],
   ["let x : I32 > 0 = 0; x", "0 is not allowed by I32 > 0"],
   ["let x : I32 != 0 = if (true) 1 else 0; x", "0 is not allowed by I32 != 0"],
-  ["let y = 5; let x : I32 != 0 = y; x", "not a number literal"],
+  ["let y = 5; let x : I32 != 0 = y; x", "is not refined"],
   ["let x : I32 != 0 = { yield 0; 1 }; x", "0 is not allowed by I32 != 0"],
   ["type N = I32; let x : N != 0 = 0; x", "0 is not allowed by I32 != 0"],
   ["let x : U8 > -5 = 5; x", "outside the range of U8"],
@@ -43,4 +43,30 @@ test.each<[string, string]>([
 
 test("a let without a refinement is unchanged", () => {
   expect(interpretAndCompileTuff("let x : I32 = 0; x")).toEqual({ ok: true, value: 0 });
+});
+
+test.each<[string, number]>([
+  ["let x : I32 != 0 = 5; let y : I32 != 0 = x; y", 5],
+  ["let x : I32 > 5 = 6; let y : I32 != 0 = x; y", 6],
+  ["let x : I32 > 0 = 1; let y : I32 > 0 = x; y", 1],
+  ["let x : I32 == 5 = 5; let y : I32 != 0 = x; y", 5],
+  ["let x : I32 != 3 = 4; let y : I32 != 3 = x; y", 4],
+  ["let x : U8 < 10 = 9; let y : U8 < 20 = x; y", 9],
+])("%s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+test.each<[string, string]>([
+  ["let x : I32 != 0 = 5; let y : I32 > 0 = x; y", "does not imply"],
+  ["let x : I32 != 3 = 4; let y : I32 != 4 = x; y", "does not imply"],
+  ["let x : U8 < 20 = 9; let y : U8 < 10 = x; y", "does not imply"],
+  ["let y = 5; let x : I32 != 0 = y; x", "is not refined"],
+  ["let x : I32 != 0 = 5; let x = 0; let y : I32 != 0 = x; y", "is not refined"],
+  ["let x : I32 != 0 = 5; fn f(x : I32) : I32 => { let y : I32 != 0 = x; y } f(0)", "is not refined"],
+  ["let x : I32 != 0 = 5; let y : I32 != 0 = { let x = 0; x }; y", "is a name in a block"],
+  ["let x : I32 != 0 = 5; let y : I32 != 0 = x + 0; y", "not a number literal or a refined name"],
+])("%s is refused: %p", (source, text) => {
+  const result = interpretAndCompileTuff(source);
+  expect(result.ok).toBe(false);
+  expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });

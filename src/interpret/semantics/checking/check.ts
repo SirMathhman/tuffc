@@ -9,7 +9,8 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
-import { refinementProblem } from "../types/refinement/refinement.ts";
+import { refinementProblem } from "./refinement/problem.ts";
+import { refinedKey } from "../calls/name-keys.ts";
 import { checkEquality } from "./check-equality.ts";
 import { narrowedAssignment } from "./narrow.ts";
 import { voidValue } from "../calls/call-errors.ts";
@@ -328,11 +329,14 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
   if (!fits.ok) return fits;
 
-  const refined = stmt.annotation.kind === TypeKind.Sized ? refinementProblem(source, stmt.annotation, stmt.value) : undefined;
+  const refined = stmt.annotation.kind === TypeKind.Sized ? refinementProblem(source, stmt.annotation, stmt.value, kinds) : undefined;
   if (refined !== undefined) return err(refined);
 
   const bound = bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable);
-  return ok(stmt.captured === true ? bound.set(capturedKey(stmt.name), undefined) : bound);
+  const withCapture = stmt.captured === true ? bound.set(capturedKey(stmt.name), undefined) : bound;
+  // A refined let records its refinement, which a later let may rely on. bindName has cleared any earlier one of the name.
+  const annotation = stmt.annotation;
+  return ok(annotation.kind === TypeKind.Sized && annotation.refinement !== undefined ? withCapture.set(refinedKey(stmt.name), { refined: annotation.refinement }) : withCapture);
 }
 
 /**

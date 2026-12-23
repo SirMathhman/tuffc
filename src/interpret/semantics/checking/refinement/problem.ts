@@ -1,0 +1,95 @@
+// The static check of a refined let's value, which reads the names the checker holds. The value is checked before the run, so a
+// name may only give its refinement when the let that declared it refined it.
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
+import { ExprKind, type Expr, type SizedType } from "../../../syntax/ast.ts";
+import { typeName } from "../../../syntax/types/type-name.ts";
+import { refinedKey } from "../../calls/name-keys.ts";
+import { isRefinedLet, type NameKinds } from "../../calls/signature.ts";
+import { inRange, literalKind } from "../../types/kinds.ts";
+import { impliesRefinement } from "../../types/refinement/implies.ts";
+import { refinementHolds } from "../../types/refinement/refinement.ts";
+
+/**
+ * The static check of the value of a let with a refined annotation. A literal is checked against the refinement, and so is a
+ * name that a let refined: its refinement must imply the wanted one. Each leaf of an if, block, or match is checked the same way,
+ * except that a name inside a block is refused, since it may shadow an outer name. Any other value is refused.
+ */
+export function refinementProblem(source: string, type: SizedType, value: Expr, kinds: NameKinds, scoped = false): InterpretTuffError | undefined {
+  if (type.refinement === undefined) return undefined;
+
+  // A bound outside the type's range is no value of the type, so the refinement would not describe the type's values.
+  if (!inRange(literalKind(type.suffix), type.refinement.value)) {
+    return interpretError(
+      InterpretTuffReason.TypeMismatch,
+      FILES.check,
+      echoInput(source),
+      `the bound ${type.refinement.value} of ${typeName(type)} is outside the range of ${type.suffix}`,
+      "a refinement compares the values of its type, and a bound outside the type's range is not one of them.",
+      `write a bound inside the range of ${type.suffix}, or use a wider type.`,
+    );
+  }
+
+  if (value.kind === ExprKind.Literal) {
+    if (refinementHolds(type.refinement, value.value)) return undefined;
+
+    return interpretError(
+      InterpretTuffReason.TypeMismatch,
+      FILES.check,
+      echoInput(source),
+      `${value.value} is not allowed by ${typeName(type)}`,
+      "a let with a refinement keeps only the values that satisfy it, and this literal does not.",
+      `give the let a value that satisfies ${typeName(type)}, or change the refinement.`,
+    );
+  }
+  if (value.kind === ExprKind.Identifier) return identifierProblem(source, type, value.name, kinds, scoped);
+  if (value.kind === ExprKind.If) return refinementProblem(source, type, value.thenBranch, kinds, scoped) ?? refinementProblem(source, type, value.elseBranch, kinds, scoped);
+  if (value.kind === ExprKind.Block) return refinementProblem(source, type, value.result, kinds, true);
+  if (value.kind === ExprKind.Match) return value.arms.map((arm) => refinementProblem(source, type, arm.value, kinds, scoped)).find((problem) => problem !== undefined);
+
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `the value of the let is not a number literal or a refined name, so it cannot be checked against ${typeName(type)} before the run`,
+    "a refined let checks a literal, or a name that a refined let holds, before the run. Other values are not checked yet.",
+    `write a number literal, or a name refined with ${typeName(type)}, as the value.`,
+  );
+}
+
+/** The problem with a name as the value of a refined let: it must be refined by a let, and that refinement must imply the wanted one. */
+function identifierProblem(source: string, type: SizedType, name: string, kinds: NameKinds, scoped: boolean): InterpretTuffError | undefined {
+  if (type.refinement === undefined) return undefined;
+  if (scoped) {
+    return interpretError(
+      InterpretTuffReason.TypeMismatch,
+      FILES.check,
+      echoInput(source),
+      `"${echoInput(name)}" is a name in a block, so the value of the let cannot be checked against ${typeName(type)} before the run`,
+      "a name in a block may be declared there and shadow an outer name, so its refinement cannot be read from outside the block.",
+      `give the let a literal, or a name declared outside the block with ${typeName(type)}.`,
+    );
+  }
+
+  const held = kinds.get(refinedKey(name));
+  if (!isRefinedLet(held)) {
+    return interpretError(
+      InterpretTuffReason.TypeMismatch,
+      FILES.check,
+      echoInput(source),
+      `"${echoInput(name)}" is not refined, so its value cannot be checked against ${typeName(type)} before the run`,
+      "a name holds a refinement only when a let declares it with one, and a plain number could be any value of its type.",
+      `declare "${echoInput(name)}" with the refinement, or with a refinement that implies ${typeName(type)}.`,
+    );
+  }
+  if (impliesRefinement(held.refined, type.refinement, type.suffix)) return undefined;
+
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(name)}" is refined by a different refinement, which does not imply ${typeName(type)}`,
+    "a refined let keeps only values that satisfy its refinement, and the name may hold a value that the new refinement excludes.",
+    `give the let a refinement that the refinement of "${echoInput(name)}" implies, or use a literal.`,
+  );
+}
+

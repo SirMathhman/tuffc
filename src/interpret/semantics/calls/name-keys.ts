@@ -1,3 +1,8 @@
+/** The key that holds the refinement of an annotated let, so a name refined by a let may flow where its refinement is wanted. */
+export function refinedKey(name: string): string {
+  return `refined ${name}`;
+}
+
 /** The key that marks a name declared mut. It has a space, so no name equals it. */
 export function mutableKey(name: string): string {
   return `mutable ${name}`;
