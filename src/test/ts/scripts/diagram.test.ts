@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cyclesOf, findCycles } from "../../../../scripts/diagram-cycles.ts";
+import { findCycles, tanglesOf } from "../../../../scripts/diagram-cycles.ts";
 import { readGraph, readTypeImports, unresolvedProblem, type Graph } from "../../../../scripts/diagram-graph.ts";
 import { layout, rowsOf } from "../../../../scripts/diagram-layout.ts";
 import { drawNested, levelGraph, splitCycles } from "../../../../scripts/diagram-nest.ts";
@@ -253,17 +253,55 @@ test("drawNested reports a type import of a module that is not in the graph", ()
   expect(drawn).toStartWith('diagram: unresolved type import in index.ts: "src/zz.ts"');
 });
 
-test("cyclesOf lists each cycle once", () => {
+test("tanglesOf reports a group of modules that import each other once, by a shortest cycle", () => {
   const graph: Graph = new Map([
     ["a", ["b"]],
     ["b", ["a", "c"]],
     ["c", ["a"]],
   ]);
 
-  expect(cyclesOf(graph)).toEqual([
-    ["a", "b", "a"],
-    ["a", "b", "c", "a"],
+  expect(tanglesOf(graph)).toEqual([{ size: 3, cycle: ["a", "b", "a"] }]);
+});
+
+test("tanglesOf reports two separate groups separately", () => {
+  const graph: Graph = new Map([
+    ["x", ["y"]],
+    ["y", ["x"]],
+    ["p", ["q"]],
+    ["q", ["p"]],
   ]);
+
+  expect(tanglesOf(graph)).toEqual([
+    { size: 2, cycle: ["p", "q", "p"] },
+    { size: 2, cycle: ["x", "y", "x"] },
+  ]);
+});
+
+test("tanglesOf counts a module that imports itself", () => {
+  expect(tanglesOf(new Map([["a", ["a"]]]))).toEqual([{ size: 1, cycle: ["a", "a"] }]);
+});
+
+test("tanglesOf reports a folder cycle even when a shorter cycle among files exists", () => {
+  const graph: Graph = new Map([
+    ["f/", ["w"]],
+    ["w", ["x"]],
+    ["x", ["f/", "y"]],
+    ["y", ["x"]],
+  ]);
+
+  expect(tanglesOf(graph, (name) => name.endsWith("/"))).toEqual([{ size: 4, cycle: ["f/", "w", "x", "f/"] }]);
+});
+
+test("tanglesOf finishes on a long acyclic graph with exponentially many paths", () => {
+  const name = (index: number): string => `m${String(index).padStart(2, "0")}`;
+  const graph: Graph = new Map(
+    Array.from({ length: 60 }, (_, index): [string, string[]] => [
+      name(index),
+      [index + 1, index + 2].filter((next) => next < 60).map(name),
+    ]),
+  );
+
+  expect(tanglesOf(graph)).toEqual([]);
 });
 
 test("findCycles reports a cycle between folders whose files have none", () => {
