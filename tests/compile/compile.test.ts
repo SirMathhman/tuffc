@@ -85,12 +85,15 @@ test.each<[string, string[], bigint | string]>([
   ["let a = [1I32, 2I32]; let [b, c] = a; b + c", [], 3n],
   ["let a = [1I32, 2I32]; if (a is [b, c]) b + c else 0I32", [], 3n],
   ["let x = { let y = 1; if (y > 0) yield y + 4; 0 }; x", [], 5n],
+  ["let k = 10I32; let f = (x : I32) => x + k; f(1I32)", [], 11n],
+  ["fn add(a : I32, b : I32) => a + b; let f = add; f(1I32, 2I32)", [], 3n],
+  ["fn twice(g : &(I32) => I32, x : I32) => g(x) + x; let h = (y : I32) => twice((z : I32) => z, y + 1I32); twice(h, 1I32)", [], 5n],
 ])("%s with args %p compiles to %p", (source, args, value) => {
   expect(compiled(source, args)).toBe(value);
 });
 
 test.each<[string]>([
-  ["let f = (x : I32) => x; f(1I32)"],
+  ["namespace N { out fn f() => 1I32; } N::f()"],
   ["struct B { x : I32 } fn drop(B.this) => { }; let b = B { x : 1I32 }; 1"],
 ])("%s is declined, since it is not compiled yet", (source) => {
   expect(compiled(source)).toBe("declined");

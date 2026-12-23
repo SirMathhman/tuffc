@@ -16,6 +16,7 @@ const PRELUDE =
   "struct P { mut x : I32, y : I32 } " +
   "let mut a = [1I32, 2I32, 3I32]; let mut g = [[1I32, 2I32], [3I32, 4I32]]; let mut p = P { x : 1I32, y : 2I32 }; " +
   "let mut n = 1I32; let mut k = 0USize; " +
+  "let h = (x : I32) => x + 1I32; fn apply(g : &(I32) => I32, v : I32) => g(v) + v; " +
   "fn first(s : &[I32]) => s[0]; fn set(r : &mut I32, v : I32) => { *r = v; v } fn total(q : P) => q.x + q.y;";
 
 interface Generator {
@@ -47,6 +48,10 @@ function value(gen: Generator, depth: number): string {
     `[${inner()}, ${inner()}][${index(gen)}]`,
     `(if ("ab" == args[${index(gen)}]) ${inner()} else ${inner()})`,
     "n",
+    `h(${inner()})`,
+    `apply(h, ${inner()})`,
+    `apply((z) => z + ${inner()}, ${inner()})`,
+    `apply((z : I32) => apply(h, z), ${inner()})`,
   ]);
 }
 
@@ -74,6 +79,8 @@ function statement(gen: Generator, depth: number): string {
     `{ let &[u, v] = [${inner()}, ${inner()}]; n = *u + *v; }`,
     `{ let &[u, v, w] = a; n = *v; }`,
     `if (a is [u, v, w]) { n = v; } else { n = 0I32; }`,
+    `{ let m = n; let f = () => m + ${inner()}; ${body()} n = f(); }`,
+    `{ let mut t = 0I32; let f = (z : I32) => { t = t + z; t }; f(${inner()}); n = f(${inner()}); }`,
     `n = { ${body()} if (n > 3I32) yield ${inner()}; ${inner()} };`,
   ]);
 }

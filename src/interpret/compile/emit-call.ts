@@ -2,22 +2,32 @@
 // a bounded depth, and each argument and result converted to its declared type.
 import { err, ok } from "../../diagnostics/result.ts";
 import { RETURNING } from "../semantics/types/returning.ts";
-import { tooDeepCalls } from "../semantics/calls/call-errors.ts";
+import { arityMismatch, tooDeepCalls, unknownFunction } from "../semantics/calls/call-errors.ts";
 import { MAX_CALL_DEPTH } from "../semantics/calls/evaluate-call.ts";
 import { annotateArgument, toCell } from "../semantics/scope.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
 import { TypeKind, type CallExpr } from "../syntax/ast.ts";
-import { emitCallOf, emitStep, type Call, type Emitter } from "./emitter.ts";
+import { emitCallOf, emitOperation, emitStep, withSlots, type Call, type Emitter } from "./emitter.ts";
+import { FILES } from "../../diagnostics/diagnostic.ts";
+import { isFnCell } from "../semantics/scope.ts";
+import type { Value } from "../semantics/types/operate.ts";
 import type { EmitExpression, CompiledFn, Names } from "./names.ts";
 
 export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
-  const fn = names.functions.get(expr.name);
   const direct = expr.receiver === undefined && expr.local !== true && expr.typeArgs.length === 0;
-  if (fn === undefined || !direct || expr.args.length !== fn.declared.params.length) return undefined;
+  if (!direct) return undefined;
 
-  const { source, scope } = emitter;
+  const fn = names.functions.get(expr.name);
+  if (fn === undefined) return emitValueCall(emitter, names, expr, expression);
+  if (expr.args.length !== fn.declared.params.length) return undefined;
+
   emitStep(emitter);
+  const inputs = emitArguments(emitter, names, expr, expression);
 
+  return inputs === undefined ? undefined : emitCallOf(emitter, callOfFn(emitter, fn), fn.name, inputs);
+}
+
+function emitArguments(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): readonly string[] | undefined {
   const inputs: string[] = [];
   for (const argument of expr.args) {
     const value = expression(emitter, names, argument);
@@ -26,14 +36,37 @@ export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, express
     inputs.push(value);
   }
 
-  return emitCallOf(emitter, callOfFn(emitter, fn), fn.name, inputs);
+  return inputs;
+}
+
+/** Emits a call of a name that holds a fn value. */
+function emitValueCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
+  const variable = names.variables.get(expr.name);
+  if (variable === undefined) return undefined;
+
+  const { source } = emitter;
+  emitStep(emitter);
+  const inputs = emitArguments(emitter, names, expr, expression);
+  if (inputs === undefined) return undefined;
+
+  return emitOperation(
+    emitter,
+    (...args: Value[]) => {
+      const cell = emitter.slots[variable.slot];
+      if (cell === undefined || !isFnCell(cell)) return err(unknownFunction(FILES.evaluate, source, expr.name));
+      if (args.length !== cell.kind.params.length) return err(arityMismatch(FILES.evaluate, source, expr.name, cell.kind.params.length, args.length));
+
+      return cell.call(source, args);
+    },
+    ...inputs,
+  );
 }
 
 /** The run of one call of fn. */
-function callOfFn(emitter: Emitter, fn: CompiledFn): Call {
+export function callOfFn(emitter: Emitter, fn: CompiledFn): Call {
   const { source, scope } = emitter;
   const { params, returnType } = fn.declared;
-  return (body, ...args) => {
+  const run: Call = (body, ...args) => {
     if (scope.budget.depth >= MAX_CALL_DEPTH) return err(tooDeepCalls(source, MAX_CALL_DEPTH));
 
     for (const [index, param] of params.entries()) {
@@ -56,4 +89,6 @@ function callOfFn(emitter: Emitter, fn: CompiledFn): Call {
     // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
     return !result.ok || returnType.kind === TypeKind.Inferred ? result : annotate(source, returnType, result.value);
   };
+  // With closures, a call can come back to a fn that is running, so the call puts back the slots it found.
+  return (body, ...args) => (emitter.reentrant ? withSlots(emitter, [], () => run(body, ...args)) : run(body, ...args));
 }

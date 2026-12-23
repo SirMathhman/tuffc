@@ -13,6 +13,7 @@ import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, typ
 import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr, type IsPatternExpr } from "../syntax/ast.ts";
 import { emitCall } from "./emit-call.ts";
 import { emitHeld } from "./emit-library.ts";
+import { emitFnValue, emitLambda } from "./emit-values.ts";
 import { emitMatch } from "./emit-patterns.ts";
 import { matchesPattern } from "../semantics/matching/patterns.ts";
 import { emitCondition, emitStatements } from "./emit-statements.ts";
@@ -39,7 +40,8 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   if (expr.kind === ExprKind.Call) return emitCall(emitter, names, expr, emitExpression);
   if (expr.kind === ExprKind.Match) return emitMatch(emitter, names, expr, emitExpression);
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(emitter, names, expr);
-  if (expr.kind === ExprKind.Identifier) return expr.local === true || expr.alias === true ? undefined : emitRead(emitter, names, expr.name);
+  if (expr.kind === ExprKind.Lambda) return emitLambda(emitter, names, expr, emitExpression);
+  if (expr.kind === ExprKind.Identifier) return expr.local === true || expr.alias === true ? undefined : emitName(emitter, names, expr.name);
 
   return emitHeld(emitter, names, expr, emitExpression);
 }
@@ -53,6 +55,12 @@ function emitIsPattern(emitter: Emitter, names: Names, expr: IsPatternExpr): str
   const { typeArgs } = emitter.scope;
   const operand = emitExpression(emitter, names, expr.operand);
   return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesPattern(expr.pattern, value, typeArgs))), operand);
+}
+
+/** Emits the value of a name: a let, or a declared fn used as a value. */
+function emitName(emitter: Emitter, names: Names, name: string): string | undefined {
+  const fn = names.variables.has(name) ? undefined : names.functions.get(name);
+  return fn === undefined ? emitRead(emitter, names, name) : emitFnValue(emitter, names, name, fn);
 }
 
 function emitRead(emitter: Emitter, names: Names, name: string): string | undefined {

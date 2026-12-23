@@ -35,6 +35,8 @@ export interface Emitter {
   readonly operations: Operation[];
   readonly calls: Call[];
   readonly libraries: Library[];
+  /** True once the program makes a closure or a fn value, which can call a fn that is already running. */
+  reentrant: boolean;
   /** The value a return carries to the call of its fn. */
   returned: Value | undefined;
   names: number;
@@ -43,7 +45,18 @@ export interface Emitter {
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], returned: undefined, names: 0, slots: [undefined] };
+  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], returned: undefined, reentrant: false, names: 0, slots: [undefined] };
+}
+
+/** Runs run with the slots holding cells, and then puts back what they held before. */
+export function withSlots<T>(emitter: Emitter, cells: readonly (MutableCell | undefined)[], run: () => T): T {
+  const held = emitter.slots.slice();
+  for (const [slot, cell] of cells.entries()) emitter.slots[slot] = cell;
+
+  const ran = run();
+  for (const [slot, cell] of held.entries()) emitter.slots[slot] = cell;
+
+  return ran;
 }
 
 /** A JavaScript name no other call gives. */

@@ -11,7 +11,8 @@ import { evaluateStruct } from "../semantics/structs/evaluate-struct.ts";
 import type { Value } from "../semantics/types/operate.ts";
 import { accessChain, indexesOf } from "../syntax/access.ts";
 import { ExprKind, TypeKind, type ArrayType, type Expr, type FieldExpr, type IndexExpr, type RefExpr } from "../syntax/ast.ts";
-import { emitLibraryCall, emitReturn, freshName, type Emitter } from "./emitter.ts";
+import { RETURNING } from "../semantics/types/returning.ts";
+import { emitLibraryCall, emitReturn, freshName, withSlots, type Emitter } from "./emitter.ts";
 import type { EmitExpression, Names, Variable } from "./names.ts";
 
 /** What a library call runs with: the evaluator of its parts, and the scope that holds the names it may read. */
@@ -27,11 +28,13 @@ export interface Construct {
   /** The names a part sees that the library binds, such as those of the pattern of a match case. */
   readonly binds?: ReadonlyMap<Expr, ReadonlyMap<string, Variable>>;
   readonly run: LibraryRun;
+  /** True for a construct whose parts run later, with the slots from where it was made, such as the body of a closure. */
+  readonly captures?: boolean;
 }
 
 /** Emits each part as a function, then the call of run with them. Undefined when a part is not compiled yet. */
 export function emitLibrary(emitter: Emitter, names: Names, construct: Construct, expression: EmitExpression): string | undefined {
-  const { parts, reads, binds, run } = construct;
+  const { parts, reads, binds, captures, run } = construct;
   const functions: string[] = [];
   for (const part of parts) {
     const name = freshName(emitter, "p");
@@ -47,13 +50,25 @@ export function emitLibrary(emitter: Emitter, names: Names, construct: Construct
   }
 
   const view = viewOf(emitter, names, reads);
-  const evaluatePart =
-    (given: (() => Result<Value, InterpretTuffError>)[]): EvaluateExpr =>
-    (source, expr, scope) => {
-      for (const [name, { slot }] of binds?.get(expr) ?? []) emitter.slots[slot] = scope.bindings.get(name)?.cell;
+  const evaluatePart = (given: (() => Result<Value, InterpretTuffError>)[]): EvaluateExpr => {
+    const captured = captures === true ? emitter.slots.slice() : [];
 
-      return given[parts.indexOf(expr)]?.() ?? err(missingPart(source));
+    return (source, expr, scope) => {
+      const own = binds?.get(expr);
+      const thunk = given[parts.indexOf(expr)] ?? (() => err(missingPart(source)));
+      if (own === undefined) return thunk();
+
+      return withSlots(emitter, captured, () => {
+        for (const [name, { slot }] of own) emitter.slots[slot] = scope.bindings.get(name)?.cell;
+
+        const ran = thunk();
+        // A return out of the body of a closure leaves its value where the call of the closure looks for it.
+        if (!ran.ok && ran.error === RETURNING && scope.returns !== undefined) scope.returns.value = emitter.returned;
+
+        return ran;
+      });
     };
+  };
   return emitLibraryCall(emitter, (...given) => run(evaluatePart(given), view()), functions);
 }
 
