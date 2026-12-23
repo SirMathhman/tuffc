@@ -13,7 +13,10 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 ### Running a program
 
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
-- **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point. It takes the source, the host functions, and the program's arguments, runs the interpreter and a compiler stub, and returns a value only when both agree.
+- **Interpreter:** the function from source text to a value, which walks the syntax tree.
+- **Compiler:** the second function from source text to a value. It emits JavaScript from the syntax tree and runs it.
+- **Entry point:** `interpretTuff` takes the source, the host functions, and the program's arguments. It runs the interpreter and the compiler, and returns a value only when both agree.
+- **Declined:** a program that uses a construct the compiler does not compile yet. Only the interpreter answers for it.
 - **Public entry:** the module that exports the public API and nothing else.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
@@ -50,10 +53,12 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 ### Code
 
 - Dependencies run one way: public entry, interpreter, diagnostics. No layer imports from one above it.
-- Source text is parsed, never executed as code.
-- The compiler stub runs only code that the compiler emits. The host map and the arguments reach that code as two values, so no name or string a caller gives becomes JavaScript source.
+- Source text is parsed, never executed as code. Only JavaScript that the compiler emits is run.
+- Emitted code holds only names the compiler makes, calls of its typed operations, and its own enum values. No name or string that the source or the caller gives becomes JavaScript source.
 - Every diagnostic carries all four parts.
-- `interpretTuff` returns the interpreter's result only when the compiler stub gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
+- Unless the compiler declines a program, `interpretTuff` returns the interpreter's result only when the compiler gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
+- The compiler declines rather than guesses. It never gives a result for a construct it does not compile.
+- The two share the front end. Compiled operations use the interpreter's own helpers for arithmetic, conversions, assignment, limits, and diagnostics.
 - The grammar consumes every token. Input with leftover tokens is rejected whole, never partly evaluated.
 - `src/` has no classes and no thrown exceptions.
 - Types are declared, never asserted: object type literals, `as` and angle-bracket assertions, `x!`, `any`, `@ts-ignore`, `@ts-expect-error`, and string literal types are banned.
@@ -294,7 +299,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Top level
 
 - `index.ts`: public entry. Re-exports only.
-- `src/interpret/interpret-tuff.ts`: wires tokenize, parse, check, the move and borrow check, and evaluate. It also holds the compiler stub, which turns the interpreter's number into `return N;` and runs it with `new Function`, and compares the two.
+- `src/interpret/interpret-tuff.ts`: the front end (tokenize, parse, check, the move and borrow check), the run of the interpreter and of the compiler, and the comparison of the two.
+- `src/interpret/compile/`: the compiler. It imports the syntax and semantic modules, and nothing there imports it.
 - `src/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/` imports it.
 
@@ -572,7 +578,9 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Integer limits:** plain numbers and results are limited to the safe integer range, narrower than `USize` and `ISize`. Division truncates toward zero.
 - **Literals in arithmetic:** a plain literal outside the safe range is rejected there, even beside a sized operand. It needs a suffix.
 - **Hardcoded locations:** diagnostics name files through one `FILES` table, updated by hand when a stage moves.
-- **Compiler stub:** the second backend reuses the interpreter's number, so the agreement check only tests that JavaScript's `return N;` gives N. It cannot catch a bug in the interpreter itself.
+- **Partial compiler:** a declined program is checked by the interpreter alone, so agreement says nothing about it. Structs, arrays, references, text, generics, closures, methods, match, for, yield, and extern fns are declined.
+- **Shared helpers:** a bug in a helper that both sides use, such as an operator, gives two equal wrong results.
+- **Double run:** a compiled program runs twice. Compiling extern fns this way would call each host function twice.
 
 ## Future Work
 
@@ -635,7 +643,11 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Compiler
 
-- Replace the compiler stub with a backend that generates code from the program, so the agreement check compares two independent implementations.
+- Compile structs, arrays, text, and `args` elements, with their moves and drops.
+- Compile references, closures, function values, and methods.
+- Compile generics, contracts, match, patterns, `for`, `yield`, namespaces, and modules.
+- Compile extern fns, deciding how host functions are called once across the two sides.
+- Run each compiled run in a JavaScript form that does not call back into the interpreter's helpers.
 
 #### Extern fns
 
