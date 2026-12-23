@@ -1,0 +1,140 @@
+// Generates programs from a fixed seed that use arrays, for loops, references, structs and strings, with indexes that are
+// sometimes out of range, and runs each through both sides.
+import { expect, test } from "bun:test";
+import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../main/ts/diagnostics/diagnostic.ts";
+import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
+import { compile } from "../../../main/ts/interpret/compile/compile.ts";
+
+const PROGRAMS = 800;
+
+/** What every program declares first. */
+const STATE =
+  "struct P { mut x : I32, y : I32 } let mut a = [1I32, 2I32, 3I32]; let mut g = [[1I32, 2I32], [3I32, 4I32]]; let mut p = P { x : 1I32, y : 2I32 }; let mut n = 1I32; let mut k = 0USize;";
+
+/** The declarations a program takes when it names them, so that each program stays within the source limit. */
+const DECLARATIONS: readonly (readonly [string, string])[] = [
+  ["h", "let h = (x : I32) => x + 1I32;"],
+  ["apply", "fn apply(g : &(I32) => I32, v : I32) => g(v) + v;"],
+  ["Q", "struct Q { v : I32 | Bool }"],
+  ["early", "fn early(v : I32) : I32 => { let b = [v, if (v > 2I32) { return v; 0I32 } else 1I32]; let q = P { x : if (v > 1I32) { return 8I32; 0I32 } else b[1], y : 2I32 }; a[if (v > 0I32) { return 9I32; 0USize } else 0USize] + q.x }"],
+  ["put", "fn put(s : &mut [I32], i : USize, v : I32) => { s[i] = v; v }"],
+  ["same", "fn same<T : Int>(v : T) : T => { let mut m = 1; m = v; if (v is I32) m + 1 else v }"],
+  ["bump", "fn bump(q : &mut P, v : I32) => { q.x = v; v }"],
+  ["C", "fn C(v : I32) => { let w = v + 1I32; out let mut m = v; out fn get() => m + w; out fn add(d : I32) : Void => { m = m + d; } out fn both() => get() * 2I32; this }"],
+  ["first", "fn first(s : &[I32]) => s[0];"],
+  ["set", "fn set(r : &mut I32, v : I32) => { *r = v; v }"],
+  ["total", "fn total(q : P) => q.x + q.y;"],
+];
+
+/** The program of the statements and the final value, with the declarations they name. */
+function program(body: string): string {
+  const named = (name: string, text: string): boolean => new RegExp(`\\b${name}\\b`).test(text);
+  // apply is only ever given h or a closure that may call h.
+  const used = DECLARATIONS.filter(([name]) => named(name, body) || (name === "h" && named("apply", body)));
+
+  return [STATE, ...used.map(([, text]) => text), body].join(" ");
+}
+
+interface Generator {
+  state: number;
+}
+
+function pick(gen: Generator, choices: readonly string[]): string {
+  gen.state = (gen.state * 48271) % 2147483647;
+  return choices[gen.state % choices.length] ?? "";
+}
+
+function index(gen: Generator): string {
+  return pick(gen, ["0", "1", "2", "k", "k + 1USize", "0", "1", "3"]);
+}
+
+function value(gen: Generator, depth: number): string {
+  if (depth <= 0) return pick(gen, ["1I32", "2I32", "7I32", "n", "p.x", "p.y", "5I32"]);
+
+  const inner = (): string => value(gen, depth - 1);
+  return pick(gen, [
+    `a[${index(gen)}]`,
+    `g[${pick(gen, ["0", "1", "2"])}][${pick(gen, ["0", "1", "k"])}]`,
+    `(${inner()} + ${inner()})`,
+    `(${inner()} / ${inner()})`,
+    `first(&a)`,
+    `set(&mut n, ${inner()})`,
+    `total(P { x : p.x, y : p.y })`,
+    `P { x : ${inner()}, y : ${inner()} }.y`,
+    `[${inner()}, ${inner()}][${index(gen)}]`,
+    `(if ("ab" == args[${index(gen)}]) ${inner()} else ${inner()})`,
+    "n",
+    `h(${inner()})`,
+    `apply(h, ${inner()})`,
+    `early(${inner()})`,
+    `C(${inner()}).both()`,
+    `C(${inner()}).m`,
+    `p.bump(${inner()})`,
+    `same(${inner()})`,
+    `(same(2U8) + same(${pick(gen, ["1U8", "254U8"])}))`,
+    `apply((z) => z + ${inner()}, ${inner()})`,
+    `apply((z : I32) => apply(h, z), ${inner()})`,
+  ]);
+}
+
+function statement(gen: Generator, depth: number): string {
+  const inner = (): string => value(gen, depth);
+  if (depth <= 0) return `n = ${inner()};`;
+
+  const body = (): string => statement(gen, depth - 1);
+  return pick(gen, [
+    `n = ${inner()};`,
+    `n += ${inner()};`,
+    `a[${index(gen)}] = ${inner()};`,
+    `g[${pick(gen, ["0", "1", "2"])}][${pick(gen, ["0", "1", "k"])}] = ${inner()};`,
+    `p.x = ${inner()};`,
+    `k = ${pick(gen, ["0USize", "1USize", "k + 1USize", `"é!".length`])};`,
+    `{ let r = &mut n; *r = ${inner()}; *r = *r + 1I32; }`,
+    `for (e in a) { n = n + e; ${body()} }`,
+    `if (${inner()} < ${inner()}) { ${body()} } else { ${body()} }`,
+    `{ let b = [n; 3]; n = b[${index(gen)}] + 1I32; }`,
+    `{ let s = &a; n = s[${index(gen)}] + 1I32; }`,
+    `n = match (${inner()}) { case 1 => ${inner()}; case 2 => ${inner()}; case _ => ${inner()}; };`,
+    `n = match (P { x : p.x, y : p.y }) { case { x, y } => x + y + ${inner()}; };`,
+    `{ let { x, y } = P { x : p.x, y : n }; n = x + y; }`,
+    `{ let [u, v, w] = [${inner()}, n, ${inner()}]; n = u + w; }`,
+    `{ let &[u, v, w] = a; n = *v; }`,
+    `if (a is [u, v, w]) { n = v; } else { n = 0I32; }`,
+    `{ let c = ${inner()}; c = ${inner()}; }`,
+    `{ let b = [${inner()}, ${inner()}]; b[${index(gen)}] = ${inner()}; }`,
+    `n = put(&mut a[${pick(gen, ["0..2", "1..", ".."])}], ${index(gen)}, ${inner()});`,
+    `{ let q = Q { v : ${pick(gen, ["true", "1I32", "n"])} }; if (q.v is I32) { n = n + 1I32; } else { n = ${inner()}; } }`,
+    `{ let u : I32 | Bool = ${pick(gen, ["false", "2I32"])}; if (u is Bool) { ${body()} } }`,
+    `{ let mut o = C(${inner()}); o.add(${inner()}); ${body()} n = o.get() + o.m; }`,
+    `{ let m = n; let f = () => m + ${inner()}; ${body()} n = f(); }`,
+    `{ let mut t = 0I32; let f = (z : I32) => { t = t + z; t }; f(${inner()}); n = f(${inner()}); }`,
+    `n = { ${body()} if (n > 3I32) yield ${inner()}; ${inner()} };`,
+  ]);
+}
+
+/** Whether the compiler declines a program that the front end accepts. */
+function declined(source: string): boolean {
+  const tree = frontEnd(source, []);
+  if (!tree.ok) return false;
+
+  return compile(source, tree.value) === undefined;
+}
+
+test("the interpreter and the compiler agree on programs that use arrays, references, structs and strings", () => {
+  const gen: Generator = { state: 4321 };
+  const failures: string[] = [];
+  let ran = 0;
+  for (let number = 0; number < PROGRAMS; number += 1) {
+    const statements = Array.from({ length: Number(pick(gen, ["1", "2", "3", "4"])) }, () => statement(gen, 2)).join(" ");
+    const source = program(`${statements} n + a[0] + a[2] + g[1][1] + p.x`);
+    const result = interpretAndCompileTuff(source, {}, ["ab", "c"]);
+    if (result.ok) ran += 1;
+
+    const mismatched = !result.ok && result.error.reason === InterpretTuffReason.BackendMismatch;
+    if (mismatched || declined(source)) failures.push(source);
+  }
+
+  expect(failures.slice(0, 3)).toEqual([]);
+  expect(ran / PROGRAMS).toBeGreaterThan(0.2);
+});

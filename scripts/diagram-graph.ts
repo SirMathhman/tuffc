@@ -1,4 +1,4 @@
-// Reads the module dependency graph of index.ts and src/.
+// Reads the module dependency graph of index.ts and src/main/ts/.
 import { join, posix } from "node:path";
 import ts from "typescript";
 

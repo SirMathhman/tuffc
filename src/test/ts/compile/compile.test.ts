@@ -1,0 +1,105 @@
+import { expect, test } from "bun:test";
+import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
+import { compile, execute } from "../../../main/ts/interpret/compile/compile.ts";
+
+/** What the compiled side alone gives: its number, "declined", or the reason it failed with. */
+function compiled(source: string, args: readonly string[] = []): bigint | string {
+  const tree = frontEnd(source, args);
+  if (!tree.ok) return tree.error.reason;
+
+  const program = compile(source, tree.value);
+  if (program === undefined) return "declined";
+
+  const value = execute(program, args);
+  if (!value.ok) return value.error.reason;
+
+  return "value" in value.value ? value.value.value : "not a number";
+}
+
+test.each<[string, bigint | string]>([
+  ["1 + 2 * 3", 7n],
+  ["(10 - 4) / 3", 2n],
+  ["1U8 + 2", 3n],
+  ["'a' < 'b'", 1n],
+  ["!(1 == 1) || 2 > 1", 1n],
+  // The right side does not run when the left side decides.
+  ["false && 1 / 0 == 1", 0n],
+  ["true || 1 / 0 == 1", 1n],
+  ["1 / 0", "division-by-zero"],
+  ["255U8 + 1U8", "overflow"],
+  ["let x = 1; let y = x + 1; y", 2n],
+  ["let mut x = 1; x = x + 4; x", 5n],
+  ["let x : U8 = 200; x", 200n],
+  ["let x = { let y = 3; y * y }; x", 9n],
+  ["let mut x = 0U8; { x = 255U8; } x = x + 1U8; x", "overflow"],
+  // A plain-number let takes the sized type that a later assignment gives it.
+  ["let mut x = 250; x = 3U8; x = x + 253; x", "overflow"],
+  ["let x = 1; let x = x + 1; x", 2n],
+  ["if (1 < 2) 10 else 20", 10n],
+  ["let x : U8 = 1; let y = if (false) 2 else x; y + 255U8", "overflow"],
+  ["let mut x = 0; if (true) x = 1; else x = 2; x", 1n],
+  ["let mut i = 0; let mut sum = 0; while (i < 4) { sum = sum + i; i = i + 1; } sum", 6n],
+  ["let mut i = 0; while (true) { i = i + 1; } i", "loop-limit"],
+  ["if (1) 2 else 3", "type-mismatch"],
+  ["fn add(a : I32, b : I32) => a + b; add(add(1I32, 2I32), 3I32)", 6n],
+  ["let mut total = 0; fn bump(by : I32) => { total = total + by; total } bump(2); bump(3); total", 5n],
+  ["fn sign(x : I32) : I32 => { if (x < 0I32) { return 0I32; } 1I32 } sign(5I32) + sign(0I32 - 5I32)", 1n],
+  ["fn narrow(x : U8) => x; narrow(300)", "overflow"],
+  ["fn wide() : U8 => 200 + 100; wide()", "overflow"],
+])("%s compiles to %p", (source, value) => {
+  expect(compiled(source)).toBe(value);
+});
+
+test.each<[string, string[], bigint | string]>([
+  ["args.length", ["foo"], 1n],
+  ["args.length", [], 0n],
+  ["fn count() => args.length; count() + 1USize", ["a", "b"], 3n],
+  ["let args = 5; args", ["foo"], 5n],
+])("%s with args %p compiles to %p", (source, args, value) => {
+  expect(compiled(source, args)).toBe(value);
+});
+
+test.each<[string, string[], bigint | string]>([
+  ["args[0].length", ["foo"], 3n],
+  ["args[0]", [], "index-out-of-range"],
+  [`"hi".length`, [], 2n],
+  [`if ("hi" == args[0]) 1 else 0`, ["hi"], 1n],
+  ["struct P { x : I32 } P { x : 1I32 }.x", [], 1n],
+  ["let a = [1, 2]; a[0]", [], 1n],
+  ["let mut a = [1, 2, 3]; a[1] = 9; let mut s = 0; for (x in a) { s = s + x; } s", [], 13n],
+  ["let mut x = 1; let r = &mut x; *r = 5; x", [], 5n],
+  ["struct P { mut x : I32 } let mut p = P { x : 1I32 }; p.x = 4I32; p.x", [], 4n],
+  ["fn first(a : &[I32]) => a[0]; let a = [7I32, 8I32]; first(&a)", [], 7n],
+  ["fn find(a : [I32; 3]) : I32 => { for (x in a) { if (x > 1I32) { return x; } } 0I32 } find([1I32, 2I32, 3I32])", [], 2n],
+  ["let a = [[1], [2]]; a[5][1 / 0]", [], "index-out-of-range"],
+  ["let x = 2I32; match (x) { case 1 => 10; case 2 => 20; case _ => 0; }", [], 20n],
+  ["let a = [1I32, 2I32]; let [b, c] = a; b + c", [], 3n],
+  ["let a = [1I32, 2I32]; if (a is [b, c]) b + c else 0I32", [], 3n],
+  ["let x = { let y = 1; if (y > 0) yield y + 4; 0 }; x", [], 5n],
+  ["let k = 10I32; let f = (x : I32) => x + k; f(1I32)", [], 11n],
+  ["namespace N { out fn f() => 1I32; } N::f()", [], 1n],
+  ["fn get() : I32 => 100I32; this.get()", [], 100n],
+  ["module B { out let mut n = 0I32; out fn bump(by : I32) : I32 => { n += by; n } out fn read() => n; this } let { bump, read } = B; bump(1I32); read()", [], 1n],
+  ["fn A() => { out fn size() : I32 => 1I32; this } contract P { fn size() : I32; } type A satisfies P; fn f<L : P>(l : &L) : I32 => l.size(); let a = A(); f<A>(&a)", [], 1n],
+  ["fn f(a : I32) => { let b = 2I32; this.a + this.b } f(1I32)", [], 3n],
+  ["fn A(v : I32) => { let w = v * 2I32; out fn twice() => w; out fn four() => twice() * 2I32; this } A(3I32).four()", [], 12n],
+  ["module M { out let mut x = 1I32; out fn get() => x; out fn inc() : Void => { x = x + 1I32; } this } M.inc(); M.get()", [], 2n],
+  ["fn A(v : I32) => { out fn get() => v; this } let a = A(4I32); let f = A::get; f(&a)", [], 4n],
+  ["struct P { x : I32 } fn get(p : &P) => p.x; let p = P { x : 4I32 }; p.get()", [], 4n],
+  ["struct P { x : I32 } fn eq(&P.this, other : &P) : Bool => true; let a = P { x : 1I32 }; let b = P { x : 2I32 }; a == b", [], 1n],
+  ["fn id<T>(x : T) : T => x; id<I32>(3I32) + id(4I32)", [], 7n],
+  ["fn z<T : Int, L : USize>(v : T) : USize => { let a = [v; L]; a.length } z<I32, 3>(1I32)", [], 3n],
+  ["fn f<T : Int>(x : T) : T => { let mut n = 1; n = x; n + 254 } f(1U8)", [], 255n],
+  ["fn add(a : I32, b : I32) => a + b; let f = add; f(1I32, 2I32)", [], 3n],
+  ["fn twice(g : &(I32) => I32, x : I32) => g(x) + x; let h = (y : I32) => twice((z : I32) => z, y + 1I32); twice(h, 1I32)", [], 5n],
+])("%s with args %p compiles to %p", (source, args, value) => {
+  expect(compiled(source, args)).toBe(value);
+});
+
+test.each<[string, bigint]>([
+  ["struct P { x : I32 } fn drop(P.this) => { }; 1", 1n],
+  ["let mut n = 0; struct B { x : I32 } fn drop(B.this) => { n += 1; }; { let b = B { x : 1I32 }; } n", 1n],
+  ["let mut c = 0; struct W { f : I32 } fn drop(W.this) => { c = c + 1; }; fn g(a : W, b : I32) : I32 => b; fn h() : I32 => { let w = W { f : 1 }; g(w, { return 3; 0 }) }; h(); c", 1n],
+])("%s drops as the interpreter does, giving %p", (source, value) => {
+  expect(compiled(source)).toBe(value);
+});

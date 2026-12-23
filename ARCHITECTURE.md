@@ -70,7 +70,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - Tuff source text is parsed, never executed as code. The only JavaScript run is what the compiler emits and the [native libraries](#native-libraries) the caller gives.
 - Every diagnostic carries all four parts.
 - The grammar consumes every token. Input with leftover tokens is rejected whole, never partly evaluated.
-- `src/` has no classes and no thrown exceptions.
+- `src/main/ts/` has no classes and no thrown exceptions.
 - Types are declared, never asserted: object type literals, `as` and angle-bracket assertions, `x!`, `any`, `@ts-ignore`, `@ts-expect-error`, and string literal types are banned.
 - A blank line follows each `if`, `while`, and `for` statement unless the next statement is also one of them.
 
@@ -382,13 +382,13 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Top level
 
 - `index.ts`: public entry. Re-exports only.
-- `src/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. The entry point and the compiler tests share it.
-- `src/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
-- `src/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
-- `src/interpret/native-libraries.ts`: runs the libraries that a checked program imports from, and gives their functions as hosts. It alone runs caller TypeScript. The imports are those the parser read.
-- `src/interpret/compile/`: the compiler. The syntax and semantic modules never import it.
-- `src/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
-- `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/` imports it.
+- `src/main/ts/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. The entry point and the compiler tests share it.
+- `src/main/ts/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
+- `src/main/ts/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
+- `src/main/ts/interpret/native-libraries.ts`: runs the libraries that a checked program imports from, and gives their functions as hosts. It alone runs caller TypeScript. The imports are those the parser read.
+- `src/main/ts/interpret/compile/`: the compiler. The syntax and semantic modules never import it.
+- `src/main/ts/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
+- `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it.
 
 ### Source modules
 
@@ -404,7 +404,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 ![Target flow from a module set to the two backends](diagrams/source-modules.svg)
 
-- A loader, in a `src/interpret/modules/` folder, parses each reached module once, from its own tokens.
+- A loader, in a `src/main/ts/interpret/modules/` folder, parses each reached module once, from its own tokens.
 - It links the trees into one checked program, under the namespace rules for paths, `out`, and name clashes.
 - Declarations are resolved across the whole set before any body is read, so no folder order is needed.
 - A single source text is a module set of one. Every public function then shares one path, with the same host functions, arguments, limits, and comparison of the backends.
@@ -632,9 +632,9 @@ Loans form a graph, so a change to what a holder borrows reaches everyone who bo
 
 ### Folders and tests
 
-Syntax modules live in `src/interpret/syntax/` and semantic modules in `src/interpret/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration, this document, and the public entry. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
+Syntax modules live in `src/main/ts/interpret/syntax/` and semantic modules in `src/main/ts/interpret/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration, this document, and the public entry. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
 
-Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by language feature, and a feature with many files split into subfolders, such as `tests/interpret/structs/methods/`, lint-rule tests in `tests/config/`, and script tests in `tests/scripts/`. Production modules never sit beside tests or import from `tests/`.
+Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/` grouped by language feature, and a feature with many files split into subfolders, such as `src/test/ts/interpret/structs/methods/`, lint-rule tests in `src/test/ts/config/`, and script tests in `src/test/ts/scripts/`. Production modules never sit beside tests or import from `src/test/ts/`.
 
 ## Potential Problems
 

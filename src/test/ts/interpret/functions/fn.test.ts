@@ -1,0 +1,69 @@
+import { expect, test } from "bun:test";
+import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/diagnostics/result.ts";
+
+test.each<[string, number]>([
+  ["fn f(x: I32) => x; 1", 1],
+  ["fn add(first : I32, second : I32) : I32 => first + second; add(3, 4)", 7],
+  ["fn one() : I32 => 1; one()", 1],
+  ["let base = 10I32; fn plus(x: I32) : I32 => x + base; plus(1)", 11],
+  ["let mut n = 1I32; fn read() : I32 => n; n = 5I32; read()", 5],
+  ["fn not(x: Bool) : Bool => !x; not(false)", 1],
+  ["fn first(xs: [I32; 2]) : I32 => xs[0]; first([7, 8])", 7],
+  ["fn pair(x: I32) : [I32; 2] => [x, x]; pair(3)[1]", 3],
+  ["fn double(x: I32) : I32 => x + x; fn quad(x: I32) : I32 => double(double(x)); quad(2)", 8],
+  ["let x = { fn f(a: U8) : U8 => a + 1U8; f(1) }; x", 2],
+  ["fn f(x: I32) : I32 => x; fn f(x: I32) : I32 => x + 1I32; f(1)", 2],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason]>([
+  ["add(1)", InterpretTuffReason.UnknownIdentifier],
+  ["fn f() : I32 => f(); f()", InterpretTuffReason.UnknownIdentifier],
+  ["fn f(x: I32) : I32 => y; let y = 1I32; f(1)", InterpretTuffReason.UnknownIdentifier],
+  ["{ fn f() : I32 => 1; f() } + f()", InterpretTuffReason.UnknownIdentifier],
+  ["fn f(x: I32) : I32 => x; f()", InterpretTuffReason.TypeMismatch],
+  ["fn f(x: I32) : I32 => x; f(true)", InterpretTuffReason.TypeMismatch],
+  ["fn f() : Bool => 1; f()", InterpretTuffReason.TypeMismatch],
+  ["fn f(xs: [I32; 2]) : I32 => xs[0]; f([1, 2, 3])", InterpretTuffReason.TypeMismatch],
+  ["fn f(x: U8) : U8 => x; f(300)", InterpretTuffReason.Overflow],
+  ["fn f() : U8 => 300; 1", InterpretTuffReason.Overflow],
+  ["fn f(x: U8) : U8 => x + 1U8; f(255)", InterpretTuffReason.Overflow],
+  ["let a = [1I32, 2I32]; fn f(xs: [I32; 2]) : I32 => xs[0]; f(a) + a[0]", InterpretTuffReason.UseAfterMove],
+  ["fn p() : [I32; 1] => [1]; let a = p(); let b = a; a[0]", InterpretTuffReason.UseAfterMove],
+  ["fn f(x: I32, x: I32) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
+  ["fn f(x) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
+  ["fn f(x: I32) : I32 { x }; 1", InterpretTuffReason.MalformedExpression],
+  ["fn f() : I32 => 1 f()", InterpretTuffReason.MalformedExpression],
+  ["let fn = 1; fn", InterpretTuffReason.MalformedExpression],
+  ["fn f() : I32 => 1; f(1,)", InterpretTuffReason.MalformedExpression],
+])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test("a chain of functions that call each other twice stops with a loop-limit diagnostic", () => {
+  const names = "abcdefghijklmnopqrstuv".split("");
+  const chain = names
+    .slice(1)
+    .map((name, index) => `fn ${name}() : I32 => ${names[index]}() + ${names[index]}(); `)
+    .join("");
+  const result = interpretAndCompileTuff(`fn a() : I32 => 0; ${chain}v()`);
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
+});
+
+test.each<[string, number]>([
+  ["fn f(a : I32) : I32 => a; let f = 2; f(1)", 1],
+  ["fn f(a : [I32; 2]) : I32 => { let b = a; b[0] }; let x = [1, 2]; f(x)", 1],
+])("interpretTuff(%p) returns %p (reviewer-provided)", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, InterpretTuffReason]>([
+  ["fn f(a : I32) : I32 => zz; 1", InterpretTuffReason.UnknownIdentifier],
+  ["fn f() : I32 => 1; f", InterpretTuffReason.TypeMismatch],
+  ["fn f(a : [I32; 2]) : I32 => { let b = a; let c = a; c[0] }; f([1, 2])", InterpretTuffReason.UseAfterMove],
+])("interpretTuff(%p) is an error with reason %p (reviewer-provided)", (input, reason) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
