@@ -1016,7 +1016,7 @@ n
 
 ## 14. Extern fns
 
-An `extern fn` declares a fn with no body. Its body calls a host function of the same name, which the host passes to `interpretTuff` as its second argument. The host's function is plain JS:
+An `extern fn` declares a fn with no body. It names a host function, which is plain JS. `interpretTuff` takes the host functions as its second argument, and a compiled file imports each from its native library and calls it directly:
 
 ```text
 extern fn add(a : I32, b : I32) : I32;
@@ -1028,11 +1028,26 @@ interpretTuff(source, { add: (a, b) => Number(a) + Number(b) }) // gives the val
 ```
 
 - Parameters and the return type are numbers, booleans, and structs and arrays of these, all passed by value. A reference, a function type, or the struct of a fn is an error, also as a field of a struct.
-- `Void` is written only as the return type, such as `extern fn log() : Void;`. The host returns `undefined`.
-- An array passes as a JS array, and a struct as an object with its fields by name. The host must return the declared length and every field. Other properties are ignored.
-- Numbers pass as JS numbers. An argument outside the safe integer range is an error. A host returns a safe integer, or a `bigint` for a larger value.
-- Tuff trusts the declared signature: it does not read the JS function. A missing host function, a throw, a `Promise`, a value of the wrong JS type, a wrong array length, or a number out of range is an error instead.
+- `Void` is written only as the return type, such as `extern fn log() : Void;`. What the host returns is ignored.
 - A module cannot declare an extern fn. Declare it outside the module.
+
+### The signature is trusted
+
+Nothing is checked, wrapped, or converted between a compiled file and a host function. The host is given and must return exactly these JS values:
+
+| Tuff type | JS value |
+| --- | --- |
+| `Bool` | `boolean` |
+| `U8`, `U16`, `U32`, `I8`, `I16`, `I32` | `number` |
+| `U64`, `I64`, `USize`, `ISize` | `bigint` |
+| an array | an array of the declared length |
+| a struct | a plain object with exactly its fields, each its own property |
+
+- A host that returns anything else, such as a number out of range, a missing field, a value that breaks a field's refinement, or a `Promise`, leaves the program with no defined behavior. Nothing reports it.
+- A host that throws stops the program with its own error.
+- A struct or array belongs to the program once returned, and to the host once passed. A host that keeps one and changes it later changes what the program sees.
+- A missing export fails when the compiled file is loaded, as any JS import does.
+- `interpretTuff` runs the program twice to compare the backends. It converts its own values to the ones above, and still reports an extern fn that it was given no host for.
 
 ## 15. When something goes wrong
 

@@ -51,9 +51,9 @@ function readTexts(folder: string, extension: string, deep: boolean, nameOf: (pa
   });
 }
 
-/** The specifier that a file in folder imports a runtime by. */
-function runtimeFrom(folder: string, runtime: string): string {
-  const path = relative(folder, runtime).replaceAll("\\", "/");
+/** The specifier that a file in folder imports target by. */
+function specifierFrom(folder: string, target: string): string {
+  const path = relative(folder, target).replaceAll("\\", "/");
   return isAbsolute(path) || path.startsWith(".") ? path : `./${path}`;
 }
 
@@ -61,7 +61,8 @@ function runtimeFrom(folder: string, runtime: string): string {
 function writeCompiled(root: string, entry: string, modules: Natives, natives: Natives): Result<string, InterpretTuffError> {
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
-  const code = emitTuffModules(entry, modules, natives, runtimeFrom(dirname(file), RUNTIME));
+  const libraries = Object.fromEntries(Object.keys(natives).map((name) => [name, specifierFrom(dirname(file), join(root, NATIVE_FOLDER, `${name}${NATIVE_EXTENSION}`))]));
+  const code = emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME));
   if (!code.ok) return code;
 
   return onFiles(path, () => {

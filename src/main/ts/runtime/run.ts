@@ -2,7 +2,7 @@
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { newMachine, type Machine } from "./machine.ts";
 import { isTrap, pass } from "./trap.ts";
-import { link, type Hosts, type Import } from "./natives.ts";
+import type { Hosts } from "./natives.ts";
 
 /** A compiled program: its body, which takes the checks it calls and gives the number the program ends with. */
 export type Compiled = (machine: Machine) => number;
@@ -26,22 +26,20 @@ function failed(entry: string, reason: InterpretTuffReason, cause: string, why: 
   return { ok: false, reason, message: `interpretTuff failed: ${reason} in the module ${JSON.stringify(entry)}. Cause: ${cause}. Why: ${why} Fix: ${fix}` };
 }
 
-/** Runs program with its arguments. hosts gives the host functions, and is called first, since loading them may fail. */
+/** Runs program with its arguments and host functions. Only a failed check is caught: what else is thrown goes on. */
 export function execute(entry: string, program: Compiled, args: readonly string[] = [], hosts: () => Hosts = () => ({})): Outcome {
   try {
     return { ok: true, value: program(newMachine(args, hosts())) };
   } catch (thrown) {
-    if (isTrap(thrown)) return failed(entry, thrown.reason, thrown.cause, thrown.why, thrown.fix);
-    // The host is out of stack or memory, which is no fault of the program, so it is not caught.
-    if (thrown instanceof RangeError) return pass(thrown);
+    if (!isTrap(thrown)) return pass(thrown);
 
-    return failed(entry, InterpretTuffReason.InternalError, "the compiled code threw an error that no check of the program gives", "tuffc wrote code that fails, which no program should make it do.", "report the source as a bug in tuffc.");
+    return failed(entry, thrown.reason, thrown.cause, thrown.why, thrown.fix);
   }
 }
 
 /** Runs a compiled file as a program: it prints the number, or the error and a failing exit code. */
-export function run(entry: string, program: Compiled, imports: readonly Import[] = [], scripts: Readonly<Record<string, string>> = {}): void {
-  const outcome = execute(entry, program, [], () => link(imports, scripts));
+export function run(entry: string, program: Compiled): void {
+  const outcome = execute(entry, program);
   if (outcome.ok) {
     console.log(outcome.value);
     return;

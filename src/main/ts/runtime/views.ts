@@ -2,13 +2,15 @@
 
 /** A slice: the n elements of the array o from s. */
 export interface View {
+  /** Marks a value that a copy shares, as a reference has. */
+  readonly "&": number;
   readonly o: unknown[];
   readonly s: number;
   readonly n: number;
 }
 
 function viewOf(array: unknown[]): View {
-  return { o: array, s: 0, n: array.length };
+  return { "&": 1, o: array, s: 0, n: array.length };
 }
 
 function isView(value: unknown): value is View {
@@ -40,7 +42,7 @@ export function viewOps(): ViewOps {
   return {
     view: viewOf,
     slice(view, start = 0, end = view.n) {
-      return { o: view.o, s: view.s + start, n: end - start };
+      return { "&": 1, o: view.o, s: view.s + start, n: end - start };
     },
     sameText(left, right) {
       const a = bytesOf(left);

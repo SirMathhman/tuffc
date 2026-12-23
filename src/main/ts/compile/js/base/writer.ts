@@ -80,6 +80,8 @@ export interface Writer {
   /** The lines of generic instances, by the line that marks where each goes. */
   readonly inserts: Map<string, string[]>;
   instances: number;
+  /** The host functions that the program calls, by the names of its extern fns. */
+  readonly hosts: Set<string>;
   /** Why the program has no JavaScript, when more is known than that a construct of it is not written. */
   refusal?: Refusal;
   /** The fn that drops each owned type, by its name, which a value that forgets the type carries. */

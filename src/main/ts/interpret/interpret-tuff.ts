@@ -44,11 +44,14 @@ function runBoth(tuffSourceCode: string, tree: Expr, types: TypeTable, hosts: Ho
   try {
     interpreted = interpret(tuffSourceCode, tree, calls.recorded, args);
   } catch (thrown) {
-    // The host is out of stack or memory, which is no fault of the program, so it is not caught.
-    if (thrown instanceof RangeError) return pass(thrown);
+    // Running out of stack or memory is no fault of the program, and what a host throws is its own, so neither is caught.
+    if (thrown instanceof RangeError || calls.threw()) return pass(thrown);
 
     return err(thrownError(tuffSourceCode, thrown));
   }
+  // A compiled program does not check that it has its hosts, so it is not run without one.
+  if (!interpreted.ok && interpreted.error.reason === InterpretTuffReason.HostFailure) return interpreted;
+
   const compiled = runCompiled(tuffSourceCode, tree, types, args, calls.replayed);
   if (!compiled.ok) return compiled;
 

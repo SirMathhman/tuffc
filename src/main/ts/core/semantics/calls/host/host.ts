@@ -1,22 +1,25 @@
-import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { err, type Result } from "../../../diagnostics/result.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { HostExpr } from "../../../syntax/base/ast.ts";
 import { lookup, valueOf, type Scope } from "../../state/scope.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import type { Value } from "../../types/base/values.ts";
-import { fromJs, toJs, type HostCall } from "./convert.ts";
+import { fromJs, toJs } from "./convert.ts";
 
-/** The failure of a host call, which names the extern fn, the host function, and what went wrong. */
+/** The failure of a host call that has no host function to run. */
 function hostFailure(source: string, cause: string, fix: string): InterpretTuffError {
-  return interpretError(InterpretTuffReason.HostFailure, FILES.host, echoInput(source), cause, "an extern fn runs a host function, and that call did not give a value Tuff can use.", fix);
+  return interpretError(InterpretTuffReason.HostFailure, FILES.host, echoInput(source), cause, "an extern fn runs a host function, and that call has none to run.", fix);
 }
 
-/** Passes the parameters to the registered host function, and converts its result to the declared type. Host code here may throw. */
-function callHost(call: HostCall, expr: HostExpr): Result<Value, InterpretTuffError> {
-  const { source, scope, name } = call;
+/**
+ * Runs an extern fn's body: each parameter is read from the scope and passed to the host function of the same name as a JS
+ * value. The signature is trusted: what the host returns is taken as the declared type, and what it throws goes on.
+ */
+export function evaluateHost(source: string, expr: HostExpr, scope: Scope): Result<Value, InterpretTuffError> {
+  const { name } = expr;
   const hosts = scope.run.hosts;
   // Only the object's own functions are registered, so that a name such as toString finds nothing it inherits.
-  const host = Object.hasOwn(hosts, name) ? hosts[name] : undefined;
+  const host: unknown = Object.hasOwn(hosts, name) ? hosts[name] : undefined;
   if (typeof host !== "function") {
     return err(hostFailure(source, `no host function is registered for the extern fn "${name}"`, `pass a function named "${name}" as the second argument of interpretTuff, such as interpretTuff(source, { ${name}: () => 0 }).`));
   }
@@ -26,24 +29,8 @@ function callHost(call: HostCall, expr: HostExpr): Result<Value, InterpretTuffEr
     const binding = lookup(scope, param);
     if (binding === undefined) return err(hostFailure(source, `the parameter "${param}" of the extern fn "${name}" has no value`, "this is a bug in the interpreter: each parameter of an extern fn is bound when its call runs."));
 
-    const arg = toJs(call, valueOf(binding.cell));
-    if (!arg.ok) return arg;
-
-    args.push(arg.value);
+    args.push(toJs(valueOf(binding.cell)));
   }
 
-  return fromJs(call, "", kindOfType(expr.returnType), host(...args));
-}
-
-/**
- * Runs an extern fn's body: each parameter is read from the scope and passed to the host function of the same name as a JS
- * value, and the host's result becomes the declared return type. A missing host function, a throw, or a wrong result is an error.
- */
-export function evaluateHost(source: string, expr: HostExpr, scope: Scope): Result<Value, InterpretTuffError> {
-  // The try also covers the conversion of the result, since reading it can run host code, such as a getter.
-  try {
-    return callHost({ source, scope, name: expr.name }, expr);
-  } catch (thrown) {
-    return err(hostFailure(source, `the host function "${expr.name}" threw: ${thrownText(thrown)}`, `fix "${expr.name}" so it returns a value, or catch the failure inside it.`));
-  }
+  return ok(fromJs(kindOfType(expr.returnType), Reflect.apply(host, undefined, args)));
 }

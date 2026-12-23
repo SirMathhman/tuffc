@@ -64,15 +64,16 @@ function bind(writer: Writer, env: Env, pattern: Pattern, whole: Emitted): Env |
   for (const [index, part] of pattern.parts.entries()) {
     if (part.name === undefined) continue;
 
-    const at = isStructKind(kind) ? kind.struct.fields.findIndex((field) => field.name === part.field) : index;
-    const field = isStructKind(kind) ? kind.struct.fields[at] : undefined;
+    const field = isStructKind(kind) ? kind.struct.fields.find((declared) => declared.name === part.field) : undefined;
     const taken = isArrayKind(kind) ? kind.element : field === undefined ? undefined : kindOfType(field.type);
-    if (at < 0) continue;
+    if (isStructKind(kind) && field === undefined) continue;
+
+    const at = field === undefined ? `${index}` : JSON.stringify(field.name);
     if (!isHeld(taken)) return undefined;
 
     // A borrowing pattern names a reference to each part, which stays where it is.
     if (pattern.borrowed === true) {
-      locals.set(part.name, declare(writer, part.name, `{ o: ${value.js}, k: ${at} }`, { referent: taken, writable: false }, part.mutable));
+      locals.set(part.name, declare(writer, part.name, `{ "&": 1, o: ${value.js}, k: ${at} }`, { referent: taken, writable: false }, part.mutable));
       continue;
     }
 

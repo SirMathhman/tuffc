@@ -16,7 +16,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Interpreter:** the function from source text to a value, which walks the syntax tree.
 - **Compiler:** the second function from source text to a value. It emits plain JavaScript from the syntax tree and the kinds the check recorded, and runs it.
 - **Entry point:** `interpretTuff` takes the source, the host functions, and the program's arguments. It runs the interpreter and the compiler, and returns a value only when both agree.
-- **Replay:** the compiled run is given what each call of a host function returned or threw during the interpreter's run, so a host function runs once.
+- **Replay:** the compiled run is given what each call of a host function returned during the interpreter's run, so a host function runs once.
 - **Public entry:** the module that exports the public API and nothing else.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
@@ -96,7 +96,7 @@ Lint enforces the last three.
 
 - A compiled file runs on `runtime/` alone, which imports nothing of tuffc but the reasons. It holds no parser, checker, or interpreter.
 - It fails where the interpreter fails, with the same reason, and with its own message.
-- Its code calls each host itself, once for each call, with no interpreter to agree with.
+- Its code imports each native function and calls it directly, once for each call, with no interpreter to agree with.
 - Writing a compiled file runs no native library.
 
 #### What compiled code must keep
@@ -122,8 +122,8 @@ Lint enforces the last three.
 - A program that does not pass the front end runs no library.
 - Every import is resolved before the program starts, and each library is run once for each call.
 - In a module set, every extern fn takes its function from a native import in scope. The import comes first, and each imported name has a signature. The parser alone decides this.
-- `module.exports` is the host object. Only its own functions are taken, and each is called with it as `this`.
-- A library that fails to parse, run, or export is a diagnostic. Nothing a library throws passes the public entry, whether it throws when run or when its exports are read.
+- For the interpreter, `module.exports` is the host object. Only its own functions are taken, and each is called with it as `this`. A compiled file instead imports each function by name from the library's file, with no loader of its own.
+- A library that the interpreter cannot parse, run, or take an export from is a diagnostic.
 
 ### Limits
 
@@ -412,11 +412,11 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since only values cross.
 - Only numbers, booleans, Void, and structs and arrays of these by value cross. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build.
 - A module takes only an imported extern fn, which its out fns call as a private method.
-- Host functions come from the map given to `interpretTuff`, or from the native libraries of a module set. Only own functions are registered. The map travels in the run state, so every scope of a run reaches it, method bodies included.
-- The declared signature is trusted, not read from the JS function. It is checked where each value converts.
-- A number crosses exactly or not at all: an argument outside the safe integer range is an error, and a result is a safe integer or a `bigint`, in the range of its type.
-- Host code never throws past `interpretTuff`. A missing function, a throw from the call or from reading the result, or a result of the wrong type or length is a diagnostic.
-- Struct properties that are not fields are ignored.
+- Host functions come from the map given to `interpretTuff`, or from the native libraries of a module set. The map travels in the run state, so every scope of a run reaches it, method bodies included.
+- The declared signature is trusted. Nothing checks or wraps a call, so compiled code holds each value as JS does: a number, a `bigint`, a boolean, an array, or an object of a struct's fields. A wrong result has no defined behavior.
+- A compiled file binds each host function once, by import, and an extern fn is that function itself. Only one that must drop an argument after the call is written as a fn around it.
+- What a host throws is not caught, by either backend.
+- The interpreter holds values of its own, so it converts them, and it reports a missing host function. Compiled code is not run for such a program.
 
 ### Static and run-time errors
 
@@ -472,7 +472,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/interpret/native-libraries.ts`: runs the libraries that a checked program imports from, and gives their functions as hosts. It alone runs caller TypeScript. The imports are those the parser read.
 - `src/main/ts/core/`: the code that the interpreter and the compiler share. `core/syntax/` and `core/semantics/` never import either driver, and `core/diagnostics/` holds the diagnostic type, formatting, and input truncation.
 - `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
-- `src/main/ts/compile/js/`: the compiler, which emits typed JavaScript from the tree and the recorded kinds. It imports `core/`, and the shapes of host values from `runtime/`.
+- `src/main/ts/compile/js/`: the compiler, which emits typed JavaScript from the tree and the recorded kinds. It imports `core/`, and the reasons from `core/diagnostics/`.
 - `src/main/ts/runtime/`: what a compiled program calls, and its run.
 - `src/main/ts/core/semantics/state/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it.
@@ -507,12 +507,12 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `items/`: fns and closures, generic instances, methods and bare `this`, contract objects, extern fns, and module patterns.
 - `base/`: the writer's state, the kinds compiled code holds, the kinds inside a generic instance, drops, and union tags.
 
-`runtime/` holds `run.ts`, which gives the outcome of a run; `machine.ts`, the checks and limits; `views.ts`, slices and text; `natives.ts`, libraries and the conversion of host values; and `trap.ts`, the one place that throws.
+`runtime/` holds `run.ts`, which gives the outcome of a run; `machine.ts`, the checks of a program's own values; `views.ts`, slices and text; `natives.ts`, the types of host functions; and `trap.ts`, the one place that throws.
 
 #### How compiled code holds values
 
 - A number of up to 32 bits and a plain number are a `number`, a 64-bit one a `bigint`, and a boolean a `boolean`.
-- An array is a JavaScript array, and so is a struct, with its fields in declared order.
+- An array is a JavaScript array, and a struct is an object of its fields by name. A reference or view has the key `&`, which no field can be named, so a copy shares it.
 - A reference names a place as a container and a key. A borrowed name is held in a box that its references share.
 - A union value is a tag, the FNV-1a hash of its member's type, and the member's value.
 - A fn value is a JavaScript function, and a contract object is a reference with a table of methods.
@@ -644,8 +644,8 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 #### Hosts and bounds
 
-- `calls/host/host.ts`: runs an extern fn's host call, and turns anything it throws into a diagnostic.
-- `calls/host/convert.ts`: converts Tuff values to JS for the arguments, and JS results back to the declared type.
+- `calls/host/host.ts`: runs an extern fn's host call.
+- `calls/host/convert.ts`: converts the interpreter's values to those a host holds, and back, with no checks.
 - `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
 - `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `calls/lambda-params.ts`: the types of closure parameters, written or taken from the callee, which checking records and running reads.
@@ -758,7 +758,8 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 ### Native libraries
 
 - **Full rights:** a library is not sandboxed. It can do anything the process can, and nothing limits how long it runs or how much it holds.
-- **No modules:** a library cannot import another, though it still reaches every global.
+- **No modules:** the interpreter runs a library as a script, so it cannot import another, though a compiled file's library can.
+- **Two readings of `this`:** the interpreter calls a function with `module.exports` as `this`, and a compiled file with none.
 - **No type check:** TypeScript is transpiled, not checked, so only the extern signature says what a function returns.
 - **Lasting effects:** a library runs again on each call, and what it changes outside itself stays changed.
 - **Single source:** `interpretTuff` accepts a native import, and then needs a host named `library::name`.
@@ -795,10 +796,10 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 
 ### Extern fns
 
-- **Synchronous hosts:** a host function runs to its end inside the evaluator. A `Promise` is a wrong result, and a host that never returns hangs the run.
-- **Overflow in a host call:** a stack that runs out inside a host call is reported as `host-failure`.
+- **Synchronous hosts:** a host function runs to its end. A `Promise` is a wrong result, and a host that never returns hangs the run.
+- **Silent lies:** a host that breaks its signature can break what the checker proved, such as a divisor that is not zero, with no diagnostic.
 - **Host effects:** the host can have effects that no pass knows of, so a call can do more than its Tuff signature says.
-- **Unchecked names:** a missing host function is reported only when its extern fn is called.
+- **Unchecked names:** `interpretTuff` reports a missing host function only when its extern fn is called.
 
 ### Struct operators
 
@@ -1084,7 +1085,7 @@ The checker should report each of these, with the reason and message the run giv
 - **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a host function's throw included.
 - **Proofs as memory safety:** untrusted source can be compiled to a file that trusts the checker alone for bounds. The target is that every proof is tested adversarially, or that the writer offers a mode that keeps the checks for source from an untrusted origin. Neither exists.
 - **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget.
-- **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
+- **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments. Nothing checks what they return.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
 - **Aliased `&mut`:** every `&mut` has one live holder, so a write through one name is never seen as a write through another. An array that holds a `&mut` is not copy, so reading it moves it and two names never reach the same `&mut`.
 - **Textual linking:** splicing source into source lets one module change how another is read. A check of each module's braces prevents it until modules are parsed apart.

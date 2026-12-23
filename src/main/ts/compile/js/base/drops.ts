@@ -54,7 +54,7 @@ export function emitDrop(writer: Writer, drops: Drops, js: string, kind: Kind, s
   if (typeof kind === "string" || !needsDrop(drops, kind)) return;
   if (shallow || !mayCarry(drops, kind)) return emitOwnAndParts(writer, drops, js, kind, shallow);
 
-  writer.lines.push(`if (${js}.d !== undefined) {`, `${js}.d($.copy(${js}));`, "} else {");
+  writer.lines.push(`if (${js}["&drop"] !== undefined) {`, `${js}["&drop"]($.copy(${js}));`, "} else {");
   emitOwnAndParts(writer, drops, js, kind, shallow);
   writer.lines.push("}");
 }
@@ -87,13 +87,14 @@ function emitOwnAndParts(writer: Writer, drops: Drops, js: string, kind: Exclude
     return;
   }
 
-  const parts = partKinds(kind);
-  for (let index = parts.length - 1; index >= 0; index -= 1) {
-    const part = parts[index];
-    if (part === undefined || !needsDrop(drops, part)) continue;
+  // The fields of a struct end last first.
+  for (const field of isStructKind(kind) ? [...kind.struct.fields].reverse() : []) {
+    const part = kindOfType(field.type);
+    if (!needsDrop(drops, part)) continue;
 
-    writer.lines.push(`if (${js}[${index}] !== undefined) {`);
-    emitDrop(writer, drops, `${js}[${index}]`, part);
+    const read = `${js}[${JSON.stringify(field.name)}]`;
+    writer.lines.push(`if (${read} !== undefined) {`);
+    emitDrop(writer, drops, read, part);
     writer.lines.push("}");
   }
 }

@@ -1,47 +1,28 @@
-// Writes the body of an extern fn: a call of its host function, with the shape of each value that crosses to it and back.
-import { isArrayKind, isScalarKind, isStructKind, isUnionKind, ValueKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
+// Writes extern fns. A host function is a name of the JavaScript, imported or bound once, and a call of an extern fn calls it by
+// that name, with the values compiled code holds.
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { typeName } from "../../../core/syntax/types/type-name.ts";
-import { TypeKind, type HostExpr, type TypeExpr } from "../../../core/syntax/base/ast.ts";
-import { literalKind } from "../../../core/semantics/types/base/kinds.ts";
-import { ShapeKind } from "../../../runtime/natives.ts";
+import type { HostExpr } from "../../../core/syntax/base/ast.ts";
+import { PATH_SEPARATOR } from "../../../core/syntax/nodes/ast-kinds.ts";
 import { typeIn } from "../base/bound.ts";
 import { isHeld } from "../base/kinds.ts";
-import { tagOf } from "../base/tags.ts";
 import { hold, type Emitted, type Env, type Writer } from "../base/writer.ts";
-import { refined } from "../data/unions.ts";
 
-/** A field of a struct shape, with the test of its refinement. */
-function fieldShape(writer: Writer, name: string, type: TypeExpr): string {
-  const parts = [`n: ${JSON.stringify(name)}`, `s: ${shapeOf(writer, kindOfType(type))}`];
-  if (type.kind === TypeKind.Sized && type.refinement !== undefined) parts.push(`ok: (v) => ${refined("v", type.refinement, literalKind(type.suffix))}`, `r: ${JSON.stringify(typeName(type))}`);
-
-  return `{ ${parts.join(", ")} }`;
+/** The JavaScript name of a host function. No Tuff name has a $, so it meets no other. */
+export function hostName(name: string): string {
+  return `$h$${name.replaceAll(PATH_SEPARATOR, "$")}`;
 }
 
-/** The JavaScript of the shape of a type, which is data of the runtime. */
-function shapeOf(writer: Writer, kind: Kind): string {
-  if (kind === ValueKind.Boolean) return `{ k: ${ShapeKind.Boolean} }`;
-  if (kind === ValueKind.Void) return `{ k: ${ShapeKind.Void} }`;
-  if (isScalarKind(kind)) return `{ k: ${ShapeKind.Number}, t: "${kind}" }`;
-  if (isArrayKind(kind) && kind.slice !== true) {
-    const length = kind.length === undefined ? "" : `, n: ${kind.length}`;
-    return `{ k: ${ShapeKind.Array}${length}, e: ${shapeOf(writer, kind.element)} }`;
-  }
-  if (isStructKind(kind)) return `{ k: ${ShapeKind.Struct}, f: [${kind.struct.fields.map((field) => fieldShape(writer, field.name, field.type)).join(", ")}] }`;
-  if (isUnionKind(kind)) return `{ k: ${ShapeKind.Union}, m: [${kind.members.map((member) => `[${tagOf(writer, member)}, ${shapeOf(writer, member)}]`).join(", ")}] }`;
-
-  return `{ k: ${ShapeKind.Other} }`;
+/** The name of the host function of an extern fn, which the program then binds. */
+export function bindHost(writer: Writer, expr: HostExpr): string {
+  writer.hosts.add(expr.name);
+  return hostName(expr.name);
 }
 
+/** The body of an extern fn that is written as a fn of its own, since it drops what it takes. */
 export function emitHost(writer: Writer, env: Env, expr: HostExpr): Emitted | undefined {
   const result = kindOfType(typeIn(writer, expr.returnType));
-  const params = expr.params.map((name) => env.locals.get(name));
-  if (!isHeld(result)) return undefined;
+  const args = expr.params.flatMap((name) => env.locals.get(name)?.name ?? []);
+  if (!isHeld(result) || args.length !== expr.params.length) return undefined;
 
-  const args = params.flatMap((local) => local?.name ?? []);
-  const shapes = params.flatMap((local) => (local === undefined ? [] : [shapeOf(writer, local.kind)]));
-  if (args.length !== expr.params.length) return undefined;
-
-  return hold(writer, `$.host({ name: ${JSON.stringify(expr.name)}, args: [${args.join(", ")}], params: [${shapes.join(", ")}], result: ${shapeOf(writer, result)} })`, result);
+  return hold(writer, `${bindHost(writer, expr)}(${args.join(", ")})`, result);
 }

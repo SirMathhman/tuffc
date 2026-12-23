@@ -8,6 +8,7 @@ import { droppedBy } from "../../../core/semantics/types/drop-keys.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../../core/syntax/base/ast.ts";
 import { FnMode } from "../../../core/syntax/nodes/ast-kinds.ts";
+import { bindHost } from "./externs.ts";
 import { labelled } from "./methods.ts";
 import { annotated, isHeld, resultKind } from "../base/kinds.ts";
 import { convert } from "../data/numbers.ts";
@@ -52,6 +53,11 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
     names.push(fresh(writer, "a"));
   }
   if (result === undefined) return undefined;
+
+  // An extern fn is the host function itself, unless it has a value to drop after the call.
+  if (stmt.body.kind === ExprKind.Host && dropped === undefined && !params.some((param) => needsDrop(env.drops, param))) {
+    return { ...env, fns: new Map(env.fns).set(stmt.name, { name: bindHost(writer, stmt.body), params, result }) };
+  }
 
   const fn: Fn = { name: fresh(writer, "f"), params, result, inferred: stmt.returnType.kind === TypeKind.Inferred };
   writer.lines.push(`const ${fn.name} = (${names.join(", ")}) => {`);

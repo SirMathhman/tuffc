@@ -50,7 +50,7 @@ export function emitArray(writer: Writer, env: Env, expr: ArrayExpr, expression:
   return hold(writer, `[${values.join(", ")}]`, kind);
 }
 
-/** The fields run in the order they are written, and are held in the order they are declared. */
+/** The fields run in the order they are written. A computed key makes even __proto__ a property of its own. */
 export function emitStruct(writer: Writer, env: Env, expr: StructExpr, expression: EmitExpression): Emitted | undefined {
   const kind = writer.types.get(expr);
   if (!isHeld(kind) || typeof kind === "string" || !isStructKind(kind)) return undefined;
@@ -66,7 +66,7 @@ export function emitStruct(writer: Writer, env: Env, expr: StructExpr, expressio
     values.set(name, given.js);
   }
 
-  return hold(writer, `[${kind.struct.fields.flatMap((field) => values.get(field.name) ?? []).join(", ")}]`, kind);
+  return hold(writer, `{ ${[...values].map(([name, js]) => `[${JSON.stringify(name)}]: ${js}`).join(", ")} }`, kind);
 }
 
 /** The position an index gives, as a number. */
@@ -101,9 +101,8 @@ function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expres
   }
   if (!isStructKind(kind)) return undefined;
 
-  const at = kind.struct.fields.findIndex((declared) => declared.name === step.field);
-  const field = kind.struct.fields[at];
-  return field === undefined ? undefined : { whole: whole.js, at: `${at}`, kind: kindOfType(field.type) };
+  const field = kind.struct.fields.find((declared) => declared.name === step.field);
+  return field === undefined ? undefined : { whole: whole.js, at: JSON.stringify(field.name), kind: kindOfType(field.type) };
 }
 
 /** The value an access starts from. (*r).x reaches what r points to, which is not read as a whole. */

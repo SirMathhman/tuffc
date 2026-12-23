@@ -23,7 +23,7 @@ export function labelled(value: Emitted, wanted: Kind): Emitted {
   return same ? { js: value.js, kind: wanted } : value;
 }
 
-/** A bare this: the values of the names its struct holds, in the order of its fields. It moves the values that names own. */
+/** A bare this: the values of the names its struct holds, by the names of its fields. It moves the values that names own. */
 export function emitThis(writer: Writer, env: Env, expr: ThisScopeExpr): Emitted | undefined {
   const kind = writer.types.get(expr);
   if (kind === undefined || typeof kind === "string" || !isStructKind(kind)) return undefined;
@@ -37,11 +37,11 @@ export function emitThis(writer: Writer, env: Env, expr: ThisScopeExpr): Emitted
     const value = held === undefined ? undefined : convert(writer, held, wanted);
     if (value === undefined) return undefined;
 
-    values.push(value.js);
+    values.push(`[${JSON.stringify(field.name)}]: ${value.js}`);
     if (local?.moved !== undefined) writer.lines.push(`${local.moved} = true;`);
   }
 
-  return isHeld(kind) ? hold(writer, `[${values.join(", ")}]`, kind) : undefined;
+  return isHeld(kind) ? hold(writer, `{ ${values.join(", ")} }`, kind) : undefined;
 }
 
 /** The argument, with its comma, for the receiver a method declares: the reference to the struct, or a copy of the struct. */
@@ -53,7 +53,7 @@ export function receiverText(receiver: FnParam | undefined, struct: string, refe
 
 /** The fields of self as the names a method sees, which it may assign where it mutates and the field is mut. */
 function fieldLocals(struct: StructKind, method: MethodDecl): Map<string, Local> {
-  return new Map(struct.struct.fields.map((field, index): [string, Local] => [field.name, { name: `self[${index}]`, box: "self", key: `${index}`, kind: kindOfType(field.type), mutable: method.mutates === true && field.mutable }]));
+  return new Map(struct.struct.fields.map((field): [string, Local] => [field.name, { name: `self[${JSON.stringify(field.name)}]`, box: "self", key: JSON.stringify(field.name), kind: kindOfType(field.type), mutable: method.mutates === true && field.mutable }]));
 }
 
 /** Writes a method with the type parameters of its struct standing for the arguments of this instance of it. */
@@ -101,7 +101,7 @@ function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: M
     const bound = fresh(writer, "f");
     // A sibling that names a receiver is given this struct as it, which its caller does not write.
     const receiver = methods.find((candidate) => candidate.name === name)?.receiver;
-    const given = receiverText(receiver, "self", "{ o: [self], k: 0 }");
+    const given = receiverText(receiver, "self", '{ "&": 1, o: [self], k: 0 }');
     writer.lines.push(`const ${bound} = (...args) => ${sibling.name}(self, ${given}...args);`);
     siblings.set(name, { ...sibling, name: bound });
   }

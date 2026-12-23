@@ -94,7 +94,7 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
     }
 
     const kind: RefKind = { referent: place.kind, writable: expr.writable };
-    return hold(writer, `{ o: ${place.container}, k: ${place.key} }`, kind);
+    return hold(writer, `{ "&": 1, o: ${place.container}, k: ${place.key} }`, kind);
   }
 
   let whole = hold(writer, `${place.container}[${place.key}]`, place.kind);

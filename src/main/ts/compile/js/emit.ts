@@ -9,6 +9,7 @@ import { borrowedNames } from "./data/references.ts";
 import { boundKind } from "./base/bound.ts";
 import { isUnionKind, ValueKind, type Kind } from "../../core/semantics/types/base/kinds.ts";
 import { tagOf } from "./base/tags.ts";
+import { hostName } from "./items/externs.ts";
 import { emitStatements } from "./statements.ts";
 import { hold, type Emitted, type EmitExpression, type EmitStatements, type Env, type Refusal, type Writer } from "./base/writer.ts";
 
@@ -50,10 +51,10 @@ function exitNumber(writer: Writer, value: Emitted): string {
 
 /**
  * The body of a JavaScript function that takes the machine of a run as $ and gives the value the program ends with, or why the
- * program has none.
+ * program has none. The body takes each host function from $.hosts, unless linked, where the file around it imports them.
  */
-export function emitProgram(tree: Expr, types: TypeTable): Result<string, Refusal> {
-  const writer: Writer = { lines: [], types: { get: (expr) => boundIn(types.get(expr)) }, bindings: new Map(), inserts: new Map(), instances: 0, ownedDrops: new Map(), unannotated: new WeakSet(), lets: new Map(), borrowed: borrowedNames(tree), consumers: consumerNames(tree), hasDrops: declaresDrop(tree), tags: new Map(), structs: new Map(), methods: new Map(), prelude: [], names: 0 };
+export function emitProgram(tree: Expr, types: TypeTable, linked = false): Result<string, Refusal> {
+  const writer: Writer = { lines: [], types: { get: (expr) => boundIn(types.get(expr)) }, bindings: new Map(), inserts: new Map(), instances: 0, ownedDrops: new Map(), unannotated: new WeakSet(), lets: new Map(), borrowed: borrowedNames(tree), consumers: consumerNames(tree), hasDrops: declaresDrop(tree), tags: new Map(), structs: new Map(), methods: new Map(), prelude: [], names: 0, hosts: new Set() };
   const boundIn = (kind: Kind | undefined): Kind | undefined => (kind === undefined ? undefined : boundKind(kind, writer.bindings));
   const expression: EmitExpression = (within, env, expr) => emitExpression(within, env, expr, statements);
   const statements: EmitStatements = (within, env, list, result) => emitStatements(within, env, list, expression, result);
@@ -69,5 +70,6 @@ export function emitProgram(tree: Expr, types: TypeTable): Result<string, Refusa
   const exit = exitNumber(writer, value);
   emitLeaving(writer, env, 0);
   writer.lines.push("return " + exit + ";");
-  return ok(placed(writer, [...writer.prelude, ...writer.lines]).join("\n"));
+  const bound = linked ? [] : [...writer.hosts].map((name) => `const ${hostName(name)} = $.hosts[${JSON.stringify(name)}];`);
+  return ok([...bound, ...placed(writer, [...writer.prelude, ...writer.lines])].join("\n"));
 }

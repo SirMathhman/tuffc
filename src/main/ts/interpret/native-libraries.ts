@@ -18,7 +18,7 @@ export function nativeFix(library: string): string {
   return `correct the TypeScript given for "${echoInput(library)}", which must not import other modules or use top-level await.`;
 }
 
-/** The TypeScript of each native library, or in a compiled file its script, by the library's name. */
+/** The TypeScript of each native library, by the library's name. */
 export type Natives = Readonly<Record<string, string>>;
 
 /** The CommonJS script of a library's text. */
@@ -26,6 +26,11 @@ export type ScriptOf = (library: string, text: string) => Result<string, Interpr
 
 export function failure(library: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.HostFailure, FILES.host, echoInput(library), cause, why, fix);
+}
+
+/** The failure of an import from a library that the caller does not give. */
+export function noLibrary(library: string): InterpretTuffError {
+  return failure(library, `no native library is named "${echoInput(library)}"`, "an import takes its functions from a library that the caller gives, and none has this name.", `give the TypeScript of "${echoInput(library)}" in the third argument of interpretAndCompileTuffModules, or as a file of the project.`);
 }
 
 /** The module.exports that running the script of a library leaves. */
@@ -79,7 +84,7 @@ export function loadNatives(imports: readonly NativeImport[], natives: Natives, 
   for (const { name, library } of imports) {
     const source = Object.hasOwn(natives, library) ? natives[library] : undefined;
     if (source === undefined) {
-      return err(failure(library, `no native library is named "${echoInput(library)}"`, "an import takes its functions from a library that the caller gives, and none has this name.", `give the TypeScript of "${echoInput(library)}" in the third argument of interpretAndCompileTuffModules.`));
+      return err(noLibrary(library));
     }
 
     if (!loaded.has(library)) {

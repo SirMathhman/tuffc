@@ -34,7 +34,7 @@ export function emitContractObject(writer: Writer, env: Env, expr: ContractObjec
     table.push(`(r, ...args) => ${fn.name}(r.o[r.k], ${receiverText(method.receiver, "r.o[r.k]", "r")}...args)`);
   }
 
-  return hold(writer, `{ o: ${value.js}.o, k: ${value.js}.k, vt: [${table.join(", ")}] }`, kind);
+  return hold(writer, `{ "&": 1, o: ${value.js}.o, k: ${value.js}.k, vt: [${table.join(", ")}] }`, kind);
 }
 
 /** The contract of the object that a reference of this kind refers to. */

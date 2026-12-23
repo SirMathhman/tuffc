@@ -30,7 +30,7 @@ export function convert(writer: Writer, value: Emitted, wanted: Kind, consumed =
     const drop = owned[0] === undefined ? undefined : writer.ownedDrops.get(owned[0]);
     if (drop === undefined || typeof value.kind === "string" || isUnionKind(wanted)) return undefined;
 
-    writer.lines.push(`${value.js}.d = ${drop};`);
+    writer.lines.push(`${value.js}["&drop"] = ${drop};`);
     return { js: value.js, kind: wanted };
   }
   if (sameForm(value.kind, wanted)) return { js: value.js, kind: wanted };

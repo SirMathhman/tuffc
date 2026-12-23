@@ -1,16 +1,13 @@
 // Records the calls of extern fns that the interpreter makes, and gives the compiled run hosts that replay them, so that a host
 // function runs once although the program runs twice.
 import type { HostFns } from "../core/semantics/state/scope.ts";
-import { pass } from "../runtime/trap.ts";
 
 type HostFn = HostFns[string];
 
-/** One call of a host function: the JSON of its arguments, and what it did. */
+/** One call of a host function: the JSON of its arguments, and what it returned. */
 interface Call {
   readonly args: string;
-  readonly returned?: unknown;
-  readonly threw: boolean;
-  readonly thrown?: unknown;
+  readonly returned: unknown;
 }
 
 /** The hosts of the two runs. */
@@ -21,6 +18,18 @@ export interface Recording {
   readonly replayed: HostFns;
   /** Whether the replayed run has made the calls that were recorded: the same ones, with the same arguments, and no fewer. */
   matched(): boolean;
+  /** Whether a recorded call has not returned, so what is thrown is the host's own. */
+  threw(): boolean;
+}
+
+/** The JSON of arguments, the same for objects with the same fields in any order. A bigint is written as its digits and n. */
+function written(args: readonly unknown[]): string {
+  return JSON.stringify(args, (_, value: unknown) => {
+    if (typeof value === "bigint") return `${value}n`;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+
+    return Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1)));
+  });
 }
 
 /** Hosts whose properties are read as those of given are, so that reading one fails where reading the given one does. */
@@ -39,46 +48,35 @@ function wrapped(given: HostFns, wrap: (name: string, host: HostFn) => HostFn): 
   return hosts;
 }
 
-function record(calls: Call[], host: HostFn): HostFn {
-  return (...args) => {
-    const given = JSON.stringify(args);
-    try {
-      const returned = host(...args);
-      calls.push({ args: given, returned, threw: false });
-      return returned;
-    } catch (thrown) {
-      calls.push({ args: given, threw: true, thrown });
-      return pass(thrown);
-    }
-  };
-}
-
 export function recording(given: HostFns): Recording {
   const logs = new Map<string, Call[]>();
   const taken = new Map<string, number>();
   const order: string[] = [];
   const made: string[] = [];
   let diverged = false;
+  let running = false;
   const logOf = (name: string): Call[] => {
     const found = logs.get(name) ?? [];
     logs.set(name, found);
     return found;
   };
-  const recorded = wrapped(given, (name, host) => {
-    const recorder = record(logOf(name), host);
-    return (...args) => {
-      order.push(name);
-      return recorder(...args);
-    };
+  const recorded = wrapped(given, (name, host) => (...args) => {
+    order.push(name);
+    const taking = written(args);
+    running = true;
+    const returned = host(...args);
+    running = false;
+    logOf(name).push({ args: taking, returned });
+    return returned;
   });
   const replayed = wrapped(given, (name) => (...args) => {
     const index = taken.get(name) ?? 0;
     taken.set(name, index + 1);
     made.push(name);
     const call = logOf(name)[index];
-    diverged ||= call === undefined || call.args !== JSON.stringify(args);
-    return call?.threw === true ? pass(call.thrown) : call?.returned;
+    diverged ||= call === undefined || call.args !== written(args);
+    return call?.returned;
   });
 
-  return { recorded, replayed, matched: () => !diverged && made.join() === order.join() };
+  return { recorded, replayed, matched: () => !diverged && made.join() === order.join(), threw: () => running };
 }

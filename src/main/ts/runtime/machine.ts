@@ -3,7 +3,7 @@
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { argsView, viewOps, type View, type ViewOps } from "./views.ts";
 import { fail } from "./trap.ts";
-import { callHost, type HostCall, type Hosts } from "./natives.ts";
+import type { Hosts } from "./natives.ts";
 
 /** The smallest and largest value of each sized type held as a number. */
 const RANGES: ReadonlyMap<string, readonly [number, number]> = new Map([
@@ -42,20 +42,23 @@ export interface Machine extends ViewOps {
   divBig(left: bigint, right: bigint): bigint;
   /** The arguments the program was given: a view of a view of the bytes of each. */
   readonly args: View;
-  /** Calls the host function of an extern fn. */
-  host(call: HostCall): unknown;
+  /** The host functions, which extern fns call. */
+  readonly hosts: Hosts;
   /** A copy of an array or struct, with its parts, that changes apart from it. */
   copy(value: unknown): unknown;
   /** An array of count copies of a value. */
   repeat(value: unknown, count: number): unknown[];
 }
 
-/** The first lengths that differ between old and value, at the top or at the same position in a nested array. */
+/**
+ * A copy of an array, struct, or union value. A reference or view is shared, so it is not copied: it has the key "&", which no
+ * field of a struct can be named. "&drop" is the drop a value carries, which its copy does not.
+ */
 function copyOf(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(copyOf);
+  if (typeof value !== "object" || value === null || "&" in value) return value;
 
-  // A union's value is copied with it. A reference is shared, so it is not copied.
-  return typeof value === "object" && value !== null && "t" in value && "v" in value ? { t: value.t, v: copyOf(value.v) } : value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, part]) => (key === "&drop" ? [] : [[key, copyOf(part)]])));
 }
 
 function overflow(value: number | bigint, type: string, low: number | bigint, high: number | bigint): never {
@@ -82,7 +85,7 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     args: argsView(args),
     ...viewOps(),
     copy: copyOf,
-    host: (call) => callHost(hosts, call),
+    hosts,
     repeat(value, count) {
       const elements: unknown[] = [];
       for (let index = 0; index < count; index += 1) {

@@ -109,9 +109,6 @@ test.each<[string, number | InterpretTuffReason]>([
 test.each<[string, Hosts, number | InterpretTuffReason]>([
   ["extern fn next() : I32; plusI32(next(), timesI32(next(), 10I32))", { next: () => 2 }, 22],
   ["struct P { x : I32 } extern fn swap(a : [P; 2]) : [P; 2]; swap([P { x : 1I32 }, P { x : 2I32 }])[0].x", { swap: (a) => (Array.isArray(a) ? [...a].reverse() : a) }, 2],
-  ["extern fn get() : U8; get()", { get: () => 300 }, InterpretTuffReason.Overflow],
-  ["extern fn get() : I32; get()", { get: () => "1" }, InterpretTuffReason.TypeMismatch],
-  ["extern fn get() : I32; get()", {}, InterpretTuffReason.HostFailure],
 ])("%s with hosts gives %p", (source, hosts, wanted) => {
   expect(standalone(source, hosts)).toBe(wanted);
   const result = interpretAndCompileTuff(guarded(source), hosts);

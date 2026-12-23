@@ -20,14 +20,13 @@ interface Module {
 function part(writer: Writer, env: Env, module: Module, names: readonly [string, string], mutable: boolean, expression: EmitExpression): Local | undefined {
   const [name, member] = names;
   const { fields, methods } = module.kind.struct;
-  const index = fields.findIndex((field) => field.name === member && field.hidden !== true);
-  const field = fields[index];
+  const field = fields.find((declared) => declared.name === member && declared.hidden !== true);
   if (field !== undefined) {
     const kind = kindOfType(field.type);
     if (!isHeld(kind)) return undefined;
-    if (module.borrowed) return declare(writer, name, `{ o: ${module.js}, k: ${index} }`, { referent: kind, writable: module.writable }, mutable);
+    if (module.borrowed) return declare(writer, name, `{ "&": 1, o: ${module.js}, k: ${JSON.stringify(member)} }`, { referent: kind, writable: module.writable }, mutable);
 
-    return declare(writer, name, isCopied(kind) ? `$.copy(${module.js}[${index}])` : `${module.js}[${index}]`, kind, mutable);
+    return declare(writer, name, isCopied(kind) ? `$.copy(${module.js}[${JSON.stringify(member)}])` : `${module.js}[${JSON.stringify(member)}]`, kind, mutable);
   }
 
   const method = methods?.find((candidate) => candidate.name === member && candidate.private !== true);
@@ -35,7 +34,7 @@ function part(writer: Writer, env: Env, module: Module, names: readonly [string,
   if (method === undefined || fn === undefined) return undefined;
 
   const bound = fresh(writer, "f");
-  const receiver = receiverText(method.receiver, module.js, `{ o: [${module.js}], k: 0 }`);
+  const receiver = receiverText(method.receiver, module.js, `{ "&": 1, o: [${module.js}], k: 0 }`);
   writer.lines.push(`const ${bound} = (...args) => ${fn.name}(${module.js}, ${receiver}...args);`);
   return declare(writer, name, bound, { params: fn.params, result: fn.result, mode: method.mutates === true ? FnMode.FnMut : FnMode.Fn, ofModule: true }, mutable);
 }
