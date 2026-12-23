@@ -2,18 +2,34 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../../diagnostics/result.ts";
 import type { Accessor, FnStatement } from "../../../syntax/ast.ts";
+import type { Bindings } from "../../../syntax/types/instantiate.ts";
 import { signatureKey } from "../../calls/signature.ts";
 import { dropFamilyKey, familyOfDrop } from "../../types/drop-keys.ts";
-import { isArrayKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../types/kinds.ts";
+import { isArrayKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { EventKind, useAfterMove } from "../borrow-conflicts.ts";
-import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Flow, type Summary } from "../flow.ts";
+import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Effects, type Flow, type Summary } from "../flow.ts";
 import { unionLoans, type Loans } from "../loans.ts";
 
 /** The drop families of a value of this kind: its own, or one for each member of a union. */
 /** The path that marks a whole value as moved, and the one that marks an element at an index not known before running. */
 export const WHOLE = "";
 export const SOME_ELEMENT = "*";
+
+const PARAM_FAMILY = "param ";
+
+/** The effects of a generic body, with the families of each type parameter replaced by those of the type a call gives it. */
+export function forCall(effects: Effects, typeArgs: Bindings): Effects {
+  const given = (families: readonly string[] | undefined, of: (kind: Kind) => readonly string[]): readonly string[] =>
+    (families ?? []).flatMap((family) => {
+      if (!family.startsWith(PARAM_FAMILY)) return [family];
+
+      const type = typeArgs.get(family.slice(PARAM_FAMILY.length));
+      return type === undefined ? [family] : of(kindOfType(type));
+    });
+
+  return { drops: given(effects.drops, reachableFamilies), copies: given(effects.copies, reachableFamilies), parts: given(effects.parts, ownFamilies) };
+}
 
 /** The families of the value itself, leaving out what it holds. */
 export function ownFamilies(kind: Kind | undefined): readonly string[] {
@@ -22,6 +38,8 @@ export function ownFamilies(kind: Kind | undefined): readonly string[] {
 
 function familiesOf(kind: Kind | undefined): readonly string[] {
   if (kind === undefined) return [];
+  // A type parameter stands for a kind that each call gives, so its family is named for the parameter until then.
+  if (isParamKind(kind)) return [`${PARAM_FAMILY}${kind.param}`];
   if (isUnionKind(kind)) return kind.members.flatMap(familiesOf);
 
   const family = dropFamilyKey(kind);
@@ -164,12 +182,23 @@ export function copyValues(source: string, flow: Flow, families: Iterable<string
 }
 
 /** The flow after a call does what the values that end or are copied in the body of its fn make happen. */
-export function replayValues(source: string, flow: Flow, summary: Summary): Result<Flow, InterpretTuffError> {
+export function replayValues(source: string, flow: Flow, summary: Effects): Result<Flow, InterpretTuffError> {
   const ended = endValues(source, flow, summary.drops ?? []);
   if (!ended.ok) return ended;
 
   const copied = copyValues(source, ended.value, summary.copies ?? []);
   return copied.ok ? takeParts(source, copied.value, summary.parts ?? []) : copied;
+}
+
+export function receiverMoved(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MoveRejected,
+    FILES.moves,
+    echoInput(source),
+    `${echoInput(name)} is moved out of its own drop`,
+    "the value is ending, and what it holds is dropped after its drop, so a new owner would drop it a second time.",
+    `read ${echoInput(name)} or a part of it in place, or take a reference to it, such as &${echoInput(name)}.`,
+  );
 }
 
 function secondOwner(source: string): InterpretTuffError {

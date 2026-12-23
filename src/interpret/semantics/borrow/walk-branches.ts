@@ -4,7 +4,7 @@ import { FILES, type InterpretTuffError } from "../../../diagnostics/diagnostic.
 import { ok, type Result } from "../../../diagnostics/result.ts";
 import { boundNames, borrowedSubject } from "../matching/patterns.ts";
 import { armKind } from "../matching/match.ts";
-import { type Flow, declare, merge, withResult } from "./flow.ts";
+import { type Flow, asViews, declare, merge, withResult } from "./flow.ts";
 import { NO_LOANS, loansOfKind } from "./loans.ts";
 import { walkRef } from "./walk-borrows.ts";
 import { joinExits, joinPaths } from "./walk-yield.ts";
@@ -79,7 +79,7 @@ export function walkMatch(walk: BranchWalk, source: string, expr: MatchExpr, flo
   const scrutinee = walk.kindOf(source, expr.scrutinee, flow);
   let joined: Flow | undefined;
   for (const arm of expr.arms) {
-    const armFlow = walkArm(walk, source, arm, expr.scrutinee, scrutinee, value.value, sibling(value.value, joined), moving);
+    const armFlow = walkArm(walk, source, arm, expr.scrutinee, scrutinee, value.value, sibling(value.value, joined), moving, moves);
     if (!armFlow.ok) return armFlow;
 
     joined = joined === undefined ? armFlow.value : merge(value.value, joined, armFlow.value);
@@ -101,6 +101,7 @@ function walkArm(
   subject: Flow,
   base: Flow,
   moving: boolean,
+  subjectMoves: boolean,
 ): Result<Flow, InterpretTuffError> {
   if (arm.shape === undefined) return walk.expr(source, arm.value, base, moving);
 
@@ -114,7 +115,9 @@ function walkArm(
     (next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, held.value.result)),
     held.value,
   );
-  const value = walk.expr(source, arm.value, declared, moving);
+  // A subject that no case moves still owns what the names see.
+  const seen = subjectMoves ? declared : asViews(declared, bound.value.map((name) => name.name));
+  const value = walk.expr(source, arm.value, seen, moving);
   if (!value.ok) return value;
 
   return walk.close(source, base, value.value);

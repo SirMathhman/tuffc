@@ -6,7 +6,7 @@ import { signatureKey, type FnSignature } from "../../calls/signature.ts";
 import { isStructKind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../borrow-conflicts.ts";
-import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary } from "../flow.ts";
+import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary, withEffects } from "../flow.ts";
 import { endValues, hasDrop, reachableFamilies } from "../drops/drop-effects.ts";
 import { NO_LOANS } from "../loans.ts";
 import { walkBody, type Walk } from "../walk-yield.ts";
@@ -59,11 +59,11 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
     return event.kind === EventKind.Access && name !== undefined ? [{ name, owner: event.owner, write: event.write, moving: event.moving, exclusive: event.exclusive }] : [];
   });
 
-  const drops = [...new Set(events.flatMap((event) => (event.kind === EventKind.Ends ? [event.family] : [])))];
-  const copies = [...new Set(events.flatMap((event) => (event.kind === EventKind.Copies ? [event.family] : [])))];
-  const methodDrops = new Map(flow.methodDrops).set(stmt.name, [...(flow.methodDrops?.get(stmt.name) ?? []), ...drops]);
+  const families = (kind: EventKind): readonly string[] => [...new Set(events.flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : [])))];
+  const effects = { drops: families(EventKind.Ends), copies: families(EventKind.Copies), parts: families(EventKind.Parts) };
+  const remembered = withEffects({ ...flow, next: walked.value.next, ownedDrops: walked.value.ownedDrops, effects: walked.value.effects }, stmt.name, effects);
 
-  return ok(withMethodEntry({ ...flow, next: walked.value.next, ownedDrops: walked.value.ownedDrops, methodDrops }, stmt, { accesses, uses: [], stores: [], params: [], drops, copies }));
+  return ok(withMethodEntry(remembered, stmt, { accesses, uses: [], stores: [], params: [], ...effects }));
 }
 
 /** The flow with each method declared before this one callable by name, where a call does its accesses to the fields here. */

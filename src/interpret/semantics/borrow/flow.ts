@@ -18,8 +18,27 @@ export interface OuterAccess {
   readonly exclusive: boolean;
 }
 
+/** The families of the values that a body ends, gives a second owner, or moves a part out of. */
+export interface Effects {
+  readonly drops?: readonly string[];
+  readonly copies?: readonly string[];
+  readonly parts?: readonly string[];
+}
+
+/** The name under which the effects of closure bodies are kept. No method has a space in its name. */
+export const FN_VALUE = " fn";
+
+/** The flow that also remembers what a body under this name does to values with drops. */
+export function withEffects(flow: Flow, name: string, effects: Effects): Flow {
+  const earlier = flow.effects?.get(name);
+  const joined = (a: readonly string[] | undefined, b: readonly string[] | undefined): readonly string[] => [...new Set([...(a ?? []), ...(b ?? [])])];
+  const next = { drops: joined(earlier?.drops, effects.drops), copies: joined(earlier?.copies, effects.copies), parts: joined(earlier?.parts, effects.parts) };
+
+  return { ...flow, effects: new Map(flow.effects).set(name, next) };
+}
+
 /** What a function's body does to the bindings outside it, which each call does again. */
-export interface Summary {
+export interface Summary extends Effects {
   readonly accesses: readonly OuterAccess[];
   /** The outer bindings whose values the body uses. */
   readonly uses: readonly number[];
@@ -27,12 +46,6 @@ export interface Summary {
   readonly stores: readonly (readonly [number, Loans])[];
   /** What the body stores through each parameter's references, in the order of the parameters. */
   readonly params: readonly Loans[];
-  /** The drop families of the values that end in the body. */
-  readonly drops?: readonly string[];
-  /** The drop families of the values that the body gives a second owner. */
-  readonly copies?: readonly string[];
-  /** The drop families of the values that the body moves a part out of. */
-  readonly parts?: readonly string[];
 }
 
 /** A name in scope for the move check: the id of the binding it names, and the kind of its value. */
@@ -45,8 +58,13 @@ export interface Entry {
   readonly mutable?: boolean;
   /** Set for a declared function, stored under its signature key. */
   readonly signature?: FnSignature;
-  /** Set for the element of a for loop, which is a copy of what the array still holds. */
-  readonly element?: boolean;
+  /**
+   * Set for a name that is a view of a value that another place still owns, such as a loop element or a name that a pattern binds
+   * over a value that stays put. Moving it is a copy, which a value with a drop does not have.
+   */
+  readonly view?: boolean;
+  /** Set for the receiver of a drop, which the run drops after the drop: it can be read and never moved. */
+  readonly ending?: boolean;
   /** Set for a declared function: what a call of it does to the names outside it. */
   readonly summary?: Summary;
 }
@@ -83,8 +101,10 @@ export interface Flow {
   readonly origin?: YieldStatement | ReturnStatement;
   /** What the drops of owned types do, by family. It outlives the block of the type, since a value of it can too. */
   readonly ownedDrops?: ReadonlyMap<string, Summary>;
-  /** The families of the values that end in a call of a method, by the name of the method. */
-  readonly methodDrops?: ReadonlyMap<string, readonly string[]>;
+  /** What the bodies of methods and closures do to values with drops, by the name of the method, or FN_VALUE for closures. */
+  readonly effects?: ReadonlyMap<string, Effects>;
+  /** The bindings that are moved on every path here, so their drop does not run. */
+  readonly surely?: ReadonlySet<number>;
   /** Set when a yield has run on every path here, so the statements after it are not on this path. */
   readonly unreachable?: boolean;
 }
@@ -132,7 +152,12 @@ export function usable(flow: Flow, id: number): boolean {
 }
 
 export function withMoved(flow: Flow, id: number, paths: ReadonlySet<string>): Flow {
-  return { ...flow, moved: new Map(flow.moved).set(id, paths) };
+  const surely = new Set(flow.surely);
+  // A move of the whole value, at a path known before running, takes it on this path.
+  if (paths.has("") && !paths.has("*")) surely.add(id);
+  else surely.delete(id);
+
+  return { ...flow, moved: new Map(flow.moved).set(id, paths), surely };
 }
 
 export function withEvent(flow: Flow, event: FlowEvent): Flow {
@@ -159,6 +184,17 @@ export function withOutEntry(flow: Flow, name: string, mutable: boolean): Flow {
   if (entry === undefined) return flow;
 
   return { ...flow, scope: new Map(flow.scope).set(name, { ...entry, out: true, mutable }) };
+}
+
+/** The flow with each of these names marked as a view of a value that another place owns. */
+export function asViews(flow: Flow, names: readonly string[]): Flow {
+  const scope = new Map(flow.scope);
+  for (const name of names) {
+    const entry = scope.get(name);
+    if (entry !== undefined) scope.set(name, { ...entry, view: true });
+  }
+
+  return { ...flow, scope };
 }
 
 export function declare(flow: Flow, name: string, kind: Kind | undefined, loans: Loans): Flow {
@@ -306,6 +342,7 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
     result: unionLoans([a.result, b.result]),
     exits: unionExits(a, b),
     ownedDrops: new Map([...(a.ownedDrops ?? []), ...(b.ownedDrops ?? [])]),
-    methodDrops: new Map([...(a.methodDrops ?? []), ...(b.methodDrops ?? [])]),
+    effects: [...(b.effects ?? [])].reduce((joined, [name, effects]) => withEffects({ ...joined }, name, effects), a).effects,
+    surely: new Set([...(a.surely ?? [])].filter((id) => b.surely?.has(id) === true)),
   };
 }

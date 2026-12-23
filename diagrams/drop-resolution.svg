@@ -15,8 +15,8 @@
     <text x="125" y="80">declares the drop of A</text>
     <text x="380" y="62">a value of A</text>
     <text x="380" y="80">keeps A in its chain</text>
-    <text x="635" y="62">owner ends: owned drop,</text>
-    <text x="635" y="80">else the lexical drop</text>
+    <text x="635" y="62">owner ends: owned or lexical</text>
+    <text x="635" y="80">drop, then what it holds</text>
   </g>
   <g stroke="#444" fill="none" marker-end="url(#a)">
     <path d="M230 66H275"/>
@@ -30,10 +30,10 @@
     <rect x="275" y="276" width="210" height="60" rx="6"/>
   </g>
   <g text-anchor="middle" fill="#111">
-    <text x="125" y="192">point that ends a value,</text>
-    <text x="125" y="210">or call that takes one</text>
-    <text x="380" y="192">record: runs the drops</text>
-    <text x="380" y="210">of family F</text>
+    <text x="125" y="192">end, copy, or part move,</text>
+    <text x="125" y="210">or call that does one</text>
+    <text x="380" y="192">record the effect</text>
+    <text x="380" y="210">on family F</text>
     <text x="635" y="192">expand: accesses and stores</text>
     <text x="635" y="210">checked against live loans</text>
     <text x="380" y="302">drops of F declared so far</text>

@@ -139,6 +139,20 @@ function setThisResult(source: string, stmt: FnStatement, body: Kind | undefined
   return undefined;
 }
 
+/** The problem with a type whose drop names a value, such as a closure, and not a declared fn. Undefined otherwise. */
+function dropOfValue(source: string, stmt: FnStatement, kinds: NameKinds): InterpretTuffError | undefined {
+  const statement = stmt.drops !== undefined && stmt.body.kind === ExprKind.Block ? stmt.body.statements[0] : undefined;
+  const call = statement?.kind === StatementKind.Expression ? statement.value : undefined;
+  if (call?.kind !== ExprKind.Call || !kinds.has(call.name) || isSignature(kinds.get(signatureKey(call.name)))) return undefined;
+
+  return typeMismatch(
+    source,
+    `the drop "${echoInput(call.name)}" of an owned type is a value, not a declared fn`,
+    "a declared fn takes over the value it ends, which a closure or another function value does not.",
+    `declare it as a fn, such as fn ${echoInput(call.name)}(value : Base) : Void => { ... };`,
+  );
+}
+
 /** The problem with an eq declared for an owned type, which takes the eq of its struct. Undefined for any other fn. */
 function eqOfOwnedType(source: string, stmt: FnStatement): InterpretTuffError | undefined {
   const receiver = stmt.params[0];
@@ -174,6 +188,9 @@ export function checkFn(
 
   const receiver = stmt.params[0];
   const receiverType = receiver?.type.kind === TypeKind.Ref ? receiver.type.referent : receiver?.type;
+  const notDeclared = dropOfValue(source, stmt, kinds);
+  if (notDeclared !== undefined) return err(notDeclared);
+
   const overridden = eqOfOwnedType(source, stmt);
   if (overridden !== undefined) return err(overridden);
 

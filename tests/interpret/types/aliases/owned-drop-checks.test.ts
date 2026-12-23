@@ -12,7 +12,7 @@ const WRITTEN = "x is written";
 // Each program reads r after a drop has written x.
 test.each<[string]>([
   [`${START}let mut b = B {}; ${DA}let r = &x; ${NEW_A}b = a; *r`],
-  [`${START}let mut v = B {}; let r = &x; { ${DA}${NEW_A}v = a; } *r`],
+  [`${START}let mut v = B {}; ${DA}let r = &x; { ${NEW_A}v = a; } *r`],
   [`${START}struct W { a : B } fn take(w : W) => { let y = w.a; } ${DA}let r = &x; { ${NEW_A}take(W { a : a }); } *r`],
   [`${START}fn take(w : [B; 1]) => { let y = w[0]; } ${DA}let r = &x; { ${NEW_A}take([a]); } *r`],
   [`${START}let mut g = B {}; fn steal() => { let t = g; } ${DA}let r = &x; { ${NEW_A}g = a; steal(); } *r`],

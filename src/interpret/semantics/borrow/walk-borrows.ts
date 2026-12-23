@@ -8,14 +8,14 @@ import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 
 import { plainCallOnHeld } from "../calls/check-call.ts";
 import { signatureKey, signatureOf, type FnSignature } from "../calls/signature.ts";
-import { type Entry, type Flow, accessAt, declare, declareEntry, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn } from "./flow.ts";
+import { type Entry, type Flow, accessAt, asViews, declare, declareEntry, withEffects, FN_VALUE, type Effects, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn } from "./flow.ts";
 import { walkBody, type Walk } from "./walk-yield.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { eqStructOf, structEqKey } from "../struct-equality.ts";
 import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
 import { familyOfDrop } from "../types/drop-keys.ts";
-import { declareDrop, endValue, endValues, partTaken, reachableFamilies, replayValues } from "./drops/drop-effects.ts";
+import { declareDrop, forCall, endValue, endValues, partTaken, reachableFamilies, replayValues } from "./drops/drop-effects.ts";
 import { containsParam } from "../../syntax/types/same-type.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
@@ -93,7 +93,7 @@ export function walkRef(source: string, expr: RefExpr, flow: Flow, walk: Walk): 
  * Walks a closure where it is written. Each name it sees from outside is accessed now, as a reference to it would be, and
  * the closure keeps a loan on each one until its last use. A name that was moved is an error here.
  */
-export function walkLambda(source: string, expr: LambdaExpr, flow: Flow): Result<Flow, InterpretTuffError> {
+export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const writes = writesThrough(expr.body, (callee) => flow.scope.get(signatureKey(callee))?.signature?.assigns);
   let current = flow;
   const loans: Loans[] = [];
@@ -109,6 +109,11 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow): Result
     loans.push(new Map([[entry.id, writable]]));
   }
 
+  const checked = walkClosureBody(source, expr, current, walk);
+  if (!checked.ok) return checked;
+
+  current = checked.value;
+
   // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
   for (const family of (lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type)))) {
     const dropped = endValue(source, current, family);
@@ -119,6 +124,25 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow): Result
   }
 
   return ok(withResult(current, unionLoans(loans)));
+}
+
+/**
+ * Walks the body of a closure, which may run any number of times. What it sees from outside is a view, so it cannot move a
+ * value with a drop. What it does to values is kept for the calls of function values, since a drop may be declared later.
+ */
+function walkClosureBody(source: string, expr: LambdaExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+  const mark = flow.next;
+  let inside = asViews(flow, [...flow.scope.keys()]);
+  for (const param of lambdaParams(expr) ?? []) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
+
+  const body = walkBody(source, expr.body, { ...inside, fnStart: mark }, walk);
+  if (!body.ok) return body;
+
+  const families = (kind: EventKind): readonly string[] =>
+    body.value.events.slice(flow.events.length).flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : []));
+  const effects = { drops: families(EventKind.Ends), copies: families(EventKind.Copies), parts: families(EventKind.Parts) };
+
+  return ok(withEffects(flow, FN_VALUE, effects));
 }
 
 /**
@@ -224,14 +248,15 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
     // A function value keeps the loans of the names its body captured, so a reference it returns keeps them too.
     const callee = expr.receiver === undefined ? current.scope.get(expr.name) : undefined;
     const calleeLoans = callee === undefined || !isFnKind(callee.kind) ? NO_LOANS : loansOfKind(callee.kind.result, loansOf(current, callee.id));
-    const ended = endValues(source, current, endedByCall(expr, current));
+    const ended = replayValues(source, current, effectsOfCall(expr, current));
     if (!ended.ok) return ended;
 
     return ok(withResult(ended.value, unionLoans([...parts.value.loans, calleeLoans, methodResultLoans(expr, ended.value)])));
   }
 
   const { summary } = declared;
-  const replayed = replayValues(source, replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary), summary);
+  const given = forCall(summary, bindTypes(declared.signature.typeParams, typeArgsOf(expr)));
+  const replayed = replayValues(source, replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary), given);
   if (!replayed.ok) return replayed;
 
   // A generic parameter hides what its value is from the body, so what the value holds may end in the call.
@@ -310,6 +335,12 @@ function afterBody(before: Flow, body: Flow): ReadonlyMap<number, Holder> {
   );
 }
 
+/** The flow with this name marked as a value that is ending. */
+function asEnding(flow: Flow, name: string): Flow {
+  const entry = flow.scope.get(name);
+  return entry === undefined ? flow : { ...flow, scope: new Map(flow.scope).set(name, { ...entry, ending: true }) };
+}
+
 /** Replays the drops that a fn's by-value parameters make due at its end. Passed in so this module does not import the drops. */
 type ParamDrops = (source: string, stmt: FnStatement, inside: Flow, ended: Flow) => Result<Flow, InterpretTuffError>;
 
@@ -321,7 +352,10 @@ type ParamDrops = (source: string, stmt: FnStatement, inside: Flow, ended: Flow)
 export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk, dropParams: ParamDrops): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
   const inside = withParams(stmt, flow);
-  const walked = walkBody(source, stmt.body, { ...inside.flow, fnStart: mark }, walk);
+  // The receiver of a drop is ending, so the drop cannot give it a new owner.
+  const receiver = stmt.drops === undefined && droppedBy(stmt) !== undefined ? stmt.params[0]?.name : undefined;
+  const entered = receiver === undefined ? inside.flow : asEnding(inside.flow, receiver);
+  const walked = walkBody(source, stmt.body, { ...entered, fnStart: mark }, walk);
   if (!walked.ok) return walked;
 
   // A parameter that owns its struct value drops it as the body ends, so what that drop does is part of what a call does.
@@ -342,7 +376,7 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   if (family !== undefined && summary.parts?.includes(family) === true) return err(partTaken(source));
 
   const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
-  const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next, ownedDrops: result.ownedDrops, methodDrops: result.methodDrops };
+  const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next, ownedDrops: result.ownedDrops, effects: result.effects };
   const signature = signatureOf(stmt, kindsOf(flow));
   const entry: Entry = { id: outer.next, kind: undefined, signature, summary };
   const declared = declareEntry(outer, signatureKey(stmt.name), entry, captured);
@@ -362,15 +396,19 @@ function genericFamilies(signature: FnSignature, expr: CallExpr): readonly strin
 }
 
 /**
- * The families of the values that may end in a call whose fn has no summary. A method drops what it takes by value and what it
- * ends itself. A function value may run any owned drop, and drops what it takes by value.
+ * What a call whose fn has no summary does to values. A method does what its body does, and drops what it takes by value. A
+ * function value may run any closure body and any owned drop, and drops what it takes by value.
  */
-function endedByCall(expr: CallExpr, flow: Flow): readonly string[] {
+function effectsOfCall(expr: CallExpr, flow: Flow): Effects {
   if (expr.receiver !== undefined) {
     const params = calledMethod(expr, flow)?.method.params ?? [];
-    return [...params.flatMap((param) => reachableFamilies(kindOfType(param.type))), ...(flow.methodDrops?.get(expr.name) ?? [])];
+    const body = flow.effects?.get(expr.name);
+    return { ...body, drops: [...params.flatMap((param) => reachableFamilies(kindOfType(param.type))), ...(body?.drops ?? [])] };
   }
 
   const value = flow.scope.get(expr.name)?.kind;
-  return isFnKind(value) ? [...value.params.flatMap((param) => reachableFamilies(param)), ...(flow.ownedDrops?.keys() ?? [])] : [];
+  if (!isFnKind(value)) return {};
+
+  const body = flow.effects?.get(FN_VALUE);
+  return { ...body, drops: [...value.params.flatMap((param) => reachableFamilies(param)), ...(body?.drops ?? []), ...(flow.ownedDrops?.keys() ?? [])] };
 }

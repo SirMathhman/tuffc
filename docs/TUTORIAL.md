@@ -374,7 +374,7 @@ An alias is just another spelling of the same type. It follows the same scope ru
 
 ### Owned types
 
-`type A = B drop f;` declares `A` as an owned type over `B`, where `B` is an array or a struct that is not `copy`. The two hold the same data and can be used in place of each other. What sets `A` apart is that `f` ends its values, in place of any `drop` of `B` (see [Moves and borrows](#11-moves-and-borrows)). `f` is declared first and takes a `B`:
+`type A = B drop f;` declares `A` as an owned type over `B`, where `B` is an array or a struct that is not `copy`. The two hold the same data and can be used in place of each other. What sets `A` apart is that `f` ends its values, in place of any `drop` of `B` (see [Moves and borrows](#11-moves-and-borrows)). `f` is a declared fn that takes a `B`, and comes first. The `type` line is written at the top level, outside every block and fn:
 
 <!-- expect: 100 -->
 ```tuff
@@ -983,6 +983,8 @@ n
 - A part cannot be moved out of a value that has its own `drop`. Read it in place, or take a reference to it.
 - Assigning to a field or element drops the value it held.
 - A value that holds something with a `drop` cannot be copied out of a reference.
+- A `drop` cannot move its own receiver, such as `let keep = Pair.this;`, though it can read it or take a reference to it.
+- A name that only looks at a value, such as a loop element, a name bound by `is`, or one from outside a closure, cannot move a value that has a `drop`.
 - Destructuring with `let { a, b } = pair;` does not drop `a` or `b` yet.
 
 ## 14. Extern fns

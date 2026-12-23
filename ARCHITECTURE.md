@@ -30,6 +30,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Owned chain:** the owned types a struct or array type is, most specific first. Type checks ignore it.
 - **Lexical drop:** a struct's own drop, chosen by what is declared where the owner is.
 - **Owned drop:** an owned type's drop, found by its declaration from anywhere in the run.
+- **Owner and view:** a name that drops its value is an owner. A name that only reads a value another holds, such as a loop element or a pattern name over a value that was not moved, is a view.
 - **Drop family:** the drops one static type may run: those of a struct and its owned types, of the arrays, or of each member of a union.
 
 ### Names and structs
@@ -95,15 +96,23 @@ Lint enforces the last three.
 - Each struct and each owned type has its own drop, chosen by the receiver's declaration, never by the spelling of its name. A fn named `drop` that takes a value by value in any other shape is an error, as is one for an owned type. A `copy` struct has none.
 - A let or a by-value parameter owns its value, the parameters of methods and closures included. The value is dropped after the last use of the name, where a reference, fn, or closure that holds the name counts as a use until the block ends.
 - A move hands the drop to the new owner, including a move through a bare `this`. Assigning to an owner drops the old value, and the name owns the new one.
-- A value with a drop has one owner. No read copies it out of a reference or a loop element.
-- Only an owner runs a drop. Source cannot call `drop`, and a drop's receiver is not owned.
-- Where a value is dropped is decided before running. The run only tracks whether a move on the taken path has passed ownership on.
+- A value with a drop has one owner. Nothing makes a second one: not a read through a reference or a view, not a method, generic fn, or closure body, and not a part read from an `if`, `match`, block, `*r`, or `this.name`.
+- Only an owner runs a drop. Source cannot call `drop`. A drop's receiver is a view, so its body cannot move it on.
+- Where a value is dropped is decided before running. The run only tracks whether a move on the taken path has passed ownership on. A move on some paths only leaves the drop in place for the others, and the borrow checker counts both.
+
+### Dropping what a value holds
+
+- A dropped value runs its own drop, then drops its fields, last declared first, or its elements, last first. A value without a drop of its own drops what it holds too.
+- A part that moved out is marked on its cell and skipped. Assigning over a part drops the value it held.
+- No part is moved out of a value that has its own drop, by access or by destructuring, however late the drop is declared.
+- Method and closure bodies see the same struct drops as the place that declares them.
 
 ### Owned types
 
 ![How a value gets its drop and how the borrow check sees it](diagrams/drop-resolution.svg)
 
 - An owned type is declared together with its drop, so no value of one is ever without it, and it cannot have two.
+- An owned type is declared at the top level, so its drop names one set of bindings for the whole run.
 - A generic owned type drops every instance, and takes its type arguments from the value it ends.
 - Owned chains choose drops and nothing else. `==`, receiver fns, and every type check come from the base.
 - A value takes a longer chain where a more specific owned type is declared, and never loses one.
@@ -115,8 +124,9 @@ Lint enforces the last three.
 - A drop is a call that every pass sees: its writes, stores, and moves are borrow-checked and count toward the mode of the fn or closure that owns the value.
 - The borrow checker binds drops late. Each point that ends a value, assignment over an old value included, records "runs the drops of this family", in the flow and in the summary of the fn or method, whether or not a drop is declared yet.
 - The record is expanded where it happens and again at each call, with every drop declared by then. An owned drop stays in the flow after its block ends, since a value can take it out.
-- A call of a generic fn also ends the families its type parameters can reach, through fields and elements. A call of a function value, whose body is unknown, expands every owned drop.
-- A copy out of a reference or a loop element is recorded the same way, and is an error once its family has a drop.
+- A call of a generic fn also ends, copies, and takes parts of the families its type parameters can reach, through fields and elements. A call of a method does what its body records. A call of a function value, whose body is unknown, expands every owned drop.
+- A copy out of a reference or a view, and a part moved out, are recorded the same way, and are errors once the family has a drop.
+- A closure body is walked as a fn body is, so its moves, copies, and ended values are all recorded.
 
 ### Loops
 
@@ -381,7 +391,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 `semantics/drop/` holds what a value's owner does when it is done with it.
 
-- `owner.ts`: which values have a drop, and running it.
+- `owner.ts`: which values have a drop, and running it, then dropping what they hold.
 - `last-use.ts`: the statement after which a name's value is dropped, and the statements that keep a name alive.
 - `run-block.ts`: runs a block and its due drops, on every way out.
 - `returns.ts`: the slot a fn call reads a return's value from, and the error value that unwinds to the call.
@@ -560,7 +570,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Ownership and drops
 
-- Drop a value wherever it ends: in a temporary no name holds, in a let pattern, and inside a struct or array that is itself dropped. A closure that holds a name then delays the drop only as long as the closure lives.
+- Drop a value wherever it ends: in a temporary no name holds, and in a let pattern or a `match` binding. A closure that holds a name then delays the drop only as long as the closure lives.
+- Let a `this` receiver taken by value own it.
 - Allow a drop on a generic struct.
 - Let an owned type have a number, boolean, or reference base, so a C handle or an allocation such as `type Alloc<T> = &mut T drop free;` can have a drop. Each then moves instead of copying.
 - Declare an owned type, with its drop, in a namespace.

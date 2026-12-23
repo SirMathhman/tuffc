@@ -15,6 +15,7 @@ import {
   withOutEntry,
   exportEntries,
   loansOf,
+  asViews,
   withMoved,
   withEvent,
   rebound,
@@ -30,7 +31,7 @@ import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
 import { movedReads } from "../types/move-reads.ts";
-import { copyValues, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
+import { copyValues, receiverMoved, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
 import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drops/drop-points.ts";
 import {
   accessProblem,
@@ -139,7 +140,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Match) return walkMatch(NESTED_WALK, source, expr, flow, moving);
   if (expr.kind === ExprKind.Call) return walkCall(source, expr, flow, walkExpr);
   // A closure reads the names it sees by reference, and its body is checked where it is written, so it moves nothing here.
-  if (expr.kind === ExprKind.Lambda) return walkLambda(source, expr, flow);
+  if (expr.kind === ExprKind.Lambda) return walkLambda(source, expr, flow, walkExpr);
 
   return walkElements(source, expr.elements, flow, walkExpr);
 }
@@ -153,7 +154,8 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
   if (problem !== undefined) return err(problem);
 
   const move = moving && movesOnRead(entry.kind);
-  if (move && entry.element === true) {
+  if (move && entry.ending === true) return err(receiverMoved(source, name));
+  if (move && entry.view === true) {
     const copied = copyValues(source, flow, reachableFamilies(entry.kind));
     if (!copied.ok) return copied;
   }
@@ -205,7 +207,13 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
   if (!indexed.ok) return indexed;
 
   if (chain.root.kind !== ExprKind.Identifier) {
-    const root = walkExpr(source, chain.root, indexed.value, false);
+    const walked = walkExpr(source, chain.root, indexed.value, false);
+    if (!walked.ok) return walked;
+
+    // A part taken from a value that was just made has no other owner. From any other expression, something may still hold it.
+    const fresh = chain.root.kind === ExprKind.Call || chain.root.kind === ExprKind.Struct || chain.root.kind === ExprKind.Array;
+    const part = kindOf(source, expr, kindsOf(walked.value));
+    const root = moving && !fresh && movesOnRead(part) ? copyValues(source, walked.value, reachableFamilies(part)) : walked;
     if (!root.ok) return root;
 
     return ok(withResult(root.value, loansOfKind(kindOf(source, expr, kindsOf(root.value)), root.value.result)));
@@ -221,7 +229,7 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
 
   const kind = kindOf(source, expr, kindsOf(current));
   const taken = moving && movesOnRead(kind);
-  const copy = taken && (entry.element === true || passesRef(source, expr, current));
+  const copy = taken && (entry.view === true || passesRef(source, expr, current));
   const move = taken && !passesRef(source, expr, current);
   const copied = copy ? copyValues(source, current, reachableFamilies(kind)) : ok(current);
   if (!copied.ok) return copied;
@@ -330,8 +338,7 @@ function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<F
 
   const loans = loansOfKind(entry.kind, value.value.result);
   // The value that the name held is dropped as the new one takes its place.
-  const gone = value.value.moved.get(entry.id);
-  const whole = gone?.has(WHOLE) === true && !gone.has(SOME_ELEMENT);
+  const whole = value.value.surely?.has(entry.id) === true;
   const ended = whole ? ok(value.value) : endValues(source, value.value, reachableFamilies(entry.kind));
   if (!ended.ok) return ended;
 
@@ -445,6 +452,8 @@ function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): 
   const value = walkPatternSubject(source, stmt, flow);
   if (!value.ok) return value;
 
+  // A pattern test only reads its subject, and a module keeps its fields, so their names are views.
+  const views = stmt.test === true || stmt.pattern.module === true;
   const bound = boundNames(FILES.check, source, stmt.pattern, kindOf(source, stmt.value, kindsOf(flow)), stmt.lenient === true);
   if (!bound.ok) return bound;
 
@@ -452,5 +461,6 @@ function walkLetPattern(source: string, stmt: LetPatternStatement, flow: Flow): 
   const taken = moves ? takeParts(source, value.value, ownFamilies(kindOf(source, stmt.value, kindsOf(flow)))) : ok(value.value);
   if (!taken.ok) return taken;
 
-  return ok(bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), taken.value));
+  const declared = bound.value.reduce((next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, value.value.result)), taken.value);
+  return ok(views ? asViews(declared, bound.value.map((name) => name.name)) : declared);
 }

@@ -116,6 +116,11 @@ export function parseAfterAlias(
   if (!declared.ok) return declared;
 
   const { name, params, type, drop } = declared.value.node;
+  // Inside a block or a fn, each run would declare the drop anew, over names that a value of an earlier run still needs.
+  if (drop !== undefined && opener !== undefined) {
+    return err(malformed(ctx.source, `the owned type "${name}" at index ${ctx.tokens[pos]?.index ?? 0} is declared inside a block`, "a value of an owned type can leave the block, and its drop must be one fn that means the same everywhere.", `declare type ${name} = ... drop ${drop.fn}; at the top level, outside every block and fn.`));
+  }
+
   const types = new Map(ctx.types).set(name, type);
   const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
   const added = drop === undefined ? statements : [...statements, dropStatement(name, params, drop)];

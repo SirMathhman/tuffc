@@ -2,8 +2,9 @@ import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr, type MethodDecl } from "../../syntax/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
-import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type ReturnSlot, type Scope } from "../scope.ts";
+import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type ReturnSlot, type FunctionDef, type Scope } from "../scope.ts";
 import { dropOwnerOf, invokeDrop, type RunFunction } from "../drop/owner.ts";
+import { structDropKey } from "../types/drop-keys.ts";
 import { bodyValue } from "../drop/returns.ts";
 import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-errors.ts";
 import { receiverArg } from "./receiver-call.ts";
@@ -115,9 +116,20 @@ export function evaluateMethodCall(
   return annotate(source, method.returnType, method.thisResult === true ? labelResult(body.value, method.returnType) : body.value);
 }
 
+/** The struct drops that a scope sees, the nearest of each name first. */
+function dropsSeen(scope: Scope): Map<string, FunctionDef> {
+  const drops = new Map(scope.parent === undefined ? [] : dropsSeen(scope.parent));
+  for (const [name, definition] of scope.functions) {
+    if (name.startsWith(structDropKey(""))) drops.set(name, definition);
+  }
+
+  return drops;
+}
+
 /** The scope of the fields, with each method declared before method as a fn in it, so a body calls them by name. */
 function memberScope(methods: readonly MethodDecl[], method: MethodDecl, fields: ReadonlyMap<string, Binding>, typeArgs: Bindings, caller: Scope): Scope {
-  let members: Scope = { parent: undefined, bindings: fields, functions: new Map(), typeArgs, budget: caller.budget };
+  // A method body sees no fns from outside, but the values it owns take the drops of their structs.
+  let members: Scope = { parent: undefined, bindings: fields, functions: dropsSeen(caller), typeArgs, budget: caller.budget };
   for (const earlier of methods.slice(0, methods.indexOf(method))) {
     const definition = { typeParams: [], params: earlier.params, returnType: earlier.returnType, body: earlier.body, scope: members, thisResult: earlier.thisResult === true };
     members = { ...members, functions: new Map(members.functions).set(earlier.name, definition) };

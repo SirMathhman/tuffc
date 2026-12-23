@@ -54,9 +54,9 @@ export function replayDrops(source: string, pending: readonly PendingDrop[], pos
   let current = flow;
   for (const drop of [...pending].reverse()) {
     const moved = current.moved.get(drop.id);
-    // A value that was moved whole is dropped by its new owner. One that lost a part still drops the rest.
-    if (drop.at !== position || (moved?.has(WHOLE) === true && !moved.has(SOME_ELEMENT))) continue;
-    if ((moved?.size ?? 0) > 0 && drop.own.some((family) => hasDrop(current, family))) return err(partTaken(source));
+    // A value moved on every path is dropped by its new owner. Otherwise it may still drop here, what is left of it.
+    if (drop.at !== position || current.surely?.has(drop.id) === true) continue;
+    if ([...(moved ?? [])].some((path) => path !== WHOLE && path !== SOME_ELEMENT) && drop.own.some((family) => hasDrop(current, family))) return err(partTaken(source));
 
     const replayed = endValues(source, current, drop.families);
     if (!replayed.ok) return err(replayed.error);

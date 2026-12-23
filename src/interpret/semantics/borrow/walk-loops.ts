@@ -7,7 +7,7 @@ import { ExprKind, type Expr, type ForStatement, type Statement, type WhileState
 import { arrayOf, type Kind } from "../types/kinds.ts";
 import { EventKind, LOOP_BORROWER } from "./borrow-conflicts.ts";
 import { NO_LOANS, loansOfKind } from "./loans.ts";
-import { declare, leave, settled, withEvent, withHolder, withResult, type Flow } from "./flow.ts";
+import { asViews, declare, leave, settled, withEvent, withHolder, withResult, type Flow } from "./flow.ts";
 import { joinPaths } from "./walk-yield.ts";
 import { walkRef, type Walk } from "./walk-borrows.ts";
 
@@ -88,9 +88,7 @@ export function walkFor(source: string, stmt: ForStatement, flow: Flow, walk: Lo
 
   const run = (entry: Flow): Walked => {
     const bound = declare(entry, stmt.name, elementKind, elementLoans);
-    const element = bound.scope.get(stmt.name);
-    const marked = element === undefined ? bound : { ...bound, scope: new Map(bound.scope).set(stmt.name, { ...element, element: true }) };
-    const inner = walk.statements(source, stmt.body, marked);
+    const inner = walk.statements(source, stmt.body, asViews(bound, [stmt.name]));
     if (!inner.ok) return inner;
 
     const used = withEvent(withResult(inner.value, NO_LOANS), { kind: EventKind.Use, id: holder });
