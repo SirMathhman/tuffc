@@ -1,19 +1,26 @@
 // Writes match, the let of a pattern, and the test of a pattern. A pattern that borrows its subject, or that takes a module,
 // is not written yet.
-import { isArrayKind, isStructKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isStructKind, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern } from "../../../core/syntax/ast.ts";
 import { isFresh } from "../../../core/syntax/access.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
 import { isCopied, isHeld } from "../base/kinds.ts";
 import { emitDrop, emitDue, needsDrop, own } from "../base/drops.ts";
+import { tagOf } from "../base/tags.ts";
 import { convert, literal } from "./numbers.ts";
 import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Frame, type Local, type Writer } from "../base/writer.ts";
 
 /** The test of whether a value has the shape of a pattern, or undefined for a pattern this backend does not write. */
-function shapeTest(pattern: Pattern, value: Emitted): string | undefined {
+function shapeTest(writer: Writer, pattern: Pattern, value: Emitted): string | undefined {
   const { kind } = value;
   if (pattern.borrowed === true || pattern.module === true || pattern.writable === true || typeof kind === "string") return undefined;
+  if (isUnionKind(kind)) {
+    const member = shaped(pattern, value);
+    const tag = member === undefined ? undefined : tagOf(writer, member.kind);
+    const test = member === undefined ? undefined : shapeTest(writer, pattern, member);
+    return test === undefined ? undefined : `${value.js}.t === ${tag} && ${test}`;
+  }
   if (pattern.named !== undefined && !(isStructKind(kind) && sameStruct(kind.struct, pattern.named))) return "false";
   if (pattern.kind === PatternKind.Array) return isArrayKind(kind) ? `${value.js}.length === ${pattern.parts.length}` : "false";
   if (!isStructKind(kind)) return "false";
@@ -21,10 +28,21 @@ function shapeTest(pattern: Pattern, value: Emitted): string | undefined {
   return `${pattern.parts.every((part) => kind.struct.fields.some((field) => field.name === part.field))}`;
 }
 
-/** Writes a let for each name a pattern binds from a value that has its shape, and gives the names after them. */
-function bind(writer: Writer, env: Env, pattern: Pattern, value: Emitted): Env | undefined {
+/** The value of the member of a union that a pattern names, which is the value itself for any other value. */
+function shaped(pattern: Pattern, value: Emitted): Emitted | undefined {
   const { kind } = value;
-  if (typeof kind === "string") return undefined;
+  if (typeof kind === "string" || !isUnionKind(kind)) return value;
+
+  const { named } = pattern;
+  const member = named === undefined ? undefined : kind.members.find((candidate) => typeof candidate !== "string" && isStructKind(candidate) && sameStruct(candidate.struct, named));
+  return member === undefined ? undefined : { js: `${value.js}.v`, kind: member };
+}
+
+/** Writes a let for each name a pattern binds from a value that has its shape, and gives the names after them. */
+function bind(writer: Writer, env: Env, pattern: Pattern, whole: Emitted): Env | undefined {
+  const value = shaped(pattern, whole);
+  const kind = value?.kind;
+  if (value === undefined || kind === undefined || typeof kind === "string") return undefined;
 
   const locals = new Map<string, Local>(env.locals);
   for (const [index, part] of pattern.parts.entries()) {
@@ -45,7 +63,7 @@ function bind(writer: Writer, env: Env, pattern: Pattern, value: Emitted): Env |
 
 export function emitLetPattern(writer: Writer, env: Env, stmt: LetPatternStatement, expression: EmitExpression): Env | undefined {
   const value = expression(writer, env, stmt.value);
-  const test = value === undefined ? undefined : shapeTest(stmt.pattern, value);
+  const test = value === undefined ? undefined : shapeTest(writer, stmt.pattern, value);
   if (value === undefined || test === undefined) return undefined;
   // A lenient let is one that a pattern test adds to the branch it guards, where the value has the shape.
   if (stmt.lenient !== true && test !== "true") writer.lines.push(`if (!(${test})) $.unmatched();`);
@@ -59,19 +77,28 @@ export function emitLetPattern(writer: Writer, env: Env, stmt: LetPatternStateme
 
 export function emitIsPattern(writer: Writer, env: Env, expr: IsPatternExpr, expression: EmitExpression): Emitted | undefined {
   const value = expression(writer, env, expr.operand);
-  const test = value === undefined ? undefined : shapeTest(expr.pattern, value);
+  const test = value === undefined ? undefined : shapeTest(writer, expr.pattern, value);
 
   return test === undefined ? undefined : hold(writer, test, ValueKind.Boolean);
 }
 
 /** The test of whether a case matches the value, which a case _ always does. */
-function armTest(arm: MatchArm, value: Emitted): string | undefined {
-  if (arm.shape !== undefined) return shapeTest(arm.shape, value);
+function armTest(writer: Writer, arm: MatchArm, value: Emitted): string | undefined {
+  if (arm.shape !== undefined) return shapeTest(writer, arm.shape, value);
 
   const { pattern } = arm;
   const { kind } = value;
   if (pattern === undefined) return "true";
-  if (typeof kind !== "string") return "false";
+  if (typeof kind !== "string") {
+    if (!isUnionKind(kind)) return "false";
+
+    // A case takes a union value when its literal equals the value of some member.
+    const tests = kind.members.flatMap((member) => {
+      const test = armTest(writer, arm, { js: `${value.js}.v`, kind: member });
+      return test === undefined || test === "false" ? [] : [`${value.js}.t === ${tagOf(writer, member)} && ${test}`];
+    });
+    return tests.length === 0 ? "false" : tests.map((test) => `(${test})`).join(" || ");
+  }
   if (pattern.kind === ExprKind.Boolean) return kind === ValueKind.Boolean ? `${value.js} === ${pattern.value}` : "false";
   if (pattern.kind !== ExprKind.Literal) return "false";
 
@@ -92,7 +119,7 @@ export function emitMatch(writer: Writer, env: Env, expr: MatchExpr, expression:
   const result = fresh(writer, "v");
   writer.lines.push(`let ${result};`, `b${result}: {`);
   for (const arm of expr.arms) {
-    const test = armTest(arm, value);
+    const test = armTest(writer, arm, value);
     if (test === undefined) return undefined;
     // A case that can match no value of this type is not written.
     if (test === "false") continue;

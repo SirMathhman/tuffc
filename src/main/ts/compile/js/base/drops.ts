@@ -1,8 +1,9 @@
 // Writes the drops of values: a value's own drop, and then its parts, last first, as dropCell of the interpreter does. A name
 // that owns a value has a flag, set when the value moves, and the blocks around each point hold the drops still due there.
-import { isArrayKind, isRefKind, isStructKind, ownedChainOf, sameKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isRefKind, isStructKind, isUnionKind, ownedChainOf, sameKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind } from "../../../core/syntax/ast.ts";
+import { tagOf } from "./tags.ts";
 import { fresh, type Drops, type Emitted, type Env, type Frame, type Local, type Writer } from "./writer.ts";
 
 /** The key of the drop of a struct. The drop of an owned type is under the type's own name. */
@@ -25,6 +26,7 @@ function ownDrop(drops: Drops, kind: Kind): string | undefined {
 /** The kinds of the parts of a struct or array kind, which are dropped with it. */
 function partKinds(kind: Kind): readonly Kind[] {
   if (typeof kind === "string") return [];
+  if (isUnionKind(kind)) return kind.members;
   if (isArrayKind(kind)) return [kind.element];
 
   return isStructKind(kind) ? kind.struct.fields.map((field) => kindOfType(field.type)) : [];
@@ -44,6 +46,18 @@ export function emitDrop(writer: Writer, drops: Drops, js: string, kind: Kind, s
   if (own !== undefined) writer.lines.push("$.enter();", `${own}($.copy(${js}));`, "$.leave();");
   // The drop of an owned type ends the value: the fn it names takes it as the base type and drops what it holds.
   if (own !== undefined && ownedChainOf(kind) !== undefined) return;
+
+  if (isUnionKind(kind)) {
+    for (const member of kind.members) {
+      if (!needsDrop(drops, member)) continue;
+
+      writer.lines.push(`if (${js}.t === ${tagOf(writer, member)}) {`);
+      emitDrop(writer, drops, `${js}.v`, member);
+      writer.lines.push("}");
+    }
+
+    return;
+  }
 
   if (isArrayKind(kind)) {
     const index = fresh(writer, "n");

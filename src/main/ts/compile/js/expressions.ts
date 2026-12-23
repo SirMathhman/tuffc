@@ -12,6 +12,7 @@ import { emitLeaving } from "./base/drops.ts";
 import { isCopied, isHeld } from "./base/kinds.ts";
 import { emitIsPattern, emitMatch } from "./data/matching.ts";
 import { binary, convert, literal } from "./data/numbers.ts";
+import { isTest, narrowed } from "./data/unions.ts";
 import { emitDeref, emitRef } from "./data/references.ts";
 import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
@@ -31,7 +32,7 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
     const value = hold(writer, isCopied(local.kind) ? `$.copy(${local.name})` : local.name, local.kind);
     if (local.moved !== undefined && movedReads.has(expr)) writer.lines.push(`${local.moved} = true;`);
 
-    return value;
+    return narrowed(writer, expr, value);
   }
   if (expr.kind === ExprKind.Not) {
     const operand = emit(expr.operand);
@@ -47,7 +48,12 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Struct) return emitStruct(writer, env, expr, expression);
   if (expr.kind === ExprKind.Match) return emitMatch(writer, env, expr, expression);
   // A new value that only a test reads ends with the test, which is not written for one with a drop.
-  if (expr.kind === ExprKind.IsPattern && isFresh(expr.operand) && env.drops.size > 0) return undefined;
+  if ((expr.kind === ExprKind.IsPattern || expr.kind === ExprKind.Is) && isFresh(expr.operand) && env.drops.size > 0) return undefined;
+  if (expr.kind === ExprKind.Is) {
+    const operand = emit(expr.operand);
+    const test = operand === undefined ? undefined : isTest(writer, operand, expr.type);
+    return test === undefined ? undefined : hold(writer, test, ValueKind.Boolean);
+  }
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(writer, env, expr, expression);
   if (expr.kind === ExprKind.Ref) return emitRef(writer, env, expr, expression, (index) => position(writer, env, index, expression));
   if (expr.kind === ExprKind.Deref) return emitDeref(writer, env, expr, expression);

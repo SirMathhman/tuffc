@@ -73,6 +73,10 @@ test.each<[string, number | InterpretTuffReason]>([
   ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; { let a = B { id : 1 }; let b = B { id : 2 }; let c = a; } n", 21],
   ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; fn one() : B => B { id : 1 }; fn f() : I32 => { let w = [one()][{ return 7I32; 0 }].id; 0I32 }; f(); n", 1],
   ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; fn dropA(b : B) : Void => { n += 100; }; type A = B drop dropA; { let a : A = B { id : 1 }; let c : B = a; } n", 100],
+  ["let x : U8 | Bool = 1U8; let y : U8 | Bool | I32 = x; if (y is U8) y + 1U8 else 0U8", 2],
+  ["let mut x : U8 | Bool = 1U8; x = true; x is Bool", 1],
+  ["struct Some<T> { field : T } struct None<T> {} type Option<T> = Some<T> | None<T>; let v : Option<I32> = Some<I32> { field : 4I32 }; match (v) { case Some<I32> { field } => field; case None<I32> {} => 0I32; }", 4],
+  ["let n = 5; let x : U8 | I32 = n; 0", InterpretTuffReason.TypeMismatch],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);

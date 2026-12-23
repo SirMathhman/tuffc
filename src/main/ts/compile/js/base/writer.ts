@@ -11,6 +11,10 @@ export interface Writer {
   readonly borrowed: ReadonlySet<string>;
   /** The fns that a drop of an owned type calls, which drop only the parts of what they take. */
   readonly consumers: ReadonlySet<string>;
+  /** The type each union tag of the program stands for. */
+  readonly tags: Map<number, string>;
+  /** The order each struct is first met in, by its id, which names it in a tag. */
+  readonly structs: Map<number, number>;
   names: number;
 }
 

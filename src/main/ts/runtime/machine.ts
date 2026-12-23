@@ -30,6 +30,12 @@ const BIG_RANGES: ReadonlyMap<string, readonly [bigint, bigint]> = new Map([
   ["isize", [-9223372036854775808n, 9223372036854775807n]],
 ]);
 
+/** A value of a union: the tag of its member, and the member's value. */
+export interface Tagged {
+  readonly t: number;
+  readonly v: number | bigint;
+}
+
 /** The checks of one run, which hold what is left of its limits. */
 export interface Machine {
   /** Spends the step that a statement or a call costs. */
@@ -42,6 +48,8 @@ export interface Machine {
   safe(value: number): number;
   fit(value: number, type: string): number;
   fitBig(value: bigint, type: string): bigint;
+  /** A plain number as a member of a union: the one sized type among members whose range holds it. */
+  member(value: number, members: readonly (readonly [number, string])[]): Tagged;
   /** The quotient, truncated toward zero. */
   div(left: number, right: number): number;
   divBig(left: bigint, right: bigint): bigint;
@@ -77,7 +85,10 @@ function lengthsThatDiffer(old: unknown, value: unknown): readonly [number, numb
 }
 
 function copyOf(value: unknown): unknown {
-  return Array.isArray(value) ? value.map(copyOf) : value;
+  if (Array.isArray(value)) return value.map(copyOf);
+
+  // A union's value is copied with it. A reference is shared, so it is not copied.
+  return typeof value === "object" && value !== null && "t" in value && "v" in value ? { t: value.t, v: copyOf(value.v) } : value;
 }
 
 function overflow(value: number | bigint, type: string, low: number | bigint, high: number | bigint): never {
@@ -151,6 +162,16 @@ export function newMachine(args: readonly string[]): Machine {
     fitBig(value, type) {
       const [low, high] = BIG_RANGES.get(type) ?? [0n, 0n];
       return value >= low && value <= high ? value : overflow(value, type, low, high);
+    },
+    member(value, members) {
+      const holding = members.filter(([, type]) => {
+        const [low, high] = RANGES.get(type) ?? BIG_RANGES.get(type) ?? [0, -1];
+        return value >= low && value <= high;
+      });
+      const [only] = holding;
+      if (holding.length !== 1 || only === undefined) return fail(InterpretTuffReason.TypeMismatch, `the plain number ${value} fits ${holding.length} members of its union`, "a plain number takes a member of a union only when exactly one member holds it.", "write the number with the suffix of its member.");
+
+      return { t: only[0], v: BIG_RANGES.has(only[1]) ? BigInt(value) : value };
     },
     div(left, right) {
       // The remainder is exact, so taking it away first leaves an exact division.

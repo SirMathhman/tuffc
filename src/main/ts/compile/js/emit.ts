@@ -12,7 +12,7 @@ import { type EmitExpression, type EmitStatements, type Env, type Writer } from 
  * when the program uses something this compiler does not write yet.
  */
 export function emitProgram(tree: Expr, types: TypeTable): string | undefined {
-  const writer: Writer = { lines: [], types, borrowed: borrowedNames(tree), consumers: consumerNames(tree), names: 0 };
+  const writer: Writer = { lines: [], types, borrowed: borrowedNames(tree), consumers: consumerNames(tree), tags: new Map(), structs: new Map(), names: 0 };
   const expression: EmitExpression = (within, env, expr) => emitExpression(within, env, expr, statements);
   const statements: EmitStatements = (within, env, list, result) => emitStatements(within, env, list, expression, result);
 

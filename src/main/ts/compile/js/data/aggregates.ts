@@ -7,6 +7,7 @@ import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, t
 import { isCopied, isHeld } from "../base/kinds.ts";
 import { emitDrop, emitDue, emitLeaving, holding, needsDrop } from "../base/drops.ts";
 import { convert } from "./numbers.ts";
+import { narrowed } from "./unions.ts";
 import { followed } from "./references.ts";
 import { declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Frame, type Writer } from "../base/writer.ts";
 
@@ -125,6 +126,8 @@ export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr
 
   const local = root.kind === ExprKind.Identifier && root.local !== true ? env.locals.get(root.name) : undefined;
   let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier ? undefined : rootValue(writer, env, root, expression);
+  if (whole !== undefined && local !== undefined) whole = narrowed(writer, root, whole);
+
   // A new value that the access starts from ends here, without the part that is moved out of it.
   const temporary = isFresh(root) ? whole : undefined;
   const { inside, take } = holding(env);
