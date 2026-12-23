@@ -143,11 +143,8 @@ function checkStatement(
     const narrowed = narrowedAssignment(source, stmt.name, kinds);
     if (narrowed !== undefined) return err(narrowed);
 
-    // A reference is written through its name by the reference check, and only a name bound by let without mut is rejected here.
-    const bound = variableKind(kinds, stmt.name);
-    if (kinds.has(stmt.name) && !kinds.has(mutableKey(stmt.name)) && !(bound !== undefined && isRefKind(bound))) {
-      return err(immutableName(FILES.check, source, stmt.name));
-    }
+    const unmut = unassignable(source, kinds, stmt.name);
+    if (unmut !== undefined) return err(unmut);
 
     const value = inferKind(source, stmt.value, kinds);
     if (!value.ok) return value;
@@ -198,6 +195,17 @@ function checkStatement(
 }
 
 /** The kind of a name used as a value. A declared fn used as a value has the kind of its signature. */
+/**
+ * The error for an assignment to a name bound by let without mut. A reference is written through its name by the reference check,
+ * so a name that holds a reference is not rejected here.
+ */
+function unassignable(source: string, kinds: Kinds, name: string): InterpretTuffError | undefined {
+  const bound = variableKind(kinds, name);
+  if (!kinds.has(name) || kinds.has(mutableKey(name)) || (bound !== undefined && isRefKind(bound))) return undefined;
+
+  return immutableName(FILES.check, source, name);
+}
+
 function inferName(source: string, expr: IdentifierExpr, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
   // A fn with a refined parameter is not a value: a call through the value would not check its argument.
   const signature = kinds.get(signatureKey(expr.name));
@@ -268,6 +276,7 @@ function inferKind(
     if ((expr.op === Operator.Equal || expr.op === Operator.NotEqual) && isText(left.value) && isText(right.value)) return ok(ValueKind.Boolean);
 
     const compared = checkEquality(source, expr, left.value, right.value, kinds, inferKind);
+
     if (compared !== undefined) return compared;
 
     // In arithmetic a plain number takes the sized type of the other operand, as the run gives it too.

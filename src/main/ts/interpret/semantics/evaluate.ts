@@ -276,6 +276,7 @@ export function runAssign(
     );
   }
   if (isRefCell(binding.cell)) return runAssignRef(source, stmt, binding, scope, evaluateExpr);
+
   const value = evaluateExpr(source, stmt.value, scope);
   if (!value.ok) return value;
 
