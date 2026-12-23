@@ -10,11 +10,6 @@ export function typeIn(writer: Writer, type: TypeExpr): TypeExpr {
   return writer.bindings.size === 0 ? type : substitute(type, writer.bindings);
 }
 
-/** Whether the type of a let names a parameter that the instance binds, but that the fn being written cannot see. */
-export function seesUnbound(writer: Writer, type: TypeExpr): boolean {
-  return writer.bindings.size > 0 && annotationNames(substitute(type, writer.lets), writer.bindings);
-}
-
 function annotationNames(type: TypeExpr, bindings: Bindings): boolean {
   if (type.kind === TypeKind.Param) return bindings.has(type.name);
   if (type.kind === TypeKind.Ref) return annotationNames(type.referent, bindings);

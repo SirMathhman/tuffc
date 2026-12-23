@@ -49,6 +49,18 @@ export function typeArityMismatch(file: string, source: string, name: string, wa
   );
 }
 
+/** The error for a let in a nested fn whose annotation names a type parameter of the generic body around the fn. */
+export function outerTypeLet(source: string, name: string, param: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.check,
+    echoInput(source),
+    `the let "${echoInput(name)}" in a nested function names the type ${param}, a type parameter of an enclosing generic function, which a nested function cannot see`,
+    "a nested function is declared inside a generic body, and that body's type arguments are not passed to it.",
+    `declare "${echoInput(name)}" outside the nested function, or pass the value of type ${param} as a parameter.`,
+  );
+}
+
 export function nestedParamMismatch(source: string, name: string, param: string): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.MalformedExpression,

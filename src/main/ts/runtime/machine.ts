@@ -59,8 +59,6 @@ export interface Machine extends ViewChecks {
   divBig(left: bigint, right: bigint): bigint;
   /** The arguments the program was given: a view of a view of the bytes of each. */
   readonly args: View;
-  /** Fails a let in a fn inside a generic fn whose type names a parameter of that outer fn, which it cannot see. */
-  unbound(): never;
   /** Fails a value that no case of a match, or no shape of a pattern, takes. */
   unmatched(): never;
   /** The value to store over old, which must have the lengths old has. */
@@ -127,9 +125,6 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     step,
     copy: copyOf,
     host: (call) => callHost(hosts, step, call),
-    unbound() {
-      return fail(InterpretTuffReason.MalformedExpression, "the type of a let names a type parameter of an enclosing fn", "the body of a nested fn cannot see the type parameters of the fn around it.", "declare the let outside the nested fn, or pass the value as a parameter.");
-    },
     unmatched() {
       return fail(InterpretTuffReason.TypeMismatch, "no case matches the value", "a match, and a let of a pattern, must take every value they are given, and this one took none.", "add a case _ => value; as the last case, or write a pattern of the value's shape.");
     },

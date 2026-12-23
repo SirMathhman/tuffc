@@ -12,7 +12,7 @@ import { PATH_SEPARATOR } from "../../syntax/nodes/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/base/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "../types/base/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "../types/this-result.ts";
-import { capturedKey, METHOD_KEY, mutableKey, narrowedKey, outFieldKey, plainKey, privateKey, refinedKey } from "../calls/signature/name-keys.ts";
+import { capturedKey, METHOD_KEY, mutableKey, narrowedKey, OUTER_TYPE_PREFIX, outerTypeKey, outFieldKey, plainKey, privateKey, refinedKey, TYPE_PARAM_PREFIX, typeParamKey } from "../calls/signature/name-keys.ts";
 import {
   argumentLengthMismatch,
   typeMismatch,
@@ -232,7 +232,7 @@ export function checkFn(
   const paramKinds = bindParams(source, bindName(kinds, SCOPE_MARK, undefined), stmt.params);
   if (!paramKinds.ok) return err(paramKinds.error);
 
-  const inside = paramKinds.value;
+  const inside = withTypeParams(paramKinds.value, kinds, stmt.typeParams);
 
   const declaredTypes: readonly TypeExpr[] = stmt.returnType.kind === TypeKind.Inferred ? [] : [stmt.returnType];
   const outer = [...declaredTypes, ...stmt.params.map((param) => param.type)]
@@ -311,4 +311,17 @@ function bindDrop(kinds: NameKinds, stmt: FnStatement, dropped: string, signatur
   const earlier = named.get(key);
   const assigns = new Set([...(isSignature(earlier) ? earlier.assigns : []), ...signature.assigns]);
   return bindName(named, key, { ...signature, assigns });
+}
+
+/**
+ * Marks the type parameters of a generic fn, and those of the generic bodies around it, which a fn declared inside them cannot
+ * see. A let in the fn may then not name one of those.
+ */
+function withTypeParams(inside: Map<string, NameKind>, kinds: NameKinds, typeParams: readonly string[]): Map<string, NameKind> {
+  const visible = [...kinds.keys()].filter((key) => key.startsWith(TYPE_PARAM_PREFIX)).map((key) => key.slice(TYPE_PARAM_PREFIX.length));
+  const outer = [...kinds.keys()].filter((key) => key.startsWith(OUTER_TYPE_PREFIX)).map((key) => key.slice(OUTER_TYPE_PREFIX.length));
+  const enclosing = [...visible, ...outer].filter((name) => !typeParams.includes(name));
+  const marked = enclosing.reduce((next, name) => bindName(next, outerTypeKey(name), undefined), inside);
+
+  return typeParams.reduce((next, name) => bindName(next, typeParamKey(name), undefined), marked);
 }

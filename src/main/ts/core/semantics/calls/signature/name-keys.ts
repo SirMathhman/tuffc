@@ -8,6 +8,22 @@ export function narrowedKey(name: string): string {
   return `narrowed ${name}`;
 }
 
+/** The prefix of the keys that mark a type parameter of a generic body being checked. It has a space, so no name equals it. */
+export const TYPE_PARAM_PREFIX = " type ";
+
+/** The key that marks a type parameter of the generic body being checked. */
+export function typeParamKey(name: string): string {
+  return `${TYPE_PARAM_PREFIX}${name}`;
+}
+
+/** The prefix of the keys that mark a type parameter of an enclosing generic body, which a nested fn cannot see. */
+export const OUTER_TYPE_PREFIX = " outer type ";
+
+/** The key that marks a type parameter of an enclosing generic body, which a nested fn cannot see. */
+export function outerTypeKey(name: string): string {
+  return `${OUTER_TYPE_PREFIX}${name}`;
+}
+
 /** The key that marks a name declared mut. It has a space, so no name equals it. */
 export function mutableKey(name: string): string {
   return `mutable ${name}`;

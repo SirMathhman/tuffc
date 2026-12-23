@@ -12,7 +12,7 @@ import { emitFn } from "./items/functions.ts";
 import { declareGeneric, declareGenericDrop } from "./items/generics.ts";
 import { emitModuleLet } from "./items/modules.ts";
 import { annotated } from "./base/kinds.ts";
-import { boundKind, seesUnbound, typeIn } from "./base/bound.ts";
+import { boundKind, typeIn } from "./base/bound.ts";
 import { emitLetPattern } from "./data/matching.ts";
 import { emitAssignDeref } from "./data/references.ts";
 import { convert } from "./data/numbers.ts";
@@ -156,7 +156,6 @@ function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitE
   const found = adoptedKind(stmt);
   // Inside an instance of a generic the adopted type may be a parameter.
   const adopted = found === undefined ? undefined : boundKind(found, writer.bindings);
-  if (stmt.annotation !== undefined && seesUnbound(writer, stmt.annotation)) writer.lines.push("$.unbound();");
 
   const wanted = stmt.annotation !== undefined ? annotated(typeIn(writer, stmt.annotation)) : adopted === undefined ? value.kind : typeof adopted === "string" ? adopted : undefined;
   const held = wanted === undefined ? undefined : convert(writer, value, keptOwned(wanted, value.kind));

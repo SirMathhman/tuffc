@@ -13,10 +13,11 @@ import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProble
 import { provenRightKind } from "../calls/refinement/bounds.ts";
 import { knownValue } from "../calls/refinement/range.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
-import { mutableKey, refinedKey } from "../calls/signature/name-keys.ts";
+import { mutableKey, outerTypeKey, refinedKey } from "../calls/signature/name-keys.ts";
+import { paramNames } from "../../syntax/types/same-type.ts";
 import { checkEquality } from "./check-equality.ts";
 import { narrowedAssignment } from "./narrow.ts";
-import { voidValue } from "../calls/call-errors.ts";
+import { outerTypeLet, voidValue } from "../calls/call-errors.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../control/match.ts";
 import { checkCondition, checkIf, checkStatementIf, kindsAfterIf } from "./check-if.ts";
@@ -386,6 +387,10 @@ function checkStructExpr(source: string, expr: StructExpr, kinds: Kinds, inferKi
 function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kinds, InterpretTuffError> {
   const exportProblem = stmt.out === true ? outProblem(source, stmt.name, kinds, false) : undefined;
   if (exportProblem !== undefined) return err(exportProblem);
+
+  // A nested fn cannot see a type parameter of the generic body around it, so an annotation may not name one.
+  const outer = stmt.annotation === undefined ? undefined : paramNames(stmt.annotation).find((name) => kinds.has(outerTypeKey(name)));
+  if (outer !== undefined) return err(outerTypeLet(source, stmt.name, outer));
 
   const kind = letValueKind(source, stmt.value, stmt.annotation, kinds, inferKind);
   if (!kind.ok) return kind;
