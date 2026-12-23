@@ -2,6 +2,7 @@
 // the place. A name that is borrowed anywhere is held in a box of one element, which its references share. A slice and a
 // borrowed text are not written yet.
 import { isArrayKind, isRefKind, sliceKind, type Kind, type RefKind } from "../../../core/semantics/types/kinds.ts";
+import { operatorExpansion } from "../../../core/semantics/struct-equality.ts";
 import { isReceiverName } from "../../../core/syntax/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/ast.ts";
 import { isHeld, isViewKind } from "../base/kinds.ts";
@@ -20,6 +21,8 @@ export function borrowedNames(node: unknown, names = new Set<string>(), seen = n
   if (typeof node !== "object" || node === null || seen.has(node)) return names;
 
   seen.add(node);
+  const expansion = operatorExpansion(node);
+  if (expansion !== undefined) borrowedNames(expansion, names, seen);
   if ("kind" in node && node.kind === ExprKind.Ref && "name" in node && typeof node.name === "string") names.add(node.name);
   // A call on a receiver may pass &NAME, which the tree does not write.
   if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") names.add(node.receiver);

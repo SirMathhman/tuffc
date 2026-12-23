@@ -4,7 +4,7 @@ import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
 import { movedReads } from "../../core/semantics/types/move-reads.ts";
 import { isFresh } from "../../core/syntax/access.ts";
 import { ARGS, argsKind, isRefKind, isText, textKind, ValueKind } from "../../core/semantics/types/kinds.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type LiteralExpr } from "../../core/syntax/ast.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
 import { emitAccess, emitArray, emitStruct, position } from "./data/aggregates.ts";
 import { emitMethodCall, emitThis, isMethodCall } from "./items/methods.ts";
@@ -13,6 +13,7 @@ import { emitHost } from "./items/externs.ts";
 import { emitLeaving } from "./base/drops.ts";
 import { isCopied, isHeld } from "./base/kinds.ts";
 import { emitIsPattern, emitMatch } from "./data/matching.ts";
+import { typedLiteralKind } from "../../core/semantics/types/type-test.ts";
 import { binary, convert, literal } from "./data/numbers.ts";
 import { isTest, narrowed } from "./data/unions.ts";
 import { emitDeref, emitRef, followed } from "./data/references.ts";
@@ -24,11 +25,7 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Host) return emitHost(writer, env, expr);
   if (expr.kind === ExprKind.Void) return { js: "undefined", kind: ValueKind.Void };
   if (expr.kind === ExprKind.Text) return hold(writer, `{ o: [[${expr.bytes.join(", ")}]], k: 0 }`, textKind(expr.bytes.length));
-  if (expr.kind === ExprKind.Literal) {
-    const kind = writer.types.get(expr);
-    const js = typeof kind === "string" ? literal(expr.value, kind) : undefined;
-    return kind === undefined || js === undefined ? undefined : { js, kind };
-  }
+  if (expr.kind === ExprKind.Literal) return emitLiteral(writer, expr);
   if (expr.kind === ExprKind.Identifier) {
     const local = env.locals.get(expr.name);
     if (local === undefined) return expr.name === ARGS && expr.local !== true && !env.fns.has(ARGS) ? { js: "$.args", kind: argsKind() } : fnValue(env, expr);
@@ -69,10 +66,27 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   return undefined;
 }
 
+/** A literal of the type it has here, or else the one the check adopted for it. A plain one too large fails when it is read. */
+function emitLiteral(writer: Writer, expr: LiteralExpr): Emitted | undefined {
+  const kind = writer.types.get(expr);
+  if (typeof kind !== "string") return undefined;
+
+  const js = literal(expr.value, kind);
+  if (js !== undefined) return { js, kind };
+
+  const adopted = typedLiteralKind(expr);
+  const typed = adopted === undefined ? undefined : literal(expr.value, adopted);
+  if (adopted !== undefined && typed !== undefined) return { js: typed, kind: adopted };
+
+  return kind === ValueKind.Number ? hold(writer, `$.safe(${expr.value})`, kind) : undefined;
+}
+
 type Emit = (expr: Expr, within?: Env) => Emitted | undefined;
 
 function emitBinary(writer: Writer, expr: BinaryExpr, emit: Emit): Emitted | undefined {
-  if (operatorExpansion(expr) !== undefined) return undefined;
+  // The check reads some operators as another expression, such as the call of a struct's eq.
+  const expansion = operatorExpansion(expr);
+  if (expansion !== undefined) return emit(expansion);
 
   const left = emit(expr.left);
   if (left === undefined) return undefined;
