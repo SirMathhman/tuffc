@@ -61,7 +61,7 @@ export function isContractCall(writer: Writer, env: Env, expr: CallExpr): boolea
   return contractOf(writer, local?.kind)?.methods.some((method) => method.name === expr.name) === true;
 }
 
-/** NAME.f(...) on a contract object: a step, the check that it may be changed, then the arguments in order. */
+/** NAME.f(...) on a contract object: the check that it may be changed, then the arguments in order. */
 export function emitContractCall(writer: Writer, env: Env, expr: CallExpr, expression: EmitExpression): Emitted | undefined {
   const local = expr.receiver === undefined ? undefined : env.locals.get(expr.receiver);
   const contract = contractOf(writer, local?.kind);
@@ -69,7 +69,6 @@ export function emitContractCall(writer: Writer, env: Env, expr: CallExpr, expre
   const method = contract?.methods[index];
   if (local === undefined || contract === undefined || method === undefined || expr.args.length !== method.params.length) return undefined;
 
-  writer.lines.push("$.step();");
   let value: Emitted | undefined = { js: local.name, kind: boundKind(local.kind, writer.bindings) };
   // The object may be changed only when every reference passed through to it may.
   let writable = true;

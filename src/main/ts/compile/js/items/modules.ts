@@ -36,7 +36,7 @@ function part(writer: Writer, env: Env, module: Module, names: readonly [string,
 
   const bound = fresh(writer, "f");
   const receiver = receiverText(method.receiver, module.js, `{ o: [${module.js}], k: 0 }`);
-  writer.lines.push(`const ${bound} = (...args) => { $.step(); return ${fn.name}(${module.js}, ${receiver}...args); };`);
+  writer.lines.push(`const ${bound} = (...args) => ${fn.name}(${module.js}, ${receiver}...args);`);
   return declare(writer, name, bound, { params: fn.params, result: fn.result, mode: method.mutates === true ? FnMode.FnMut : FnMode.Fn, ofModule: true }, mutable);
 }
 

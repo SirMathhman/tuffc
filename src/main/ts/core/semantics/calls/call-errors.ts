@@ -297,18 +297,6 @@ export function genericFnValue(source: string, name: string): InterpretTuffError
   );
 }
 
-/** A run that nests calls through function values more deeply than the interpreter allows. */
-export function tooDeepCalls(source: string, limit: number): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.LoopLimit,
-    FILES.evaluate,
-    echoInput(source),
-    `the calls nest more than ${limit} deep, so the program was stopped`,
-    "a function value can call itself, so a program can recurse without end.",
-    "make the recursion stop after fewer calls, so each call returns before the nesting grows past the limit.",
-  );
-}
-
 /** The error for a method that does not change its struct calling one that does. */
 /** The error for a method that calls a name it does not see, which may be itself or a method declared after it. */
 export function unseenSibling(source: string, name: string): InterpretTuffError {

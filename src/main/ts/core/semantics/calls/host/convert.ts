@@ -1,7 +1,7 @@
 // The conversion of values between Tuff and the JS of a host function.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
-import { spendStep, type Scope } from "../../state/scope.ts";
+import { type Scope } from "../../state/scope.ts";
 import { TypeKind, type TypeExpr } from "../../../syntax/base/ast.ts";
 import { isArrayKind, isScalarKind, isStructKind, ValueKind, type ArrayKind, type Kind, type StructKind } from "../../types/base/kinds.ts";
 import { booleanValue, fitKind } from "../../types/base/operate.ts";
@@ -65,12 +65,6 @@ function fromNumber(call: HostCall, where: string, kind: ValueKind, js: unknown)
   return fitted.ok ? ok({ kind, value: fitted.value }) : fitted;
 }
 
-/** One element or field of a result, which uses a step of the budget, so that a huge result stops as a long loop does. */
-function fromPart(call: HostCall, where: string, kind: Kind, js: unknown): Result<Value, InterpretTuffError> {
-  const spent = spendStep(call.source, call.scope);
-  return spent === undefined ? fromJs(call, where, kind, js) : err(spent);
-}
-
 function fromArray(call: HostCall, where: string, kind: ArrayKind, js: unknown): Result<Value, InterpretTuffError> {
   if (!Array.isArray(js)) return err(wrongResult(call, where, described(js), "an array"));
   if (kind.length !== undefined && js.length !== kind.length) return err(wrongResult(call, where, `an array of ${js.length}`, `an array of ${kind.length}`));
@@ -78,7 +72,7 @@ function fromArray(call: HostCall, where: string, kind: ArrayKind, js: unknown):
   const elements: Value[] = [];
   // Read by index, so the length just checked is the length built.
   for (let index = 0; index < js.length; index += 1) {
-    const element = fromPart(call, ` for element ${index}${where}`, kind.element, js[index]);
+    const element = fromJs(call, ` for element ${index}${where}`, kind.element, js[index]);
     if (!element.ok) return element;
 
     elements.push(element.value);
@@ -110,7 +104,7 @@ function fromStruct(call: HostCall, where: string, kind: StructKind, js: unknown
   const elements: Value[] = [];
   for (const field of kind.struct.fields) {
     // Reflect.get also reads a getter of a class. Properties that are not fields are ignored.
-    const element = fromPart(call, ` for the field "${field.name}"${where}`, kindOfType(field.type), Reflect.get(js, field.name));
+    const element = fromJs(call, ` for the field "${field.name}"${where}`, kindOfType(field.type), Reflect.get(js, field.name));
     if (!element.ok) return element;
 
     const broken = refinedField(call, field, element.value);

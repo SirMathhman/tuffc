@@ -5,11 +5,11 @@ import { TypeKind, type CallExpr } from "../../syntax/base/ast.ts";
 import { labelResult } from "../types/this-result.ts";
 import { abandon, type DropReplaced, type EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
-import { arityMismatch, tooDeepCalls, unknownFunction } from "./call-errors.ts";
+import { arityMismatch, unknownFunction } from "./call-errors.ts";
 import { plainCallOnValue } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
 import { parameterHolder } from "../types/refinement/refinement.ts";
-import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type ReturnSlot, type Scope } from "../state/scope.ts";
+import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, toCell, valueOf, type Binding, type FunctionDef, type ReturnSlot, type Scope } from "../state/scope.ts";
 import { bodyValue } from "../drop/returns.ts";
 import { type Value } from "../types/base/operate.ts";
 import { movedReads } from "../types/move-reads.ts";
@@ -18,7 +18,7 @@ import { annotate, kindOfType } from "../types/type-test.ts";
 
 /**
  * Runs a call. The arguments are evaluated in order in the caller's scope, then the body
- * runs in a new scope inside the function's own scope. Each call spends one step.
+ * runs in a new scope inside the function's own scope.
  */
 export function evaluateCall(
   source: string,
@@ -27,9 +27,6 @@ export function evaluateCall(
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
   if (expr.receiver !== undefined) return evaluateReceiverCall(source, expr, expr.receiver, scope, evaluateExpr);
-
-  const spent = spendStep(source, scope);
-  if (spent !== undefined) return err(spent);
 
   const declared = expr.local === true ? lookupLocalFunction(scope, expr.name) : lookupFunction(scope, expr.name);
   if (declared === undefined) return callFnValue(source, expr, scope, evaluateExpr);
@@ -74,9 +71,6 @@ function evaluateReceiverCall(
   return evaluateMethodCall(source, expr, receiver, scope, evaluateExpr, runFn, dropsIn(source, scope, evaluateExpr));
 }
 
-/** The most calls that may nest, through each other or through function values, before the run is stopped. */
-const MAX_CALL_DEPTH = 200;
-
 /**
  * Runs a fn's body with its arguments already evaluated, in a scope inside the one the fn was declared in. Each argument
  * is annotated with its parameter type under typeArgs. The result is labelled and annotated as a call gives it.
@@ -90,9 +84,6 @@ export function runFn(
   ownsArguments = true,
   owners: Scope = def.scope,
 ): Result<Value, InterpretTuffError> {
-  const budget = def.scope.budget;
-  if (budget.depth >= MAX_CALL_DEPTH) return err(tooDeepCalls(source, MAX_CALL_DEPTH));
-
   // Only a drop owns no arguments. The drop of a generic owned type takes its type arguments from the value it ends.
   const bound = ownsArguments ? typeArgs : new Map([...typeArgs, ...inferBindings(def.typeParams, def.params.map((param) => param.type), args.map((arg) => arg.kind))]);
   const bindings = new Map<string, Binding>();
@@ -107,16 +98,14 @@ export function runFn(
 
     const held = ownsArguments ? dropOwnerOf(owners, given.value) : undefined;
     // A fn named after drop ends the value it takes, so only what the value holds is left to drop.
-    const owner = held !== undefined && budget.consumers.has(def.body) ? { ...held, shallow: true } : held;
+    const owner = held !== undefined && def.scope.run.consumers.has(def.body) ? { ...held, shallow: true } : held;
     const binding: Binding = { mutable: false, cell: toCell(given.value, kindOfType(type)), owner };
     bindings.set(param.name, binding);
     if (owner !== undefined) owned.push(binding);
   }
 
   const slot: ReturnSlot = { value: undefined };
-  budget.depth += 1;
   const body = evaluateExpr(source, def.body, { ...childScope(def.scope), bindings, typeArgs: bound, fnScope: true, returns: slot });
-  budget.depth -= 1;
   // A return leaves the body with its value in the slot, and the parameters that the body owns are still dropped.
   const returned = bodyValue(body, slot);
   if (!returned.ok) return returned;

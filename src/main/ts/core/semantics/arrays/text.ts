@@ -3,7 +3,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { TextExpr } from "../../syntax/base/ast.ts";
 import { Operator } from "../../syntax/base/tokenize.ts";
-import { spendStep, toCell, valueOf, type Scope } from "../state/scope.ts";
+import { toCell, valueOf, type Scope } from "../state/scope.ts";
 import { argsKind, textKind, textSliceKind, ValueKind } from "../types/base/kinds.ts";
 import { booleanValue, isElements, isRefValue, type Typed, type Value } from "../types/base/operate.ts";
 
@@ -52,10 +52,6 @@ export function compareText(source: string, op: Operator, left: Value, right: Va
 
   let same = a.length === b.length;
   for (let index = 0; same && index < a.length; index += 1) {
-    // Each byte compared is a step, so comparing long text in a loop stops as a long loop does.
-    const spent = spendStep(source, scope);
-    if (spent !== undefined) return err(spent);
-
     const x = a[index];
     const y = b[index];
     same = x !== undefined && y !== undefined && "value" in x && "value" in y && x.value === y.value;

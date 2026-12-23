@@ -15,7 +15,6 @@ export enum InterpretTuffReason {
   ImmutableAssignment = "immutable-assignment",
   ReferenceMisuse = "reference-misuse",
   TypeMismatch = "type-mismatch",
-  LoopLimit = "loop-limit",
   IndexOutOfRange = "index-out-of-range",
   UseAfterMove = "use-after-move",
   MoveRejected = "move-rejected",

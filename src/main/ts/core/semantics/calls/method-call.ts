@@ -4,7 +4,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { TypeKind, type CallExpr, type MethodDecl } from "../../syntax/base/ast.ts";
 import { abandon, type DropReplaced, type EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { parameterHolder } from "../types/refinement/refinement.ts";
-import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type ReturnSlot, type FunctionDef, type Scope } from "../state/scope.ts";
+import { annotateArgument, isAggregateCell, unknownName, lookup, toCell, valueOf, type Binding, type ReturnSlot, type FunctionDef, type Scope } from "../state/scope.ts";
 import { dropOwnerOf, invokeDrop, type RunFunction } from "../drop/owner.ts";
 import { structDropKey } from "../types/drop-keys.ts";
 import { bodyValue } from "../drop/returns.ts";
@@ -30,9 +30,6 @@ export function evaluateMethodCall(
   run: RunFunction,
   drop: DropReplaced,
 ): Result<Value, InterpretTuffError> {
-  const spent = spendStep(source, scope);
-  if (spent !== undefined) return err(spent);
-
   const binding = lookup(scope, receiver);
   if (binding === undefined) return err(unknownName(FILES.evaluate, source, receiver));
 
@@ -110,7 +107,7 @@ export function evaluateMethodCall(
   // A method of a generic struct sees the type arguments of its instance.
   const template = held.kind.struct.template;
   const typeArgs = template === undefined ? scope.typeArgs : bindTypes(template.params, held.kind.struct.args);
-  const methodScope: Scope = { parent: memberScope(held.kind.struct.methods ?? [], method, fields, typeArgs, scope), bindings, functions: new Map(), typeArgs, budget: scope.budget, fnScope: true, returns: slot };
+  const methodScope: Scope = { parent: memberScope(held.kind.struct.methods ?? [], method, fields, typeArgs, scope), bindings, functions: new Map(), typeArgs, run: scope.run, fnScope: true, returns: slot };
   const body = bodyValue(evaluateExpr(source, method.body, methodScope), slot);
   if (!body.ok) return body;
 
@@ -143,7 +140,7 @@ function dropsSeen(scope: Scope): Map<string, FunctionDef> {
 /** The scope of the fields, with each method declared before method as a fn in it, so a body calls them by name. */
 function memberScope(methods: readonly MethodDecl[], method: MethodDecl, fields: ReadonlyMap<string, Binding>, typeArgs: Bindings, caller: Scope): Scope {
   // A method body sees no fns from outside, but the values it owns take the drops of their structs.
-  let members: Scope = { parent: undefined, bindings: fields, functions: dropsSeen(caller), typeArgs, budget: caller.budget };
+  let members: Scope = { parent: undefined, bindings: fields, functions: dropsSeen(caller), typeArgs, run: caller.run };
   for (const earlier of methods.slice(0, methods.indexOf(method))) {
     const definition = { typeParams: [], params: earlier.params, returnType: earlier.returnType, body: earlier.body, scope: members, thisResult: earlier.thisResult === true };
     members = { ...members, functions: new Map(members.functions).set(earlier.name, definition) };

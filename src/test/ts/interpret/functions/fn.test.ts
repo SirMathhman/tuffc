@@ -42,16 +42,6 @@ test.each<[string, InterpretTuffReason]>([
   expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
 });
 
-test("a chain of functions that call each other twice stops with a loop-limit diagnostic", () => {
-  const names = "abcdefghijklmnopqrstuv".split("");
-  const chain = names
-    .slice(1)
-    .map((name, index) => `fn ${name}() : I32 => plusI32(${names[index]}(), ${names[index]}()); `)
-    .join("");
-  const result = interpretAndCompileTuff(guarded(`fn a() : I32 => 0; ${chain}v()`));
-  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
-});
-
 test.each<[string, number]>([
   ["fn f(a : I32) : I32 => a; let f = 2; f(1)", 1],
   ["fn f(a : [I32; 2]) : I32 => { let b = a; b[0] }; let x = [1, 2]; f(x)", 1],

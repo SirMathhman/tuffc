@@ -38,7 +38,6 @@ test.each<[string, InterpretTuffReason]>([
   ["fn P() => { let mut c = 0; fn inc(&mut this) => { c += 1; }; out fn bad() => { inc(); 1 }; this } 1", InterpretTuffReason.ImmutableAssignment],
   ["fn f(out x : I32) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
   ["let a = [1; 0]; 1", InterpretTuffReason.MalformedExpression],
-  ["let a = [1; 2000000]; 1", InterpretTuffReason.LoopLimit],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });

@@ -189,7 +189,7 @@ while (i < 5) {
 sum
 ```
 
-Conditions must be booleans. A loop may run 10000 times, and a whole program may run 1000000 statements and calls. There is no `break` or `continue` yet.
+Conditions must be booleans. A loop may run forever, and calls may nest as deep as the machine holds. A program that runs out of stack or memory crashes its host. There is no `break` or `continue` yet.
 
 `for` runs its body once for each element of an array. The name in the parentheses is a read-only copy of the element, and the array is borrowed while the loop runs, so the body cannot move or write it:
 

@@ -43,7 +43,6 @@ test.each<[string, bigint | string]>([
   ["let x : U8 = 1; let y = if (false) 2 else x; y + 255U8", "overflow"],
   ["let mut x = 0; if (true) x = 1; else x = 2; x", 1n],
   ["let mut i = 0; let mut sum = 0; while (i < 4) { sum = sum + i; i = i + 1; } sum", 6n],
-  ["let mut i = 0; while (true) { i = i + 1; } i", "loop-limit"],
   ["if (1) 2 else 3", "type-mismatch"],
   ["fn add(a : I32, b : I32) => plusI32(a, b); add(add(1I32, 2I32), 3I32)", 6n],
   ["let mut total = 0; fn bump(by : I32) => { total = plusI32(total, by); total } bump(2); bump(3); total", 5n],

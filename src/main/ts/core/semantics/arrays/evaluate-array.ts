@@ -14,7 +14,6 @@ import {
   isAggregateCell,
   isRefCell,
   lookup,
-  spendStep,
   toCell,
   unknownName,
   valueOf,
@@ -81,7 +80,7 @@ export function evaluateAnnotatedArray(
   return ok({ kind: { element: kindOfType(type.element), length: Number(type.length) }, elements: values });
 }
 
-/** Evaluates [value; length]. The value runs once, and each element is a step, so a long array cannot exhaust memory. */
+/** Evaluates [value; length]. The value runs once. */
 export function evaluateRepeat(source: string, expr: ArrayExpr, repeat: RepeatCount, scope: Scope, evaluateExpr: EvaluateExpr): Result<Value, InterpretTuffError> {
   const [element] = expr.elements;
   const given = repeat.param === undefined ? undefined : scope.typeArgs.get(repeat.param);
@@ -95,9 +94,6 @@ export function evaluateRepeat(source: string, expr: ArrayExpr, repeat: RepeatCo
 
   const elements: Value[] = [];
   for (let index = 0n; index < count; index++) {
-    const spent = spendStep(source, scope);
-    if (spent !== undefined) return err(spent);
-
     elements.push(value.value);
   }
 

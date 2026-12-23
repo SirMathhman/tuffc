@@ -21,7 +21,7 @@ export const MAX_SOURCE_LENGTH = 65536;
 /** Most arguments a program accepts. */
 export const MAX_ARGS = 64;
 
-/** Most UTF-8 bytes all arguments hold together. Each byte is built before the run, outside the step budget. */
+/** Most UTF-8 bytes all arguments hold together. Each byte is built before the run, not by it. */
 export const MAX_ARGS_BYTES = 1024;
 
 /** The error for arguments over a limit, found before any of them is built. */

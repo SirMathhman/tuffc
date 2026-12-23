@@ -161,7 +161,7 @@ function argumentsOf(env: Env, expr: CallExpr, fn: Fn): readonly Expr[] | undefi
   return [self, ...expr.args];
 }
 
-/** A call of a fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
+/** A call of a fn: the arguments in order, and each argument taking its declared type. */
 export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: Expr, within: Env) => Emitted | undefined): Emitted | undefined {
   const named = expr.receiver === undefined ? callee(env, expr.name) : env.fns.get(expr.name);
   const fn = named?.instance === undefined ? (expr.typeArgs.length > 0 ? undefined : named) : named.instance(typeArgsOf(expr).map((type) => typeIn(writer, type)), env.drops);
@@ -171,7 +171,6 @@ export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: 
   // A drop called by name also ends the parts of what it takes, which is not written for parts with drops.
   if ([...env.drops.values()].some((drop) => drop.name === fn.name && fn.params.some((param) => typeof param !== "string" && isStructKind(param) && param.struct.fields.some((field) => needsDrop(env.drops, kindOfType(field.type)))))) return undefined;
 
-  writer.lines.push("$.step();");
   const held = expr.receiver === undefined ? undefined : env.locals.get(expr.receiver);
   if (held?.moved !== undefined && (movedReads.has(expr) || expr.takesReceiver === true)) writer.lines.push(`${held.moved} = true;`);
 
@@ -185,7 +184,6 @@ export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: 
     values.push(value);
   }
 
-  writer.lines.push("$.enter();");
   const inputs: string[] = [];
   for (const [index, value] of values.entries()) {
     const wanted = fn.params[index];
@@ -196,6 +194,5 @@ export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: 
   }
 
   const result = hold(writer, `${fn.name}(${inputs.join(", ")})`, fn.result);
-  writer.lines.push("$.leave();");
   return result;
 }

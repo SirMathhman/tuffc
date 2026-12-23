@@ -8,7 +8,7 @@ import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, ec
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { aKind, isArrayKind, ValueKind } from "../types/base/kinds.ts";
 import { isElements, isRefValue, isTyped, type Value } from "../types/base/operate.ts";
-import { childScope, spendStep, toCell, valueOf, type Binding, type Scope } from "../state/scope.ts";
+import { childScope, toCell, valueOf, type Binding, type Scope } from "../state/scope.ts";
 import { carryOn, completionOf, type Completion } from "./completion.ts";
 import { runBlock, type BlockRunner } from "./run-block.ts";
 import { ExprKind, type Expr, type ForStatement, type IfStatement, type WhileStatement } from "../../syntax/base/ast.ts";
@@ -21,9 +21,6 @@ export interface ControlRun {
 
 /** The result of a block that has none: a void value, which drops nothing. */
 export const VOID_RESULT: Expr = { kind: ExprKind.Void };
-
-/** The most times one while loop may run its body. A loop that reaches it stops with a loop-limit diagnostic. */
-const MAX_LOOP_ITERATIONS = 10000;
 
 function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.TypeMismatch, FILES.evaluate, echoInput(source), cause, why, fix);
@@ -45,21 +42,8 @@ export function conditionTruth(source: string, keyword: string, value: Value): R
   return ok(value.value === 1n);
 }
 
-/** The error for a while loop that runs its body more than the most times allowed. */
-function loopLimit(source: string): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.LoopLimit,
-    FILES.evaluate,
-    echoInput(source),
-    `the while loop ran more than ${MAX_LOOP_ITERATIONS} times, so it was stopped`,
-    "a loop is stopped after a fixed number of runs, so a program cannot run forever.",
-    `make the condition false sooner, such as by counting toward a bound, so the loop ends within ${MAX_LOOP_ITERATIONS} runs.`,
-  );
-}
-
 /** Runs a while loop. The condition is checked before each run of the body, which runs in its own scope. */
 export function runWhile(run: ControlRun, source: string, stmt: WhileStatement, scope: Scope): Result<Completion, InterpretTuffError> {
-  let runs = 0;
   while (true) {
     const condition = run.evaluate(source, stmt.condition, scope);
     if (!condition.ok) return condition;
@@ -68,11 +52,7 @@ export function runWhile(run: ControlRun, source: string, stmt: WhileStatement, 
     if (!truth.ok) return truth;
 
     if (!truth.value) return ok(carryOn(scope));
-    if (runs === MAX_LOOP_ITERATIONS) {
-      return err(loopLimit(source));
-    }
 
-    runs++;
     const ran = runBlock(source, stmt.body, VOID_RESULT, childScope(scope), run.blocks);
     if (!ran.ok) return ran;
     if (ran.value.yielded) return ok(completionOf(ran.value, scope));
@@ -107,9 +87,6 @@ export function runFor(run: ControlRun, source: string, stmt: ForStatement, scop
 /** Runs the body of a for loop once for each element. */
 function runElements(run: ControlRun, source: string, stmt: ForStatement, scope: Scope, elements: readonly Value[], element: Kind): Result<Completion, InterpretTuffError> {
   for (const value of elements) {
-    const spent = spendStep(source, scope);
-    if (spent !== undefined) return err(spent);
-
     const binding: Binding = { mutable: false, cell: toCell(value, element) };
     const ran = runBlock(source, stmt.body, VOID_RESULT, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, run.blocks);
     if (!ran.ok) return ran;

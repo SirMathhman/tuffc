@@ -201,7 +201,7 @@ export function emitAssignElement(writer: Writer, env: Env, stmt: AssignElementS
   return env;
 }
 
-/** The elements are taken once, and each run spends a step and binds a copy of the next one. */
+/** The elements are taken once, and each run binds a copy of the next one. */
 export function emitFor(writer: Writer, env: Env, stmt: ForStatement, expression: EmitExpression, statements: EmitStatements): Env | undefined {
   let array = expression(writer, env, stmt.iterable);
   // A loop over a reference goes through the array it points to.
@@ -216,7 +216,7 @@ export function emitFor(writer: Writer, env: Env, stmt: ForStatement, expression
   const index = fresh(writer, "n");
   const { element } = array.kind;
   const view = isViewKind(array.kind);
-  writer.lines.push(`for (let ${index} = 0; ${index} < ${array.js}.${view ? "n" : "length"}; ${index} += 1) {`, "$.step();");
+  writer.lines.push(`for (let ${index} = 0; ${index} < ${array.js}.${view ? "n" : "length"}; ${index} += 1) {`);
   const next = view ? `${array.js}.o[${array.js}.s + ${index}]` : `${array.js}[${index}]`;
   const local = declare(writer, stmt.name, isCopied(element) ? `$.copy(${next})` : next, element, false);
   const inner = statements(writer, { ...env, frames: [...env.frames, ending], locals: new Map(env.locals).set(stmt.name, local) }, stmt.body);

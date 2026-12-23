@@ -5,7 +5,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { StatementKind, type Expr, type Statement } from "../../syntax/base/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
-import { spendStep, type Binding, type Scope } from "../state/scope.ts";
+import { type Binding, type Scope } from "../state/scope.ts";
 import type { BlockEnd, Completion } from "./completion.ts";
 import type { Value } from "../types/base/operate.ts";
 import { declaredNames, lastUse } from "./last-use.ts";
@@ -36,9 +36,6 @@ export function runBlock(source: string, statements: readonly Statement[], resul
   const pending: PendingDrop[] = [];
   let current = scope;
   for (const [index, stmt] of statements.entries()) {
-    const spent = spendStep(source, current);
-    if (spent !== undefined) return err(spent);
-
     const next = runner.statement(source, stmt, current);
     if (!next.ok) return leave(source, pending, next.error, runner);
     if (next.value.yielded) return yieldOut(source, pending, next.value.value, runner);

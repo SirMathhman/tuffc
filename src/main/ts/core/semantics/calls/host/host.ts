@@ -14,7 +14,7 @@ function hostFailure(source: string, cause: string, fix: string): InterpretTuffE
 /** Passes the parameters to the registered host function, and converts its result to the declared type. Host code here may throw. */
 function callHost(call: HostCall, expr: HostExpr): Result<Value, InterpretTuffError> {
   const { source, scope, name } = call;
-  const hosts = scope.budget.hosts;
+  const hosts = scope.run.hosts;
   // Only the object's own functions are registered, so that a name such as toString finds nothing it inherits.
   const host = Object.hasOwn(hosts, name) ? hosts[name] : undefined;
   if (typeof host !== "function") {

@@ -29,7 +29,7 @@ import { boundProblem, firstParam, receiverProblem } from "../calls/type-bounds.
 import { evaluateMethodCall } from "../calls/method-call.ts";
 import { eqStructOf, operatorExpansion, structEqKey } from "../state/struct-equality.ts";
 import { dropProblem } from "../drop/check-drop.ts";
-import { annotateArgument, childScope, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, unknownName, valueOf, type Binding, type Scope } from "../state/scope.ts";
+import { annotateArgument, childScope, lookup, lookupFunction, lookupLocalFunction, toCell, unknownName, valueOf, type Binding, type Scope } from "../state/scope.ts";
 import { aKind, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { type Value } from "../types/base/operate.ts";
 import { annotate, checkLiteralFits, kindOfType } from "../types/type-test.ts";

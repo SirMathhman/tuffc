@@ -158,19 +158,13 @@ export interface DropOwner {
   readonly scope: Scope;
 }
 
-/** The most statements one program may run. Every scope of the program draws on the same budget. */
-export const MAX_PROGRAM_STEPS = 1_000_000;
-
 /** The host functions a run may call, by the name of the extern fn that calls each one. */
 export type HostFns = Readonly<Record<string, (...args: readonly unknown[]) => unknown>>;
 
-/** The statement runs left for one program, where running a statement uses one, and what else its scopes share. */
-export interface StepBudget {
-  remaining: number;
-  /** The host functions of the run, which every scope of the run shares through its budget. */
+/** What every scope of one run shares. */
+export interface RunState {
+  /** The host functions of the run. */
   readonly hosts: HostFns;
-  /** The calls running now, which a run stops at a fixed depth. */
-  depth: number;
   /** The drop of each owned type declared so far, by its chain entry. A value may reach a fn that its drop was declared after. */
   readonly drops: Map<string, FunctionDef>;
   /** The bodies of the fns named after drop. Such a fn ends the value it takes, so its parameters are not dropped. */
@@ -199,7 +193,7 @@ export interface Scope {
   readonly bindings: ReadonlyMap<string, Binding>;
   readonly functions: ReadonlyMap<string, FunctionDef>;
   readonly typeArgs: Bindings;
-  readonly budget: StepBudget;
+  readonly run: RunState;
   /** Set on the scope of a fn call, which holds its parameters. A bare this stops there. */
   readonly fnScope?: boolean;
   /** Set on the scope of a fn call, where a return leaves its value. Nested scopes share it. */
@@ -217,13 +211,13 @@ export function rootScope(hosts: HostFns = {}): Scope {
     bindings: new Map(),
     functions: new Map(),
     typeArgs: new Map(),
-    budget: { remaining: MAX_PROGRAM_STEPS, depth: 0, hosts, drops: new Map(), consumers: new Set() },
+    run: { hosts, drops: new Map(), consumers: new Set() },
   };
 }
 
-/** A new scope nested in parent, with no names of its own. It draws on the same step budget and type arguments. */
+/** A new scope nested in parent, with no names of its own. It shares the run and the type arguments. */
 export function childScope(parent: Scope): Scope {
-  return { parent, bindings: new Map(), functions: new Map(), typeArgs: parent.typeArgs, budget: parent.budget, returns: parent.returns };
+  return { parent, bindings: new Map(), functions: new Map(), typeArgs: parent.typeArgs, run: parent.run, returns: parent.returns };
 }
 
 /** The nearest function of this name in the nearest fn's scope, or in the root outside any fn. */
@@ -250,23 +244,6 @@ export function lookupFunction(scope: Scope, name: string): FunctionDef | undefi
     current = current.parent;
   }
 
-  return undefined;
-}
-
-/** Uses one statement run or call from the program's budget. Stops with a loop-limit diagnostic when none is left. */
-export function spendStep(source: string, scope: Scope): InterpretTuffError | undefined {
-  if (scope.budget.remaining === 0) {
-    return interpretError(
-      InterpretTuffReason.LoopLimit,
-      FILES.evaluate,
-      echoInput(source),
-      `the program ran more than ${MAX_PROGRAM_STEPS} statements and calls in total, so it was stopped`,
-      "each statement and call uses one step of a fixed budget, so a program cannot run forever.",
-      `reduce the nesting, the bounds of the loops, or the calls so the program runs fewer steps.`,
-    );
-  }
-
-  scope.budget.remaining -= 1;
   return undefined;
 }
 
@@ -436,11 +413,11 @@ export function misuse(
 
 /** Records the drop of an owned type for the run, and that the fn it calls ends the value it takes. */
 function registerOwnedDrop(scope: Scope, owned: string, body: Expr, definition: FunctionDef): void {
-  scope.budget.drops.set(owned, definition);
+  scope.run.drops.set(owned, definition);
   const statement = body.kind === ExprKind.Block ? body.statements[0] : undefined;
   const call = statement?.kind === StatementKind.Expression ? statement.value : undefined;
   const called = call?.kind === ExprKind.Call ? lookupFunction(scope, call.name) : undefined;
-  if (called !== undefined) scope.budget.consumers.add(called.body);
+  if (called !== undefined) scope.run.consumers.add(called.body);
 }
 
 /**

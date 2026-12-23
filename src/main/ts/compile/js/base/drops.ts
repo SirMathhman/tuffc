@@ -54,7 +54,7 @@ export function emitDrop(writer: Writer, drops: Drops, js: string, kind: Kind, s
   if (typeof kind === "string" || !needsDrop(drops, kind)) return;
   if (shallow || !mayCarry(drops, kind)) return emitOwnAndParts(writer, drops, js, kind, shallow);
 
-  writer.lines.push(`if (${js}.d !== undefined) {`, "$.enter();", `${js}.d($.copy(${js}));`, "$.leave();", "} else {");
+  writer.lines.push(`if (${js}.d !== undefined) {`, `${js}.d($.copy(${js}));`, "} else {");
   emitOwnAndParts(writer, drops, js, kind, shallow);
   writer.lines.push("}");
 }
@@ -63,7 +63,7 @@ function emitOwnAndParts(writer: Writer, drops: Drops, js: string, kind: Exclude
 
   const own = shallow ? undefined : ownDrop(drops, kind);
   // The drop takes a copy, so a part that it moves out of its receiver is still dropped here.
-  if (own !== undefined) writer.lines.push("$.enter();", `${own}($.copy(${js}));`, "$.leave();");
+  if (own !== undefined) writer.lines.push(`${own}($.copy(${js}));`);
   // The drop of an owned type ends the value: the fn it names takes it as the base type and drops what it holds.
   if (own !== undefined && ownedChainOf(kind) !== undefined) return;
 

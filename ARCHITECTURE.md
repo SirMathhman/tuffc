@@ -129,8 +129,9 @@ Lint enforces the last three.
 
 - Source text is at most 65,536 characters, checked before it is scanned.
 - Source nests at most 1024 levels, counted on brackets before parsing and on the tree after it.
-- No input overflows the host stack. Nesting that adds up across calls, when running as well as when reading, ends in a `too-deep` diagnostic.
-- `too-deep` is reported only for depth. A fault inside tuffc is reported as one.
+- No source overflows the host stack while it is read, checked, or written as JavaScript.
+- A run has no limit on loop runs, statements, calls, or call depth, since a program such as a server runs forever. Running out of stack or memory depends on the machine, not on whether the program is correct, so it is not caught: the host's error reaches the caller.
+- `too-deep` is reported only for the depth of source. A fault inside tuffc is reported as one.
 
 ### Checking
 
@@ -221,7 +222,6 @@ Lint enforces the last three.
 - A `for` loop borrows the place it iterates, down to the name it starts from, for every run of the body. The body cannot write it, move it, or borrow it with `&mut`, directly, through a call, or through a reference that reaches it. A write through a reference is a write to each place it may reach.
 - The loop variable is read-only, and borrows whatever the elements borrow.
 - A holder the borrow checker makes for itself is never a name in scope, so no `this` or lookup can reach it.
-- Every element of a `for` loop spends a step of the budget, even when the body is empty.
 
 ### Yield
 
@@ -355,7 +355,6 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - A closure body is checked where it is written, by the same rules as a fn body.
 - A closure parameter written without a type takes it from the function type of the parameter the closure is passed to. The call check reads such arguments after the others, so these may give the callee's type parameters first, repeating while a closure gives a type another one needs, and records the types for the run. Where nothing gives a type, the check rejects the closure.
 - `_` as a value is a placeholder. The innermost call argument that holds one, and is more than the `_` itself, is a closure with one parameter for each, so `f(o.map(_ + 1))` maps inside `f`. The parser decides this from the parsed tree, so a `_` that is a wildcard, a field, or a declared name is not one. The parameters have names no source can write, and messages call them `_`. No later pass knows about the form.
-- Call depth is bounded, so recursion through a value ends in a diagnostic, never a host stack overflow.
 
 ### Method values
 
@@ -395,7 +394,7 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - An array fits a slice, and a slice never fits an array of a length. This holds for joins too: two results of which one is a slice give a slice.
 - An array is taken as a slice only behind the outermost reference, or behind shared ones. Anywhere a write could put a slice where an array is expected, the two are different types.
 - A binding, field, or parameter declared as a slice stays one, whatever array is first given to it.
-- A slice shares the cells of its array's elements. Making one costs steps of the budget in proportion to the elements it holds.
+- A slice shares the cells of its array's elements.
 - A slice borrows its whole array.
 
 ### Text
@@ -404,7 +403,7 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - Text is an array kind marked as text. It fits only text, and two results join only when both or neither are text.
 - A kind or type made from another array, such as a slice, an instance of a length parameter, or a kind written back as a type, keeps the mark. Each is built by a constructor that takes its source, so no site lists the properties to keep.
 - A literal is a shared reference, and nothing writes through one. So each literal builds its bytes once, however often it runs.
-- `==` and `!=` compare two texts byte by byte, one step of the budget per byte. Text has no order.
+- `==` and `!=` compare two texts byte by byte. Text has no order.
 - A value of `Str[L]` is never built: nothing copies an array out of a reference.
 - `args` is a root name of type `&[&Str]`, built from the caller's strings before the run. The checker and the run both bind it, so they agree on its type. It is seen where other root names are, so not inside an out fn.
 
@@ -413,11 +412,11 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since only values cross.
 - Only numbers, booleans, Void, and structs and arrays of these by value cross. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build.
 - A module takes only an imported extern fn, which its out fns call as a private method.
-- Host functions come from the map given to `interpretTuff`, or from the native libraries of a module set. Only own functions are registered. The map travels in the step budget, so every scope of a run reaches it, method bodies included.
+- Host functions come from the map given to `interpretTuff`, or from the native libraries of a module set. Only own functions are registered. The map travels in the run state, so every scope of a run reaches it, method bodies included.
 - The declared signature is trusted, not read from the JS function. It is checked where each value converts.
 - A number crosses exactly or not at all: an argument outside the safe integer range is an error, and a result is a safe integer or a `bigint`, in the range of its type.
 - Host code never throws past `interpretTuff`. A missing function, a throw from the call or from reading the result, or a result of the wrong type or length is a diagnostic.
-- Each element or field of a result uses one step of the budget. Struct properties that are not fields are ignored.
+- Struct properties that are not fields are ignored.
 
 ### Static and run-time errors
 
@@ -577,7 +576,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `evaluate.ts`: tree and scope to a value. Does no parsing.
 - `check-return.ts`: the returns of each fn body, checked against its declared result or joined into an inferred one. It sits at the root because `functions.ts` uses it, and a folder import back would close a cycle.
 - `export-members.ts`: the members a namespace exports under their paths, shared by checking, running, and the borrow checker.
-- `scope.ts`: bindings, functions, lookup, stores, and the step budget.
+- `scope.ts`: bindings, functions, lookup, stores, and the run state.
 - `writes.ts`: the names a tree writes or refers to, and the mode of a fn that writes them. Shared by checking, running, and the borrow checker. Imports nothing from the checker.
 - `this-scope.ts`: a bare `this` and `this.name`, checked and run.
 
@@ -736,7 +735,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 - **Unrun branches:** a static error that only the evaluator finds is silent in a branch that does not run. The checks of `*` run before the run, so `*x` on a number is refused even in a branch that does not run.
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
-- **Two dimensions of depth:** the source limit and the call limit each bound one direction, and their product still exceeds the host stack.
+- **Stack depth:** the interpreter takes more stack for each call than compiled code does, so it runs out sooner.
 
 ### Source modules
 
@@ -796,7 +795,8 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 
 ### Extern fns
 
-- **Synchronous hosts:** a host function runs to its end inside the evaluator. A `Promise` is a wrong result, and a host that never returns hangs the run, since the budget counts only Tuff's steps.
+- **Synchronous hosts:** a host function runs to its end inside the evaluator. A `Promise` is a wrong result, and a host that never returns hangs the run.
+- **Overflow in a host call:** a stack that runs out inside a host call is reported as `host-failure`.
 - **Host effects:** the host can have effects that no pass knows of, so a call can do more than its Tuff signature says.
 - **Unchecked names:** a missing host function is reported only when its extern fn is called.
 
@@ -842,7 +842,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ### Runtime and tooling
 
-- **Loop budget:** only statement runs and calls are counted. Conditions and operands are bounded by the source cap alone, which is 64 KiB.
+- **Endless runs:** `interpretTuff` does not return for a program that does not end, so a caller that runs untrusted source sets its own timeout.
+- **Endless runs in the command:** `tuffc` writes the file, then runs the program with the interpreter and the compiled code. For a program that does not end it never prints or returns, the compiled code is never run, and the record of host calls in `replay.ts` grows without bound.
 - **Copy struct cost:** each read of a `copy` struct copies all of its nested fields.
 - **Array copies:** reading an array name copies it recursively, even after a move was proved.
 - **Moves through references:** `let x = r[0];` copies and is never a static move.
@@ -1039,7 +1040,6 @@ The checker should report each of these, with the reason and message the run giv
 ##### Types and passes
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
-- Separate what a run shares, such as the host functions, from the step budget that now carries it.
 - Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
 - Hold what the checker knows of a name, its refinements and lengths, in one typed record with one operation that ends each fact when the name is written or shadowed.
@@ -1069,7 +1069,6 @@ The checker should report each of these, with the reason and message the run giv
 - Iterate an array in place. A `for` loop copies it first, though the borrow rules forbid changing it.
 - Move an array to its new owner without copying it.
 - Reading a copy array, by name or through `*`, copies every element, so a large array of numbers read in a loop costs its length on each read.
-- Charge the arguments of a host call to the budget, as its result is, since each call copies them.
 - Compute each block's drop points once, not on every run of a loop body.
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, compiling, and error formatting near linear in input length. Nested loop checks are exponential now.
@@ -1084,7 +1083,7 @@ The checker should report each of these, with the reason and message the run giv
 
 - **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a host function's throw included.
 - **Proofs as memory safety:** untrusted source can be compiled to a file that trusts the checker alone for bounds. The target is that every proof is tested adversarially, or that the writer offers a mode that keeps the checks for source from an untrusted origin. Neither exists.
-- **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget, as the run has.
+- **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
 - **Aliased `&mut`:** every `&mut` has one live holder, so a write through one name is never seen as a write through another. An array that holds a `&mut` is not copy, so reading it moves it and two names never reach the same `&mut`.

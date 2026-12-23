@@ -158,12 +158,11 @@ export function isMethodCall(env: Env, expr: CallExpr): boolean {
   return kind !== undefined && typeof kind !== "string" && !isArrayKind(kind) && isStructKind(kind) && kind.struct.methods?.some((method) => method.name === expr.name) === true;
 }
 
-/** NAME.f(...) as a method: a step, the check that the struct may be changed, then the arguments in order. */
+/** NAME.f(...) as a method: the check that the struct may be changed, then the arguments in order. */
 export function emitMethodCall(writer: Writer, env: Env, expr: CallExpr, expression: EmitExpression): Emitted | undefined {
   const local = expr.receiver === undefined ? undefined : env.locals.get(expr.receiver);
   if (local === undefined || expr.receiver === undefined) return undefined;
 
-  writer.lines.push("$.step();");
   const reached = receiverStruct(writer, local);
   const kind = reached?.value.kind;
   if (reached === undefined || kind === undefined || typeof kind === "string" || !isStructKind(kind)) return undefined;

@@ -2,7 +2,7 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError as TuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { emitProgram } from "../compile/js/emit.ts";
-import { execute, type Outcome } from "../runtime/run.ts";
+import { execute, type Compiled, type Outcome } from "../runtime/run.ts";
 import type { TypeTable } from "../core/semantics/state/query.ts";
 import type { Expr } from "../core/syntax/base/ast.ts";
 import type { Refusal } from "../compile/js/base/writer.ts";
@@ -33,12 +33,21 @@ export function refused(tuffSourceCode: string, refusal: Refusal): TuffError {
 
 /** Compiles the program to JavaScript and runs it, calling the hosts. An error holds why no JavaScript was run to its end. */
 export function runCompiled(tuffSourceCode: string, tree: Expr, types: TypeTable, args: readonly string[], hosts: HostFns): Result<Outcome, TuffError> {
+  const written = writeProgram(tuffSourceCode, tree, types);
+  if (!written.ok) return written;
+
+  const program = written.value;
+  return ok(execute("main", (machine) => program(machine), args, () => hosts));
+}
+
+/** The function of the compiled JavaScript of the program. */
+function writeProgram(tuffSourceCode: string, tree: Expr, types: TypeTable): Result<Compiled, TuffError> {
   try {
     const body = emitProgram(tree, types);
     if (!body.ok) return err(refused(tuffSourceCode, body.error));
 
-    const program = new Function("$", body.value);
-    return ok(execute("main", (machine) => program(machine), args, () => hosts));
+    const built = new Function("$", body.value);
+    return ok((machine) => built(machine));
   } catch (thrown) {
     // The compiler walks the tree by calling itself, so a deep tree can overflow the stack while it is written.
     if (thrown instanceof RangeError) return err(thrownError(tuffSourceCode, thrown));

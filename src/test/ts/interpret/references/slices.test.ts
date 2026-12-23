@@ -49,8 +49,6 @@ test.each<[string, InterpretTuffReason, string]>([
   [`let mut a = [1I32, 2I32, 3I32]; let f = () => &a[1..]; let s = f(); a = [7I32, 8I32, 9I32]; if (s.length > 0USize) s[0] else 0I32`, InterpretTuffReason.ReferenceMisuse, "while s borrows it"],
   [`let mut a = [1I32, 2I32, 3I32]; let s = &mut a[..]; let mut t = 0I32; for (x in s) { s[2] = 9I32; t = plusI32(t, x); } t`, InterpretTuffReason.ReferenceMisuse, "the loop borrows"],
   [`let mut a = [1I32, 2I32, 3I32]; let s = &a[..]; let mut t = 0I32; for (x in s) { a[0] = 9I32; t = plusI32(t, x); } t`, InterpretTuffReason.ReferenceMisuse, "the loop borrows"],
-  // (reviewer-provided) Borrowing a whole array copies nothing, but a range copies each element it borrows.
-  [`let a = [0; 400000]; let mut i = 0; while (i < 10) { let s = &a[..]; i = i + 1; } i`, InterpretTuffReason.LoopLimit, "statements and calls"],
 ])("interpretTuff(%p) is a %s", (input, reason, cause) => {
   expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

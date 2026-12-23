@@ -152,10 +152,9 @@ function described(js: unknown): string {
   return `a value of type ${typeof js}`;
 }
 
-/** One result being converted: the extern fn, and the step that each part of a result uses. */
+/** One result being converted: the extern fn. */
 interface Incoming {
   readonly name: string;
-  readonly step: () => void;
 }
 
 function wrong(into: Incoming, where: string, got: string, want: string): never {
@@ -181,7 +180,6 @@ function incomingArray(into: Incoming, where: string, shape: Shape, js: unknown)
 
   // Read by index, so the length just checked is the length built.
   return Array.from({ length: js.length }, (_, index) => {
-    into.step();
     return incoming(into, ` for element ${index}${where}`, e, js[index]);
   });
 }
@@ -190,7 +188,6 @@ function incomingStruct(into: Incoming, where: string, fields: readonly FieldSha
   if (typeof js !== "object" || js === null || Array.isArray(js)) return wrong(into, where, described(js), "an object of the struct's fields");
 
   return fields.map((field) => {
-    into.step();
     // Reflect.get also reads a getter of a class. Properties that are not fields are ignored.
     const value = incoming(into, ` for the field "${field.n}"${where}`, field.s, Reflect.get(js, field.n));
     if (field.ok !== undefined && !field.ok(value)) return fail(InterpretTuffReason.TypeMismatch, `${value} is not allowed by ${field.r} for the field "${field.n}" that the host function "${into.name}" returned`, "a refinement keeps only the values that satisfy it, and this value does not.", `make "${into.name}" return a value that satisfies ${field.r} for that field, or change the refinement.`);
@@ -220,12 +217,12 @@ export interface HostCall {
   readonly result: Shape;
 }
 
-export function callHost(hosts: Hosts, step: () => void, call: HostCall): unknown {
+export function callHost(hosts: Hosts, call: HostCall): unknown {
   const { name, args, params, result } = call;
   // Only the object's own functions are hosts, so that a name such as toString finds nothing it inherits.
   const host = Object.hasOwn(hosts, name) ? hosts[name] : undefined;
   if (!isHost(host)) return hostFailure(`no host function is registered for the extern fn "${name}"`, "an extern fn runs a host function.", `give a host function named "${name}".`);
 
   // The guard also covers the conversion of the result, since reading it can run host code, such as a getter.
-  return guarded(() => incoming({ name, step }, "", result, host(...params.map((shape, index) => outgoing(name, shape, args[index])))), `the host function "${name}"`, "an extern fn runs a host function, and that call did not give a value Tuff can use.", `fix "${name}" so it returns a value, or catch the failure inside it.`);
+  return guarded(() => incoming({ name }, "", result, host(...params.map((shape, index) => outgoing(name, shape, args[index])))), `the host function "${name}"`, "an extern fn runs a host function, and that call did not give a value Tuff can use.", `fix "${name}" so it returns a value, or catch the failure inside it.`);
 }

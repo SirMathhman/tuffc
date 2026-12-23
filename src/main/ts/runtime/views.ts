@@ -30,19 +30,16 @@ export function argsView(args: readonly string[]): View {
 export interface ViewOps {
   /** The view of a whole array. */
   view(array: unknown[]): View;
-  /** The part of a view from start to end, which are its ends when not given. The checker proved them. Each element is a step. */
+  /** The part of a view from start to end, which are its ends when not given. The checker proved them. */
   slice(view: View, start: number | undefined, end: number | undefined): View;
-  /** Whether two texts, each an array or a view of bytes, are the same. Each byte compared is a step. */
+  /** Whether two texts, each an array or a view of bytes, are the same. */
   sameText(left: unknown, right: unknown): boolean;
 }
 
-/** step spends what each element of a slice, and each byte compared, costs. */
-export function viewOps(step: () => void): ViewOps {
+export function viewOps(): ViewOps {
   return {
     view: viewOf,
     slice(view, start = 0, end = view.n) {
-      for (let count = start; count < end; count += 1) step();
-
       return { o: view.o, s: view.s + start, n: end - start };
     },
     sameText(left, right) {
@@ -50,7 +47,6 @@ export function viewOps(step: () => void): ViewOps {
       const b = bytesOf(right);
       let same = a.length === b.length;
       for (let index = 0; same && index < a.length; index += 1) {
-        step();
         same = a[index] === b[index];
       }
 

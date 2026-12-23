@@ -19,6 +19,7 @@ import { recording } from "./replay.ts";
 import { transpileNative } from "./native-transpile.ts";
 import { mismatch, runCompiled, toResult } from "./run-program.ts";
 import { thrownError } from "../core/syntax/base/nesting.ts";
+import { pass } from "../runtime/trap.ts";
 
 export { MAX_ARGS, MAX_ARGS_BYTES, MAX_SOURCE_LENGTH } from "./front-end.ts";
 
@@ -43,7 +44,9 @@ function runBoth(tuffSourceCode: string, tree: Expr, types: TypeTable, hosts: Ho
   try {
     interpreted = interpret(tuffSourceCode, tree, calls.recorded, args);
   } catch (thrown) {
-    // Nesting adds up across calls, so a program within every limit on its text can still overflow while it runs.
+    // The host is out of stack or memory, which is no fault of the program, so it is not caught.
+    if (thrown instanceof RangeError) return pass(thrown);
+
     return err(thrownError(tuffSourceCode, thrown));
   }
   const compiled = runCompiled(tuffSourceCode, tree, types, args, calls.replayed);

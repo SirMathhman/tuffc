@@ -72,7 +72,6 @@ test.each<[string, HostFns, InterpretTuffReason, string]>([
   [PAIR, { mk: () => ({}) }, InterpretTuffReason.TypeMismatch, "returned undefined for the field \"x\""],
   [PAIR, { mk: () => [1] }, InterpretTuffReason.TypeMismatch, "where an object of the struct's fields is required"],
   ["extern fn a() : [I32; 2];\na()[0]", { a: () => new Array(2) }, InterpretTuffReason.TypeMismatch, "for element 0"],
-  ["extern fn a() : [I32; 2000000];\nlet x = a(); 1", { a: () => new Array(2000000).fill(1) }, InterpretTuffReason.LoopLimit, "statements and calls"],
   ["extern fn f(x : I64) : I32;\nf(9007199254740993I64)", { f: () => 0 }, InterpretTuffReason.TooLarge, "is given 9007199254740993"],
 ])("interpretTuff(%p) with host %p fails with %p", (input, hosts, reason, cause) => {
   const result = interpretAndCompileTuff(guarded(input), hosts);

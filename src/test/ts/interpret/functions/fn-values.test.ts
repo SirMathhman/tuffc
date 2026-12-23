@@ -31,10 +31,6 @@ test.each<[string, InterpretTuffReason]>([
   expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
 });
 
-test("interpretTuff reports unbounded recursion through a function value (reviewer-provided)", () => {
-  expect(interpretAndCompileTuff("let mut g = () => 0; g = () => g(); g()")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
-});
-
 test.each<[string, InterpretTuffReason]>([
   ["let mut x = 0; let r = &x; let f = () => { x = 5; x }; f(); *r", InterpretTuffReason.ReferenceMisuse],
   ["let mut x = 0; fn g() : I32 => { x = 5; x }; let r = &x; let h = g; h(); *r", InterpretTuffReason.ReferenceMisuse],

@@ -17,7 +17,6 @@ import {
   lengthMismatchInto,
   lookup,
   misuse,
-  spendStep,
   mismatchInto,
   storeInto,
   unknownName,
@@ -97,12 +96,6 @@ function sliceOf(source: string, place: Place, range: SliceRange, scope: Scope, 
   if (!end.ok) return end;
   if (start.value < 0n || start.value > end.value || end.value > length) {
     return err(rangeOutside(source, start.value, end.value, length));
-  }
-
-  // The view copies the element list, so each element copied spends a step of the budget.
-  for (let count = start.value; count < end.value; count++) {
-    const spent = spendStep(source, scope);
-    if (spent !== undefined) return err(spent);
   }
 
   const elements = cell.elements.slice(Number(start.value), Number(end.value));

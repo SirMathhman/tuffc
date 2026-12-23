@@ -1,18 +1,9 @@
-// The checks a compiled program calls: ranges, division, and the limits on a run. They fail where the interpreter fails, with
+// The checks a compiled program calls: ranges and division. They fail where the interpreter fails, with
 // the same reason. Division has no zero check: the checker proves each divisor non-zero before the run.
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { argsView, viewOps, type View, type ViewOps } from "./views.ts";
 import { fail } from "./trap.ts";
 import { callHost, type HostCall, type Hosts } from "./natives.ts";
-
-/** The most statements and calls one run takes, as in the interpreter. */
-const MAX_STEPS = 1_000_000;
-
-/** The most times one while loop runs its body, as in the interpreter. */
-const MAX_LOOPS = 10_000;
-
-/** The most calls that nest, as in the interpreter. */
-const MAX_DEPTH = 200;
 
 /** The smallest and largest value of each sized type held as a number. */
 const RANGES: ReadonlyMap<string, readonly [number, number]> = new Map([
@@ -38,14 +29,8 @@ export interface Tagged {
   readonly v: number | bigint;
 }
 
-/** The checks of one run, which hold what is left of its limits. */
+/** The checks of one run. */
 export interface Machine extends ViewOps {
-  /** Spends the step that a statement or a call costs. */
-  step(): void;
-  /** Stops a while loop that has already run its body this many times too often. */
-  loop(runs: number): void;
-  enter(): void;
-  leave(): void;
   /** A plain number, which is exact only within the safe integer range. */
   safe(value: number): number;
   fit(value: number, type: string): number;
@@ -61,7 +46,7 @@ export interface Machine extends ViewOps {
   host(call: HostCall): unknown;
   /** A copy of an array or struct, with its parts, that changes apart from it. */
   copy(value: unknown): unknown;
-  /** An array of count copies of a value. Each element is a step, so a long array cannot exhaust memory. */
+  /** An array of count copies of a value. */
   repeat(value: unknown, count: number): unknown[];
 }
 
@@ -91,41 +76,20 @@ function fitted(value: unknown, type: string): unknown {
   return value >= low && value <= high ? value : overflow(value, type, low, high);
 }
 
-/** A new set of checks, with its limits unspent. */
+/** A new set of checks. */
 export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine {
-  let steps = MAX_STEPS;
-  let depth = 0;
-  const step = (): void => {
-    if (steps === 0) fail(InterpretTuffReason.LoopLimit, `the program ran more than ${MAX_STEPS} statements and calls in total, so it was stopped`, "each statement and call uses one step of a fixed budget, so a program cannot run forever.", "reduce the nesting, the bounds of the loops, or the calls so the program runs fewer steps.");
-
-    steps -= 1;
-  };
-
   return {
     args: argsView(args),
-    ...viewOps(step),
-    step,
+    ...viewOps(),
     copy: copyOf,
-    host: (call) => callHost(hosts, step, call),
+    host: (call) => callHost(hosts, call),
     repeat(value, count) {
       const elements: unknown[] = [];
       for (let index = 0; index < count; index += 1) {
-        step();
         elements.push(copyOf(value));
       }
 
       return elements;
-    },
-    loop(runs) {
-      if (runs === MAX_LOOPS) fail(InterpretTuffReason.LoopLimit, `the while loop ran more than ${MAX_LOOPS} times, so it was stopped`, "a loop is stopped after a fixed number of runs, so a program cannot run forever.", `make the condition false sooner, so the loop ends within ${MAX_LOOPS} runs.`);
-    },
-    enter() {
-      if (depth >= MAX_DEPTH) fail(InterpretTuffReason.LoopLimit, `the calls nest more than ${MAX_DEPTH} deep, so the program was stopped`, "a program can recurse without end, so the depth of its calls is limited.", "call fewer functions inside one another.");
-
-      depth += 1;
-    },
-    leave() {
-      depth -= 1;
     },
     safe(value) {
       if (!Number.isSafeInteger(value)) fail(InterpretTuffReason.TooLarge, `result ${value} is outside the safe integer range of ±${Number.MAX_SAFE_INTEGER}`, "a plain number is computed exactly only within the safe integer range, and this result is outside it.", "keep every intermediate result within the range, or give a large number a sized suffix, such as USize.");

@@ -21,13 +21,6 @@ test("a non-boolean while condition is a type mismatch", () => {
   });
 });
 
-test("a loop that never ends stops with a loop-limit diagnostic", () => {
-  expect(interpretAndCompileTuff("let mut x = 0; while (true) { x += 1; } x")).toMatchObject({
-    ok: false,
-    error: { reason: InterpretTuffReason.LoopLimit },
-  });
-});
-
 test("a while body with a final value is malformed", () => {
   expect(interpretAndCompileTuff("let mut x = 0; while (x < 4) { x += 1; x } x")).toMatchObject({
     ok: false,
@@ -40,12 +33,6 @@ test("while is reserved and cannot be used as a value", () => {
     ok: false,
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
-});
-
-test("nested loops that exceed the program budget stop with a loop-limit diagnostic", () => {
-  expect(
-    interpretAndCompileTuff("let mut i = 0; while (i < 3000) { let mut j = 0; while (j < 3000) { j += 1; } i += 1; } i"),
-  ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
 });
 
 test("a single loop of 9999 iterations is still accepted", () => {

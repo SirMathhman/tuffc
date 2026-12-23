@@ -1,4 +1,4 @@
-// Writes the JavaScript of statements. Each one spends a step before it runs, as in the interpreter.
+// Writes the JavaScript of statements.
 import { adoptedKind } from "../../core/semantics/state/adoption.ts";
 import { isArrayKind, isStructKind, ownedChainOf, ValueKind, withOwnedChain, type Kind } from "../../core/semantics/types/base/kinds.ts";
 import { droppedBy } from "../../core/semantics/types/drop-keys.ts";
@@ -25,7 +25,6 @@ export function emitStatements(writer: Writer, env: Env, statements: readonly St
   const frame: Frame = [];
   let current: Env = { ...env, frames: [...env.frames, frame] };
   for (const [index, stmt] of statements.entries()) {
-    writer.lines.push("$.step();");
     const next = emitStatement(writer, current, stmt, expression);
     if (next === undefined) return undefined;
 
@@ -184,12 +183,11 @@ function emitIf(writer: Writer, env: Env, stmt: IfStatement, expression: EmitExp
 }
 
 function emitWhile(writer: Writer, env: Env, stmt: WhileStatement, expression: EmitExpression): Env | undefined {
-  const runs = fresh(writer, "n");
-  writer.lines.push(`for (let ${runs} = 0; ; ${runs} += 1) {`);
+  writer.lines.push("for (;;) {");
   const condition = expression(writer, env, stmt.condition);
   if (condition?.kind !== ValueKind.Boolean) return undefined;
 
-  writer.lines.push(`if (!${condition.js}) break;`, `$.loop(${runs});`);
+  writer.lines.push(`if (!${condition.js}) break;`);
   if (!emitScoped(writer, env, stmt.body, expression)) return undefined;
 
   writer.lines.push("}");

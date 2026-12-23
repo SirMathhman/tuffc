@@ -24,7 +24,7 @@ export type RunFunction = (
 /** The drop for a value of this kind: of its owned type, or else the drop that the scope sees for its struct. */
 function visibleDrop(scope: Scope, kind: Kind): FunctionDef | undefined {
   const owned = ownedChainOf(kind)?.[0];
-  if (owned !== undefined) return scope.budget.drops.get(owned);
+  if (owned !== undefined) return scope.run.drops.get(owned);
 
   for (const name of dropNames(kind)) {
     const drop = lookupFunction(scope, structDropKey(name));

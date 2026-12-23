@@ -1,7 +1,7 @@
 // Runs a compiled program. A compiled file imports this, and this folder imports nothing else of tuffc but the reasons.
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { newMachine, type Machine } from "./machine.ts";
-import { isTrap } from "./trap.ts";
+import { isTrap, pass } from "./trap.ts";
 import { link, type Hosts, type Import } from "./natives.ts";
 
 /** A compiled program: its body, which takes the checks it calls and gives the number the program ends with. */
@@ -32,7 +32,8 @@ export function execute(entry: string, program: Compiled, args: readonly string[
     return { ok: true, value: program(newMachine(args, hosts())) };
   } catch (thrown) {
     if (isTrap(thrown)) return failed(entry, thrown.reason, thrown.cause, thrown.why, thrown.fix);
-    if (thrown instanceof RangeError) return failed(entry, InterpretTuffReason.TooDeep, "the program nests too deeply to be run", "each level of nesting takes stack space.", "nest fewer calls and expressions.");
+    // The host is out of stack or memory, which is no fault of the program, so it is not caught.
+    if (thrown instanceof RangeError) return pass(thrown);
 
     return failed(entry, InterpretTuffReason.InternalError, "the compiled code threw an error that no check of the program gives", "tuffc wrote code that fails, which no program should make it do.", "report the source as a bug in tuffc.");
   }

@@ -40,12 +40,6 @@ test.each([
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
 });
 
-test("empty nested loops are stopped by the step budget", () => {
-  const array = `[${Array(200).fill(1).join(",")}]`;
-  const input = `let a = ${array}; for (x in a) { for (y in a) { for (z in a) {} } } 1`;
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
-});
-
 // Reviewer-provided, with the reason changed: the second run of the body moves a again, and a use-after-move is
 // reported before a borrow conflict (ARCHITECTURE.md, error precedence), so the program is still rejected as a move of a.
 test("this cannot move the array the loop borrows", () => {

@@ -29,7 +29,6 @@ import {
   type MutableCell,
   type Scope,
   childScope,
-  spendStep,
   declareFunction,
   lookupFunction,
 } from "./state/scope.ts";
@@ -302,9 +301,6 @@ function runStatements(
 ): Result<Completion, InterpretTuffError> {
   let current = scope;
   for (const stmt of statements) {
-    const spent = spendStep(source, current);
-    if (spent !== undefined) return err(spent);
-
     const next = runStatement(source, stmt, current);
     if (!next.ok) return next;
     if (next.value.yielded) return next;

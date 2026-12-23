@@ -59,7 +59,7 @@ test("a bundle runs on its own, once copied out of the project", async () => {
 });
 
 test("a compiled file that fails prints the diagnostic and a failing exit code", async () => {
-  const root = project({ "src/main/tuff/Main.tuff": "let mut x = 1; while (x > 0) { x = 1; } x" });
+  const root = project({ "src/main/tuff/Main.tuff": "let mut n = 9007199254740991; n + 1" });
   expect((await tuffc(root, [])).exitCode).toBe(1);
   const [exitCode, output] = runFile(root, "out/Main.js");
   expect(exitCode).toBe(1);
