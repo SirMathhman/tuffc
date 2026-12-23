@@ -212,7 +212,7 @@ function inferKind(
     return ok(kind);
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
-  if (expr.kind === ExprKind.Void) return ok(ValueKind.Void);
+  if (expr.kind === ExprKind.Void || expr.kind === ExprKind.Host) return ok(expr.kind === ExprKind.Host ? kindOfType(expr.returnType) : ValueKind.Void);
   if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds, expr.out === true));
   if (expr.kind === ExprKind.Identifier && expr.local === true) return localKind(source, kinds, expr.name);
   if (expr.kind === ExprKind.Identifier) return inferName(source, expr, kinds);

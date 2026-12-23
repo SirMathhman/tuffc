@@ -56,6 +56,7 @@ export enum StatementKind {
 /** The kind of each expression. Each member's value is the kind's name. */
 export enum ExprKind {
   Deref = "deref",
+  Host = "host",
   Ref = "ref",
   Literal = "literal",
   Boolean = "boolean",

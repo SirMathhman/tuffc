@@ -51,6 +51,7 @@ import { operatorExpansion } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
 import { runIsPattern, runLetPattern } from "./matching/patterns.ts";
+import { evaluateHost } from "./host/host.ts";
 import {
   ExprKind,
   StatementKind,
@@ -317,6 +318,7 @@ export function evaluate(
   if (expr.kind === ExprKind.Boolean) {
     return ok(booleanValue(expr.value));
   }
+  if (expr.kind === ExprKind.Host) return evaluateHost(source, expr, scope);
   if (expr.kind === ExprKind.Void) return ok({ kind: ValueKind.Void, value: 0n });
   if (expr.kind === ExprKind.ThisScope) return thisValue(source, scope, expr.out === true);
   if (expr.kind === ExprKind.Identifier && expr.local === true) {

@@ -418,7 +418,16 @@ export interface MatchExpr {
   readonly arms: readonly MatchArm[];
 }
 
+/** The body of an extern fn: a call of the host function NAME with the fn's parameters, which it returns as returnType. */
+export interface HostExpr {
+  readonly kind: ExprKind.Host;
+  readonly name: string;
+  readonly params: readonly string[];
+  readonly returnType: TypeExpr;
+}
+
 export type Expr =
+  | HostExpr
   | LiteralExpr
   | VoidExpr
   | IsExpr

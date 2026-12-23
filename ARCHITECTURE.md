@@ -175,6 +175,14 @@ Lint enforces the last three.
 - A slice shares the cells of its array's elements. Making one costs steps of the budget in proportion to the elements it holds.
 - A slice borrows its whole array.
 
+### Extern fns
+
+- An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types, and the host call holds no loans, since only values cross.
+- Only numbers, booleans, Void, arrays, and structs by value cross to the host. The parser rejects any other type in an extern signature.
+- The host functions are passed to `interpretTuff`, and they travel in the step budget, so every scope of a run reaches them, including method bodies.
+- The result converts to the declared type. A missing function, a throw, a JS value of the wrong type, a wrong array length, or an out-of-range number is an error.
+- The declared signature is trusted, so a host function that does not match it is detected only when a value converts.
+
 ### Operators that stand for calls
 
 `==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
@@ -238,7 +246,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Syntax: statements and types
 
 - `statements/`: blocks, assignments, `if`, `while`, `for`, `yield`, and `return`.
-- `statements/declarations/`: `fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
+- `statements/declarations/`: `fn`, `extern fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
 - `statements/declarations/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
@@ -281,6 +289,10 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `match.ts`: case rules, shape cases, and selection.
 - `patterns.ts`: the names a let pattern binds, with their kinds and run-time parts.
 - `joined.ts`: the kind of a value that several branches give.
+
+### Semantics: host
+
+- `host.ts`: runs an extern fn's host call, converting Tuff values to JS values for the arguments and JS results back to the declared type.
 
 ### Semantics: yield
 
@@ -370,7 +382,7 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 
 ### Statements and blocks
 
-- **Operator surprises:** the [tutorial](docs/TUTORIAL.md#14-when-something-goes-wrong) lists common mistakes. The diagnostic for each must say the way out.
+- **Operator surprises:** the [tutorial](docs/TUTORIAL.md#15-when-something-goes-wrong) lists common mistakes. The diagnostic for each must say the way out.
 - **Unchosen branch names:** an unknown name in an unrun branch, `zz` in `if (true) 1U8 else zz`, is reported only when that branch runs.
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.

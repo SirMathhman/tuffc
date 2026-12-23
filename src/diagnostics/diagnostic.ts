@@ -14,6 +14,7 @@ export enum InterpretTuffReason {
   IndexOutOfRange = "index-out-of-range",
   UseAfterMove = "use-after-move",
   MoveRejected = "move-rejected",
+  HostFailure = "host-failure",
 }
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */

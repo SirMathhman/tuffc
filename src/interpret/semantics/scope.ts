@@ -137,8 +137,13 @@ export interface DropOwner {
 export const MAX_PROGRAM_STEPS = 1_000_000;
 
 /** The statement runs left for one program. Running a statement uses one. */
+/** The host functions a run may call, by the name of the extern fn that calls each one. */
+export type HostFns = Readonly<Record<string, (...args: readonly unknown[]) => unknown>>;
+
 export interface StepBudget {
   remaining: number;
+  /** The host functions of the run, which every scope of the run shares through its budget. */
+  hosts?: HostFns;
   /** The calls running now, which a run stops at a fixed depth. */
   depth: number;
 }
@@ -175,13 +180,13 @@ export interface ReturnSlot {
   value: Value | undefined;
 }
 
-export function rootScope(): Scope {
+export function rootScope(hosts: HostFns = {}): Scope {
   return {
     parent: undefined,
     bindings: new Map(),
     functions: new Map(),
     typeArgs: new Map(),
-    budget: { remaining: MAX_PROGRAM_STEPS, depth: 0 },
+    budget: { remaining: MAX_PROGRAM_STEPS, depth: 0, hosts },
   };
 }
 

@@ -15,7 +15,8 @@ Tuff is a small, statically checked language. This tour takes you from a first e
 11. [Moves and borrows](#11-moves-and-borrows)
 12. [Objects from functions](#12-objects-from-functions)
 13. [Methods](#13-methods)
-14. [When something goes wrong](#14-when-something-goes-wrong)
+14. [Extern fns](#14-extern-fns)
+15. [When something goes wrong](#15-when-something-goes-wrong)
 
 ## 1. First programs
 
@@ -929,7 +930,25 @@ let wrapper = Wrapper { field : 100 };
 amount
 ```
 
-## 14. When something goes wrong
+## 14. Extern fns
+
+An `extern fn` declares a fn with no body. Its body calls a host function of the same name, which the host passes to `interpretTuff` as its second argument. The host's function is plain JS:
+
+```text
+extern fn add(a : I32, b : I32) : I32;
+add(2I32, 3I32)
+```
+
+```text
+interpretTuff(source, { add: (a, b) => Number(a) + Number(b) }) // returns 5
+```
+
+- Parameters and the return type are numbers, booleans, `Void`, arrays, and structs, all passed by value. A reference or a function type is an error.
+- `Void` is written as the return type, such as `extern fn log() : Void;`. The host returns `undefined`.
+- An array passes as a JS array, and a struct as an object with its fields by name. The host must return the declared length and fields.
+- Tuff trusts the declared signature: it does not read the JS function. A missing host function, a throw, a value of the wrong JS type, a wrong array length, or a number out of range is an error instead.
+
+## 15. When something goes wrong
 
 Tuff stops at the first problem and tells you four things: what is wrong, where, why, and how to fix it. Common surprises:
 

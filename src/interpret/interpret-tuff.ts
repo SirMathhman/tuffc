@@ -12,7 +12,7 @@ import { aKind, isStructKind } from "./semantics/types/kinds.ts";
 import { isRefValue, isTyped } from "./semantics/types/operate.ts";
 import { evaluate } from "./semantics/evaluate.ts";
 import { parse } from "./syntax/parse.ts";
-import { rootScope } from "./semantics/scope.ts";
+import { rootScope, type HostFns } from "./semantics/scope.ts";
 import { tokenize } from "./syntax/tokenize.ts";
 
 /**
@@ -28,6 +28,7 @@ const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 /** Evaluates a Tuff program of numbers, booleans, operators, grouping symbols, and bindings. Returns the value or the error. */
 export function interpretTuff(
   tuffSourceCode: string,
+  hosts: HostFns = {},
 ): Result<number, InterpretTuffError> {
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
@@ -66,7 +67,7 @@ export function interpretTuff(
   const moved = checkMoves(tuffSourceCode, tree.value);
   if (!moved.ok) return moved;
 
-  const value = evaluate(tuffSourceCode, tree.value, rootScope());
+  const value = evaluate(tuffSourceCode, tree.value, rootScope(hosts));
   if (!value.ok) return value;
 
   const result = value.value;
