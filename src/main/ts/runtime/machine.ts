@@ -59,10 +59,6 @@ export interface Machine extends ViewChecks {
   divBig(left: bigint, right: bigint): bigint;
   /** The arguments the program was given: a view of a view of the bytes of each. */
   readonly args: View;
-  /** Fails a value that no case of a match, or no shape of a pattern, takes. */
-  unmatched(): never;
-  /** The value to store over old, which must have the lengths old has. */
-  sameLengths(old: unknown, value: unknown): unknown;
   /** Calls the host function of an extern fn. */
   host(call: HostCall): unknown;
   /** A copy of an array or struct, with its parts, that changes apart from it. */
@@ -72,18 +68,6 @@ export interface Machine extends ViewChecks {
 }
 
 /** The first lengths that differ between old and value, at the top or at the same position in a nested array. */
-function lengthsThatDiffer(old: unknown, value: unknown): readonly [number, number] | undefined {
-  if (!Array.isArray(old) || !Array.isArray(value)) return undefined;
-  if (old.length !== value.length) return [old.length, value.length];
-
-  for (const [index, part] of old.entries()) {
-    const found = lengthsThatDiffer(part, value[index]);
-    if (found !== undefined) return found;
-  }
-
-  return undefined;
-}
-
 function copyOf(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(copyOf);
 
@@ -125,13 +109,6 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     step,
     copy: copyOf,
     host: (call) => callHost(hosts, step, call),
-    unmatched() {
-      return fail(InterpretTuffReason.TypeMismatch, "no case matches the value", "a match, and a let of a pattern, must take every value they are given, and this one took none.", "add a case _ => value; as the last case, or write a pattern of the value's shape.");
-    },
-    sameLengths(old, value) {
-      const found = lengthsThatDiffer(old, value);
-      return found === undefined ? value : fail(InterpretTuffReason.TypeMismatch, `an array of ${found[0]} elements takes a value of ${found[1]}`, "an array's length is part of its type, so it cannot take a value of another length.", "assign an array with the same number of elements.");
-    },
     repeat(value, count) {
       const elements: unknown[] = [];
       for (let index = 0; index < count; index += 1) {

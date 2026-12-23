@@ -75,7 +75,8 @@ export function blockKind(
   if (yields.length === 0) return ok(resultKind);
 
   let joined: Kind | undefined;
-  for (const kind of [...yields.map((item) => item.kind), resultKind]) {
+  // The first kind starts the join as it is, so its lengths are kept when every kind agrees on them.
+  for (const [index, kind] of [...yields.map((item) => item.kind), resultKind].entries()) {
     if (joined !== undefined && kind !== undefined && (joinKind(joined, kind) ?? structUnion(joined, kind)) === undefined) {
       return err(
         typeMismatch(
@@ -87,7 +88,7 @@ export function blockKind(
       );
     }
 
-    joined = joinKinds(joined, kind);
+    joined = index === 0 ? kind : joinKinds(joined, kind);
   }
 
   for (const item of yields) {

@@ -7,7 +7,7 @@ import { isPlace } from "../../core/syntax/base/access.ts";
 import { sameChain, storedChain } from "../../core/syntax/types/owned-chain.ts";
 import { declaredNames, lastUse } from "../../core/semantics/drop/last-use.ts";
 import { ExprKind, StatementKind, type Expr, type FnStatement, type IfStatement, type LetStatement, type NamespaceStatement, type Statement, type WhileStatement } from "../../core/syntax/base/ast.ts";
-import { emitAssignElement, emitFor, stored, typed } from "./data/aggregates.ts";
+import { emitAssignElement, emitFor, typed } from "./data/aggregates.ts";
 import { emitFn } from "./items/functions.ts";
 import { declareGeneric, declareGenericDrop } from "./items/generics.ts";
 import { emitModuleLet } from "./items/modules.ts";
@@ -59,7 +59,7 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   if (stmt.kind === StatementKind.LetPattern) return stmt.pattern.module === true ? emitModuleLet(writer, env, stmt, expression) : emitLetPattern(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(writer, env, stmt, expression, (old, value, wanted) => {
     const given = convert(writer, value, wanted);
-    return given === undefined ? undefined : stored(old, given);
+    return given === undefined ? undefined : given.js;
   });
   if (stmt.kind === StatementKind.For) {
     const statements: EmitStatements = (within, inside, list, result) => emitStatements(within, inside, list, expression, result);
@@ -70,7 +70,7 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
     const value = local === undefined ? undefined : typed(writer, env, stmt.value, local.kind, expression);
     if (local === undefined || value === undefined) return undefined;
 
-    const given = hold(writer, stored(local.name, value), value.kind);
+    const given = hold(writer, value.js, value.kind);
     if (needsDrop(env.drops, local.kind)) {
       // The old value is dropped before the new one is stored, unless a move has taken it out of the name.
       writer.lines.push(local.moved === undefined ? "{" : `if (!${local.moved}) {`);

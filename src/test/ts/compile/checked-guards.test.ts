@@ -47,3 +47,15 @@ test("the checker refuses a let in a nested fn that names an enclosing type para
   expect(tree).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, file: "src/main/ts/core/semantics/checking/check.ts" } });
 });
 
+// The checker decides every array length before the run, so an assignment writes its value and no length check.
+test("the compiled code of an assignment of arrays of known lengths has no length guard", () => {
+  const source = "fn set<L : USize>(a : &mut [I32; L], b : &[I32; L]) => { *a = *b; }; let mut x = [1I32, 2I32]; let y = [3I32, 4I32]; set(&mut x, &y); x[0]";
+  expect(compiled(source)).not.toContain("sameLengths");
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 3 });
+});
+
+test("the compiled code of a match or a let of a pattern has no run-time match guard", () => {
+  const source = "fn f(v : I32) : I32 => { match (v) { case 1 => 1I32; case _ => 2I32; } }; let [u, w] = [1I32, 2I32]; f(u)";
+  expect(compiled(source)).not.toContain("unmatched");
+});
+

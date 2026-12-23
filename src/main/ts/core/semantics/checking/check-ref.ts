@@ -9,7 +9,7 @@ import { misuse } from "../state/scope.ts";
 import { Access, checkIndexKinds, writeAccess } from "../structs/check-place.ts";
 import { mutableKey } from "../calls/signature/name-keys.ts";
 import { provenPath, rangeProblem } from "../structs/index-proof.ts";
-import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, movesOnRead, type Kind, sliceKind } from "../types/base/kinds.ts";
+import { assignableKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, movesOnRead, type Kind, sliceKind } from "../types/base/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/base/ast.ts";
 import { placeText } from "../../syntax/base/access.ts";
 import { isReceiverName } from "../../syntax/nodes/ast-kinds.ts";
@@ -182,7 +182,7 @@ export function checkAssignDeref(
       ),
     );
   }
-  if (!compatibleKinds(place, given)) {
+  if (!assignableKinds(place, given)) {
     return err(
       typeMismatch(
         source,

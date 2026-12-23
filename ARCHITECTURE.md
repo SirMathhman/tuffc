@@ -405,6 +405,7 @@ Lint enforces the last three.
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A `!` of a value whose kind is known and is not a Boolean is refused before the run, and so is a `!` of a type parameter, which is opaque in a generic body. The compiler writes no run-time check for `!`.
+- An array whose length the checker cannot see, such as an `if` whose branches have different lengths, is refused where it is assigned to a place of a length and where a pattern takes its parts. A slice is exempt. The compiled file writes no run-time length check.
 - A write to a part of a name not declared `mut`, a write through a shared reference, and a `&mut` of a name not declared `mut` are refused before the run. A `&mut` of a part of such a name is refused too.
 - A check the checker has taken over leaves no second copy in the evaluator. A guard the evaluator needs only to return a `Result` reports a fault of tuffc.
 
@@ -805,7 +806,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run, and a slice's index is checked at run time. A `!` is the exception: the checker needs its operand's kind, and the compiler refuses an unknown one as an internal fault rather than writing a run-time check.
 - **Bare this numbers:** each plain number in scope is an I32 field, so an unproven `+`, `-`, `*`, or `/` on one is refused before the run wherever it is written, even if the method never reads that field.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
-- **No-case diagnostic:** a match that does not cover its values is refused before the run. The compiled file keeps a run-time `$.unmatched()` only as a backstop for it.
+- **No-case diagnostic:** a match that does not cover its values, and a let whose pattern does not take its value, are refused before the run. The compiled file writes no run-time match guard.
 - **Unguarded index:** a compiled read or write of an array element has no run-time check, so a proof the checker wrongly gives reads `undefined` or writes outside the array with no diagnostic in a standalone file. Slices keep their check.
 - **Unguarded division:** a compiled division by zero is not a diagnostic. The divisor proof is the only guard in a standalone compiled file, which has no interpreter to compare with, so a case the proof misses gives `NaN` or a JavaScript `RangeError`.
 - **Type parameters:** a function declared in a generic body cannot name the outer parameter in its signature or in a let. Both are refused before the run.
@@ -955,7 +956,6 @@ The checker should report each of these, with the reason and message the run giv
 
 - An assignment of a new reference to a reference name bound without `mut`, `r = &mut y`.
 - The evaluator's own reports of unknown names. The checker rejects every such program first, so they can become one internal fault.
-- The run's `$.unmatched()` backstop, which the compiled file still writes for a match and a let pattern. The checker refuses every non-covering form that the tests try, but has not been shown to refuse all of them, so the backstop stays until it is.
 
 #### The command
 

@@ -55,6 +55,11 @@ function referencesAggregate(value: Kind): boolean {
   return isRefKind(value) && value.referent !== undefined && (isArrayKind(value.referent) || isStructKind(value.referent));
 }
 
+/** The diagnostic for an array pattern given an array whose length is not known before the run. */
+function unknownLength(file: string, source: string, parts: number): InterpretTuffError {
+  return mismatch(file, source, `the pattern has ${parts} ${parts === 1 ? "part" : "parts"}, but the length of the array is not known before the run`, "an array pattern takes exactly one part for each element, and an array whose length the checker cannot see may have any number of them.", "give the array a length the checker can see, such as an array literal, or take the parts of a value of a known length.");
+}
+
 /** The diagnostic for an array pattern whose part count is not the array's length. */
 function lengthMismatch(file: string, source: string, parts: number, length: number): InterpretTuffError {
   return mismatch(file, source, `the pattern has ${parts} ${parts === 1 ? "part" : "parts"}, but the array has ${length} ${length === 1 ? "element" : "elements"}`, "an array pattern takes exactly one part for each element, so the counts must match.", `write ${length} parts, such as [${Array.from({ length }, (_, i) => `a${i}`).join(", ")}], or change the array.`);
@@ -103,6 +108,8 @@ export function boundNames(file: string, source: string, pattern: Pattern, value
     if (value.length !== undefined && value.length !== pattern.parts.length) {
       return lenient ? ok(unknownKinds(pattern)) : err(lengthMismatch(file, source, pattern.parts.length, value.length));
     }
+    // An array whose length the checker cannot see may have any number of elements, so the run would have to decide the pattern.
+    if (!lenient && value.length === undefined && value.slice !== true) return err(unknownLength(file, source, pattern.parts.length));
 
     return ok(pattern.parts.flatMap((part) => (part.name === undefined ? [] : [{ name: part.name, mutable: part.mutable, kind: bindKind(pattern, value.element) }])));
   }

@@ -271,6 +271,8 @@ interface FitRule {
   readonly invariant: boolean;
   /** An array may be given where a slice is asked. Only the referent of the outermost &mut, or one behind a shared reference, may. */
   readonly slices: boolean;
+  /** A length the checker cannot see fits no fixed length, so an assignment never leaves its length to the run. */
+  readonly strict?: boolean;
 }
 
 /**
@@ -288,14 +290,14 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
     // A shared reference to an array only reads it, so its plain numbers fit as they do by value. A &mut does not.
     const arrayOfShared = !target.writable && target.referent !== undefined && isArrayKind(target.referent);
     const direct = target.writable ? rule.slices && isArrayKind(target.referent) : rule.slices;
-    const inner = { widen: rule.widen && arrayOfShared && !rule.invariant, lengths: rule.lengths, invariant: rule.invariant || target.writable, slices: direct };
+    const inner = { widen: rule.widen && arrayOfShared && !rule.invariant, lengths: rule.lengths, invariant: rule.invariant || target.writable, slices: direct, strict: rule.strict };
     return fits(target.referent, value.referent, inner);
   }
   if (isArrayKind(target)) {
     if (!isArrayKind(value) || (target.text === true) !== (value.text === true)) return false;
     if (value.slice === true ? target.slice !== true : target.slice === true && !rule.slices) return false;
 
-    const agree = lengthOf(target) === undefined || lengthOf(value) === undefined || lengthOf(target) === lengthOf(value);
+    const agree = rule.strict === true ? target.slice === true || value.slice === true || (lengthOf(target) !== undefined && lengthOf(target) === lengthOf(value)) : lengthOf(target) === undefined || lengthOf(value) === undefined || lengthOf(target) === lengthOf(value);
     return (!rule.lengths || agree) && fits(target.element, value.element, rule);
   }
   if (isFnKind(target)) {
@@ -304,7 +306,7 @@ function fits(target: Kind, value: Kind, rule: FitRule): boolean {
 
     const modes = rule.invariant ? target.mode === value.mode : MODE_RANK[value.mode] <= MODE_RANK[target.mode];
     if (!modes || target.params.length !== value.params.length) return false;
-    if (!target.params.every((param, index) => fits(param, value.params[index] ?? param, { widen: false, lengths: rule.lengths, invariant: true, slices: false }))) return false;
+    if (!target.params.every((param, index) => fits(param, value.params[index] ?? param, { widen: false, lengths: rule.lengths, invariant: true, slices: false, strict: rule.strict }))) return false;
 
     return target.result === undefined || value.result === undefined || fits(target.result, value.result, rule);
   }
@@ -346,6 +348,11 @@ export function acceptsKind(target: Kind, value: Kind): boolean {
  */
 export function compatibleKinds(declared: Kind, value: Kind): boolean {
   return fits(declared, value, { widen: true, lengths: true, invariant: false, slices: true });
+}
+
+/** Whether a value may be assigned to a place of the declared kind. Unlike compatibleKinds, an array whose length is unknown does not fit. */
+export function assignableKinds(declared: Kind, value: Kind): boolean {
+  return fits(declared, value, { widen: true, lengths: true, invariant: false, slices: true, strict: true });
 }
 
 /**

@@ -158,11 +158,6 @@ export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr
   return whole;
 }
 
-/** The value to store over old, whose arrays must have the lengths old has, all the way down. */
-export function stored(old: string, value: Emitted): string {
-  return typeof value.kind !== "string" && isArrayKind(value.kind) ? `$.sameLengths(${old}, ${value.js})` : value.js;
-}
-
 /** NAME[index].field... = value. The path is followed and checked before the value runs. */
 export function emitAssignElement(writer: Writer, env: Env, stmt: AssignElementStatement, expression: EmitExpression): Env | undefined {
   const local = env.locals.get(stmt.name);
@@ -195,7 +190,7 @@ export function emitAssignElement(writer: Writer, env: Env, stmt: AssignElementS
   if (value === undefined) return undefined;
 
   const slot = `${part.whole}[${part.at}]`;
-  const given = hold(writer, stored(slot, value), value.kind);
+  const given = hold(writer, value.js, value.kind);
   if (needsDrop(env.drops, part.kind)) {
     writer.lines.push(`if (${slot} !== undefined) {`);
     emitDrop(writer, env.drops, slot, part.kind);

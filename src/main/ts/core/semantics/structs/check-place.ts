@@ -10,7 +10,7 @@ import { variableKind } from "../calls/signature/signature.ts";
 import { mutableKey } from "../calls/signature/name-keys.ts";
 import { isQuery } from "../state/query.ts";
 import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, isStructKind, kindName, ValueKind, type Kind } from "../types/base/kinds.ts";
+import { assignableKinds, aKind, isArrayKind, isRefKind, isStructKind, kindName, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue, reachesPrivate } from "./check-struct.ts";
 import { findField, privateField } from "../arrays/field-cell.ts";
@@ -201,7 +201,7 @@ export function checkAssignElement(
   const value = inferKind(source, stmt.value, kinds);
   if (!value.ok) return value;
   if (field !== undefined) return checkFieldValue(source, field, stmt.value, value.value);
-  if (kind !== undefined && value.value !== undefined && !compatibleKinds(kind, value.value)) {
+  if (kind !== undefined && value.value !== undefined && !assignableKinds(kind, value.value)) {
     return err(
       typeMismatch(
         source,

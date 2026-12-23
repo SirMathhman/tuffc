@@ -73,7 +73,7 @@ import {
 import { aliasAsValue, immutableName, misuse, unknownName } from "../state/scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { inferContractObject } from "../structs/check-contract-object.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind, type RefKind } from "../types/base/kinds.ts";
+import { assignableKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind, type RefKind } from "../types/base/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/base/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
@@ -167,7 +167,7 @@ function checkStatement(
         ),
       );
     }
-    if (target !== undefined && value.value !== undefined && !compatibleKinds(target, value.value)) {
+    if (target !== undefined && value.value !== undefined && !assignableKinds(target, value.value)) {
       return err(
         typeMismatch(
           source,

@@ -1,6 +1,5 @@
 // Writes match, the let of a pattern, and the test of a pattern.
 import { isArrayKind, isStructKind, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
-import { coversEveryValue } from "../../../core/semantics/control/match.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../../core/syntax/base/ast.ts";
 import { isFresh } from "../../../core/syntax/base/access.ts";
@@ -10,7 +9,7 @@ import { isCopied, isHeld } from "../base/kinds.ts";
 import { emitDrop, emitDue, needsDrop, own } from "../base/drops.ts";
 import { tagOf } from "../base/tags.ts";
 import { convert, literal } from "./numbers.ts";
-import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Frame, type Local, type Writer } from "../base/writer.ts";
+import { CHECKED_MATCH, declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Frame, type Local, type Writer } from "../base/writer.ts";
 
 /** The struct a pattern names, which inside an instance of a generic has its type arguments. */
 function namedIn(writer: Writer, pattern: Pattern): StructType | undefined {
@@ -91,7 +90,11 @@ export function emitLetPattern(writer: Writer, env: Env, stmt: LetPatternStateme
   const test = value === undefined ? undefined : shapeTest(writer, stmt.pattern, value);
   if (value === undefined || test === undefined) return undefined;
   // A lenient let is one that a pattern test adds to the branch it guards, where the value has the shape.
-  if (stmt.lenient !== true && test !== "true") writer.lines.push(`if (!(${test})) $.unmatched();`);
+  // A let whose pattern the checker has not proven to take the value is refused before the run, so the compiler writes no test for it.
+  if (stmt.lenient !== true && test !== "true") {
+    writer.refusal = CHECKED_MATCH;
+    return undefined;
+  }
 
   const bound = bind(writer, env, stmt.pattern, value);
   // A pattern test only reads its subject. Any other pattern ends what no name of it takes.
@@ -173,8 +176,7 @@ export function emitMatch(writer: Writer, env: Env, expr: MatchExpr, expression:
     writer.lines.push(`break b${result};`, "}");
   }
 
-  // A match whose cases cover every value, as the checker proves, has no value left for a fall through.
-  if (!coversEveryValue(expr.arms, value.kind)) writer.lines.push("$.unmatched();");
+  // The checker proves that the cases cover every value, so no fall through is written after them.
 
   writer.lines.push("}");
   return { js: result, kind };

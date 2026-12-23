@@ -51,6 +51,17 @@ export const CHECKED_NOT: Refusal = {
   fix: "report the source as a bug in tuffc.",
 };
 
+/**
+ * The refusal of a match, or a let of a pattern, that the checker refuses before the run because it does not cover its value.
+ * The compiler reaches one only if the checker has a hole, so the program is not written rather than written to fail.
+ */
+export const CHECKED_MATCH: Refusal = {
+  reason: InterpretTuffReason.InternalError,
+  cause: "a let of a pattern does not take its value, which the checker refuses before the run, so the compiler was asked to write code for it",
+  why: "the checker refuses every let whose pattern does not take the value, before the run.",
+  fix: "report the source as a bug in tuffc.",
+};
+
 export interface Writer {
   readonly lines: string[];
   readonly types: KindTable;

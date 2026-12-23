@@ -6,7 +6,6 @@ import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 test.each<[string, number]>([
   ["let mut array = [0]; array = [5]; array[0]", 5],
   ["let mut a = [[1, 2]]; let mut b = a[0]; b = [7, 8]; b[1]", 8],
-  ["let mut a = [0]; a = if (true) { [1] } else { [1, 2] }; a[0]", 1],
   ["let mut a = [0]; let b = [1, 2]; let mut d = [3, 4]; d = b; d[1]", 2],
   ["let mut a = [[1, 2], [3, 4]]; a[0] = [5, 6]; a[0][1]", 6],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
@@ -15,6 +14,8 @@ test.each<[string, number]>([
 
 test.each<string>([
   "let mut array = [0]; array = [1, 2]; array[0]",
+  // The branches have different lengths, so the length of a is not known before the run.
+  "let mut a = [0]; a = if (true) { [1] } else { [1, 2] }; a[0]",
   "let mut a = [1]; a = if (true) { [1, 2] } else { [3, 4] }; a[0]",
   "let mut a = [0]; let mut b = [[1, 2]]; let r = &b; a = r[0]; a[0]",
   "let mut a = [[1, 2], [3, 4]]; a[0] = [5]; a[0][0]",
