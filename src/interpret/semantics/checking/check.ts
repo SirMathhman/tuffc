@@ -9,7 +9,7 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
-import { refinementProblem } from "./refinement/problem.ts";
+import { refinedFieldsProblem, refinementProblem } from "./refinement/problem.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
 import { refinedKey } from "../calls/name-keys.ts";
 import { checkEquality } from "./check-equality.ts";
@@ -64,6 +64,7 @@ import {
   type IndexExpr,
   type LetStatement,
   type MatchExpr,
+  type StructExpr,
   type Statement,
 } from "../../syntax/ast.ts";
 import { aliasAsValue, misuse } from "../scope.ts";
@@ -301,7 +302,7 @@ function inferKind(
     return ok(ValueKind.Boolean);
   }
 
-  if (expr.kind === ExprKind.Struct) return checkStructLiteral(source, expr, kinds, inferKind);
+  if (expr.kind === ExprKind.Struct) return checkStructExpr(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Field) {
     const target = expr.target.kind === ExprKind.Deref ? inferReached(source, expr.target, kinds, inferKind) : inferKind(source, expr.target, kinds);
 
@@ -314,6 +315,15 @@ function inferKind(
   if (expr.kind === ExprKind.Lambda) return checkLambda(source, expr, kinds, inferKind);
 
   return checkIf(source, expr, kinds, inferKind);
+}
+
+/** Checks a struct literal: its fields have their declared kinds, and each refined field takes a value that satisfies it. */
+function checkStructExpr(source: string, expr: StructExpr, kinds: Kinds, inferKind: InferKind): Result<Kind, InterpretTuffError> {
+  const literal = checkStructLiteral(source, expr, kinds, inferKind);
+  if (!literal.ok) return literal;
+
+  const refined = refinedFieldsProblem(source, expr, kinds);
+  return refined === undefined ? literal : err(refined);
 }
 
 /** Checks a let: its value must have the annotated type, and the name takes that type. */

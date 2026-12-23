@@ -133,3 +133,24 @@ test.each<[string, string]>([
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
+
+test.each<[string, number]>([
+  ["struct S { x : I32 != 0 } let s = S { x : 5I32 }; 1I32", 1],
+  ["struct S { x : I32 != 0 } let y : I32 != 0 = 4I32; let s = S { x : y }; 1I32", 1],
+  ["struct S { x : I32 != 0, y : I32 } let s = S { y : 2I32, x : 3I32 }; s.y", 2],
+  ["struct S { x : I32 != 0 } let s = S { x : if (true) 1I32 else 2I32 }; 1I32", 1],
+])("%s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+test.each<[string, string]>([
+  ["struct S { x : I32 != 0 } let s = S { x : 0I32 }; 1I32", "0 is not allowed by I32 != 0"],
+  ["struct S { x : I32 != 0 } let y = 4I32; let s = S { x : y }; 1I32", "is not refined"],
+  ["struct S { x : I32 != 0 } let s = S { x : 5I32 }; let y : I32 != 0 = s.x; y", "not a number literal or a refined name"],
+  ["struct S { mut x : I32 != 0 } 1I32", "cannot take yet"],
+  ["struct S { x : I32 > 5 } let s = S { x : 1I32 }; 2I32", "1 is not allowed by I32 > 5"],
+])("%s is refused: %p", (source, text) => {
+  const result = interpretAndCompileTuff(source);
+  expect(result.ok).toBe(false);
+  expect(!result.ok && result.error.message.includes(text)).toBe(true);
+});

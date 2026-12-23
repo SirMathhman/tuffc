@@ -3,6 +3,7 @@ import { Operator, TokenKind } from "../../tokenize.ts";
 import { TypeKind, type FieldDecl, type StructType } from "../../ast.ts";
 import { typeName } from "../../types/type-name.ts";
 import { parseType } from "../../types/parse-type.ts";
+import { parseRefinement } from "../../types/parse-refinement.ts";
 import { parseTypeParams } from "./generics/parse-type-params.ts";
 import { RESERVED, describe, isFieldName, malformed, parsed, type Context, type Step } from "../../parse-expr.ts";
 
@@ -109,10 +110,17 @@ function parseFields(ctx: Context, pos: number, before: readonly FieldDecl[]): S
   const type = parseType(ctx, at + 2);
   if (!type.ok) return type;
 
-  const fields = [...before, { name: name.text, type: type.value.node, mutable }];
-  const next = ctx.tokens[type.value.next];
-  if (next?.kind === TokenKind.Comma) return parseFields(ctx, type.value.next + 1, fields);
-  if (next?.kind === TokenKind.CloseBrace) return parsed(fields, type.value.next + 1);
+  // A field may end with a refinement, such as != 0 in I32 != 0. A mut field takes none, since an assignment to it is not checked.
+  const refined = parseRefinement(ctx, type.value.next, type.value.node);
+  if (!refined.ok) return refined;
+  if (mutable && refined.value.node.kind === TypeKind.Sized && refined.value.node.refinement !== undefined) {
+    return problem(ctx, `the field "${name.text}" is mut with a refinement, which a mut field cannot take yet`, "a mut field is assigned again later, and an assignment is not checked against a refinement.");
+  }
+
+  const fields = [...before, { name: name.text, type: refined.value.node, mutable }];
+  const next = ctx.tokens[refined.value.next];
+  if (next?.kind === TokenKind.Comma) return parseFields(ctx, refined.value.next + 1, fields);
+  if (next?.kind === TokenKind.CloseBrace) return parsed(fields, refined.value.next + 1);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or "}" is required after a field`, "the struct has no comma or closing brace after this field.");
 }

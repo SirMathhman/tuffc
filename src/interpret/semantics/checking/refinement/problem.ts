@@ -1,7 +1,7 @@
 // The static check of a refined let's value, which reads the names the checker holds. The value is checked before the run, so a
 // name may only give its refinement when the let that declared it refined it.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
-import { ExprKind, StatementKind, type Expr, type Pattern, type SizedType, type Statement } from "../../../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type Pattern, type SizedType, type Statement, type StructExpr } from "../../../syntax/ast.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";
 import { refinedKey } from "../../calls/name-keys.ts";
 import { isRefinedLet, type NameKinds } from "../../calls/signature.ts";
@@ -137,3 +137,16 @@ function identifierProblem(source: string, type: SizedType, name: string, kinds:
   );
 }
 
+
+/** The problem with a struct literal's refined fields: each value must satisfy the refinement of its field, as a refined let's value does. */
+export function refinedFieldsProblem(source: string, expr: StructExpr, kinds: NameKinds): InterpretTuffError | undefined {
+  for (const { name, value } of expr.fields) {
+    const field = expr.type.fields.find((declared) => declared.name === name);
+    if (field === undefined || field.type.kind !== TypeKind.Sized) continue;
+
+    const problem = refinementProblem(source, field.type, value, kinds);
+    if (problem !== undefined) return problem;
+  }
+
+  return undefined;
+}
