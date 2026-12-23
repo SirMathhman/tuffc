@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 
 const ARRAY = "let mut a = [1I32, 2I32, 3I32];";
 const G = `fn g(x : &[I32; 3]) : I32 => x[2];`;

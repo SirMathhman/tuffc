@@ -2,5 +2,5 @@ export { interpretAndCompileTuff as interpretTuff, interpretAndCompileTuffModule
 export type {
   InterpretTuffError,
   InterpretTuffReason,
-} from "./src/main/ts/diagnostics/diagnostic.ts";
-export type { Result } from "./src/main/ts/diagnostics/result.ts";
+} from "./src/main/ts/core/diagnostics/diagnostic.ts";
+export type { Result } from "./src/main/ts/core/diagnostics/result.ts";

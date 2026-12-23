@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 
 const COUNTER = "module Counter { out let mut amount = 1I32; out fn increment(a : I32) : Void => { amount += a; } out fn get() => amount; } ";
 const NESTED = "namespace N { out module M { out let mut x = 1I32; this } } ";

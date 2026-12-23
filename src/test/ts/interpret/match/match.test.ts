@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../main/ts/diagnostics/result.ts";
-import { ExprKind, type MatchExpr } from "../../../../main/ts/interpret/syntax/ast.ts";
-import { evaluate } from "../../../../main/ts/interpret/semantics/evaluate.ts";
-import { evaluateMatch } from "../../../../main/ts/interpret/semantics/matching/match.ts";
-import { rootScope } from "../../../../main/ts/interpret/semantics/scope.ts";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { ExprKind, type MatchExpr } from "../../../../main/ts/core/syntax/ast.ts";
+import { evaluate } from "../../../../main/ts/core/semantics/evaluate.ts";
+import { evaluateMatch } from "../../../../main/ts/core/semantics/matching/match.ts";
+import { rootScope } from "../../../../main/ts/core/semantics/scope.ts";
 
 test.each<[string, number]>([
   ["let x = match (true) { case true => 1; case _ => 2; }; x", 1],

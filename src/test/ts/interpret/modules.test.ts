@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuffModules, interpretTuff } from "../../../../index.ts";
-import { InterpretTuffReason } from "../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../main/ts/core/diagnostics/result.ts";
 
 test('interpretAndCompileTuffModules("lib::Main", ...) returns the value of the entry module', () => {
   expect(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "let x = 100; x" })).toEqual(ok(100));

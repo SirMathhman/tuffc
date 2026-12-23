@@ -2,11 +2,11 @@
 // CommonJS module and run in this process, and its module.exports is the object its host functions are taken from. There is no
 // sandbox, so a caller must give only code it trusts as much as its own.
 import ts from "typescript";
-import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
-import type { HostFns } from "./semantics/scope.ts";
-import { PATH_SEPARATOR } from "./syntax/ast-kinds.ts";
-import type { NativeImport } from "./syntax/parse-base.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../core/diagnostics/result.ts";
+import type { HostFns } from "../core/semantics/scope.ts";
+import { PATH_SEPARATOR } from "../core/syntax/ast-kinds.ts";
+import type { NativeImport } from "../core/syntax/parse-base.ts";
 
 /** The object a CommonJS module puts what it exports on. */
 interface CommonJsModule {

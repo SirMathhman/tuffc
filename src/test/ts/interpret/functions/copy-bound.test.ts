@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 
 test.each<[string, number]>([
   ["fn copyOver<copy T>(param : T) : T => {\n  // A useless copy\n  let copy = param;\n  param\n}\n\ncopyOver(100)", 100],

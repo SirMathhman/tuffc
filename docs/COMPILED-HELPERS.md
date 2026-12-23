@@ -19,7 +19,7 @@ After every call the code checks `ok` and returns the failure at once.
 
 ## Helpers by construct
 
-Paths are under `src/main/ts/interpret/compile/`.
+Paths are under `src/main/ts/compile/`, and the runtime they call is under `src/main/ts/core/`.
 
 ### `$` operations
 

@@ -2,8 +2,8 @@
 // agree only when each drop runs at the same point.
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../main/ts/diagnostics/diagnostic.ts";
-import { compile } from "../../../main/ts/interpret/compile/compile.ts";
+import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
+import { compile } from "../../../main/ts/compile/compile.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 
 const PROGRAMS = 1500;

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 
 const ADD = "fn add(first : I32, second : I32) : I32 => first + second;";
 

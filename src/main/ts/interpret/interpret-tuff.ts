@@ -4,20 +4,20 @@ import {
   interpretError,
   type InterpretTuffError as TuffError,
   echoInput,
-} from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
-import { aKind, isStructKind } from "./semantics/types/kinds.ts";
-import { isRefValue, isTyped, type Value } from "./semantics/types/operate.ts";
-import type { Expr } from "./syntax/ast.ts";
-import { evaluate } from "./semantics/evaluate.ts";
-import { compile, execute, type Body, type Program } from "./compile/compile.ts";
+} from "../core/diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../core/diagnostics/result.ts";
+import { aKind, isStructKind } from "../core/semantics/types/kinds.ts";
+import { isRefValue, isTyped, type Value } from "../core/semantics/types/operate.ts";
+import type { Expr } from "../core/syntax/ast.ts";
+import { evaluate } from "../core/semantics/evaluate.ts";
+import { compile, execute, type Body, type Program } from "../compile/compile.ts";
 import { ARGS, frontEnd } from "./front-end.ts";
-import { rootScope, toCell, type HostFns, type HostRecord } from "./semantics/scope.ts";
-import { argsValue } from "./semantics/arrays/text.ts";
+import { rootScope, toCell, type HostFns, type HostRecord } from "../core/semantics/scope.ts";
+import { argsValue } from "../core/semantics/arrays/text.ts";
 import { linkSourceModules } from "./source-modules.ts";
-import type { NativeImport } from "./syntax/parse-base.ts";
+import type { NativeImport } from "../core/syntax/parse-base.ts";
 import { loadNatives } from "./native-libraries.ts";
-import { thrownError } from "./syntax/nesting.ts";
+import { thrownError } from "../core/syntax/nesting.ts";
 
 export { MAX_ARGS, MAX_ARGS_BYTES, MAX_SOURCE_LENGTH } from "./front-end.ts";
 

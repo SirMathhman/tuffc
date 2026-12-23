@@ -2,9 +2,9 @@
 // sometimes out of range, and runs each through both sides.
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../main/ts/diagnostics/diagnostic.ts";
+import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
-import { compile } from "../../../main/ts/interpret/compile/compile.ts";
+import { compile } from "../../../main/ts/compile/compile.ts";
 
 const PROGRAMS = 800;
 

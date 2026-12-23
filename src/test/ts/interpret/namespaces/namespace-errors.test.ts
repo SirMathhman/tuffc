@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 
 test.each<[string, InterpretTuffReason, string]>([
   ["let n = 1; namespace Foo { let x = 1; } n", InterpretTuffReason.MalformedExpression, "is required in a namespace"],

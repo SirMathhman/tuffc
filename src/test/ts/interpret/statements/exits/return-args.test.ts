@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
-import { ok } from "../../../../../main/ts/diagnostics/result.ts";
+import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 
 const SETUP = "let mut c = 0; struct W { f : I32 } fn drop(W.this) => { c = c + 1; }\nfn g(a : W, b : I32) : I32 => b;\n";
 

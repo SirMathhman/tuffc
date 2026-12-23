@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
-import { compile, execute } from "../../../main/ts/interpret/compile/compile.ts";
+import { compile, execute } from "../../../main/ts/compile/compile.ts";
 
 /** What the compiled side alone gives: its number, "declined", or the reason it failed with. */
 function compiled(source: string, args: readonly string[] = []): bigint | string {

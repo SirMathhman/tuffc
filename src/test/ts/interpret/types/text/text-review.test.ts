@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
-import { textValue } from "../../../../../main/ts/interpret/semantics/arrays/text.ts";
-import { ExprKind, type TextExpr } from "../../../../../main/ts/interpret/syntax/ast.ts";
-import { InterpretTuffReason } from "../../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../../main/ts/diagnostics/result.ts";
+import { textValue } from "../../../../../main/ts/core/semantics/arrays/text.ts";
+import { ExprKind, type TextExpr } from "../../../../../main/ts/core/syntax/ast.ts";
+import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 
 // The programs of an architecture review.
 const B = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n += 1; }; fn one() : B => B { id : 1 }; ";

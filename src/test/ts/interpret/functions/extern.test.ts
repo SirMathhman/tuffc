@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../main/ts/diagnostics/result.ts";
-import type { HostFns } from "../../../../main/ts/interpret/semantics/scope.ts";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import type { HostFns } from "../../../../main/ts/core/semantics/scope.ts";
 
 test.each<[string, HostFns, number]>([
   ["extern fn get() : I32;\nget()", { get: () => 100 }, 100],

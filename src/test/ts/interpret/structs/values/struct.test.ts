@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 
 const POINT = "struct P { x : I32, y : I32 } ";
 const MUTABLE = "struct P { mut x : I32, y : I32 } ";

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { InterpretTuffReason } from "../../../main/ts/diagnostics/diagnostic.ts";
+import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
-import { ok } from "../../../main/ts/diagnostics/result.ts";
+import { ok } from "../../../main/ts/core/diagnostics/result.ts";
 
 test.each([
   ["(".repeat(1025) + "1" + ")".repeat(1025)],

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 
 test.each<[string, number]>([
   ["fn get() => ({\n  if (true) return 100;\n  0\n} + 50);\n\nget()", 100],

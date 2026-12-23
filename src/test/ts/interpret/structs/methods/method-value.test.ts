@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 
 test.each<[string, number]>([
   ["fn Point(x : I32, y : I32) => { out fn manhattan() => x + y; this } let rawFunction : (&Point.this) => I32 = Point::manhattan; let pt = Point(3, 4); rawFunction(&pt)", 7],

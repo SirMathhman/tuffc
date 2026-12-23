@@ -2,11 +2,11 @@
 // module to out, and runs the module.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
-import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { emitTuffModules, type Natives } from "../interpret/emitted.ts";
 import { interpretAndCompileTuffModules } from "../interpret/interpret-tuff.ts";
-import { PATH_SEPARATOR } from "../interpret/syntax/ast-kinds.ts";
+import { PATH_SEPARATOR } from "../core/syntax/ast-kinds.ts";
 
 /** The folders of a project, from its root. */
 const TUFF_FOLDER = "src/main/tuff";
@@ -79,13 +79,18 @@ function failed(error: InterpretTuffError, lines: readonly string[] = []): Comma
  * bundle, which sits beside the compiled file.
  */
 async function bundleCompiled(root: string, path: string): Promise<Result<string, InterpretTuffError>> {
-  const built = await Bun.build({ entrypoints: [join(root, path)], outdir: join(root, dirname(path)), naming: "[name].bundle.[ext]", target: "bun" });
   const bundled = `${path.slice(0, -".js".length)}.bundle.js`;
-  if (built.success) return ok(bundled);
+  const why = "a bundle holds the compiled file and every module it imports, so the bundler must read each of them and write the result.";
+  const fix = "fix the module or the output path that the bundler reports, and run tuffc again.";
+  try {
+    const built = await Bun.build({ entrypoints: [join(root, path)], outdir: join(root, dirname(path)), naming: "[name].bundle.[ext]", target: "bun" });
+    if (built.success) return ok(bundled);
 
-  const why = "a bundle holds the compiled file and every module it imports, so the bundler must read each of them.";
-  const cause = built.logs.map((log) => String(log)).join("; ");
-  return err(interpretError(InterpretTuffReason.FileFailure, FILES.cli, echoInput(path), `the bundle "${bundled}" could not be built: ${cause}`, why, "fix the module that the bundler reports, and run tuffc again."));
+    return err(interpretError(InterpretTuffReason.FileFailure, FILES.cli, echoInput(path), `the bundle "${bundled}" could not be built: ${built.logs.map((log) => String(log)).join("; ")}`, why, fix));
+  } catch (thrown) {
+    // The bundler throws on failure in some versions, so a failure is reported the same way either way.
+    return err(interpretError(InterpretTuffReason.FileFailure, FILES.cli, echoInput(path), `the bundle "${bundled}" could not be built: ${thrownText(thrown)}`, why, fix));
+  }
 }
 
 /**
@@ -93,6 +98,19 @@ async function bundleCompiled(root: string, path: string): Promise<Result<string
  * also writes a bundle of the compiled file that runs without the project.
  */
 export async function tuffc(root: string, args: readonly string[]): Promise<CommandResult> {
+  const unknown = args.find((arg) => arg.startsWith("--") && arg !== "--bundle");
+  if (unknown !== undefined) {
+    const error = interpretError(
+      InterpretTuffReason.UnknownOption,
+      FILES.cli,
+      echoInput(unknown),
+      `the option "${echoInput(unknown)}" is not one that tuffc has`,
+      "an option the command does not know would be ignored, so the run would not do what was asked.",
+      "remove the option, or write --bundle to also write the bundle.",
+    );
+    return failed(error);
+  }
+
   const names = args.filter((arg) => !arg.startsWith("--"));
   const entry = names[0] ?? DEFAULT_ENTRY;
   const modules = readTexts(join(root, TUFF_FOLDER), TUFF_EXTENSION, true, (path) => path.split(/[\\/]/).join(PATH_SEPARATOR));

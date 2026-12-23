@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { parse } from "../../../main/ts/interpret/syntax/parse.ts";
-import { tokenize, type Token } from "../../../main/ts/interpret/syntax/tokenize.ts";
+import { parse } from "../../../main/ts/core/syntax/parse.ts";
+import { tokenize, type Token } from "../../../main/ts/core/syntax/tokenize.ts";
 
 /** Tokenizes input that is expected to be valid, so the tests can focus on parsing. */
 function tokensOf(source: string): Token[] {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 
 // The programs of an architecture review. Each drop adds to n, so n counts the drops.
 const P = "struct B {} let mut n = 0; fn close(b : B) : Void => { n += 1; }; ";

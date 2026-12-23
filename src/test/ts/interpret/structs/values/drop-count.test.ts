@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
-import { ok } from "../../../../../main/ts/diagnostics/result.ts";
+import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 
 // Every way of making a value with a drop, met with every place it can end. Each value made must be dropped exactly once,
 // so n counts the drops and the expected number is how many values the program makes.

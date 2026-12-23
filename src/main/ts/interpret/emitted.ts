@@ -1,13 +1,13 @@
 // Compiles a module set to a JavaScript file, and runs the file. The file holds the compiled function, and calls the runtime here
 // to build the helpers that the function takes, so it is not standalone.
-import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
-import { compile, HELPERS, type Body } from "./compile/compile.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../core/diagnostics/result.ts";
+import { compile, HELPERS, type Body } from "../compile/compile.ts";
 import { frontEnd } from "./front-end.ts";
 import { restated, runProgram, uncompiled } from "./interpret-tuff.ts";
 import { loadNatives } from "./native-libraries.ts";
 import { linkSourceModules } from "./source-modules.ts";
-import type { NativeImport } from "./syntax/parse-base.ts";
+import type { NativeImport } from "../core/syntax/parse-base.ts";
 
 /** The text of each native library, by its name. */
 export type Natives = Readonly<Record<string, string>>;

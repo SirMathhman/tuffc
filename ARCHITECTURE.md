@@ -27,6 +27,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Command:** `tuffc`, run at a project root with the name of an entry module, `Main` when none is given.
 - **Project:** Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and native libraries as the `.ts` files directly in `src/main/ts`.
 - **Compiled file:** the JavaScript the command writes under `out/`. It holds the linked source, the libraries it imports, and the compiled function.
+- **Bundle:** what `--bundle` writes beside a compiled file: that file and everything it imports, so it runs without the project.
 - **Runtime:** the part of tuffc a compiled file imports to check the source again and build the helpers its function takes. The file is not standalone.
 
 ### Source modules
@@ -372,6 +373,14 @@ Lint enforces the last three.
 - Host code never throws past `interpretTuff`. A missing function, a throw from the call or from reading the result, or a result of the wrong type or length is a diagnostic.
 - Each element or field of a result uses one step of the budget. Struct properties that are not fields are ignored.
 
+### Static and run-time errors
+
+- An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
+- An error that depends on a value stays in the run: overflow, division by zero, an index out of range, and the loop and call limits.
+- A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
+- A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
+- A check the checker has taken over leaves no second copy in the evaluator. A guard the evaluator needs only to return a `Result` reports a fault of tuffc.
+
 ### Operators that stand for calls
 
 `==` on two struct variables stands for a call of the struct's `eq`, or for its fields compared one by one. `!=` is `!` of that.
@@ -408,8 +417,9 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
 - `src/main/ts/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
 - `src/main/ts/interpret/native-libraries.ts`: runs the libraries that a checked program imports from, and gives their functions as hosts. It alone runs caller TypeScript. The imports are those the parser read.
-- `src/main/ts/interpret/compile/`: the compiler. The syntax and semantic modules never import it.
-- `src/main/ts/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
+- `src/main/ts/core/`: the code that the interpreter and the compiler share. `core/syntax/` and `core/semantics/` never import either driver, and `core/diagnostics/` holds the diagnostic type, formatting, and input truncation.
+- `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
+- `src/main/ts/compile/`: the compiler, which emits JavaScript for the same tree and imports `core/`.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it.
 
 ### Source modules
@@ -655,7 +665,7 @@ Loans form a graph, so a change to what a holder borrows reaches everyone who bo
 
 ### Folders and tests
 
-Syntax modules live in `src/main/ts/interpret/syntax/` and semantic modules in `src/main/ts/interpret/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration, this document, and the public entry. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
+Syntax modules live in `src/main/ts/core/syntax/` and semantic modules in `src/main/ts/core/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration, this document, and the public entry. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
 
 The example project the command runs is `src/main/tuff/`, with its library in `src/main/ts/nativeLib.ts`. A library beside the compiler's folders belongs to that example, not to the compiler.
 
@@ -666,7 +676,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 ### Statements and blocks
 
 - **Operator surprises:** the [tutorial](docs/TUTORIAL.md#15-when-something-goes-wrong) lists common mistakes. The diagnostic for each must say the way out.
-- **Unchosen branch names:** an unknown name in an unrun branch, `zz` in `if (true) 1U8 else zz`, is reported only when that branch runs.
+- **Unrun branches:** a static error that only the evaluator finds, such as `*x` on a number, is silent in a branch that does not run.
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Two dimensions of depth:** the source limit and the call limit each bound one direction, and their product still exceeds the host stack.
@@ -685,7 +695,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 ### Command and compiled files
 
 - **Unchecked output:** the command runs the program from the source, not from the file it wrote.
-- **Tied to one runtime:** a compiled file imports tuffc by a relative path, so moving it, or changing the compiler, ends its use until it is compiled again.
+- **Tied to one runtime:** a compiled file imports tuffc by a relative path, so moving it, or changing the compiler, ends its use until it is compiled again. A bundle carries its runtime, and is not updated with the compiler.
 - **Embedded libraries:** a compiled file carries the text of its libraries, and anyone who edits the file changes what runs.
 - **Bun only:** the runtime and the written file assume Bun.
 
@@ -898,8 +908,19 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let an exported fn return a struct with out fns. Today a private fn must build it.
 - Reach a member from a later member of the same namespace by its full path.
 
+#### Static errors left in the run
+
+The checker should report each of these, with the reason and message the run gives today.
+
+- An assignment of a new reference to a reference name bound without `mut`, `r = &mut y`.
+- An element assignment to an array bound without `mut`, `a[0] = 2`.
+- `&mut x` of a name that is not `mut`.
+- `*x` on a value that is not a reference.
+- The evaluator's own reports of unknown names. The checker rejects every such program first, so they can become one internal fault.
+
 #### The command
 
+- Reject an option the command does not know.
 - Emit a standalone compiled file, which needs no tuffc and no second check of its source.
 - Compile and run a project without the interpreter, once the compiler is trusted alone.
 - Let the project name its folders, entry module, and libraries in a configuration file.

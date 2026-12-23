@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
-import { ok } from "../../../../../main/ts/diagnostics/result.ts";
-import { InterpretTuffReason } from "../../../../../main/ts/diagnostics/diagnostic.ts";
+import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 
 const WRAPPER = "struct Wrapper { field : I32 } let mut amount = 0; fn drop(Wrapper.this) : Void => { amount = amount + Wrapper.this.field; }; ";
 

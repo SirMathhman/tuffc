@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { tuffc } from "../../../main/ts/cli/tuffc.ts";
-import { InterpretTuffReason } from "../../../main/ts/diagnostics/diagnostic.ts";
-import { err } from "../../../main/ts/diagnostics/result.ts";
+import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
+import { err } from "../../../main/ts/core/diagnostics/result.ts";
 import { runEmitted } from "../../../main/ts/interpret/emitted.ts";
-import { tooDeep } from "../../../main/ts/interpret/syntax/nesting.ts";
+import { tooDeep } from "../../../main/ts/core/syntax/nesting.ts";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -96,4 +96,18 @@ test("tuffc runs a project that has no native folder", async () => {
   mkdirSync(join(root, "src/main/tuff"), { recursive: true });
   writeFileSync(join(root, "src/main/tuff/Main.tuff"), "1 + 2");
   expect(await tuffc(root, [])).toEqual({ exitCode: 0, lines: ["wrote out/Main.js", "3"] });
+});
+
+test("a bundle that cannot be written is a diagnostic, never a thrown error", async () => {
+  const root = project(EXAMPLE);
+  mkdirSync(join(root, "out/Main.bundle.js"), { recursive: true });
+  const result = await tuffc(root, ["--bundle"]);
+  expect(result.exitCode).toBe(1);
+  expect(result.lines.join("\n")).toContain("the bundle");
+});
+
+test("tuffc refuses an option it does not know", async () => {
+  const result = await tuffc(project(EXAMPLE), ["--bundel"]);
+  expect(result.exitCode).toBe(1);
+  expect(result.lines.join("\n")).toContain("--bundel");
 });

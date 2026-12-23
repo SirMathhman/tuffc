@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compile } from "../../../main/ts/interpret/compile/compile.ts";
+import { compile } from "../../../main/ts/compile/compile.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 

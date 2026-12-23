@@ -1,9 +1,9 @@
 // Links the source modules that a run reaches into one program. Each folder of a module name becomes a namespace, and each module
 // a module at its leaf, so lib::Main is the module Main in the namespace lib. The entry module's source ends the program.
-import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../diagnostics/result.ts";
+import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { MAX_SOURCE_LENGTH } from "./front-end.ts";
-import { TokenKind, tokenize, type Token } from "./syntax/tokenize.ts";
+import { TokenKind, tokenize, type Token } from "../core/syntax/tokenize.ts";
 
 /** The separator of the parts of a module name, as in lib::Main. */
 const SEPARATOR = "::";

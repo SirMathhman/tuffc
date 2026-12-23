@@ -3,8 +3,8 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import {
   InterpretTuffReason,
   type InterpretTuffError,
-} from "../../../../main/ts/diagnostics/diagnostic.ts";
-import { ok } from "../../../../main/ts/diagnostics/result.ts";
+} from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 
 /** Runs interpretTuff once and asserts it fails with an InterpretTuffError of the given reason. */
 function expectInterpretError(

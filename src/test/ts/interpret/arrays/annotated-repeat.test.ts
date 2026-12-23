@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { InterpretTuffReason } from "../../../../main/ts/diagnostics/diagnostic.ts";
+import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 
 test("a repeat inside an annotated array is an array of its own", () => {
