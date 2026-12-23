@@ -2,7 +2,7 @@
 // before it, so each is one function (self, ...args) written ahead of the program, at the first call that needs it.
 import { isArrayKind, isRefKind, isStructKind, ValueKind, ARGS, type Kind, type StructKind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { ExprKind, TypeKind, type CallExpr, type Expr, type MethodDecl, type ThisScopeExpr } from "../../../core/syntax/ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type FnParam, type MethodDecl, type ThisScopeExpr } from "../../../core/syntax/ast.ts";
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { emitDue, holding, needsDrop, own } from "../base/drops.ts";
 import { annotated, isCopied, isHeld, resultKind } from "../base/kinds.ts";
@@ -42,6 +42,13 @@ export function emitThis(writer: Writer, env: Env, expr: ThisScopeExpr): Emitted
   }
 
   return isHeld(kind) ? hold(writer, `[${values.join(", ")}]`, kind) : undefined;
+}
+
+/** The argument, with its comma, for the receiver a method declares: the reference to the struct, or a copy of the struct. */
+export function receiverText(receiver: FnParam | undefined, struct: string, reference: string): string {
+  if (receiver === undefined) return "";
+
+  return receiver.type.kind === TypeKind.Ref ? `${reference}, ` : `$.copy(${struct}), `;
 }
 
 /** The fields of self as the names a method sees, which it may assign where it mutates and the field is mut. */
@@ -94,7 +101,7 @@ function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: M
     const bound = fresh(writer, "f");
     // A sibling that names a receiver is given this struct as it, which its caller does not write.
     const receiver = methods.find((candidate) => candidate.name === name)?.receiver;
-    const given = receiver === undefined ? "" : receiver.type.kind === TypeKind.Ref ? "{ o: [self], k: 0 }, " : "$.copy(self), ";
+    const given = receiverText(receiver, "self", "{ o: [self], k: 0 }");
     writer.lines.push(`const ${bound} = (...args) => ${sibling.name}(self, ${given}...args);`);
     siblings.set(name, { ...sibling, name: bound });
   }

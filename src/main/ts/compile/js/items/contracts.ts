@@ -4,13 +4,13 @@ import { isParamKind, isRefKind, isStructKind, type Kind, type ParamKind, type R
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { objectType } from "../../../core/syntax/types/object-type.ts";
 import { bindTypes, substitute } from "../../../core/syntax/types/instantiate.ts";
-import { TypeKind, type CallExpr, type Contract, type ContractObjectExpr } from "../../../core/syntax/ast.ts";
+import { type CallExpr, type Contract, type ContractObjectExpr } from "../../../core/syntax/ast.ts";
 import { boundKind, typeIn } from "../base/bound.ts";
 import { holding } from "../base/drops.ts";
 import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 import { typed } from "../data/aggregates.ts";
 import { followed } from "../data/references.ts";
-import { methodFn } from "./methods.ts";
+import { methodFn, receiverText } from "./methods.ts";
 
 /** A reference to the struct behind a contract object, or to what is already one. */
 export function emitContractObject(writer: Writer, env: Env, expr: ContractObjectExpr, expression: EmitExpression): Emitted | undefined {
@@ -31,8 +31,7 @@ export function emitContractObject(writer: Writer, env: Env, expr: ContractObjec
     if (method === undefined || fn === undefined) return undefined;
 
     // An entry takes the reference, and passes the struct, and the receiver as the method declares it.
-    const receiver = method.receiver === undefined ? "" : method.receiver.type.kind === TypeKind.Ref ? "r, " : "$.copy(r.o[r.k]), ";
-    table.push(`(r, ...args) => ${fn.name}(r.o[r.k], ${receiver}...args)`);
+    table.push(`(r, ...args) => ${fn.name}(r.o[r.k], ${receiverText(method.receiver, "r.o[r.k]", "r")}...args)`);
   }
 
   return hold(writer, `{ o: ${value.js}.o, k: ${value.js}.k, vt: [${table.join(", ")}] }`, kind);

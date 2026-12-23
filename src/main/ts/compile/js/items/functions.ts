@@ -3,6 +3,7 @@ import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { typeArgsOf } from "../../../core/semantics/calls/infer-type-args.ts";
 import { typeIn } from "../base/bound.ts";
+import { eqStructOf, structEqKey } from "../../../core/semantics/struct-equality.ts";
 import { droppedBy } from "../../../core/semantics/types/drop-keys.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../../core/syntax/ast.ts";
@@ -66,6 +67,10 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
   emitDue(writer, frame);
   writer.lines.push("return " + value.js + ";", "};");
   const fns = new Map(env.fns).set(stmt.name, fn);
+  // The eq of a struct is also kept under the struct, which == calls.
+  const compared = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+  if (compared !== undefined) fns.set(structEqKey(compared), fn);
+
   const [taken] = params;
   if (dropped === undefined || taken === undefined) return { ...env, fns };
 

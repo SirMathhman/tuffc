@@ -6,7 +6,7 @@ import { isStructKind, type StructKind } from "../../../core/semantics/types/kin
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { isCopied, isHeld } from "../base/kinds.ts";
 import { declare, fresh, type EmitExpression, type Env, type Local, type Writer } from "../base/writer.ts";
-import { methodFn } from "./methods.ts";
+import { methodFn, receiverText } from "./methods.ts";
 
 /** A module that a pattern takes apart: the JavaScript of its struct, and the pattern that borrows it. */
 interface Module {
@@ -32,10 +32,11 @@ function part(writer: Writer, env: Env, module: Module, names: readonly [string,
 
   const method = methods?.find((candidate) => candidate.name === member && candidate.private !== true);
   const fn = method === undefined ? undefined : methodFn(writer, env.drops, module.kind, method, expression);
-  if (method === undefined || fn === undefined || method.receiver !== undefined) return undefined;
+  if (method === undefined || fn === undefined) return undefined;
 
   const bound = fresh(writer, "f");
-  writer.lines.push(`const ${bound} = (...args) => { $.step(); return ${fn.name}(${module.js}, ...args); };`);
+  const receiver = receiverText(method.receiver, module.js, `{ o: [${module.js}], k: 0 }`);
+  writer.lines.push(`const ${bound} = (...args) => { $.step(); return ${fn.name}(${module.js}, ${receiver}...args); };`);
   return declare(writer, name, bound, { params: fn.params, result: fn.result, mode: method.mutates === true ? FnMode.FnMut : FnMode.Fn, ofModule: true }, mutable);
 }
 
