@@ -125,13 +125,8 @@ function rootValue(writer: Writer, env: Env, root: Expr, expression: EmitExpress
 
 /** Reads the part that a chain of [index] and .field selects. A name is read where it is held, and only the part is copied. */
 export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr, expression: EmitExpression): Emitted | undefined {
-  const chain = accessChain(expr);
-  // this.x in an ordinary scope is the name x, which the rest of the chain starts from.
-  const [first] = chain.path;
-  const named = chain.root.kind === ExprKind.ThisScope && first !== undefined && !("index" in first) && env.locals.has(first.field) ? first.field : undefined;
-  const root: Expr = named === undefined ? chain.root : { kind: ExprKind.Identifier, name: named, alias: false };
-  const path = named === undefined ? chain.path : chain.path.slice(1);
-  const local = root.kind === ExprKind.Identifier && root.local !== true ? env.locals.get(root.name) : undefined;
+  const { root, path } = accessChain(expr);
+  const local = root.kind === ExprKind.Identifier ? env.locals.get(root.name) : undefined;
   let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier && root.name !== ARGS ? undefined : rootValue(writer, env, root, expression);
   if (whole !== undefined && local !== undefined) whole = narrowed(writer, root, whole);
 
@@ -159,8 +154,7 @@ export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr
 
   if (temporary !== undefined) emitDrop(writer, env.drops, temporary.js, temporary.kind);
 
-  // A chain that is only this.x reads the name.
-  return path.length === 0 && whole !== undefined ? read(writer, whole.js, whole.kind) : whole;
+  return whole;
 }
 
 /** The value to store over old, whose arrays must have the lengths old has, all the way down. */

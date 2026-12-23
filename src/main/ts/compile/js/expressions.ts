@@ -22,8 +22,6 @@ import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, ty
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
-  // this.x in an ordinary scope is the name x.
-  if (expr.kind === ExprKind.Field && expr.target.kind === ExprKind.ThisScope && env.locals.has(expr.name)) return emit({ kind: ExprKind.Identifier, name: expr.name, alias: false });
   if (expr.kind === ExprKind.Boolean) return { js: `${expr.value}`, kind: ValueKind.Boolean };
   if (expr.kind === ExprKind.Host) return emitHost(writer, env, expr);
   if (expr.kind === ExprKind.Void) return { js: "undefined", kind: ValueKind.Void };
