@@ -253,7 +253,7 @@ Lint enforces the last three.
 - The literal of a refinement is in the range of its base type, wherever it is written, checked even where no value ever reaches it.
 - An `is` test with a refinement is true only when the value has the type and satisfies the comparison.
 - A refinement written where none is allowed gets a diagnostic that says so.
-- The run checks the value again wherever it annotates it: at a let, at a parameter, at a field of a struct literal, and at a field of a host's result. Compiled code checks at the same places, and neither side reads what the checker tracked.
+- The run checks the value again wherever it annotates it: at a let, at a parameter, and at a field of a struct literal. A host's result is not checked. Compiled code checks at the same places, and neither side reads what the checker tracked.
 - A kind query of the borrow check reports no refinement problem. It has no tracked refinements, and a failed query would leave a kind unknown, which turns move checks off.
 
 #### Refined parameters
