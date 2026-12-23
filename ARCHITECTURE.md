@@ -28,7 +28,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Module set:** the map from names to source texts that the caller gives.
 - **Folder:** each part of a module name before the last. It is linked as a namespace, so `a::b::C` is the module `C` in `b` in `a`.
 - **Entry module:** the source module a run starts from, named by the caller. Its source is the program that ends the linked text.
-- **Export:** an `out` member of a source module, written bare, without a `module` or `namespace` around it. Another module reads it by path and member, as in `src::Lib.x`.
+- **Export:** an `out` member of a source module, written bare, without a `module` or `namespace` around it. Another module reads or calls it by path and member, as in `src::Lib.x` or `src::Lib.get()`.
 - **Reach:** a source module reaches another when it names it, itself or through others.
 - **Linked program:** the one source text made of the reached modules and then the entry's source.
 
@@ -383,7 +383,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 Linking is textual today. The front end and both backends see one program, and learn nothing about source modules.
 
 1. Tokenize each reached module to find the names it reaches, starting at the entry.
-2. Declare each folder as one namespace block and each module as a `module` at its leaf, ending in `this`.
+2. Declare each folder as one namespace block and each module as a `module` at its leaf, ending in `this`. A namespace cannot be named from inside itself, so a module's path is written without the folders it shares with the module it names.
 3. Order the blocks of every folder so that each follows those its modules reach. A namespace is declared once and reaches only what precedes it, so some sets have no order.
 4. Append the entry's source.
 
@@ -639,7 +639,8 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Linked positions:** a diagnostic from the linked program counts characters in that text, not in the source module where it arose.
 - **Shared limit:** the wrappers count toward the source limit, so a set can be too long although its sources are not.
 - **Folder order:** a namespace cannot be declared twice or refer forward, so folders that depend on each other in turns cannot be linked.
-- **Reach by token:** a module is found from its tokens, not from resolved names. A local name spelled like a top-level module reaches it, and a sibling is reached only by its full path.
+- **Reach by token:** a module is found from its tokens, not from resolved names. A local name spelled like a top-level module reaches it, and a short name such as `B.b` does not reach a sibling.
+- **Isolated out fns:** a source module's out fn cannot read another module, or a `let` of its own module that is not `out`, and a source module takes no private fn.
 - **Silent modules:** a module that is not reached is not checked, so its errors go unreported.
 - **Narrower entry:** `interpretAndCompileTuffModules` takes no host functions and no arguments, so an entry module that needs either cannot run through it.
 
