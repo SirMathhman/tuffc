@@ -1,6 +1,6 @@
 // The runtime tag of a member of a union: a hash of the type, so a value keeps its tag in any union that holds its member.
 // Only the type decides it: a struct is named by the order it is met in, not by the id the parser gave it.
-import { isArrayKind, isFnKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import type { Writer } from "./writer.ts";
 
@@ -27,6 +27,7 @@ export function keyOf(writer: Writer, kind: Kind): string | undefined {
     const referent = kind.referent === undefined ? undefined : keyOf(writer, kind.referent);
     return referent === undefined ? undefined : `${kind.writable ? "&mut " : "&"}${referent}`;
   }
+  if (isParamKind(kind)) return kind.object === true ? `object${kind.contract?.id}` : undefined;
   if (!isFnKind(kind)) return undefined;
 
   const parts = all([...kind.params, kind.result]);

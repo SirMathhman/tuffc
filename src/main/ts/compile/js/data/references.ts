@@ -150,6 +150,12 @@ export function emitAssignDeref(writer: Writer, env: Env, stmt: AssignDerefState
   else if (typeof kind.referent !== "string" && !isRefKind(kind.referent)) writer.lines.push("$.misused();");
 
   const value = expression(writer, env, stmt.value);
+  // A number cannot be written over a reference that the chain ends at.
+  if (value !== undefined && typeof value.kind === "string" && typeof kind.referent !== "string" && isRefKind(kind.referent)) {
+    writer.lines.push("$.misused();");
+    return env;
+  }
+
   const place = `${reference.js}.o[${reference.js}.k]`;
   const given = value === undefined ? undefined : store(place, value, kind.referent);
   if (given === undefined) return undefined;

@@ -14,6 +14,13 @@ import { convert } from "../data/numbers.ts";
 import { emitDue, holding, needsDrop, own, structKey } from "../base/drops.ts";
 import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Writer } from "../base/writer.ts";
 
+/** A struct that a struct-fn builds, under the name of the type the fn declares. */
+function named(built: Kind, declared: Kind | undefined): Kind {
+  if (declared === undefined || typeof built === "string" || typeof declared === "string" || !isStructKind(built) || !isStructKind(declared)) return built;
+
+  return { ...built, struct: { ...built.struct, name: declared.struct.name, id: declared.struct.id } };
+}
+
 /**
  * Emits a fn as a JavaScript function, whose body sees the names declared before it and never itself. A method, a generic
  * fn, and a fn that drops are not written yet.
@@ -33,7 +40,7 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
 
   // A generic struct-fn gives the struct its body builds, which is the struct of this instance.
   const built = stmt.thisResult === true && writer.bindings.size > 0 ? writer.types.get(stmt.body) : undefined;
-  const result = isHeld(built) ? built : resultKind(writer, stmt);
+  const result = isHeld(built) ? named(built, resultKind(writer, stmt)) : resultKind(writer, stmt);
   const locals = new Map(env.locals);
   const params: Kind[] = [];
   const names: string[] = [];
