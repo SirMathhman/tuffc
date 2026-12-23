@@ -224,7 +224,7 @@ function withShape(source: string, shape: Pattern | undefined, scrutinee: Kind |
   if (!bound.ok) return bound;
 
   let next: NameKinds = kinds;
-  for (const name of bound.value) next = bindName(next, name.name, name.kind);
+  for (const name of bound.value) next = bindName(next, name.name, name.kind, false, name.mutable);
 
   return ok(next);
 }
