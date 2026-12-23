@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -28,7 +28,7 @@ test.each<[string, number]>([
   ["let x = 5; let y = { &x }; *y", 5],
   ["struct Q { mut v : I32 } struct H { q : &mut Q } let mut q = Q { v : 1 }; let h = H { q : &mut q }; h.q.v = 8I32; q.v", 8],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -56,5 +56,5 @@ test.each<[string, InterpretTuffReason]>([
   ["let x = 1; &x", InterpretTuffReason.TypeMismatch],
   ["let a = [1]; let r = [&a]; let b = a; *r[0]", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });

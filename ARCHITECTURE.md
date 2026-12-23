@@ -13,7 +13,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 ### Running a program
 
 - **Source text:** the string a Tuff program is written as. It is untrusted: it may come from a user file, a network client, or a model.
-- **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point.
+- **Interpreter:** the function from source text to a value. `interpretTuff` is the current entry point. It runs the interpreter and a compiler stub, and returns a value only when both agree.
 - **Public entry:** the module that exports the public API and nothing else.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
@@ -52,6 +52,7 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - Dependencies run one way: public entry, interpreter, diagnostics. No layer imports from one above it.
 - Source text is parsed, never executed as code.
 - Every diagnostic carries all four parts.
+- `interpretTuff` returns the interpreter's result only when the compiler stub gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
 - The grammar consumes every token. Input with leftover tokens is rejected whole, never partly evaluated.
 - `src/` has no classes and no thrown exceptions.
 - Types are declared, never asserted: object type literals, `as` and angle-bracket assertions, `x!`, `any`, `@ts-ignore`, `@ts-expect-error`, and string literal types are banned.
@@ -291,7 +292,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Top level
 
 - `index.ts`: public entry. Re-exports only.
-- `src/interpret/interpret-tuff.ts`: wires tokenize, parse, check, the move and borrow check, and evaluate.
+- `src/interpret/interpret-tuff.ts`: wires tokenize, parse, check, the move and borrow check, and evaluate. It also holds the compiler stub, which turns the interpreter's number into `return N;` and runs it with `new Function`, and compares the two.
 - `src/diagnostics/`: the diagnostic type, formatting, and input truncation. Shared by all layers.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/` imports it.
 
@@ -569,6 +570,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Integer limits:** plain numbers and results are limited to the safe integer range, narrower than `USize` and `ISize`. Division truncates toward zero.
 - **Literals in arithmetic:** a plain literal outside the safe range is rejected there, even beside a sized operand. It needs a suffix.
 - **Hardcoded locations:** diagnostics name files through one `FILES` table, updated by hand when a stage moves.
+- **Compiler stub:** the second backend reuses the interpreter's number, so the agreement check only tests that JavaScript's `return N;` gives N. It cannot catch a bug in the interpreter itself.
 
 ## Future Work
 
@@ -628,6 +630,10 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
 - Read a whole `copy` struct through a reference, `*r`.
 - Let an array of copy types be a copy type, once its length limits the cost.
+
+#### Compiler
+
+- Replace the compiler stub with a backend that generates code from the program, so the agreement check compares two independent implementations.
 
 #### Extern fns
 

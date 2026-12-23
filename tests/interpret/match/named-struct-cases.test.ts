@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -12,7 +12,7 @@ test.each<[string, number]>([
   [`${SOME}let s = Some<I32> { field : 5 }; if (s is Some<I32> { field }) { field } else 0I32`, 5],
   [`${NONE}let n = None<I32> {}; let t = if (n is None<I32> {}) { 1 } else 2; t`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -21,7 +21,7 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${SOME}let s = Some<I32> { field : 1 }; match (s) { case Some<I32> { field } => 1; case Some<I32> { field } => 2; }`, InterpretTuffReason.MalformedExpression, "can never run"],
   [`${SOME}match (Some<I32> { field : 1 }) { case Foo<I32> {} => 0; case _ => 1; }`, InterpretTuffReason.MalformedExpression, "Foo"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

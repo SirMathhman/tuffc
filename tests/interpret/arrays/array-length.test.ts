@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -10,7 +10,7 @@ test.each<[string, number]>([
   ["let mut a = [0]; let b = [1, 2]; let mut d = [3, 4]; d = b; d[1]", 2],
   ["let mut a = [[1, 2], [3, 4]]; a[0] = [5, 6]; a[0][1]", 6],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<string>([
@@ -21,7 +21,7 @@ test.each<string>([
   "let mut a = [[1, 2], [3, 4]]; a = [[1], [2]]; a[0][0]",
   "let mut a = [[1, 2], [3]]; let r = &mut a; r[1] = [4, 5, 6]; a[1][2]",
 ])("interpretTuff(%p) is a type mismatch", (input) => {
-  expect(interpretTuff(input)).toMatchObject({
+  expect(interpretAndCompileTuff(input)).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.TypeMismatch },
   });

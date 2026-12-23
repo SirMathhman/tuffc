@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -30,7 +30,7 @@ test.each<[string, number]>([
   [`${HOLDER}fn close(w : W) : Void => { n = n * 10 + 8; let inner = w; }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
   [`${BASE}fn close(v : [B; 1]) : Void => { n = n * 10 + 8; }; type A = [B; 1] drop close; { let v : A = [B { id : 1 }]; } n`, 81],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -45,5 +45,5 @@ test.each<[string, InterpretTuffReason]>([
   [`struct B {} let mut x = 0; fn drop(B.this) : Void => { x = 1; }; struct W { a : B } let r = &x; { let w = W { a : B {} }; } *r`, InterpretTuffReason.ReferenceMisuse],
   [`struct B {} let mut x = 0; fn drop(B.this) : Void => { x = 1; }; let mut v = [B {}]; let r = &x; v[0] = B {}; let y = *r; let k = v; y`, InterpretTuffReason.ReferenceMisuse],
 ])("interpretTuff(%p) fails", (input, reason) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });

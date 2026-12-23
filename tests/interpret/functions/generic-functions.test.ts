@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -16,7 +16,7 @@ test.each<[string, number]>([
   ["fn lt<T>(x: T) : T => x; let Box = 3; lt<U8>(1U8); Box < 4", 1],
   [`${ID} id(1U8)`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -26,7 +26,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn id<T, T>(x: T) : T => x; 1", InterpretTuffReason.MalformedExpression, "is declared twice"],
   ["fn outer<T>(x: T) : T => { fn inner(y: T) : T => y; inner(x) }; outer<U8>(2U8)", InterpretTuffReason.MalformedExpression, "names the type parameter T of an enclosing function"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
@@ -40,7 +40,7 @@ test.each<[string, number]>([
   ["fn f<T>(x: T) : T => x; let a = 1; let b = 2; a < b", 1],
   ["fn outer<T>(x: T) : T => { fn inner<U>(y: U) : U => y; inner<T>(x) }; outer<U8>(1U8)", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -53,7 +53,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn g<T>(x: T) : U8 => { let mut a: [T; 2] = [x, x]; 1U8 }; g<U8>(1U8)", InterpretTuffReason.UseAfterMove, "was moved"],
   ["fn g<T>(x: T) : T => x; let a = [1U8, 2U8]; let b = g<[U8; 2]>(a); a[0]", InterpretTuffReason.UseAfterMove, "a was moved"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);

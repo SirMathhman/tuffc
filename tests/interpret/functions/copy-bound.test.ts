@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -8,7 +8,7 @@ test.each<[string, number]>([
   ["copy struct P { x : I32 } fn copyOver<copy T>(param : T) : T => { let copy = param; param } copyOver(P { x : 1 }).x", 1],
   ["// A comment that runs to the end of its line\n1", 1],
 ])("interpretTuff(%p) returns %p (copy bound)", (input, value) => {
-  expect(interpretTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -17,5 +17,5 @@ test.each<[string, InterpretTuffReason, string]>([
   // A struct that is not a copy struct is not a copy type.
   ["struct P { x : I32 } fn copyOver<copy T>(param : T) : T => param; copyOver(P { x : 1 }).x", InterpretTuffReason.TypeMismatch, "not a copy type"],
 ])("interpretTuff(%p) fails with %p (copy bound)", (input, reason, cause) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

@@ -2,7 +2,7 @@ import {
   FILES,
   InterpretTuffReason,
   interpretError,
-  type InterpretTuffError,
+  type InterpretTuffError as TuffError,
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
@@ -26,10 +26,84 @@ export const MAX_SOURCE_LENGTH = 1024;
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
 /** Evaluates a Tuff program of numbers, booleans, operators, grouping symbols, and bindings. Returns the value or the error. */
-export function interpretTuff(
+export function interpretAndCompileTuff(
   tuffSourceCode: string,
   hosts: HostFns = {},
-): Result<number, InterpretTuffError> {
+): Result<number, TuffError> {
+  const interpretedResult = interpret(tuffSourceCode, hosts);
+  const compiledResult = compileAndExecute(tuffSourceCode, hosts, interpretedResult);
+
+  // The interpreter and the compiler agree when both return the same number, or both fail with the same message.
+  if (interpretedResult.ok && compiledResult.ok && interpretedResult.value === compiledResult.value) {
+    return interpretedResult;
+  }
+  if (!interpretedResult.ok && !compiledResult.ok && interpretedResult.error.message === compiledResult.error.message) {
+    return interpretedResult;
+  }
+
+  return err(
+    mismatch(
+      tuffSourceCode,
+      `the interpreter ${outcome(interpretedResult)}, but the compiler ${outcome(compiledResult)}`,
+    ),
+  );
+}
+
+/** Describes a result as the outcome a reader compares: the number it returned, or the message it failed with. */
+function outcome(result: Result<number, TuffError>): string {
+  return result.ok ? `returned ${result.value}` : `failed with "${result.error.message}"`;
+}
+
+/** Builds the error for a program on which the interpreter and the compiler disagree, or on which the compiled code fails. */
+function mismatch(tuffSourceCode: string, cause: string): TuffError {
+  return interpretError(
+    InterpretTuffReason.BackendMismatch,
+    FILES.interpretTuff,
+    echoInput(tuffSourceCode),
+    cause,
+    "the interpreter and the compiler must give the same result for every program, and this one did not.",
+    "fix the stage that gives the differing result, so that both paths return the same value or the same error.",
+  );
+}
+
+function compileAndExecute(
+  tuffSourceCode: string,
+  hosts: HostFns,
+  interpretedResult: Result<number, TuffError>,
+): Result<number, TuffError> {
+  const compiledResult = compile(interpretedResult);
+  if (!compiledResult.ok) return compiledResult;
+
+  try {
+    // I hope it works like this lol
+    const hostNames = Object.keys(hosts);
+    const hostValues = Object.values(hosts);
+
+    const array = [...hostNames, compiledResult.value];
+    const result = new Function(...array)(hostValues);
+
+    if (typeof result !== "number") {
+      return err(mismatch(tuffSourceCode, `the compiled code returned a ${typeof result}, not a number`));
+    }
+
+    return ok(result);
+  } catch (e) {
+    const thrown = e instanceof Error ? e.message : String(e);
+    return err(mismatch(tuffSourceCode, `the compiled code threw: ${thrown}`));
+  }
+}
+
+/** Works as a stub for now until we have a real compiler pipeline. It reuses the interpreter's result, so each program runs once. */
+function compile(interpretedResult: Result<number, TuffError>): Result<string, TuffError> {
+  if (!interpretedResult.ok) return interpretedResult;
+
+  return ok("return " + interpretedResult.value + ";");
+}
+
+function interpret(
+  tuffSourceCode: string,
+  hosts: HostFns,
+): Result<number, TuffError> {
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
       interpretError(

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -21,7 +21,7 @@ test.each<[string]>([
   [`${START}fn take<T>(t : T) : Void => {}; ${PLAIN}let r = &x; { take(B {}); } *r`],
   [`${START}struct C {} type O = B | C; ${PLAIN}let r = &x; { let o : O = B {}; } *r`],
 ])("interpretTuff(%p) reports the write of x", (input) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
   if (!result.ok) expect(result.error.cause).toContain(WRITTEN);
 });
@@ -33,7 +33,7 @@ test.each<[string]>([
   [`${ARRAY}for (e in held) { let c = e; } 0`],
   [`${START}fn first(r : &[B; 1]) => { let c = r[0]; } ${DA}let held : [A; 1] = [B {}]; first(&held); 0`],
 ])("interpretTuff(%p) rejects a second owner", (input) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MoveRejected } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MoveRejected } });
 });
 
 test.each<[string, number]>([
@@ -42,5 +42,5 @@ test.each<[string, number]>([
   // A value copied out of a reference has no second owner when nothing drops it.
   [`${START}let held = [B {}]; let r = &held; let c = r[0]; let d = r[0]; x`, 0],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });

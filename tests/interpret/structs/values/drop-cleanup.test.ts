@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -34,7 +34,7 @@ test.each<[string, number]>([
   // A value without a drop is copied out of a fn each time.
   ["struct C { v : I32 } let g = C { v : 1 }; fn get() : C => g; get().v + get().v + g.v", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -51,6 +51,6 @@ test.each<[string, InterpretTuffReason]>([
   [`${BASE}let w = one(); if (true) one() else w; w.id`, InterpretTuffReason.UseAfterMove],
   [`${BASE}fn P() => { let h = B { id : 1 }; out fn end(this) => 1; this } let q = P(); q.end(); q.end()`, InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is rejected with %p", (input, reason) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result.ok ? undefined : result.error.reason).toBe(reason);
 });

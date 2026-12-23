@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -23,7 +23,7 @@ test.each<[string, InterpretTuffReason]>([
   // A method value takes its receiver as a call by name does.
   [`let mut n = 0; ${METHODS}let q = P(); P::end(q); q.end()`, InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is rejected with %p", (input, reason) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result.ok ? undefined : result.error.reason).toBe(reason);
 });
 
@@ -45,5 +45,5 @@ test.each<[string, number]>([
   [`${PAIR}let t = one() is B; n`, 1],
   [`${PAIR}fn either() : S | C => mk(); let t = either() is S; n`, 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });

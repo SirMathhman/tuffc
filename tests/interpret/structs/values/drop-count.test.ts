@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
 // Every way of making a value with a drop, met with every place it can end. Each value made must be dropped exactly once,
@@ -39,5 +39,5 @@ const CASES = SOURCES.flatMap((source) =>
 );
 
 test.each<[string, number]>(CASES)("interpretTuff(%p) drops %p values", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });

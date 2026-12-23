@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -19,7 +19,7 @@ test.each<[string, number]>([
   ["fn g() : I32 => { yield 7; 1 } g()", 7],
   ["fn g(a : &I32) : &I32 => { if (true) yield a; a } let z = 1I32; *g(&z)", 1],
 ])("interpretTuff(%p) returns %p (yield)", (input, value) => {
-  expect(interpretTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -41,5 +41,5 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let f = { let mut n = 1; yield () => n; () => 2 }; f()", InterpretTuffReason.ReferenceMisuse, "n"],
   ["fn g(a : &I32) : &I32 => { let y = 7I32; yield &y; a } let z = 1I32; *g(&z)", InterpretTuffReason.ReferenceMisuse, "y"],
 ])("interpretTuff(%p) fails with %p (yield)", (input, reason, cause) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  interpretTuff,
+  interpretAndCompileTuff,
   MAX_SOURCE_LENGTH,
 } from "../../src/interpret/interpret-tuff.ts";
 import {
@@ -15,7 +15,7 @@ function expectInterpretError(
   input: string,
   reason: InterpretTuffReason,
 ): InterpretTuffError {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result.ok).toBe(false);
   if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
 
@@ -24,19 +24,19 @@ function expectInterpretError(
 }
 
 test('interpretTuff("1") returns 1', () => {
-  expect(interpretTuff("1")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("1")).toEqual(ok(1));
 });
 
 test('interpretTuff("let x = true; x") returns 1', () => {
-  expect(interpretTuff("let x = true; x")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("let x = true; x")).toEqual(ok(1));
 });
 
 test('interpretTuff("let x = false; x") returns 0', () => {
-  expect(interpretTuff("let x = false; x")).toEqual(ok(0));
+  expect(interpretAndCompileTuff("let x = false; x")).toEqual(ok(0));
 });
 
 test("a boolean can be read through a reference", () => {
-  expect(interpretTuff("let x = true; let y = &x; *y")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("let x = true; let y = &x; *y")).toEqual(ok(1));
 });
 
 test("boolean arithmetic returns a type-mismatch diagnostic", () => {
@@ -61,11 +61,11 @@ test("reference assignment identifies the value reached through the reference", 
 });
 
 test("interpretTuff accepts leading zeros", () => {
-  expect(interpretTuff("007")).toEqual(ok(7));
+  expect(interpretAndCompileTuff("007")).toEqual(ok(7));
 });
 
 test("interpretTuff returns the largest safe integer exactly", () => {
-  expect(interpretTuff("9007199254740991")).toEqual(
+  expect(interpretAndCompileTuff("9007199254740991")).toEqual(
     ok(Number.MAX_SAFE_INTEGER),
   );
 });
@@ -114,7 +114,7 @@ test.each([
   ["1 + 2 * 3", 7],
   ["8 / 2 / 2", 2],
 ])("interpretTuff(%p) evaluates the expression", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test("interpretTuff throws division-by-zero for a zero divisor", () => {
@@ -145,11 +145,11 @@ test("interpretTuff rejects a product outside the safe range", () => {
 });
 
 test("interpretTuff evaluates zero divided by a number as zero", () => {
-  expect(interpretTuff("0 / 5")).toEqual(ok(0));
+  expect(interpretAndCompileTuff("0 / 5")).toEqual(ok(0));
 });
 
 test("interpretTuff divides before subtracting", () => {
-  expect(interpretTuff("1 - 5 / 2")).toEqual(ok(-1));
+  expect(interpretAndCompileTuff("1 - 5 / 2")).toEqual(ok(-1));
 });
 
 test("interpretTuff rejects whitespace-only input as a malformed expression", () => {
@@ -157,7 +157,7 @@ test("interpretTuff rejects whitespace-only input as a malformed expression", ()
 });
 
 test("interpretTuff accepts a leading tab", () => {
-  expect(interpretTuff("\t1")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("\t1")).toEqual(ok(1));
 });
 
 test.each([
@@ -166,7 +166,7 @@ test.each([
   ["2 * (3 + 4)", 14],
   ["((1))", 1],
 ])("interpretTuff(%p) evaluates parentheses", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each(["(1", "1)", "()", ")("])(
@@ -182,18 +182,18 @@ test("interpretTuff rejects empty parentheses with a cause that names them", () 
 });
 
 test("interpretTuff accepts nesting at the exact input-cap boundary", () => {
-  expect(interpretTuff("(".repeat(511) + "1" + ")".repeat(511))).toEqual(ok(1));
+  expect(interpretAndCompileTuff("(".repeat(511) + "1" + ")".repeat(511))).toEqual(ok(1));
 });
 
 test("interpretTuff accepts a left-deep chain of 512 terms", () => {
-  expect(interpretTuff("1+".repeat(511) + "1")).toEqual(ok(512));
+  expect(interpretAndCompileTuff("1+".repeat(511) + "1")).toEqual(ok(512));
 });
 
 test.each([
   ["{ 2 + 3 } * 4", 20],
   ["{ 1 + ( 2 * 3 ) }", 7],
 ])("interpretTuff(%p) groups with braces", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each(["{1)", "(1}", "{}", "}"])(
@@ -217,7 +217,7 @@ test("the error for an unknown character keeps its cause and its message", () =>
 });
 
 test("interpretTuff returns the Result type that the public entry exports", () => {
-  const result: Result<number, InterpretTuffError> = interpretTuff("1");
+  const result: Result<number, InterpretTuffError> = interpretAndCompileTuff("1");
   expect(result).toEqual(ok(1));
 });
 

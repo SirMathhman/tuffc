@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -9,7 +9,7 @@ test.each<[string, number]>([
   [`${SUM_FN}let array = [1, 2, 3]; array.computeSum<I32, 3>()`, 6],
   [`${SUM_FN}let array = [1, 2, 3]; array.computeSum<U8, 3>()`, 6],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -19,7 +19,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn f<T : Foo>(a : T) => 1; f<I32>(1I32)", InterpretTuffReason.MalformedExpression, "a bound is required after"],
   ["struct S<T : Int> { x : T } 1", InterpretTuffReason.MalformedExpression, "has a bound, where a struct or alias has none"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

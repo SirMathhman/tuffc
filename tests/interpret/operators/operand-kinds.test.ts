@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -10,12 +10,12 @@ test.each([
   "if (false) { 1 == true } else 2",
   "if (true) { 1 + 2 } else { true && false }",
 ])("an operand of the wrong kind in %p is a type mismatch, even in an untaken branch", (input) => {
-  expect(interpretTuff(input)).toMatchObject({
+  expect(interpretAndCompileTuff(input)).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.TypeMismatch },
   });
 });
 
 test("a compound assignment with the right operand kind is accepted", () => {
-  expect(interpretTuff("let mut x = 1; x += 2; x")).toEqual(ok(3));
+  expect(interpretAndCompileTuff("let mut x = 1; x += 2; x")).toEqual(ok(3));
 });

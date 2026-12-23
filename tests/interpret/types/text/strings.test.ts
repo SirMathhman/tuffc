@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -29,7 +29,7 @@ test.each<[string, number]>([
   [`let x = 'b'; match (x) { case 'a' => 1; case 'b' => 2; case _ => 3; }`, 2],
   [`let x = "hi"; x is &Str[2]`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -50,6 +50,6 @@ test.each<[string, InterpretTuffReason]>([
   [`"\\q"`, InterpretTuffReason.MalformedExpression],
   [`"hi"[5]`, InterpretTuffReason.IndexOutOfRange],
 ])("interpretTuff(%p) is rejected with %p", (input, reason) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result.ok ? undefined : result.error.reason).toBe(reason);
 });

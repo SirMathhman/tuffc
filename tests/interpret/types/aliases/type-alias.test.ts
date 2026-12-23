@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -25,7 +25,7 @@ test.each<[string, number]>([
   // A variable and an alias are separate names, so a variable of the same name still reads.
   ["let B = 3; type B = U8; B", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, string]>([
@@ -42,25 +42,25 @@ test.each<[string, string]>([
   ["type B U8; 1", "where \"=\" is required after the name of a type alias"],
   ["let type = 1; type", "where a name is required after \"let\""],
 ])("interpretTuff(%p) is a malformed expression whose cause mentions %p", (input, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
 });
 
 test("an alias name read as a value is an unknown identifier that names the alias", () => {
-  expect(interpretTuff("type B = U8; B")).toMatchObject({
+  expect(interpretAndCompileTuff("type B = U8; B")).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.UnknownIdentifier },
   });
-  expect(interpretTuff("type B = U8; B")).toMatchObject({
+  expect(interpretAndCompileTuff("type B = U8; B")).toMatchObject({
     ok: false,
     error: { cause: expect.stringContaining("is a type alias, which names a type and not a value") },
   });
 });
 
 test("an alias keeps its type, so a different sized type is a mismatch", () => {
-  expect(interpretTuff("type B = U8; let x: B = 1U8; let y: U16 = x; y")).toMatchObject({
+  expect(interpretAndCompileTuff("type B = U8; let x: B = 1U8; let y: U16 = x; y")).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.TypeMismatch },
   });

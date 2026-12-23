@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -19,7 +19,7 @@ test.each<[string, number]>([
   [`fn f() => { if (false) return 1; ${"if (false) {} ".repeat(30)}0 }; f()`, 0],
   [`let x = { ${"while (false) { if (false) yield 1; ".repeat(14)}${"} ".repeat(14)}0 }; x`, 0],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -35,6 +35,6 @@ test.each<[string, InterpretTuffReason]>([
   ["let mut c = 0; struct W { f : I32 } fn drop(W.this) => { c = c + 1; }; let r = &c; let v = { let w = W { f : 1 }; yield 1; w.f }; *r", InterpretTuffReason.ReferenceMisuse],
   ["fn id<T>(a : T) => a; id(1)", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
 });

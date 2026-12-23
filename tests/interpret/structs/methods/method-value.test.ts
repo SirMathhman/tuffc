@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -17,7 +17,7 @@ test.each<[string, number]>([
   // A method value inside a namespace, read by its path.
   ["namespace N { fn P(x : I32) => { out fn g() => x; this } out fn h() => { let p = P(3I32); let f = P::g; f(&p) + 0I32 }; } N::h()", 3],
 ])("interpretTuff(%p) returns %p (a method as a function value)", (input, value) => {
-  expect(interpretTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -28,16 +28,16 @@ test.each<[string, InterpretTuffReason]>([
   // An out fn reads the array as a field, so the array cannot be moved out of its name.
   ["fn P(a : [I32; 2]) => { out fn g() => a[0]; let b = a; this } 1", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is rejected with %p (a method as a function value)", (input, reason) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
 
 test("a method that changes its struct says so in its path error", () => {
-  const result = interpretTuff("fn P(x : I32) => { out let mut n = x; out fn inc() : Void => { n += 1; }; this } let f : (&P.this) => I32 = P::inc; 1");
+  const result = interpretAndCompileTuff("fn P(x : I32) => { out let mut n = x; out fn inc() : Void => { n += 1; }; this } let f : (&P.this) => I32 = P::inc; 1");
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("changes") } });
 });
 
 test("a moved name that an out fn reads says that it is a field", () => {
-  const result = interpretTuff("fn P(a : [I32; 2]) => { out fn g() => a[0]; let b = a; this } 1");
+  const result = interpretAndCompileTuff("fn P(a : [I32; 2]) => { out fn g() => a[0]; let b = a; this } 1");
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("field") } });
 });
 
@@ -46,10 +46,10 @@ test.each<[string, number]>([
   ["fn A() => { fn B() => { out fn g() => 1I32; this } this } 1", 1],
   ["fn A() => { fn B() => { out fn g() => 2I32; this }; let b = B(); let f = B::g; out let v = f(&b) + 0I32; this } A().v", 2],
 ])("interpretTuff(%p) returns %p (a method value of a nested struct fn)", (input, value) => {
-  expect(interpretTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
 });
 
 test("a nested struct fn keeps a method that has the name of an outer one", () => {
   const source = "fn A() => { out let x = 1I32; out fn g(&this) => A.this.x; fn B() => { out let x = 2I32; out fn g(&this) => B.this.x; this }; let b = B(); out let y = b.g() + 0I32; this }; let a = A(); a.y + a.g()";
-  expect(interpretTuff(source)).toEqual(ok(3));
+  expect(interpretAndCompileTuff(source)).toEqual(ok(3));
 });

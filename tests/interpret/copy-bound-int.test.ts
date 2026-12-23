@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../src/diagnostics/result.ts";
 
@@ -9,9 +9,9 @@ test.each<[string, number]>([
   // A comment runs from // to the end of its line, wherever the // is.
   ["1 // trailing", 1],
 ])("interpretTuff(%p) returns %p (comments and copy bounds)", (input, value) => {
-  expect(interpretTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
 });
 
 test("a namespace named in a comment does not change the fix for an unknown name", () => {
-  expect(interpretTuff("// namespace q\nq")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UnknownIdentifier, fix: expect.not.stringContaining("member") } });
+  expect(interpretAndCompileTuff("// namespace q\nq")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UnknownIdentifier, fix: expect.not.stringContaining("member") } });
 });

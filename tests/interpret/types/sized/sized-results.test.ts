@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -8,7 +8,7 @@ test.each<[string, number]>([
   ["let x = if (true) { 5 } else { 1U8 }; x is U8", 1],
   ["let n = 2; let x = if (true) { n } else { 1U8 }; x is U8", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<string>([
@@ -18,5 +18,5 @@ test.each<string>([
   "let x = if (false) { 300 } else { 1U8 }; x",
   "let n = 300; let x = if (true) { n } else { 1U8 }; x",
 ])("interpretTuff(%p) overflows", (input) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });

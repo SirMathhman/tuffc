@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -14,7 +14,7 @@ test.each<[string, number]>([
   [`${NONE}if (option is Some<I32> { field }) { field } else 0`, 0],
   ["let r = if (true) 0 else 5I32; r", 0],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -22,7 +22,7 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${SOME_100}match (option) { case Other<I32> { field } => field; case _ => 0; }`, InterpretTuffReason.MalformedExpression, "Other is not a struct"],
   [`${SOME_100}match (option) { case Some<U8> { field } => 1; case None<I32> {} => 0; }`, InterpretTuffReason.TypeMismatch, "is not a member of"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

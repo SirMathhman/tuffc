@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -20,7 +20,7 @@ test.each<[string, number]>([
   ["let r = { fn g() : I32 => 5; this.g() }; r", 5],
   ["fn get() : I32 => 100; fn f() : I32 => { fn h() : I32 => 2; this.h() }; f()", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -41,7 +41,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let r = { fn g() : I32 => 5; 1 }; this.g()", InterpretTuffReason.UnknownIdentifier, "g"],
   ["fn g() : I32 => 7; fn f(a: I32) : I32 => { this.g() }; f(1)", InterpretTuffReason.UnknownIdentifier, "g"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
 test("let x = if (true) 2 else 3; x => 2", () => {
-  expect(interpretTuff("let x = if (true) 2 else 3; x")).toEqual(ok(2));
+  expect(interpretAndCompileTuff("let x = if (true) 2 else 3; x")).toEqual(ok(2));
 });
 
 test.each<[string, number]>([
@@ -15,15 +15,15 @@ test.each<[string, number]>([
   ["if (false) 2 else { 4 } * 2", 8],
   ["if (true) { let y = 5; y } else 0", 5],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test("only the selected branch runs", () => {
-  expect(interpretTuff("let mut n = 0; if (true) 1 else { n = 9; 2 }")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("let mut n = 0; if (true) 1 else { n = 9; 2 }")).toEqual(ok(1));
 });
 
 test("a non-boolean condition is a type mismatch", () => {
-  expect(interpretTuff("if (1) 2 else 3")).toMatchObject({
+  expect(interpretAndCompileTuff("if (1) 2 else 3")).toMatchObject({
     ok: false,
     error: {
       reason: InterpretTuffReason.TypeMismatch,
@@ -33,14 +33,14 @@ test("a non-boolean condition is a type mismatch", () => {
 });
 
 test("if without else is malformed", () => {
-  expect(interpretTuff("if (true) 2")).toMatchObject({
+  expect(interpretAndCompileTuff("if (true) 2")).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });
 
 test("if is reserved and cannot be a name", () => {
-  expect(interpretTuff("let if = 1; if")).toMatchObject({
+  expect(interpretAndCompileTuff("let if = 1; if")).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
@@ -52,7 +52,7 @@ test.each([
   "if (true) 2 else { let b = true; b }",
   "if (true) 1 else if (true) 2 else false",
 ])("branches of different types are a type mismatch in %p", (input) => {
-  expect(interpretTuff(input)).toMatchObject({
+  expect(interpretAndCompileTuff(input)).toMatchObject({
     ok: false,
     error: {
       reason: InterpretTuffReason.TypeMismatch,
@@ -62,18 +62,18 @@ test.each([
 });
 
 test("a block branch with the same type as the other branch is accepted", () => {
-  expect(interpretTuff("if (true) 2 else { let b = 3; b }")).toEqual(ok(2));
+  expect(interpretAndCompileTuff("if (true) 2 else { let b = 3; b }")).toEqual(ok(2));
 });
 
 test("a missing else suggests adding else", () => {
-  expect(interpretTuff("if (true) 2")).toMatchObject({
+  expect(interpretAndCompileTuff("if (true) 2")).toMatchObject({
     ok: false,
     error: { fix: expect.stringMatching(/else/) },
   });
 });
 
 test("an unparenthesized condition suggests parentheses", () => {
-  expect(interpretTuff("if 1 < 2 2 else 3")).toMatchObject({
+  expect(interpretAndCompileTuff("if 1 < 2 2 else 3")).toMatchObject({
     ok: false,
     error: { fix: expect.stringMatching(/parenthes/) },
   });

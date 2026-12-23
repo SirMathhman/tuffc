@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../src/diagnostics/result.ts";
 
@@ -67,7 +67,7 @@ test.each<[string, number]>([
   [`${CELL} fn f<L : Cell>(l : &L) : I32 => l.get(); let b = Box(); let o = Cell(&b); f(o)`, 0],
   [`contract G<T> { fn g() : T; } fn A() => { out fn g() => 3I32; this } type A satisfies G<I32>; fn f<T>(o : G<T>) : T => o.g(); let a = A(); f(G<I32>(&a))`, 3],
 ])("interpretTuff(%#) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -89,5 +89,5 @@ test.each<[string, InterpretTuffReason, string]>([
   [`fn S(r : &I32) => { let mut held = r; out fn put(&mut this, x : &I32) : Void => { held = x; } out fn get() : I32 => *held; this } let a = 1I32; let mut s = S(&a); { let local = 5I32; s.put(&local); } s.get()`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
   [`fn H(w : [&I32; 1]) => { out fn take() => w; this } let x = { let b = 1I32; let h = H([&b]); h.take() }; *x[0]`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
 ])("interpretTuff(%#) is a %s", (input, reason, cause) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

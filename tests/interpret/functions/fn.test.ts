@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -16,7 +16,7 @@ test.each<[string, number]>([
   ["let x = { fn f(a: U8) : U8 => a + 1U8; f(1) }; x", 2],
   ["fn f(x: I32) : I32 => x; fn f(x: I32) : I32 => x + 1I32; f(1)", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -40,7 +40,7 @@ test.each<[string, InterpretTuffReason]>([
   ["let fn = 1; fn", InterpretTuffReason.MalformedExpression],
   ["fn f() : I32 => 1; f(1,)", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
 
 test("a chain of functions that call each other twice stops with a loop-limit diagnostic", () => {
@@ -49,7 +49,7 @@ test("a chain of functions that call each other twice stops with a loop-limit di
     .slice(1)
     .map((name, index) => `fn ${name}() : I32 => ${names[index]}() + ${names[index]}(); `)
     .join("");
-  const result = interpretTuff(`fn a() : I32 => 0; ${chain}v()`);
+  const result = interpretAndCompileTuff(`fn a() : I32 => 0; ${chain}v()`);
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.LoopLimit } });
 });
 
@@ -57,7 +57,7 @@ test.each<[string, number]>([
   ["fn f(a : I32) : I32 => a; let f = 2; f(1)", 1],
   ["fn f(a : [I32; 2]) : I32 => { let b = a; b[0] }; let x = [1, 2]; f(x)", 1],
 ])("interpretTuff(%p) returns %p (reviewer-provided)", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -65,5 +65,5 @@ test.each<[string, InterpretTuffReason]>([
   ["fn f() : I32 => 1; f", InterpretTuffReason.TypeMismatch],
   ["fn f(a : [I32; 2]) : I32 => { let b = a; let c = a; c[0] }; f([1, 2])", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is an error with reason %p (reviewer-provided)", (input, reason) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -28,7 +28,7 @@ test.each<[string, number]>([
   ["let x = { struct Q { v : I32 } Q { v : 4 }.v }; x", 4],
   [`${POINT}let p = P { x : 1, y : 2 }; match (p.x) { case 1 => 10; case _ => 0; }`, 10],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -56,19 +56,19 @@ test.each<[string, InterpretTuffReason]>([
   ["{ struct Q { v : I32 } 1 } + Q { v : 1 }.v", InterpretTuffReason.MalformedExpression],
   ["let struct = 1; struct", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) fails with %p", (input, reason) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
 
 test.each<[string, string]>([
   ["struct Point { mut x : I32, y : I32 } let pt : Point = Point { x : 3, y : 4 }; pt.x = 5; pt.x", "elements"],
   ["struct Point { mut x : I32 } let mut p = Point { x : 1 }; let r = &p; r.x = 2; r.x", "array"],
 ])("the error of %p does not speak of %p", (input, word) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ImmutableAssignment } });
   expect(result.ok ? "" : result.error.cause).not.toContain(word);
 });
 
 test("a variable may share the name of a struct", () => {
-  expect(interpretTuff("struct Point { x : I32 } let Point = 1; Point")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("struct Point { x : I32 } let Point = 1; Point")).toEqual(ok(1));
 });

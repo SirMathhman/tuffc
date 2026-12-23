@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { textValue } from "../../../../src/interpret/semantics/arrays/text.ts";
 import { ExprKind, type TextExpr } from "../../../../src/interpret/syntax/ast.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
@@ -20,7 +20,7 @@ test.each<[string, number]>([
   [`let s = "hello"; let t = &s[1..4]; let u = &t[1..]; u == "ll"`, 1],
   [`fn P(s : &Str) => { out let name = s; this } let p = P("bob"); p.name == "bob"`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -30,7 +30,7 @@ test.each<[string, InterpretTuffReason]>([
   [`let s = "hello"; let t = &s[1..4]; let u : &[Char] = &t[1..]; 1`, InterpretTuffReason.TypeMismatch],
   [`fn P(s : &Str) => { out let name = s; this } let p = P("bob"); let c : &[Char] = p.name; 1`, InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is rejected with %p", (input, reason) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result.ok ? undefined : result.error.reason).toBe(reason);
 });
 
@@ -39,7 +39,7 @@ test.each<[string, string, string]>([
   [`"a" + "b"`, "+ is used with text, which only == and != take", "strings cannot be joined yet"],
   [`match ('a') { case 1 => 1; case _ => 2; }`, "a case is a number, but the value of match is a char", "case 'a'"],
 ])("interpretTuff(%p) explains itself", (input, cause, fix) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   const error = result.ok ? undefined : result.error;
   expect(error?.reason).toBe(InterpretTuffReason.TypeMismatch);
   expect(error?.cause).toBe(cause);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -26,7 +26,7 @@ test.each<[string, number]>([
   [`let a = [1I32, 2I32]; let s = &a[1..]; let mut r : &[I32] = &a; r = s; r.length`, 1],
   [`let a = [1I32, 2I32, 3I32]; let mut t = 0I32; for (x in &a[1..]) { t += x; } t`, 5],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -51,5 +51,5 @@ test.each<[string, InterpretTuffReason, string]>([
   // (reviewer-provided) Borrowing a whole array copies nothing, but a range copies each element it borrows.
   [`let a = [0; 400000]; let mut i = 0; while (i < 10) { let s = &a[..]; i = i + 1; } i`, InterpretTuffReason.LoopLimit, "statements and calls"],
 ])("interpretTuff(%p) is a %s", (input, reason, cause) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

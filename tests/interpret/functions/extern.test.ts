@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 import type { HostFns } from "../../../src/interpret/semantics/scope.ts";
@@ -14,7 +14,7 @@ test.each<[string, HostFns, number]>([
   ["struct P { x : I32, y : I32 } extern fn mk() : P;\nmk().y", { mk: () => ({ x: 1, y: 9 }) }, 9],
   ["extern fn sum(a : [I32; 2]) : I32;\nlet a = [4I32, 5I32]; sum(a)", { sum: (xs) => (Array.isArray(xs) ? Number(xs[0]) + Number(xs[1]) : 0) }, 9],
 ])("interpretTuff(%p) with host functions returns %p", (input, hosts, expected) => {
-  expect(interpretTuff(input, hosts)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input, hosts)).toEqual(ok(expected));
 });
 
 test.each<[string, HostFns, InterpretTuffReason, string]>([
@@ -24,7 +24,7 @@ test.each<[string, HostFns, InterpretTuffReason, string]>([
   ["extern fn arr() : [I32; 3];\narr()[0]", { arr: () => [1, 2] }, InterpretTuffReason.TypeMismatch, "where an array of 3 is required"],
   ["extern fn get() : U8;\nget()", { get: () => 300 }, InterpretTuffReason.Overflow, ""],
 ])("interpretTuff(%p) with bad host %p fails with %p", (input, hosts, reason, cause) => {
-  const result = interpretTuff(input, hosts);
+  const result = interpretAndCompileTuff(input, hosts);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -41,7 +41,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["module N { extern fn get() : I32; } 1", InterpretTuffReason.MalformedExpression, "is written in a module"],
   ["module N { out let a = 1; } extern fn N() : I32; 1", InterpretTuffReason.MalformedExpression, "is named as a module"],
 ])("interpretTuff(%p) fails to parse with %p", (input, reason, cause) => {
-  const result = interpretTuff(input, {});
+  const result = interpretAndCompileTuff(input, {});
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -55,7 +55,7 @@ test.each<[string, HostFns, number]>([
   [PAIR, { mk: () => ({ x: 1, y: 2 }) }, 1],
   [PAIR, { mk: (): unknown => Object.create({ get x(): number { return 3; } }) }, 3],
 ])("interpretTuff(%p) accepts the host result of %p as %p", (input, hosts, expected) => {
-  expect(interpretTuff(input, hosts)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input, hosts)).toEqual(ok(expected));
 });
 
 const thrown = (value: unknown): HostFns => ({ get: () => { throw value; } });
@@ -74,7 +74,7 @@ test.each<[string, HostFns, InterpretTuffReason, string]>([
   ["extern fn a() : [I32; 2000000];\nlet x = a(); 1", { a: () => new Array(2000000).fill(1) }, InterpretTuffReason.LoopLimit, "statements and calls"],
   ["extern fn f(x : I64) : I32;\nf(9007199254740993I64)", { f: () => 0 }, InterpretTuffReason.TooLarge, "is given 9007199254740993"],
 ])("interpretTuff(%p) with host %p fails with %p", (input, hosts, reason, cause) => {
-  const result = interpretTuff(input, hosts);
+  const result = interpretAndCompileTuff(input, hosts);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

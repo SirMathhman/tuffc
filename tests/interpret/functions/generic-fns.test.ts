@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -7,7 +7,7 @@ test.each<[string, number]>([
   ["fn g<T : Int>(x : T) : T => x; fn h<T : Int>(x : T) : T => g<T>(x); h<U8>(1)", 1],
   ["fn first<T : Int, L : USize>(&[T; L].this) : T => [T; L].this[0]; fn run<T : Int, M : USize>(x : &[T; M]) : T => first<T, M>(x); let a = [4, 5]; run<U8, 2>(&a)", 4],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -20,7 +20,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["fn g<T>(x : T, y : T) : T => x + y; 1", InterpretTuffReason.TypeMismatch, "T : Int"],
   ["fn g<L : USize>(x : [I32; L]) : I32 => x[0]; g<2>([1, 2, 3])", InterpretTuffReason.TypeMismatch, "3 elements"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause + result.error.fix).toContain(cause);
 });

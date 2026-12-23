@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 
@@ -19,7 +19,7 @@ test.each<[string, number]>([
   ["struct W { f : I32 } let mut n = 0; fn drop(W.this) : Void => { n = n + 1; }; fn mk() => { let w = W { f : 1 }; this }; let s = mk(); n", 1],
   ["struct A { f : I32 } struct B { f : I32 } let mut n = 0; fn drop(A.this) : Void => { n = n + 1; }; fn drop(B.this) : Void => { n = n + 10; }; let a = A { f : 1 }; let b = B { f : 1 }; n", 11],
 ])("interpretTuff(%p) is ok with %p (drop of a struct value)", (input, value) => {
-  expect(interpretTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -29,5 +29,5 @@ test.each<[string, InterpretTuffReason]>([
   ["struct W { f : I32 } let mut a = [1]; fn drop(W.this) : Void => { a[0] = 9; }; let r = &a; let w = W { f : 1 }; r[0]", InterpretTuffReason.ReferenceMisuse],
   ["struct W { f : I32 } let mut n = 0; fn drop(W.this) : Void => { n = n + 1; }; let f : &() => I32 = () => { let v = W { f : 1 }; 0 }; f(); n", InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is rejected with %p (an invalid drop)", (input, reason) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });

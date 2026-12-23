@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../src/diagnostics/result.ts";
 
@@ -53,7 +53,7 @@ test.each<[string, number]>([
   // A full list takes no more elements.
   [`${LIST} ${NEW} list.add(1); list.add(2); list.add(3); list.add(4); list.size()`, 3],
 ])("interpretTuff(%#) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -66,5 +66,5 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${LIST} ${NEW} list.set(0USize, 1); 1`, InterpretTuffReason.UnknownIdentifier, "list.set"],
   [`${LIST} ${NEW} list.count`, InterpretTuffReason.TypeMismatch, "private field"],
 ])("interpretTuff(%#) is an error with reason %p", (input, reason, cause) => {
-  expect(interpretTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

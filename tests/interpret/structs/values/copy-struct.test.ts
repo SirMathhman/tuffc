@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -9,7 +9,7 @@ test.each<[string, number]>([
   ["copy struct P { x : I32 } fn f(p : P) : I32 => p.x; let q = P { x : 5 }; f(q) + q.x", 10],
   ["copy struct P { x : I32 } copy struct Q { p : P, y : Bool } let q = Q { p : P { x : 2 }, y : true }; let r = q; r.p.x", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -18,7 +18,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["copy struct R { r : &I32 } 1", InterpretTuffReason.MalformedExpression, "which is not copied"],
   ["struct P { x : I32 } copy struct Q { p : P } 1", InterpretTuffReason.MalformedExpression, "which is not copied"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -28,13 +28,13 @@ test.each<[string, number]>([
   ["copy struct G<T> { x : I32 } copy struct H { g : G<I32> } let h = H { g : G<I32> { x : 1 } }; let i = h; h.g.x", 1],
   ["copy struct P { x : I32 } namespace N { out copy struct Q { p : P } } let q = N::Q { p : P { x : 1 } }; let r = q; q.p.x", 1],
 ])("a copy struct stays copied in %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test("a namespace can declare a copy struct", () => {
-  expect(interpretTuff("namespace N { out copy struct P { x : I32 } } let p = N::P { x : 1 }; let q = p; p.x")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("namespace N { out copy struct P { x : I32 } } let p = N::P { x : 1 }; let q = p; p.x")).toEqual(ok(1));
 });
 
 test("a rejected field says how to fix it", () => {
-  expect(interpretTuff("copy struct Bag { xs : [I32; 2] } 1")).toMatchObject({ ok: false, error: { fix: expect.stringContaining("remove copy") } });
+  expect(interpretAndCompileTuff("copy struct Bag { xs : [I32; 2] } 1")).toMatchObject({ ok: false, error: { fix: expect.stringContaining("remove copy") } });
 });

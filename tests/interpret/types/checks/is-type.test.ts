@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -16,13 +16,13 @@ test.each<[string, number]>([
   ["[[1], [2]] is [[I32; 1]; 2]", 1],
   ["[[1], [2]] is [I32; 2]", 0],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<string>(["1 is Number", "1 is U7", "1 is [U8; 2U8]", "1 is", "let is = 1; is"])(
   "interpretTuff(%p) is a malformed expression",
   (input) => {
-    expect(interpretTuff(input)).toMatchObject({
+    expect(interpretAndCompileTuff(input)).toMatchObject({
       ok: false,
       error: { reason: InterpretTuffReason.MalformedExpression },
     });
@@ -30,19 +30,19 @@ test.each<string>(["1 is Number", "1 is U7", "1 is [U8; 2U8]", "1 is", "let is =
 );
 
 test("an array type of length 0 is malformed, with a fix that gives a length of at least 1 (reviewer-provided)", () => {
-  const result = interpretTuff("1 is [I32; 0]");
+  const result = interpretAndCompileTuff("1 is [I32; 0]");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   expect(result.ok ? "" : result.error.fix).toContain("[I32; 1]");
 });
 
 test("an array type without a length says to write the length (reviewer-provided)", () => {
-  const result = interpretTuff("1 is [I32]");
+  const result = interpretAndCompileTuff("1 is [I32]");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   expect(result.ok ? "" : result.error.fix).toContain("[I32; 2]");
 });
 
 test("an array type whose length is not a plain number says so (reviewer-provided)", () => {
-  const result = interpretTuff("1 is [I32; x]");
+  const result = interpretAndCompileTuff("1 is [I32; x]");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   expect(result.ok ? "" : result.error.fix).toContain("plain number");
 });

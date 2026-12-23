@@ -15,6 +15,7 @@ export enum InterpretTuffReason {
   UseAfterMove = "use-after-move",
   MoveRejected = "move-rejected",
   HostFailure = "host-failure",
+  BackendMismatch = "backend-mismatch",
 }
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../../src/diagnostics/result.ts";
 
@@ -20,11 +20,11 @@ test.each<[string, number]>([
   ["fn Wrapper() => { out fn get(&mut this) => Wrapper.this is &Wrapper.this; this } let mut w = Wrapper(); w.get()", 1],
   ["fn Wrapper() => { out fn get(&mut this) => Wrapper.this is &mut Wrapper.this; this } let mut w = Wrapper(); w.get()", 1],
 ])("interpretTuff(%p) returns %p (a receiver shorthand)", (input, value) => {
-  expect(interpretTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
 });
 
 test("a receiver shorthand outside a struct fn is rejected", () => {
-  const result = interpretTuff("namespace N { out fn get(&this) => 100; } N::get()");
+  const result = interpretAndCompileTuff("namespace N { out fn get(&this) => 100; } N::get()");
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("no enclosing struct") } });
 });
 
@@ -35,15 +35,15 @@ test.each<[string, number]>([
   // A parameter read through the receiver is a field of the struct.
   ["fn P(x : I32) => { out fn g(&this) => P.this.x; this } let p = P(3); p.g()", 3],
 ])("interpretTuff(%p) returns %p (a method with a written receiver)", (input, value) => {
-  expect(interpretTuff(input)).toEqual(ok(value));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(value));
 });
 
 test("the path of a method that takes &mut this says that it changes the struct", () => {
-  const result = interpretTuff("fn W() => { out let mut a = 1I32; out fn g(&mut this) : Void => { W.this.a = 2I32; }; this } let f = W::g; 1");
+  const result = interpretAndCompileTuff("fn W() => { out let mut a = 1I32; out fn g(&mut this) : Void => { W.this.a = 2I32; }; this } let f = W::g; 1");
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("changes the struct") } });
 });
 
 test("a shorthand with no enclosing struct says where to declare the out fn", () => {
-  const result = interpretTuff("namespace N { out fn get(&this) => 100; } 1");
+  const result = interpretAndCompileTuff("namespace N { out fn get(&this) => 100; } 1");
   expect(result).toMatchObject({ ok: false, error: { fix: expect.stringContaining("ends in this") } });
 });

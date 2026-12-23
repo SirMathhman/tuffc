@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -24,7 +24,7 @@ test.each<[string, number]>([
   // Method values of one module run side by side.
   [`${BUMP}let { bump, read } = B; bump(1I32); read()`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -40,7 +40,7 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${BUMP}let { bump } = B; let &{ n } = B; fn call(f : &mut (I32) => I32) : I32 => f(1I32); call(bump); *n`, InterpretTuffReason.ReferenceMisuse, "is written while n borrows it"],
   [`${BUMP}fn once() : I32 => { let { bump } = B; bump(1I32) } let &{ n } = B; once(); *n`, InterpretTuffReason.ReferenceMisuse, "is written while n borrows it"],
 ])("interpretTuff(%p) fails with %p", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });

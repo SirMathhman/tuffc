@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
 import { ok } from "../../../src/diagnostics/result.ts";
 
@@ -12,7 +12,7 @@ test.each<[string, number]>([
   ["module M {} 1", 1],
   ["module M { out let mut x = 2; } M.x = 3; M.x", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretTuff(input)).toEqual(ok(expected));
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -29,14 +29,14 @@ test.each<[string, InterpretTuffReason, string]>([
   ["module M this", InterpretTuffReason.MalformedExpression, "where \"{\" is required"],
   ["module M { out let mut n = 0; out fn bump() : Void => { n += 1; }; this } let g : &() => I32 = () => { M.bump(); 0 }; 1", InterpretTuffReason.TypeMismatch, ""],
 ])("interpretTuff(%p) fails with %p", (input, reason, cause) => {
-  const result = interpretTuff(input);
+  const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
 
 test("a long duplicate module name is cut to the echo length", () => {
   const name = "AVeryLongModuleNameThatGoesOnAndOn";
-  const result = interpretTuff(`module ${name} { out let x = 2; } module ${name} {} 1`);
+  const result = interpretAndCompileTuff(`module ${name} { out let x = 2; } module ${name} {} 1`);
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.error.cause).toContain(`"${name.slice(0, 16)}...`);
 });
