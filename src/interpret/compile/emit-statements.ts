@@ -12,9 +12,10 @@ import { booleanValue, fitKind, isElements, isRefValue, isTyped, type Value } fr
 import { RETURNING } from "../semantics/types/returning.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
 import { indexesOf } from "../syntax/access.ts";
-import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement, type YieldStatement } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement, type YieldStatement, type NamespaceStatement } from "../syntax/ast.ts";
 import { emitAnnotatedArray, emitLibrary, dropNothing, viewOf } from "./emit-library.ts";
 import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
+import { exportedMembers } from "../semantics/export-members.ts";
 import { emitLetPattern } from "./emit-patterns.ts";
 import { sizedValue } from "../semantics/matching/joined.ts";
 import { emitOperation, emitReturn, emitStep, freshName, type Emitter } from "./emitter.ts";
@@ -48,6 +49,7 @@ function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expressi
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.LetPattern) return emitLetPattern(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.Namespace) return emitNamespace(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.Yield) return emitYield(emitter, names, stmt, expression);
 
   return undefined;
@@ -196,6 +198,24 @@ function emitReturnStatement(emitter: Emitter, names: Names, stmt: ReturnStateme
     value,
   );
   return names;
+}
+
+/** Emits the statements of a namespace, and adds each member it exports to the names around it, under its path. */
+function emitNamespace(emitter: Emitter, names: Names, stmt: NamespaceStatement, expression: EmitExpression): Names | undefined {
+  // No braces: the JavaScript names are the compiler's own, and the exported fns are called from outside.
+  const inner = emitStatements(emitter, { ...names, yieldsTo: undefined }, stmt.statements, expression);
+  if (inner === undefined) return undefined;
+
+  const functions = new Map(names.functions);
+  const variables = new Map(names.variables);
+  for (const member of exportedMembers(stmt)) {
+    const fn = member.isFn ? inner.functions.get(member.name) : undefined;
+    const variable = member.isFn ? undefined : inner.variables.get(member.name);
+    if (fn !== undefined) functions.set(member.path, fn);
+    if (variable !== undefined) variables.set(member.path, variable);
+  }
+
+  return { ...names, functions, variables };
 }
 
 function emitYield(emitter: Emitter, names: Names, stmt: YieldStatement, expression: EmitExpression): Names | undefined {
