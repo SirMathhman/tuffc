@@ -5,7 +5,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, Relation, type Accessor, type Expr, type Refinement, type SliceRange } from "../../syntax/base/ast.ts";
 import { referentOf } from "../arrays/kind-lengths.ts";
-import { refinedKey } from "../calls/signature/name-keys.ts";
+import { mutableKey, refinedKey } from "../calls/signature/name-keys.ts";
 import { isRefinedLet, variableKind, type NameKinds } from "../calls/signature/signature.ts";
 import { fieldKind } from "./check-struct.ts";
 import { isArrayKind, isScalarKind, isSizedKind, suffixOf, type ArrayKind, type Kind } from "../types/base/kinds.ts";
@@ -57,6 +57,18 @@ function proven(array: Kind | undefined, arrayName: string | undefined, index: E
   return length !== undefined && refinementProven(index.name, length, bound, kinds);
 }
 
+/**
+ * Whether an if proved the index below the length of a slice. The length of a slice is fixed while its name is not mut, so a
+ * narrowing by i < name.length, with the name not mut and the index not mut, holds for every access in the branch.
+ */
+function sliceBelow(arrayName: string | undefined, index: Expr, kinds: NameKinds): boolean {
+  if (arrayName === undefined || kinds.has(mutableKey(arrayName))) return false;
+  if (index.kind !== ExprKind.Identifier || index.local === true) return false;
+
+  const entry = kinds.get(refinedKey(index.name));
+  return isRefinedLet(entry) && entry.below?.includes(arrayName) === true;
+}
+
 /** The plain name of an array expression, which a narrowing can refer to. A this.x or any other expression has none. */
 export function arrayNameOf(target: Expr): string | undefined {
   return target.kind === ExprKind.Identifier && target.local !== true ? target.name : undefined;
@@ -76,6 +88,13 @@ export function isProvenIndex(index: Expr): boolean {
 /** The error for an index that is not proven in range, or undefined when it is, or when the check is a query of kinds. */
 export function indexProblem(source: string, array: Kind | undefined, arrayName: string | undefined, index: Expr, bound: Bound, kinds: NameKinds): InterpretTuffError | undefined {
   if (isQuery()) return undefined;
+  // A slice keeps its run-time check unless an if proves the index below its length, which the compiled code then trusts.
+  if (array !== undefined && isArrayKind(array) && array.slice === true) {
+    if (bound === Bound.Below && sliceBelow(arrayName, index, kinds)) provenIndexes.add(index);
+    else provenIndexes.delete(index);
+
+    return undefined;
+  }
   if (proven(array, arrayName, index, bound, kinds)) {
     if (bound === Bound.Below && array !== undefined && isArrayKind(array) && array.slice !== true) provenIndexes.add(index);
 

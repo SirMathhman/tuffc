@@ -94,9 +94,11 @@ function partOf(writer: Writer, env: Env, whole: Emitted, step: Accessor, expres
 
     const index = position(writer, env, step.index, expression);
     const view = isViewKind(kind);
-    if (index === undefined || (!view && !isProvenIndex(step.index))) return undefined;
+    const proven = isProvenIndex(step.index);
+    if (index === undefined || (!view && !proven)) return undefined;
 
-    const at = hold(writer, view ? `$.at(${whole.js}, ${index})` : index, ValueKind.Number);
+    // A slice index the checker proved is below the slice's length, so the position is the start of the slice plus the index.
+    const at = hold(writer, view ? (proven ? `${whole.js}.s + ${index}` : `$.at(${whole.js}, ${index})`) : index, ValueKind.Number);
     return { whole: view ? `${whole.js}.o` : whole.js, at: at.js, kind: kind.element };
   }
   if (!isStructKind(kind)) return undefined;

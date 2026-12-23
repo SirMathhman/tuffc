@@ -84,9 +84,10 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
     if (at === undefined || typeof whole.kind === "string" || !isArrayKind(whole.kind)) return undefined;
 
     const view = isViewKind(whole.kind);
-    if (!view && !isProvenIndex(index)) return undefined;
+    const proven = isProvenIndex(index);
+    if (!view && !proven) return undefined;
 
-    const key = hold(writer, view ? `$.at(${whole.js}, ${at})` : at, whole.kind.element).js;
+    const key = hold(writer, view ? (proven ? `${whole.js}.s + ${at}` : `$.at(${whole.js}, ${at})`) : at, whole.kind.element).js;
     place = { container: view ? `${whole.js}.o` : whole.js, key, kind: whole.kind.element };
   }
 

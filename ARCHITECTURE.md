@@ -300,8 +300,8 @@ Lint enforces the last three.
 #### Indexes
 
 - Each element read, write, or borrow `NAME[index]` must have its index proven below the array's length before the run, and each end of a range must be at most that length. A literal below the length proves it, and so does a name whose refinement implies it, or a name that an `if` narrowed by `i < NAME.length` when `i` is not `mut`. The else-branch of `i >= NAME.length` takes the complement.
-- An array with no known length, such as an element of mixed lengths or a generic length, is refused before the run. A slice has no length in its type, so its indexes are checked by the run, which reports an index out of range.
-- The checker marks each index it proves below the length of an array that is not a slice. A compiled file writes such an element with no run-time check, and an unmarked array index is refused rather than checked, so compiled code has no run-time check for an array index.
+- An array with no known length, such as an element of mixed lengths or a generic length, is refused before the run. A slice has no length in its type, so its indexes are checked by the run, which reports an index out of range, unless an if proves them: in `if (i < s.length) s[i]` with `s` and `i` not mut, the length of `s` cannot change in the branch.
+- The checker marks each index it proves below the length of an array, or of a slice that such an if narrows. A compiled file writes such an element with no run-time check, and an unmarked array index is refused rather than checked, so compiled code has no run-time check for an array index. An unmarked slice index keeps its run-time check.
 
 ### Receivers
 
@@ -803,11 +803,11 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 ### Static and runtime split
 
 - **Conservative ranges:** a range of an array is proven within the length before the run, and its start is at most its end only when both are literals. So `&a[i..3]` is refused even inside `if (i < a.length)`.
-- **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run, and a slice's index is checked at run time. A `!` is the exception: the checker needs its operand's kind, and the compiler refuses an unknown one as an internal fault rather than writing a run-time check.
+- **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run, and a slice's index is checked at run time unless an if proves it. A `!` is the exception: the checker needs its operand's kind, and the compiler refuses an unknown one as an internal fault rather than writing a run-time check.
 - **Bare this numbers:** each plain number in scope is an I32 field, so an unproven `+`, `-`, `*`, or `/` on one is refused before the run wherever it is written, even if the method never reads that field.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **No-case diagnostic:** a match that does not cover its values, and a let whose pattern does not take its value, are refused before the run. The compiled file writes no run-time match guard, and drops the fall-through after a match on the checker's coverage alone. A coverage bug therefore shows as `undefined` in compiled output, not as a diagnostic. Generic-instance union members are not matched by the emitter's own arm names, so the coverage check is the only source of truth there.
-- **Unguarded index:** a compiled read or write of an array element has no run-time check, so a proof the checker wrongly gives reads `undefined` or writes outside the array with no diagnostic in a standalone file. Slices keep their check.
+- **Unguarded index:** a compiled read or write of an array element has no run-time check, so a proof the checker wrongly gives reads `undefined` or writes outside the array with no diagnostic in a standalone file. Slices keep their check unless an if proves the index.
 - **Unguarded division:** a compiled division by zero is not a diagnostic. The divisor proof is the only guard in a standalone compiled file, which has no interpreter to compare with, so a case the proof misses gives `NaN` or a JavaScript `RangeError`.
 - **Type parameters:** a function declared in a generic body cannot name the outer parameter in its signature or in a let. Both are refused before the run.
 

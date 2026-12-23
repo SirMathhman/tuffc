@@ -107,3 +107,28 @@ test.each<[string, number]>([
   expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
 });
 
+// An if that proves an index below the length of a slice that is not mut, with the index not mut, lets the compiled code read the
+// element without a run-time check. Otherwise the slice keeps its check.
+test("the motivating case reads a slice inside an if that proves the index, with no run-time check", () => {
+  const source = "let array = [1, 2, 3]; let slice : &[I32] = &array[..]; let index = 0USize; if (index < slice.length) slice[index] else 0";
+  expect(compiled(source)).not.toContain("$.at(");
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 1 });
+});
+
+test("a parameter slice proven by an if reads with no run-time check", () => {
+  const source = "fn f(s : &[I32], index : USize) : I32 => if (index < s.length) s[index] else 0I32; let array = [1I32, 2I32, 3I32]; f(&array[..], 1USize)";
+  expect(compiled(source)).not.toContain("$.at(");
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 2 });
+});
+
+test("a slice that is mut, or an index that is mut, keeps its run-time check", () => {
+  expect(compiled("let array = [1I32, 2I32, 3I32]; let mut slice : &[I32] = &array[..]; let index = 0USize; if (index < slice.length) slice[index] else 0I32")).toContain("$.at(");
+  expect(compiled("let array = [1I32, 2I32, 3I32]; let slice : &[I32] = &array[..]; let mut index = 0USize; if (index < slice.length) slice[index] else 0I32")).toContain("$.at(");
+});
+
+// The slice is reassigned to a shorter one inside the branch, so the proof does not hold and the run reports the index.
+test("a mut slice reassigned in the branch fails at run time instead of reading past its end", () => {
+  const source = "let array = [1I32, 2I32, 3I32]; let mut s : &[I32] = &array[..]; let index = 2USize; if (index < s.length) { s = &array[0..1]; s[index] } else 0I32";
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange } });
+});
+
