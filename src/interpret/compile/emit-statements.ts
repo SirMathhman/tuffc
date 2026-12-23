@@ -7,7 +7,7 @@ import { spendStep, storeInto, toCell } from "../semantics/scope.ts";
 import { isSizedKind, ValueKind } from "../semantics/types/kinds.ts";
 import { booleanValue, fitKind, isTyped, type Value } from "../semantics/types/operate.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
-import { StatementKind, TypeKind, type AssignStatement, type Expr, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../syntax/ast.ts";
+import { StatementKind, TypeKind, type AssignStatement, type Expr, type FnStatement, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../syntax/ast.ts";
 import { emitOperation, emitReturn, freshName, type Emitter } from "./emitter.ts";
 import type { Names } from "./names.ts";
 
@@ -49,6 +49,14 @@ function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expressi
   if (stmt.kind === StatementKind.Block) return emitScoped(emitter, names, stmt.statements, expression) ? names : undefined;
   if (stmt.kind === StatementKind.If) return emitIf(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.While) return emitWhile(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.Fn) return emitFn(emitter, names, stmt, expression);
+  if (stmt.kind === StatementKind.Return) {
+    const value = expression(emitter, names, stmt.value);
+    if (value === undefined) return undefined;
+
+    emitReturn(emitter, (given: Value) => ok(given), value);
+    return names;
+  }
 
   return undefined;
 }
@@ -103,6 +111,33 @@ function emitWhile(emitter: Emitter, names: Names, stmt: WhileStatement, express
 
   emitter.lines.push("}");
   return names;
+}
+
+/**
+ * Emits a fn as a JavaScript function of no parameters: each call stores its arguments in the fn's slots. Its body sees the
+ * names declared before it, never itself, so no fn is running twice and one slot per parameter is enough.
+ */
+function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: EmitExpression): Names | undefined {
+  const plain = stmt.typeParams.length === 0 && stmt.drops === undefined && stmt.methodValue !== true && stmt.thisResult !== true;
+  const scalar = stmt.params.every((param) => isScalarType(param.type)) && (stmt.returnType.kind === TypeKind.Inferred || isScalarType(stmt.returnType));
+  if (!plain || !scalar) return undefined;
+
+  const name = freshName(emitter, "f");
+  const slots = stmt.params.map(() => emitter.slots.push(undefined) - 1);
+  const variables = new Map(names.variables);
+  for (const [index, param] of stmt.params.entries()) {
+    const slot = slots[index];
+    if (slot !== undefined) variables.set(param.name, { slot, mutable: false });
+  }
+
+  emitter.lines.push(`const ${name} = () => {`);
+  const value = expression(emitter, { ...names, variables }, stmt.body);
+  if (value === undefined) return undefined;
+
+  emitReturn(emitter, (given: Value) => ok(given), value);
+  emitter.lines.push("};");
+
+  return { ...names, functions: new Map(names.functions).set(stmt.name, { name, slots, declared: stmt }) };
 }
 
 function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression: EmitExpression): Names | undefined {

@@ -9,9 +9,14 @@ import type { Value } from "../semantics/types/operate.ts";
 export type Operation = (...values: Value[]) => Result<Value, InterpretTuffError>;
 
 /** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
+/** One call of a compiled fn: it stores the arguments, runs body, and gives the fn's result. */
+export type Call = (body: () => Result<Value, InterpretTuffError>, ...args: Value[]) => Result<Value, InterpretTuffError>;
+
 export interface Program {
   readonly code: string;
   readonly operations: readonly Operation[];
+  /** The calls that the JavaScript makes by index as $call[n]. */
+  readonly calls: readonly Call[];
 }
 
 export interface Emitter {
@@ -20,13 +25,14 @@ export interface Emitter {
   readonly scope: Scope;
   readonly lines: string[];
   readonly operations: Operation[];
+  readonly calls: Call[];
   names: number;
   /** The cell of each let, which the compiled code reaches through its operations. */
   readonly slots: (MutableCell | undefined)[];
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], names: 0, slots: [] };
+  return { source, scope: rootScope(), lines: [], operations: [], calls: [], names: 0, slots: [] };
 }
 
 /** A JavaScript name no other call gives. */
@@ -46,6 +52,15 @@ export function emitOperation(emitter: Emitter, operation: Operation, ...inputs:
   const result = freshName(emitter, "r");
   const value = freshName(emitter, "t");
   emitter.lines.push(`const ${result} = ${callOf(emitter, operation, inputs)};`, `if (!${result}.ok) return ${result};`, `const ${value} = ${result}.value;`);
+  return value;
+}
+
+/** Emits a call of the fn whose JavaScript name is body, and gives the name that holds its value. */
+export function emitCallOf(emitter: Emitter, call: Call, body: string, inputs: readonly string[]): string {
+  emitter.calls.push(call);
+  const result = freshName(emitter, "r");
+  const value = freshName(emitter, "t");
+  emitter.lines.push(`const ${result} = $call[${emitter.calls.length - 1}](${[body, ...inputs].join(", ")});`, `if (!${result}.ok) return ${result};`, `const ${value} = ${result}.value;`);
   return value;
 }
 

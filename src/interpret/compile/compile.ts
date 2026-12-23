@@ -16,10 +16,10 @@ export function compile(source: string, tree: Expr): Program | undefined {
   if (result === undefined) return undefined;
 
   emitReturn(emitter, (value: Value) => ok(value), result);
-  return { code: emitter.lines.join("\n"), operations: emitter.operations };
+  return { code: emitter.lines.join("\n"), operations: emitter.operations, calls: emitter.calls };
 }
 
 /** Runs a compiled program with the arguments it reads as args. A program runs once, since its step budget is spent. */
 export function execute(program: Program, args: readonly string[]): Result<Value, InterpretTuffError> {
-  return new Function("$", "args", program.code)(program.operations, args);
+  return new Function("$", "$call", "args", program.code)(program.operations, program.calls, args);
 }

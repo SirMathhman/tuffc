@@ -10,6 +10,7 @@ import { operatorExpansion } from "../semantics/struct-equality.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
 import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../syntax/ast.ts";
+import { emitCall } from "./emit-call.ts";
 import { emitCondition, emitStatements } from "./emit-statements.ts";
 import { emitOperation, freshName, type Emitter } from "./emitter.ts";
 import type { Names } from "./names.ts";
@@ -28,6 +29,7 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   if (expr.kind === ExprKind.Binary) return emitBinary(emitter, names, expr);
   if (expr.kind === ExprKind.Block) return emitBlock(emitter, names, expr);
   if (expr.kind === ExprKind.If) return emitIf(emitter, names, expr);
+  if (expr.kind === ExprKind.Call) return emitCall(emitter, names, expr, emitExpression);
   if (expr.kind === ExprKind.Identifier) return emitRead(emitter, names, expr.name, expr.local === true || movedReads.has(expr));
 
   return undefined;

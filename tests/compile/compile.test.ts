@@ -50,6 +50,11 @@ test.each<[string, bigint | string]>([
   ["let mut i = 0; let mut sum = 0; while (i < 4) { sum = sum + i; i = i + 1; } sum", 6n],
   ["let mut i = 0; while (true) { i = i + 1; } i", "loop-limit"],
   ["if (1) 2 else 3", "type-mismatch"],
+  ["fn add(a : I32, b : I32) => a + b; add(add(1I32, 2I32), 3I32)", 6n],
+  ["let mut total = 0; fn bump(by : I32) => { total = total + by; total } bump(2); bump(3); total", 5n],
+  ["fn sign(x : I32) : I32 => { if (x < 0I32) { return 0I32; } 1I32 } sign(5I32) + sign(0I32 - 5I32)", 1n],
+  ["fn narrow(x : U8) => x; narrow(300)", "overflow"],
+  ["fn wide() : U8 => 200 + 100; wide()", "overflow"],
 ])("%s compiles to %p", (source, value) => {
   expect(compiled(source)).toBe(value);
 });
