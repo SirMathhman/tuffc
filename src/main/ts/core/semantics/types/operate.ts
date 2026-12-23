@@ -272,15 +272,16 @@ function divide(
   left: bigint,
   right: bigint,
 ): Result<bigint, InterpretTuffError> {
+  // The checker refuses every divisor that is not proven non-zero, so only a fault of tuffc reaches this guard.
   if (right === 0n) {
     return err(
       interpretError(
-        InterpretTuffReason.DivisionByZero,
+        InterpretTuffReason.InternalError,
         FILES.operate,
         echoInput(source),
-        "the divisor after / is 0",
-        "a number cannot be divided by zero, so the division has no result.",
-        "use a non-zero divisor.",
+        "the evaluator divides by 0, although the checker refuses every divisor that is not proven non-zero",
+        "a division by a zero divisor has no result, and the checker must have refused it before the run.",
+        "report the source as a bug in tuffc.",
       ),
     );
   }

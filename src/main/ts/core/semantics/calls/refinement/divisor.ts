@@ -37,7 +37,7 @@ export function divisorProblem(source: string, divisor: Expr, kind: Kind | undef
     echoInput(source),
     "the divisor of / is not proven to be non-zero before the run",
     "a division by zero has no result, so the checker must see that the divisor is not 0: a literal that is not 0, or a name refined by != 0.",
-    "divide by a literal that is not 0, or by a name declared with a refinement such as let y : I32 != 0 = ..., or divide inside if (y != 0) { ... }.",
+    "divide by a literal that is not 0, or by a name declared with a refinement such as let y : I32 != 0 = ..., or divide inside if (y != 0) { ... }, when y is not mut.",
   );
 }
 

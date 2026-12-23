@@ -248,7 +248,6 @@ Lint enforces the last three.
 - Only a parameter, or a let or struct field that is not `mut`, takes a refinement, on an integer type. Nothing assigns it again, so checking the value once is enough. An `out` parameter takes none yet.
 - The literal of a refinement is in the range of its base type, wherever it is written, checked even where no value ever reaches it.
 - An `is` test with a refinement is true only when the value has the type and satisfies the comparison.
-- The right operand of `/` must be proven not to be 0 before the run: a literal that is not 0, or a name whose refinement implies `!= 0`, including one narrowed by an `if`. Any other divisor is a static `division-by-zero`. Compiled code does not check a division for zero, since no divisor reaches it unproven.
 - A refinement written where none is allowed gets a diagnostic that says so.
 - The run checks the value again wherever it annotates it: at a let, at a parameter, at a field of a struct literal, and at a field of a host's result. Compiled code checks at the same places, and neither side reads what the checker tracked.
 - A kind query of the borrow check reports no refinement problem. It has no tracked refinements, and a failed query would leave a kind unknown, which turns move checks off.
@@ -280,6 +279,10 @@ Lint enforces the last three.
 - A union name is narrowed to a member first, and then refined. An `is` test with a refinement narrows only the then-branch, since a failed test may still leave that member.
 - After an `if` statement with no `else` whose then-branch ends in `return` or `yield`, the rest of its statement list takes the else-branch's narrowing, of refinements and of union names that are not `mut`. Both leave that list, so none of it runs when the condition holds, and the narrowing ends with the list.
 - Narrowing changes only the kind a name holds. The name keeps its marks and its place among the names, so an outer name never joins a fn's locals, and a bare `this` takes the declared type of a narrowed name.
+
+#### Divisors
+
+- The right operand of `/` must be proven not to be 0 before the run: a literal that is not 0, or a name whose refinement implies `!= 0`, including one narrowed by an `if` when the name is not `mut`. Any other divisor is a static `division-by-zero`. Compiled code does not check a division for zero, since no divisor reaches it unproven. The evaluator's own guard reports an `internal-error`, since only a fault of tuffc can reach it.
 
 ### Receivers
 
@@ -377,7 +380,7 @@ Lint enforces the last three.
 ### Static and run-time errors
 
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
-- An error that depends on a value stays in the run: overflow, division by zero, an index out of range, and the loop and call limits.
+- An error that depends on a value stays in the run: overflow, an index out of range, and the loop and call limits.
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A check the checker has taken over leaves no second copy in the evaluator. A guard the evaluator needs only to return a `Result` reports a fault of tuffc.
@@ -770,6 +773,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Bare this numbers:** each plain number in scope is an I32 field, so one out of range makes every use of `this` overflow, even if unread.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **No-case diagnostic:** exhaustive matching makes the run-time match failure a backstop only.
+- **Unguarded division:** a compiled division by zero is not a diagnostic. The divisor proof is the only guard in a standalone compiled file, which has no interpreter to compare with, so a case the proof misses gives `NaN` or a JavaScript `RangeError`.
 - **Type parameters:** a function declared in a generic body cannot name the outer parameter in its signature. A let in it that names one is reported as a malformed expression only when it runs.
 
 ### Runtime and tooling

@@ -23,6 +23,49 @@ test.each<string>([
   "let mut y : I32 = 2I32; if (y != 0I32) 10I32 / y else 0I32",
   // An expression is not proven, even when it is non-zero at run time.
   "let y = 2I32; 10I32 / (y - 1I32)",
+  // A block or pattern that declares the same name shadows the refined name, so its value is not proven.
+  "let y : I32 != 0 = 2I32; { let y = 0I32; 10I32 / y }",
+  "let y : I32 != 0 = 2I32; let [y] = [0I32]; 10I32 / y",
 ])("the divisor is not proven, so %s is refused", (source) => {
   expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.DivisionByZero } });
+});
+
+test("a mut name that is narrowed by an if is refused, and the fix says why", () => {
+  const result = interpretAndCompileTuff("let mut y : I32 = 2I32; if (y != 0I32) 10I32 / y else 0I32");
+  expect(!result.ok && result.error.fix).toContain("not mut");
+});
+
+/** Generates programs whose divisors are proven non-zero, from a fixed seed, and checks that each gives a number or a refusal. */
+test("generated divisions with proven divisors give a number or a checker refusal, never a fault", () => {
+  let state = 2024;
+  const pick = (count: number): number => {
+    state = (state * 48271) % 2147483647;
+    return state % count;
+  };
+  const DIVISORS = ["d", "e", "2I32", "3I32"];
+  const failures: string[] = [];
+  let ran = 0;
+  for (let index = 0; index < 300; index += 1) {
+    const lines = Array.from({ length: 1 + pick(3) }, (_, number) => {
+      const dividend = `${pick(20)}I32`;
+      const shape = pick(3);
+      const divided = `${dividend} / ${DIVISORS[pick(DIVISORS.length)] ?? "d"}`;
+      if (shape === 0) return `let v${number} = ${divided};`;
+      if (shape === 1) return `let v${number} = if (e != 0I32) ${dividend} / e else 0I32;`;
+
+      return `let v${number} = { if (d != 0I32) { ${dividend} / d } else { 0I32 } };`;
+    });
+    const sum = lines.map((_, number) => `v${number}`).join(" + ");
+    const source = `let d : I32 != 0 = ${1 + pick(9)}; let e : I32 != 0 = 7; ${lines.join(" ")} ${sum}`;
+    const result = interpretAndCompileTuff(source);
+    if (result.ok) {
+      ran += 1;
+      if (!Number.isInteger(result.value)) failures.push(source);
+    } else if (result.error.reason === InterpretTuffReason.BackendMismatch || result.error.reason === InterpretTuffReason.InternalError) {
+      failures.push(source);
+    }
+  }
+
+  expect(failures.slice(0, 3)).toEqual([]);
+  expect(ran).toBeGreaterThan(150);
 });
