@@ -7,6 +7,30 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isStructKind, joinKind, structUnion, compatibleKinds, kindName, suffixOf, ValueKind, type Kind, arrayLike } from "../types/base/kinds.ts";
 
+/**
+ * Whether a value has an array whose length the checker cannot see, where the declared kind fixes a length. The lenient rule
+ * accepts such a value, so the checker refuses it here. A slice leaves its length out by design, and is not refused.
+ */
+export function unseenLength(declared: Kind, value: Kind): boolean {
+  if (isRefKind(declared) && isRefKind(value)) return declared.referent !== undefined && value.referent !== undefined && unseenLength(declared.referent, value.referent);
+  if (!isArrayKind(declared) || !isArrayKind(value) || declared.slice === true || value.slice === true) return false;
+
+  const fixed = declared.length !== undefined || declared.lengthParam !== undefined;
+  if (fixed && value.length === undefined && value.lengthParam === undefined) return true;
+
+  return unseenLength(declared.element, value.element);
+}
+
+/** The error for a value whose array length is not known before the run, given where a fixed length is declared. */
+export function unseenLengthError(source: string, what: string, declared: Kind): InterpretTuffError {
+  return typeMismatch(
+    source,
+    `${what} has an array whose length is not known before the run, but the type says ${aKind(declared)}`,
+    "an array whose length the checker cannot see may have any number of elements, so it cannot take the place of one with a fixed length.",
+    "give it a length the checker can see, such as an array literal, or change the type to match.",
+  );
+}
+
 export function typeMismatch(source: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(
     InterpretTuffReason.TypeMismatch,

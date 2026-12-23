@@ -6,7 +6,7 @@ import { containsParam } from "../../syntax/types/same-type.ts";
 import { holdsWritable } from "../types/shared-view.ts";
 import type { StructType } from "../../syntax/base/ast.ts";
 import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./signature/name-keys.ts";
-import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
+import { argumentLengthMismatch, typeMismatch, unseenLength, unseenLengthError } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, writtenDrop, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { modeOfWrites } from "../state/writes.ts";
@@ -257,6 +257,7 @@ function checkSignedCall(
     const lengths = kind.value === undefined ? undefined : argumentLengthMismatch(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted, kind.value);
     if (lengths !== undefined) return err(lengths);
 
+    if (kind.value !== undefined && unseenLength(wanted, kind.value)) return err(unseenLengthError(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted));
     if (kind.value !== undefined && !compatibleKinds(wanted, kind.value)) {
       return err(
         typeMismatch(
@@ -311,6 +312,7 @@ function checkFnValueCall(
     if (!kind.ok) return kind;
 
     const wanted = held.params[index];
+    if (wanted !== undefined && kind.value !== undefined && unseenLength(wanted, kind.value)) return err(unseenLengthError(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted));
     if (wanted !== undefined && kind.value !== undefined && !compatibleKinds(wanted, kind.value)) {
       return err(
         typeMismatch(

@@ -405,7 +405,7 @@ Lint enforces the last three.
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A `!` of a value whose kind is known and is not a Boolean is refused before the run, and so is a `!` of a type parameter, which is opaque in a generic body. The compiler writes no run-time check for `!`.
-- An array whose length the checker cannot see, such as an `if` whose branches have different lengths, is refused where it is assigned to a place of a length and where a pattern takes its parts. A slice is exempt. The compiled file writes no run-time length check.
+- An array whose length the checker cannot see, such as an `if` whose branches have different lengths, is refused where it is assigned to a place of a length, where a pattern takes its parts, and where an annotated let or a call argument fixes a length. A slice is exempt. The compiled file writes no run-time length check.
 - A write to a part of a name not declared `mut`, a write through a shared reference, and a `&mut` of a name not declared `mut` are refused before the run. A `&mut` of a part of such a name is refused too.
 - A check the checker has taken over leaves no second copy in the evaluator. A guard the evaluator needs only to return a `Result` reports a fault of tuffc.
 
@@ -671,7 +671,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 #### Arrays and structs
 
 - `arrays/evaluate-array.ts`, `assign-element.ts`, `references.ts`: array access, element writes, and `&`, slices, and `*` at run time.
-- `arrays/field-cell.ts`, `kind-lengths.ts`: field lookup and length compatibility.
+- `arrays/field-cell.ts`, `kind-lengths.ts`: field lookup and length compatibility, including `unseenLength`, which refuses an array whose length the checker cannot see where a length is fixed. The strict rule for assignments is in `types/base/kinds.ts`, beside the lenient rule that the rest of the checker uses.
 - `arrays/text.ts`: the value of a string literal, and `==` and `!=` on text at run time.
 - `structs/`: literal and path-write checks, the checks of a `satisfies` statement and of a contract object, and struct evaluation.
 
@@ -806,7 +806,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run, and a slice's index is checked at run time. A `!` is the exception: the checker needs its operand's kind, and the compiler refuses an unknown one as an internal fault rather than writing a run-time check.
 - **Bare this numbers:** each plain number in scope is an I32 field, so an unproven `+`, `-`, `*`, or `/` on one is refused before the run wherever it is written, even if the method never reads that field.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
-- **No-case diagnostic:** a match that does not cover its values, and a let whose pattern does not take its value, are refused before the run. The compiled file writes no run-time match guard.
+- **No-case diagnostic:** a match that does not cover its values, and a let whose pattern does not take its value, are refused before the run. The compiled file writes no run-time match guard, and drops the fall-through after a match on the checker's coverage alone. A coverage bug therefore shows as `undefined` in compiled output, not as a diagnostic. Generic-instance union members are not matched by the emitter's own arm names, so the coverage check is the only source of truth there.
 - **Unguarded index:** a compiled read or write of an array element has no run-time check, so a proof the checker wrongly gives reads `undefined` or writes outside the array with no diagnostic in a standalone file. Slices keep their check.
 - **Unguarded division:** a compiled division by zero is not a diagnostic. The divisor proof is the only guard in a standalone compiled file, which has no interpreter to compare with, so a case the proof misses gives `NaN` or a JavaScript `RangeError`.
 - **Type parameters:** a function declared in a generic body cannot name the outer parameter in its signature or in a let. Both are refused before the run.

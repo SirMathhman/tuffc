@@ -59,3 +59,51 @@ test("the compiled code of a match or a let of a pattern has no run-time match g
   expect(compiled(source)).not.toContain("unmatched");
 });
 
+// An annotated let or a call argument with a fixed length takes an array only when its length is known, since the lenient rule
+// would otherwise accept a value of any length.
+test.each<string>([
+  "let c = true; let a : [I32; 1] = if (c) [1I32] else [1I32, 2I32]; a[0]",
+  "let c = true; let b = if (c) [1I32] else [1I32, 2I32]; let a : [I32; 1] = b; a[0]",
+  "fn f(x : [I32; 1]) : I32 => x[0]; let c = true; let b = if (c) [1I32] else [1I32, 2I32]; f(b)",
+  "fn f(x : &[I32; 1]) : I32 => x[0]; let c = true; let b = if (c) [1I32] else [1I32, 2I32]; f(&b)",
+])("a value whose array length the checker cannot see is refused where a length is fixed, so %s is refused", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
+});
+
+test.each<[string, number]>([
+  ["let c = true; let a : [I32; 2] = if (c) [1I32, 2I32] else [3I32, 4I32]; a[0]", 1],
+  ["fn f(x : [I32; 2]) : I32 => x[1]; let c = true; let b = if (c) [1I32, 2I32] else [3I32, 4I32]; f(b)", 2],
+])("an array of a known length is accepted where a length is fixed, so %s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+// A match over a union of generic structs, in an instance of the generic fn, takes the arm that holds the value. The compiled
+// code has no fall through, so a value no arm takes would come out as undefined rather than a result.
+const OPTION = `struct Some<T> {
+  field : T
+}
+
+struct None<T> {
+}
+
+type Option<T> = Some<T> | None<T>;
+
+fn orElse<T>(Option<T>.this, other : T) : T => {
+  match (Option<T>.this) {
+    case Some<T> { field } => field;
+    case None<T> => other;
+  }
+}
+
+fn getSomeValue() : Option<I32> => Some<I32> {
+  field : 1
+};
+`;
+
+test.each<[string, number]>([
+  [`${OPTION} getSomeValue().orElse(0)`, 1],
+  [`${OPTION} fn getNone() : Option<I32> => None<I32>; getNone().orElse(7)`, 7],
+])("a match over generic union instances takes the arm that holds the value, so %s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+

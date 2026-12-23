@@ -18,6 +18,7 @@ import { paramNames } from "../../syntax/types/same-type.ts";
 import { checkEquality } from "./check-equality.ts";
 import { narrowedAssignment } from "./narrow.ts";
 import { outerTypeLet, voidValue } from "../calls/call-errors.ts";
+import { unseenLength, unseenLengthError } from "../arrays/kind-lengths.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../control/match.ts";
 import { checkCondition, checkIf, checkStatementIf, kindsAfterIf } from "./check-if.ts";
@@ -400,6 +401,7 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const declared = kindOfType(stmt.annotation);
   const problem = annotationMismatch(source, declared, kind.value);
   if (problem !== undefined) return err(problem);
+  if (kind.value !== undefined && unseenLength(declared, kind.value)) return err(unseenLengthError(source, `the let "${echoInput(stmt.name)}"`, declared));
 
   const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
   if (!fits.ok) return fits;
