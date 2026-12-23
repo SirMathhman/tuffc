@@ -1,6 +1,7 @@
 // Writes the JavaScript of statements. Each one spends a step before it runs, as in the interpreter.
 import { adoptedKind } from "../../core/semantics/adoption.ts";
 import { isArrayKind, isStructKind, ownedChainOf, ValueKind, withOwnedChain, type Kind } from "../../core/semantics/types/kinds.ts";
+import { droppedBy } from "../../core/semantics/types/drop-keys.ts";
 import { exportedMembers } from "../../core/semantics/export-members.ts";
 import { isPlace } from "../../core/syntax/access.ts";
 import { sameChain, storedChain } from "../../core/syntax/types/owned-chain.ts";
@@ -8,7 +9,9 @@ import { declaredNames, lastUse } from "../../core/semantics/drop/last-use.ts";
 import { ExprKind, StatementKind, type Expr, type IfStatement, type LetStatement, type NamespaceStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
 import { emitAssignElement, emitFor, stored, typed } from "./data/aggregates.ts";
 import { emitFn } from "./items/functions.ts";
+import { declareGeneric } from "./items/generics.ts";
 import { annotated } from "./base/kinds.ts";
+import { seesUnbound, typeIn } from "./base/bound.ts";
 import { emitLetPattern } from "./data/matching.ts";
 import { emitAssignDeref } from "./data/references.ts";
 import { convert } from "./data/numbers.ts";
@@ -48,7 +51,7 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   if (stmt.kind === StatementKind.Block) return emitScoped(writer, env, stmt.statements, expression) ? env : undefined;
   if (stmt.kind === StatementKind.If) return emitIf(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.While) return emitWhile(writer, env, stmt, expression);
-  if (stmt.kind === StatementKind.Fn) return emitFn(writer, env, stmt, expression);
+  if (stmt.kind === StatementKind.Fn) return stmt.typeParams.length > 0 && droppedBy(stmt) === undefined ? declareGeneric(writer, env, stmt, expression) : emitFn(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.LetPattern) return emitLetPattern(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(writer, env, stmt, expression, (old, value, wanted) => {
@@ -138,7 +141,9 @@ function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitE
 
   // A plain-number let without a type takes the sized type the checker found for it.
   const adopted = adoptedKind(stmt);
-  const wanted = stmt.annotation !== undefined ? annotated(stmt.annotation) : adopted === undefined ? value.kind : typeof adopted === "string" ? adopted : undefined;
+  if (stmt.annotation !== undefined && seesUnbound(writer, stmt.annotation)) writer.lines.push("$.unbound();");
+
+  const wanted = stmt.annotation !== undefined ? annotated(typeIn(writer, stmt.annotation)) : adopted === undefined ? value.kind : typeof adopted === "string" ? adopted : undefined;
   const held = wanted === undefined ? undefined : convert(writer, value, keptOwned(wanted, value.kind));
   if (held === undefined) return undefined;
 

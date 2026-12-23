@@ -85,6 +85,10 @@ test.each<[string, number | InterpretTuffReason]>([
   ["fn P(x : I32) => { out fn get() => x; this } let p = P(4I32); let f = P::get; p.get() + f(&p)", 8],
   ["fn Counter() => { let mut n = 0I32; out fn bump() : Void => { n += 1I32; }; out fn read() => n; this } let mut c = Counter(); c.bump(); c.read()", 1],
   ["namespace N { fn one() => 1; out fn two() => one() + one(); } N::two()", 2],
+  ["fn same<T : Int>(v : T) : T => v; fn twice<U : Int>(u : U) : U => same(u) + u; twice(20U8) + same(2U8)", 42],
+  ["let k = 5I32; fn add<T : Int>(v : T) : I32 => k; fn both() => add(1U8) + add(2I64) + add(3U8); both()", 15],
+  ["struct Box<T> { v : T } fn open<T : Int>(b : Box<T>) : T => b.v; let b = Box<I32> { v : 7I32 }; open(b)", 7],
+  ["fn outer<T>(x : T) : U8 => { fn inner() : U8 => { let y : T = x; 1U8 }; inner() }; outer<U8>(1U8)", InterpretTuffReason.MalformedExpression],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);

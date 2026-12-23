@@ -1,12 +1,24 @@
 // What the standalone compiler writes as it goes: the lines of JavaScript, and what each Tuff name is in them. Only names the
 // compiler makes, numbers, and its own strings are written, so no text of the source becomes code.
-import type { TypeTable } from "../../../core/semantics/query.ts";
+import type { Bindings } from "../../../core/syntax/types/instantiate.ts";
 import type { Kind, ValueKind } from "../../../core/semantics/types/kinds.ts";
-import type { Expr, MethodDecl, Statement } from "../../../core/syntax/ast.ts";
+import type { Expr, Statement, TypeExpr } from "../../../core/syntax/ast.ts";
+
+/** The kind of each expression, as the check recorded it. */
+export interface KindTable {
+  get(expr: Expr): Kind | undefined;
+}
 
 export interface Writer {
   readonly lines: string[];
-  readonly types: TypeTable;
+  readonly types: KindTable;
+  /** The type each type parameter stands for, in the instance being written. */
+  bindings: Bindings;
+  /** The lines of generic instances, by the line that marks where each goes. */
+  readonly inserts: Map<string, string[]>;
+  instances: number;
+  /** The bindings that the type of a let may name, which a fn nested in a generic fn does not have. */
+  lets: Bindings;
   /** The names borrowed anywhere, which are boxed. */
   readonly borrowed: ReadonlySet<string>;
   /** The fns that a drop of an owned type calls, which drop only the parts of what they take. */
@@ -17,7 +29,7 @@ export interface Writer {
   /** The order each struct is first met in, by its id, which names it in a tag. */
   readonly structs: Map<number, number>;
   /** The methods written so far, and the lines of them, which run before the program. */
-  readonly methods: Map<MethodDecl, Fn>;
+  readonly methods: Map<string, Fn>;
   readonly prelude: string[];
   names: number;
 }
@@ -41,6 +53,8 @@ export interface Fn {
   readonly name: string;
   readonly params: readonly Kind[];
   readonly result: Kind;
+  /** Set for a generic fn, which is no function itself: gives the one for a set of type arguments. */
+  readonly instance?: (typeArgs: readonly TypeExpr[]) => Fn | undefined;
 }
 
 /** A fn that drops: its JavaScript name, and the type it takes. */

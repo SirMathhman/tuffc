@@ -5,7 +5,7 @@ import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import type { Writer } from "./writer.ts";
 
 /** The canonical text of a type. Undefined for a type that no member of a union holds. */
-function keyOf(writer: Writer, kind: Kind): string | undefined {
+export function keyOf(writer: Writer, kind: Kind): string | undefined {
   if (typeof kind === "string") return kind;
 
   const all = (parts: readonly (Kind | undefined)[]): string | undefined => {
@@ -21,7 +21,7 @@ function keyOf(writer: Writer, kind: Kind): string | undefined {
   if (isUnionKind(kind)) return all(kind.members)?.split(",").sort().join("|");
   if (isArrayKind(kind)) {
     const element = keyOf(writer, kind.element);
-    return element === undefined ? undefined : `[${element};${kind.length ?? ""}]`;
+    return element === undefined ? undefined : `[${element};${kind.length ?? ""}${kind.slice === true ? "s" : ""}${kind.text === true ? "t" : ""}]`;
   }
   if (isRefKind(kind)) {
     const referent = kind.referent === undefined ? undefined : keyOf(writer, kind.referent);
@@ -30,7 +30,7 @@ function keyOf(writer: Writer, kind: Kind): string | undefined {
   if (!isFnKind(kind)) return undefined;
 
   const parts = all([...kind.params, kind.result]);
-  return parts === undefined ? undefined : `fn(${parts})`;
+  return parts === undefined ? undefined : `fn${kind.mode}(${parts})`;
 }
 
 /** The 32-bit FNV-1a hash of a text. */

@@ -1,6 +1,8 @@
 // Writes the JavaScript of fns and closures, which are JavaScript functions, and of the calls of them.
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
+import { typeArgsOf } from "../../../core/semantics/calls/infer-type-args.ts";
+import { typeIn } from "../base/bound.ts";
 import { droppedBy } from "../../../core/semantics/types/drop-keys.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../../core/syntax/ast.ts";
@@ -15,7 +17,15 @@ import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type
  * Emits a fn as a JavaScript function, whose body sees the names declared before it and never itself. A method, a generic
  * fn, and a fn that drops are not written yet.
  */
-export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
+export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression, instance = false): Env | undefined {
+  const held = writer.lets;
+  writer.lets = instance ? writer.bindings : new Map();
+  const written = writeFn(writer, env, stmt, expression);
+  writer.lets = held;
+  return written;
+}
+
+function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
   if (stmt.typeParams.length > 0) return undefined;
 
   const dropped = droppedBy(stmt);
@@ -25,7 +35,7 @@ export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: 
   const params: Kind[] = [];
   const names: string[] = [];
   for (const param of stmt.params) {
-    const kind = param.out === true ? undefined : annotated(param.type);
+    const kind = param.out === true ? undefined : annotated(typeIn(writer, param.type));
     if (kind === undefined) return undefined;
 
     params.push(kind);
@@ -92,7 +102,7 @@ export function emitLambda(writer: Writer, env: Env, expr: LambdaExpr, expressio
 /** The name of a declared fn read as a value, which is the JavaScript function itself. */
 export function fnValue(env: Env, expr: IdentifierExpr): Emitted | undefined {
   const fn = expr.local === true ? undefined : env.fns.get(expr.name);
-  return fn === undefined ? undefined : { js: fn.name, kind: { params: fn.params, result: fn.result, mode: FnMode.Fn } };
+  return fn === undefined || fn.instance !== undefined ? undefined : { js: fn.name, kind: { params: fn.params, result: fn.result, mode: FnMode.Fn } };
 }
 
 /** What a call by this name runs: a fn value a local holds, or else a declared fn. */
@@ -122,9 +132,8 @@ function argumentsOf(env: Env, expr: CallExpr, fn: Fn): readonly Expr[] | undefi
 
 /** A call of a fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
 export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: Expr, within: Env) => Emitted | undefined): Emitted | undefined {
-  if (expr.typeArgs.length > 0) return undefined;
-
-  const fn = expr.receiver === undefined ? callee(env, expr.name) : env.fns.get(expr.name);
+  const named = expr.receiver === undefined ? callee(env, expr.name) : env.fns.get(expr.name);
+  const fn = named?.instance === undefined ? (expr.typeArgs.length > 0 ? undefined : named) : named.instance(typeArgsOf(expr).map((type) => typeIn(writer, type)));
   const args = fn === undefined ? undefined : argumentsOf(env, expr, fn);
   if (fn === undefined || args === undefined || args.length !== fn.params.length) return undefined;
 

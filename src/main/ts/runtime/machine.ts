@@ -62,6 +62,8 @@ export interface Machine extends ViewChecks {
   immutable(): never;
   /** Fails a * that reaches an array, a struct, or a reference, none of which is read or written as a whole. */
   misused(): never;
+  /** Fails a let in a fn inside a generic fn whose type names a parameter of that outer fn, which it cannot see. */
+  unbound(): never;
   /** Fails a value that no case of a match, or no shape of a pattern, takes. */
   unmatched(): never;
   /** The value to store over old, which must have the lengths old has. */
@@ -123,6 +125,9 @@ export function newMachine(args: readonly string[]): Machine {
     },
     misused() {
       return fail(InterpretTuffReason.ReferenceMisuse, "a * reaches an array, a struct, or another reference", "a * reads and writes one number, boolean, or reference.", "reach one element or field instead, or add one more *.");
+    },
+    unbound() {
+      return fail(InterpretTuffReason.MalformedExpression, "the type of a let names a type parameter of an enclosing fn", "the body of a nested fn cannot see the type parameters of the fn around it.", "declare the let outside the nested fn, or pass the value as a parameter.");
     },
     unmatched() {
       return fail(InterpretTuffReason.TypeMismatch, "no case matches the value", "a match, and a let of a pattern, must take every value they are given, and this one took none.", "add a case _ => value; as the last case, or write a pattern of the value's shape.");

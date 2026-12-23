@@ -3,6 +3,7 @@
 import { isArrayKind, isFnKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { TypeKind, type Expr, type InferredType, type TypeExpr } from "../../../core/syntax/ast.ts";
+import { typeIn } from "./bound.ts";
 import type { Writer } from "./writer.ts";
 
 /** Whether a kind is a slice, whose value is a view { o, s, n }: the n elements of the array o from s. */
@@ -67,7 +68,7 @@ export interface ResultShape {
 /** The result type of a fn: the one it declares, or that of its body. */
 export function resultKind(writer: Writer, stmt: ResultShape): Kind | undefined {
   const body = writer.types.get(stmt.body);
-  if (stmt.returnType.kind !== TypeKind.Inferred) return annotated(stmt.returnType);
+  if (stmt.returnType.kind !== TypeKind.Inferred) return annotated(typeIn(writer, stmt.returnType));
 
   return isHeld(body) ? body : undefined;
 }

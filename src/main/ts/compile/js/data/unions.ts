@@ -3,6 +3,7 @@ import { acceptsKind, isArrayKind, isFnKind, isRefKind, isSizedKind, isStructKin
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { TypeKind, type Expr, type Refinement, type SizedType, type TypeExpr } from "../../../core/syntax/ast.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
+import { typeIn } from "../base/bound.ts";
 import { isViewKind, sameForm } from "../base/kinds.ts";
 import { tagOf } from "../base/tags.ts";
 import { hold, type Emitted, type Writer } from "../base/writer.ts";
@@ -88,7 +89,8 @@ function fnTest(kind: Kind, wanted: Kind): string | undefined {
 }
 
 /** The test of value is type, as matchesType of the interpreter: "true", "false", or JavaScript. Undefined when not written. */
-export function isTest(writer: Writer, value: Emitted, type: TypeExpr): string | undefined {
+export function isTest(writer: Writer, value: Emitted, written: TypeExpr): string | undefined {
+  const type = typeIn(writer, written);
   const { kind } = value;
   if (typeof kind !== "string" && isUnionKind(kind)) {
     if (type.kind === TypeKind.Union) {

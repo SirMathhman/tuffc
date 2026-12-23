@@ -6,6 +6,9 @@ import { ExprKind, TypeKind, type CallExpr, type Expr, type MethodDecl, type Thi
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { emitDue, holding, needsDrop, own } from "../base/drops.ts";
 import { annotated, isCopied, isHeld, resultKind } from "../base/kinds.ts";
+import { typeIn } from "../base/bound.ts";
+import { keyOf } from "../base/tags.ts";
+import { bindTypes } from "../../../core/syntax/types/instantiate.ts";
 import { declare, fresh, hold, type Drops, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Local, type Writer } from "../base/writer.ts";
 import { typed } from "../data/aggregates.ts";
 import { convert } from "../data/numbers.ts";
@@ -46,9 +49,24 @@ function fieldLocals(struct: StructKind, method: MethodDecl): Map<string, Local>
   return new Map(struct.struct.fields.map((field, index): [string, Local] => [field.name, { name: `self[${index}]`, box: "self", key: `${index}`, kind: kindOfType(field.type), mutable: method.mutates === true && field.mutable }]));
 }
 
-/** The function of a method, which is written the first time it is asked for. Its earlier siblings are written before it. */
+/** Writes a method with the type parameters of its struct standing for the arguments of this instance of it. */
 function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression): Fn | undefined {
-  const written = writer.methods.get(method);
+  const { template, args } = struct.struct;
+  const held = writer.bindings;
+  if (template !== undefined) writer.bindings = new Map([...held, ...bindTypes(template.params, args)]);
+
+  const fn = writeMethod(writer, drops, struct, method, expression);
+  writer.bindings = held;
+  return fn;
+}
+
+/** The function of a method, which is written the first time it is asked for. Its earlier siblings are written before it. */
+function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression): Fn | undefined {
+  const owner = keyOf(writer, struct);
+  if (owner === undefined) return undefined;
+
+  const key = `${owner}.${method.name}`;
+  const written = writer.methods.get(key);
   if (written !== undefined) return written;
   if (method.thisResult === true && method.returnType.kind !== TypeKind.Struct) return undefined;
 
@@ -63,12 +81,12 @@ function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: Meth
 
   const result = method.returnType.kind === TypeKind.Void ? ValueKind.Void : resultKind(writer, method);
   const params = [...(method.receiver === undefined ? [] : [method.receiver]), ...method.params];
-  const kinds = params.map((param) => annotated(param.type));
+  const kinds = params.map((param) => annotated(typeIn(writer, param.type)));
   if (result === undefined || kinds.includes(undefined)) return undefined;
 
   const start = writer.lines.length;
   const names = params.map(() => fresh(writer, "a"));
-  const fn: Fn = { name: fresh(writer, "f"), params: method.params.flatMap((param) => annotated(param.type) ?? []), result };
+  const fn: Fn = { name: fresh(writer, "f"), params: method.params.flatMap((param) => annotated(typeIn(writer, param.type)) ?? []), result };
   writer.lines.push(`const ${fn.name} = (${["self", ...names].join(", ")}) => {`);
   const locals = fieldLocals(struct, method);
   const siblings = new Map<string, Fn>();
@@ -97,7 +115,7 @@ function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: Meth
   emitDue(writer, frame);
   writer.lines.push("return " + value.js + ";", "};");
   writer.prelude.push(...writer.lines.splice(start));
-  writer.methods.set(method, fn);
+  writer.methods.set(key, fn);
   return fn;
 }
 
