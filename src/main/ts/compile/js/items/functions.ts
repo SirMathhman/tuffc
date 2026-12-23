@@ -5,26 +5,18 @@ import { droppedBy } from "../../../core/semantics/types/drop-keys.ts";
 import { isFnKind, isRefKind, isStructKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../../core/syntax/ast.ts";
 import { FnMode } from "../../../core/syntax/ast-kinds.ts";
-import { typed } from "../data/aggregates.ts";
-import { annotated, isHeld } from "../base/kinds.ts";
+import { labelled } from "./methods.ts";
+import { annotated, isHeld, resultKind } from "../base/kinds.ts";
 import { convert } from "../data/numbers.ts";
 import { emitDue, holding, needsDrop, own, structKey } from "../base/drops.ts";
 import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Writer } from "../base/writer.ts";
-
-/** The result type of a fn: the one it declares, or that of its body. */
-function resultKind(writer: Writer, stmt: FnStatement): Kind | undefined {
-  const body = writer.types.get(stmt.body);
-  if (stmt.returnType.kind !== TypeKind.Inferred) return annotated(stmt.returnType);
-
-  return isHeld(body) ? body : undefined;
-}
 
 /**
  * Emits a fn as a JavaScript function, whose body sees the names declared before it and never itself. A method, a generic
  * fn, and a fn that drops are not written yet.
  */
 export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
-  if (stmt.typeParams.length > 0 || stmt.thisResult === true) return undefined;
+  if (stmt.typeParams.length > 0) return undefined;
 
   const dropped = droppedBy(stmt);
 
@@ -55,7 +47,8 @@ export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: 
   }
 
   const inside: Env = { locals, fns: env.fns, returns: result, drops: env.drops, frames: [...env.frames, frame], fnDepth: env.frames.length };
-  const value = typed(writer, inside, stmt.body, result, expression);
+  const body = expression(writer, inside, stmt.body);
+  const value = body === undefined ? undefined : convert(writer, stmt.thisResult === true ? labelled(body, result) : body, result);
   if (value === undefined) return undefined;
 
   emitDue(writer, frame);
@@ -121,7 +114,7 @@ function argumentsOf(env: Env, expr: CallExpr, fn: Fn): readonly Expr[] | undefi
 
   const held = env.locals.get(receiver)?.kind;
   const [first] = fn.params;
-  if (held === undefined || first === undefined || (typeof held !== "string" && (isRefKind(held) || isStructKind(held) && held.struct.methods !== undefined))) return undefined;
+  if (held === undefined || first === undefined || (typeof held !== "string" && isRefKind(held))) return undefined;
 
   const self: Expr = typeof first !== "string" && isRefKind(first) ? { kind: ExprKind.Ref, name: receiver, indexes: [], writable: first.writable } : { kind: ExprKind.Identifier, name: receiver, alias: false };
   return [self, ...expr.args];
@@ -129,7 +122,7 @@ function argumentsOf(env: Env, expr: CallExpr, fn: Fn): readonly Expr[] | undefi
 
 /** A call of a fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
 export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: Expr, within: Env) => Emitted | undefined): Emitted | undefined {
-  if (expr.typeArgs.length > 0 || expr.local === true) return undefined;
+  if (expr.typeArgs.length > 0) return undefined;
 
   const fn = expr.receiver === undefined ? callee(env, expr.name) : env.fns.get(expr.name);
   const args = fn === undefined ? undefined : argumentsOf(env, expr, fn);

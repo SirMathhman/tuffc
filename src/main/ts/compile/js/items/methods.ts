@@ -1,0 +1,192 @@
+// Writes the methods of structs and bare this. A method sees only its struct's fields, its parameters, and the methods declared
+// before it, so each is one function (self, ...args) written ahead of the program, at the first call that needs it.
+import { isArrayKind, isRefKind, isStructKind, ValueKind, ARGS, type Kind, type StructKind } from "../../../core/semantics/types/kinds.ts";
+import { kindOfType } from "../../../core/semantics/types/type-test.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type MethodDecl, type ThisScopeExpr } from "../../../core/syntax/ast.ts";
+import { movedReads } from "../../../core/semantics/types/move-reads.ts";
+import { emitDue, holding, needsDrop, own } from "../base/drops.ts";
+import { annotated, isCopied, isHeld, resultKind } from "../base/kinds.ts";
+import { declare, fresh, hold, type Drops, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Local, type Writer } from "../base/writer.ts";
+import { typed } from "../data/aggregates.ts";
+import { convert } from "../data/numbers.ts";
+import { followed } from "../data/references.ts";
+
+/** A struct value with the type wanted, when it has the same fields by name: the type a struct-fn gives what it builds. */
+export function labelled(value: Emitted, wanted: Kind): Emitted {
+  const { kind } = value;
+  if (typeof kind === "string" || typeof wanted === "string" || !isStructKind(kind) || !isStructKind(wanted)) return value;
+
+  const same = kind.struct.fields.length === wanted.struct.fields.length && kind.struct.fields.every((field, index) => wanted.struct.fields[index]?.name === field.name);
+  return same ? { js: value.js, kind: wanted } : value;
+}
+
+/** A bare this: the values of the names its struct holds, in the order of its fields. It moves the values that names own. */
+export function emitThis(writer: Writer, env: Env, expr: ThisScopeExpr): Emitted | undefined {
+  const kind = writer.types.get(expr);
+  if (kind === undefined || typeof kind === "string" || !isStructKind(kind)) return undefined;
+
+  const values: string[] = [];
+  for (const field of kind.struct.fields) {
+    const local = env.locals.get(field.name);
+    const wanted = kindOfType(field.type);
+    const held = local !== undefined ? { js: isCopied(local.kind) ? `$.copy(${local.name})` : local.name, kind: local.kind } : field.name === ARGS ? { js: "$.args", kind: wanted } : undefined;
+    // A plain number is held as an I32, since each field has a type.
+    const value = held === undefined ? undefined : convert(writer, held, wanted);
+    if (value === undefined) return undefined;
+
+    values.push(value.js);
+    if (local?.moved !== undefined) writer.lines.push(`${local.moved} = true;`);
+  }
+
+  return isHeld(kind) ? hold(writer, `[${values.join(", ")}]`, kind) : undefined;
+}
+
+/** The fields of self as the names a method sees, which it may assign where it mutates and the field is mut. */
+function fieldLocals(struct: StructKind, method: MethodDecl): Map<string, Local> {
+  return new Map(struct.struct.fields.map((field, index): [string, Local] => [field.name, { name: `self[${index}]`, box: "self", key: `${index}`, kind: kindOfType(field.type), mutable: method.mutates === true && field.mutable }]));
+}
+
+/** The function of a method, which is written the first time it is asked for. Its earlier siblings are written before it. */
+function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression): Fn | undefined {
+  const written = writer.methods.get(method);
+  if (written !== undefined) return written;
+  if (method.thisResult === true && method.returnType.kind !== TypeKind.Struct) return undefined;
+
+  const methods = struct.struct.methods ?? [];
+  const earlier: (readonly [string, Fn])[] = [];
+  for (const sibling of methods.slice(0, methods.indexOf(method))) {
+    const fn = methodFn(writer, drops, struct, sibling, expression);
+    if (fn === undefined) return undefined;
+
+    earlier.push([sibling.name, fn]);
+  }
+
+  const result = method.returnType.kind === TypeKind.Void ? ValueKind.Void : resultKind(writer, method);
+  const params = [...(method.receiver === undefined ? [] : [method.receiver]), ...method.params];
+  const kinds = params.map((param) => annotated(param.type));
+  if (result === undefined || kinds.includes(undefined)) return undefined;
+
+  const start = writer.lines.length;
+  const names = params.map(() => fresh(writer, "a"));
+  const fn: Fn = { name: fresh(writer, "f"), params: method.params.flatMap((param) => annotated(param.type) ?? []), result };
+  writer.lines.push(`const ${fn.name} = (${["self", ...names].join(", ")}) => {`);
+  const locals = fieldLocals(struct, method);
+  const siblings = new Map<string, Fn>();
+  for (const [name, sibling] of earlier) {
+    const bound = fresh(writer, "f");
+    writer.lines.push(`const ${bound} = (...args) => ${sibling.name}(self, ...args);`);
+    siblings.set(name, { ...sibling, name: bound });
+  }
+
+  const frame: Frame = [];
+  for (const [index, param] of params.entries()) {
+    const kind = kinds[index];
+    const name = names[index];
+    if (kind === undefined || name === undefined) return undefined;
+
+    const local = declare(writer, param.name, name, kind, false);
+    // The receiver is the method's to drop only when the call moves its name, which is not written for one with a drop.
+    locals.set(param.name, param === method.receiver ? local : own(writer, drops, frame, local, 0));
+  }
+
+  const inside: Env = { locals, fns: siblings, returns: result, drops, frames: [frame], fnDepth: 0 };
+  const body = expression(writer, inside, method.body);
+  const value = body === undefined ? undefined : convert(writer, labelled(body, result), result);
+  if (value === undefined) return undefined;
+
+  emitDue(writer, frame);
+  writer.lines.push("return " + value.js + ";", "};");
+  writer.prelude.push(...writer.lines.splice(start));
+  writer.methods.set(method, fn);
+  return fn;
+}
+
+/** A struct that a call reaches, and whether it may be changed that way. */
+interface Reached {
+  readonly value: Emitted;
+  readonly writable: boolean;
+}
+
+/** The struct that a name holds, through any references, and whether it may be changed the way it is reached. */
+function receiverStruct(writer: Writer, local: Local): Reached | undefined {
+  let value: Emitted = { js: local.name, kind: local.kind };
+  let writable = local.mutable;
+  while (typeof value.kind !== "string" && isRefKind(value.kind)) {
+    writable = value.kind.writable;
+    const inner = followed(writer, value);
+    if (inner === undefined) return undefined;
+
+    value = inner;
+  }
+
+  return { value, writable };
+}
+
+/** Whether NAME.f(...) calls a method of the struct that NAME holds, seen through any references. */
+export function isMethodCall(env: Env, expr: CallExpr): boolean {
+  let kind = expr.receiver === undefined ? undefined : env.locals.get(expr.receiver)?.kind;
+  while (kind !== undefined && typeof kind !== "string" && isRefKind(kind)) kind = kind.referent;
+
+  return kind !== undefined && typeof kind !== "string" && !isArrayKind(kind) && isStructKind(kind) && kind.struct.methods?.some((method) => method.name === expr.name) === true;
+}
+
+/** NAME.f(...) as a method: a step, the check that the struct may be changed, then the arguments in order. */
+export function emitMethodCall(writer: Writer, env: Env, expr: CallExpr, expression: EmitExpression): Emitted | undefined {
+  const local = expr.receiver === undefined ? undefined : env.locals.get(expr.receiver);
+  if (local === undefined || expr.receiver === undefined) return undefined;
+
+  writer.lines.push("$.step();");
+  const reached = receiverStruct(writer, local);
+  const kind = reached?.value.kind;
+  if (reached === undefined || kind === undefined || typeof kind === "string" || !isStructKind(kind)) return undefined;
+
+  const method = kind.struct.methods?.find((candidate) => candidate.name === expr.name);
+  const fn = method === undefined ? undefined : methodFn(writer, env.drops, kind, method, expression);
+  if (method === undefined || fn === undefined || expr.args.length !== fn.params.length) return undefined;
+  if (method.mutates === true && !reached.writable) writer.lines.push("$.immutable();");
+
+  const receiver = methodReceiver(writer, env, expr, method, reached.value, expression);
+  const inputs = argumentsOf(writer, env, expr.args, fn.params, expression);
+  if (receiver === undefined || inputs === undefined) return undefined;
+
+  return hold(writer, `${fn.name}(${[reached.value.js, ...receiver, ...inputs].join(", ")})`, fn.result);
+}
+
+/** The argument for the receiver that a method names, which is none for one that names none. */
+function methodReceiver(writer: Writer, env: Env, expr: CallExpr, method: MethodDecl, struct: Emitted, expression: EmitExpression): readonly string[] | undefined {
+  const { receiver } = method;
+  const name = expr.receiver;
+  if (receiver === undefined) return [];
+  if (name === undefined) return undefined;
+
+  const taken = receiver.type.kind !== TypeKind.Ref;
+  // A method value takes its receiver, and is written where its struct is, ahead of any drop of the struct.
+  if (taken && expr.takesReceiver === true && writer.hasDrops) return undefined;
+  if (taken && needsDrop(env.drops, struct.kind) && movedReads.has(expr)) return undefined;
+
+  const held = env.locals.get(name)?.kind;
+  // Through a reference the receiver is that reference, or the struct it holds when the method takes the struct itself.
+  if (held !== undefined && typeof held !== "string" && isRefKind(held)) {
+    const local = env.locals.get(name);
+    return local === undefined ? undefined : [taken ? `$.copy(${struct.js})` : local.name];
+  }
+
+  const self: Expr = receiver.type.kind === TypeKind.Ref ? { kind: ExprKind.Ref, name, indexes: [], writable: receiver.type.writable } : { kind: ExprKind.Identifier, name, alias: false };
+  const value = expression(writer, env, self);
+  return value === undefined ? undefined : [value.js];
+}
+
+function argumentsOf(writer: Writer, env: Env, args: readonly Expr[], params: readonly Kind[], expression: EmitExpression): readonly string[] | undefined {
+  const inputs: string[] = [];
+  const { inside, take } = holding(env);
+  for (const [index, argument] of args.entries()) {
+    const wanted = params[index];
+    const value = wanted === undefined ? undefined : typed(writer, inside, argument, wanted, expression);
+    if (value === undefined) return undefined;
+
+    take(value);
+    inputs.push(value.js);
+  }
+
+  return inputs;
+}

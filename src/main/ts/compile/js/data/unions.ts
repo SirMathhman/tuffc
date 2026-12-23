@@ -1,5 +1,5 @@
 // Writes unions: a value of one is { t, v }, the tag of its member and the member's value. Also writes the is test.
-import { acceptsKind, isArrayKind, isRefKind, isSizedKind, isStructKind, isUnionKind, literalKind, RANGES, sameKind, ValueKind, type Kind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
+import { acceptsKind, isArrayKind, isFnKind, isRefKind, isSizedKind, isStructKind, isUnionKind, literalKind, RANGES, sameKind, ValueKind, type Kind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { TypeKind, type Expr, type Refinement, type SizedType, type TypeExpr } from "../../../core/syntax/ast.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
@@ -77,6 +77,16 @@ function arrayTest(writer: Writer, value: Emitted, type: TypeExpr): string | und
   return tests.length === 0 ? "true" : tests.join(" && ");
 }
 
+/**
+ * Whether a value is of a fn type. A fn value of the interpreter has a result only where one was declared, which the kind here
+ * does not tell, so a test that the result decides is not written.
+ */
+function fnTest(kind: Kind, wanted: Kind): string | undefined {
+  const test = acceptsKind(wanted, kind);
+  const bare = typeof kind !== "string" && isFnKind(kind) ? acceptsKind(wanted, { ...kind, result: undefined }) : test;
+  return test === bare ? `${test}` : undefined;
+}
+
 /** The test of value is type, as matchesType of the interpreter: "true", "false", or JavaScript. Undefined when not written. */
 export function isTest(writer: Writer, value: Emitted, type: TypeExpr): string | undefined {
   const { kind } = value;
@@ -115,7 +125,7 @@ export function isTest(writer: Writer, value: Emitted, type: TypeExpr): string |
     const target = kindOfType(type);
     return `${typeof kind !== "string" && isStructKind(kind) && typeof target !== "string" && isStructKind(target) && sameStruct(kind.struct, target.struct)}`;
   }
-  if (type.kind === TypeKind.Fn) return `${acceptsKind(kindOfType(type), kind)}`;
+  if (type.kind === TypeKind.Fn) return fnTest(kind, kindOfType(type));
 
   return `${kind === kindOfType(type)}`;
 }

@@ -40,7 +40,7 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
   // &T.this of a receiver that already is a reference is that same reference.
   if (isReceiverName(expr.name) && expr.indexes.length === 0 && typeof local.kind !== "string" && isRefKind(local.kind)) return hold(writer, local.name, local.kind);
 
-  let place = { container: local.box, key: "0", kind: local.kind };
+  let place = { container: local.box, key: local.key ?? "0", kind: local.kind };
   // The name's mut says whether the place may be written, until a reference is passed through, which then says it.
   let writable = local.mutable;
   for (const index of expr.indexes) {

@@ -2,7 +2,7 @@
 // compiler makes, numbers, and its own strings are written, so no text of the source becomes code.
 import type { TypeTable } from "../../../core/semantics/query.ts";
 import type { Kind, ValueKind } from "../../../core/semantics/types/kinds.ts";
-import type { Expr, Statement } from "../../../core/syntax/ast.ts";
+import type { Expr, MethodDecl, Statement } from "../../../core/syntax/ast.ts";
 
 export interface Writer {
   readonly lines: string[];
@@ -11,10 +11,14 @@ export interface Writer {
   readonly borrowed: ReadonlySet<string>;
   /** The fns that a drop of an owned type calls, which drop only the parts of what they take. */
   readonly consumers: ReadonlySet<string>;
+  readonly hasDrops: boolean;
   /** The type each union tag of the program stands for. */
   readonly tags: Map<number, string>;
   /** The order each struct is first met in, by its id, which names it in a tag. */
   readonly structs: Map<number, number>;
+  /** The methods written so far, and the lines of them, which run before the program. */
+  readonly methods: Map<MethodDecl, Fn>;
+  readonly prelude: string[];
   names: number;
 }
 
@@ -24,6 +28,8 @@ export interface Local {
   readonly name: string;
   /** The box that holds it, for a name that is borrowed somewhere. */
   readonly box?: string;
+  /** The place of the value in the box, which is 0 when not given. */
+  readonly key?: string;
   readonly kind: Kind;
   /** Whether the parts of the value may be assigned. */
   readonly mutable: boolean;

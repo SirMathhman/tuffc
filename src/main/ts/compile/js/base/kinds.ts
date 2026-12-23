@@ -2,7 +2,8 @@
 // array for an array, or for a struct, with its fields in the order they are declared.
 import { isArrayKind, isFnKind, isRefKind, isStructKind, isUnionKind, movesOnRead, ValueKind, type ArrayKind, type FnKind, type Kind, type RefKind, type StructKind, type UnionKind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import type { TypeExpr } from "../../../core/syntax/ast.ts";
+import { TypeKind, type Expr, type InferredType, type TypeExpr } from "../../../core/syntax/ast.ts";
+import type { Writer } from "./writer.ts";
 
 /** Whether a kind is a slice, whose value is a view { o, s, n }: the n elements of the array o from s. */
 export function isViewKind(kind: Kind | undefined): kind is ArrayKind {
@@ -19,8 +20,8 @@ export function isHeld(kind: Kind | undefined, seen: ReadonlySet<number> = new S
   if (isArrayKind(kind)) return kind.slice !== true && isHeld(kind.element, seen);
   if (!isStructKind(kind)) return false;
 
-  const { id, fields, methods, fromFn } = kind.struct;
-  return methods === undefined && fromFn !== true && !seen.has(id) && fields.every((field) => isHeld(kindOfType(field.type), new Set([...seen, id])));
+  const { id, fields } = kind.struct;
+  return !seen.has(id) && fields.every((field) => isHeld(kindOfType(field.type), new Set([...seen, id])));
 }
 
 function sameForms(left: readonly (Kind | undefined)[], right: readonly (Kind | undefined)[]): boolean {
@@ -40,7 +41,7 @@ export function sameForm(left: Kind, right: Kind): boolean {
   if (isArrayKind(left)) return isArrayKind(right) && (left.slice === true) === (right.slice === true) && sameForm(left.element, right.element);
   if (!isStructKind(left) || !isStructKind(right) || left.struct.id !== right.struct.id) return false;
 
-  return left.struct.fields.every((field, index) => {
+  return left.struct.fields.length === right.struct.fields.length && left.struct.fields.every((field, index) => {
     const other = right.struct.fields[index];
     return other !== undefined && sameForm(kindOfType(field.type), kindOfType(other.type));
   });
@@ -55,4 +56,18 @@ export function isCopied(kind: Kind): boolean {
 export function annotated(type: TypeExpr): Kind | undefined {
   const kind = kindOfType(type);
   return isHeld(kind) ? kind : undefined;
+}
+
+/** What of a fn or a method decides its result type. */
+export interface ResultShape {
+  readonly returnType: TypeExpr | InferredType;
+  readonly body: Expr;
+}
+
+/** The result type of a fn: the one it declares, or that of its body. */
+export function resultKind(writer: Writer, stmt: ResultShape): Kind | undefined {
+  const body = writer.types.get(stmt.body);
+  if (stmt.returnType.kind !== TypeKind.Inferred) return annotated(stmt.returnType);
+
+  return isHeld(body) ? body : undefined;
 }

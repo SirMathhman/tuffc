@@ -89,6 +89,17 @@ export function own(writer: Writer, drops: Drops, frame: Frame, local: Local, la
   return owner;
 }
 
+/** Whether the program declares a drop anywhere, which a method value written ahead of it cannot yet see. */
+export function declaresDrop(node: unknown, seen = new Set<object>()): boolean {
+  if (typeof node !== "object" || node === null || seen.has(node)) return false;
+
+  seen.add(node);
+  // A fn that names what it drops, or any fn called drop, which is all a struct's drop can be called.
+  if (("drops" in node && node.drops !== undefined) || ("name" in node && node.name === "drop" && "params" in node)) return true;
+
+  return Object.values(node).some((child) => declaresDrop(child, seen));
+}
+
 /** The names of the fns that a drop of an owned type passes its value to. */
 export function consumerNames(node: unknown, names = new Set<string>(), seen = new Set<object>()): ReadonlySet<string> {
   if (typeof node !== "object" || node === null || seen.has(node)) return names;

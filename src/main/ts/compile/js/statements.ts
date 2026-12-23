@@ -1,10 +1,11 @@
 // Writes the JavaScript of statements. Each one spends a step before it runs, as in the interpreter.
 import { adoptedKind } from "../../core/semantics/adoption.ts";
 import { isArrayKind, isStructKind, ownedChainOf, ValueKind, withOwnedChain, type Kind } from "../../core/semantics/types/kinds.ts";
+import { exportedMembers } from "../../core/semantics/export-members.ts";
 import { isPlace } from "../../core/syntax/access.ts";
 import { sameChain, storedChain } from "../../core/syntax/types/owned-chain.ts";
 import { declaredNames, lastUse } from "../../core/semantics/drop/last-use.ts";
-import { ExprKind, StatementKind, type Expr, type IfStatement, type LetStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
+import { ExprKind, StatementKind, type Expr, type IfStatement, type LetStatement, type NamespaceStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
 import { emitAssignElement, emitFor, stored, typed } from "./data/aggregates.ts";
 import { emitFn } from "./items/functions.ts";
 import { annotated } from "./base/kinds.ts";
@@ -40,6 +41,9 @@ const NO_RESULT: Expr = { kind: ExprKind.Void };
 
 function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: EmitExpression): Env | undefined {
   if (stmt.kind === StatementKind.Let) return emitLet(writer, env, stmt, expression);
+  // A method is written at the first call of it, and a contract's promise says nothing to run.
+  if (stmt.kind === StatementKind.OutFn || stmt.kind === StatementKind.Satisfies) return env;
+  if (stmt.kind === StatementKind.Namespace) return emitNamespace(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.Expression) return emitDiscarded(writer, env, stmt.value, expression);
   if (stmt.kind === StatementKind.Block) return emitScoped(writer, env, stmt.statements, expression) ? env : undefined;
   if (stmt.kind === StatementKind.If) return emitIf(writer, env, stmt, expression);
@@ -100,6 +104,23 @@ function emitDiscarded(writer: Writer, env: Env, expr: Expr, expression: EmitExp
   if (!isPlace(expr)) emitDrop(writer, env.drops, value.js, value.kind);
 
   return env;
+}
+
+/** A namespace runs its statements, and each member it exports is then seen under its path. */
+function emitNamespace(writer: Writer, env: Env, stmt: NamespaceStatement, expression: EmitExpression): Env | undefined {
+  const inner = emitStatements(writer, env, stmt.statements, expression);
+  if (inner === undefined) return undefined;
+
+  const fns = new Map(env.fns);
+  const locals = new Map(env.locals);
+  for (const member of exportedMembers(stmt)) {
+    const fn = inner.fns.get(member.name);
+    const local = inner.locals.get(member.name);
+    if (member.isFn && fn !== undefined) fns.set(member.path, fn);
+    if (!member.isFn && local !== undefined) locals.set(member.path, local);
+  }
+
+  return { ...env, fns, locals };
 }
 
 function emitScoped(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression): boolean {

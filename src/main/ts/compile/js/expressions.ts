@@ -7,6 +7,7 @@ import { ARGS, argsKind, isRefKind, isText, textKind, ValueKind } from "../../co
 import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
 import { emitAccess, emitArray, emitStruct, position } from "./data/aggregates.ts";
+import { emitMethodCall, emitThis, isMethodCall } from "./items/methods.ts";
 import { emitCall, emitLambda, fnValue } from "./items/functions.ts";
 import { emitLeaving } from "./base/drops.ts";
 import { isCopied, isHeld } from "./base/kinds.ts";
@@ -27,7 +28,7 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
     return kind === undefined || js === undefined ? undefined : { js, kind };
   }
   if (expr.kind === ExprKind.Identifier) {
-    const local = expr.local === true ? undefined : env.locals.get(expr.name);
+    const local = env.locals.get(expr.name);
     if (local === undefined) return expr.name === ARGS && expr.local !== true && !env.fns.has(ARGS) ? { js: "$.args", kind: argsKind() } : fnValue(env, expr);
 
     const value = hold(writer, isCopied(local.kind) ? `$.copy(${local.name})` : local.name, local.kind);
@@ -42,6 +43,8 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Binary) return emitBinary(writer, expr, emit);
   if (expr.kind === ExprKind.Block) return emitBlock(writer, env, expr, statements);
   if (expr.kind === ExprKind.If) return emitIf(writer, expr, emit);
+  if (expr.kind === ExprKind.ThisScope) return emitThis(writer, env, expr);
+  if (expr.kind === ExprKind.Call && isMethodCall(env, expr)) return emitMethodCall(writer, env, expr, (within, inside, inner) => emitExpression(within, inside, inner, statements));
   if (expr.kind === ExprKind.Call) return emitCall(writer, env, expr, emit);
 
   const expression: EmitExpression = (within, inside, inner) => emitExpression(within, inside, inner, statements);
