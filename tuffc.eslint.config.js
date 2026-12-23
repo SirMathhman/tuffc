@@ -81,4 +81,11 @@ export default tseslint.config(
       "functional/no-throw-statements": "off",
     },
   },
+  {
+    // A compiled program stops at a failed check by throwing, from this one file.
+    files: ["src/main/ts/runtime/trap.ts"],
+    rules: {
+      "functional/no-throw-statements": "off",
+    },
+  },
 );

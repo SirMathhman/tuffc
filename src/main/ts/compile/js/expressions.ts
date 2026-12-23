@@ -1,0 +1,129 @@
+// Writes the JavaScript of an expression. Each value is held in a name of its own as it is found, so later code cannot change
+// what an earlier operand read. Undefined for an expression this backend does not write yet.
+import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
+import { ValueKind } from "../../core/semantics/types/kinds.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type CallExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
+import { Operator } from "../../core/syntax/tokenize.ts";
+import { binary, convert, literal } from "./numbers.ts";
+import { fresh, hold, scalarKind, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
+
+export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
+  const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
+  if (expr.kind === ExprKind.Boolean) return { js: `${expr.value}`, kind: ValueKind.Boolean };
+  if (expr.kind === ExprKind.Void) return { js: "undefined", kind: ValueKind.Void };
+  if (expr.kind === ExprKind.Literal) {
+    const kind = scalarKind(writer, expr);
+    const js = kind === undefined ? undefined : literal(expr.value, kind);
+    return kind === undefined || js === undefined ? undefined : { js, kind };
+  }
+  if (expr.kind === ExprKind.Identifier) {
+    const local = expr.local === true ? undefined : env.locals.get(expr.name);
+    return local === undefined ? undefined : hold(writer, local.name, local.kind);
+  }
+  if (expr.kind === ExprKind.Not) {
+    const operand = emit(expr.operand);
+    return operand?.kind === ValueKind.Boolean ? hold(writer, `!${operand.js}`, ValueKind.Boolean) : undefined;
+  }
+  if (expr.kind === ExprKind.Binary) return emitBinary(writer, expr, emit);
+  if (expr.kind === ExprKind.Block) return emitBlock(writer, env, expr, statements);
+  if (expr.kind === ExprKind.If) return emitIf(writer, expr, emit);
+  if (expr.kind === ExprKind.Call) return emitCall(writer, env, expr, emit);
+
+  return undefined;
+}
+
+type Emit = (expr: Expr, within?: Env) => Emitted | undefined;
+
+function emitBinary(writer: Writer, expr: BinaryExpr, emit: Emit): Emitted | undefined {
+  if (operatorExpansion(expr) !== undefined) return undefined;
+
+  const left = emit(expr.left);
+  if (left === undefined) return undefined;
+  if (expr.op !== Operator.And && expr.op !== Operator.Or) {
+    const right = emit(expr.right);
+    return right === undefined ? undefined : binary(writer, expr.op, left, right);
+  }
+  if (left.kind !== ValueKind.Boolean) return undefined;
+
+  // The right side runs only when the left one does not decide the result.
+  const result = fresh(writer, "v");
+  writer.lines.push(`let ${result} = ${left.js};`, `if (${expr.op === Operator.And ? "" : "!"}${result}) {`);
+  const right = emit(expr.right);
+  if (right?.kind !== ValueKind.Boolean) return undefined;
+
+  writer.lines.push(`${result} = ${right.js};`, "}");
+  return { js: result, kind: ValueKind.Boolean };
+}
+
+function emitBlock(writer: Writer, env: Env, expr: BlockExpr, statements: EmitStatements): Emitted | undefined {
+  const kind = scalarKind(writer, expr);
+  if (kind === undefined) return undefined;
+
+  const result = fresh(writer, "v");
+  // The label is what a yield among the statements leaves.
+  writer.lines.push(`let ${result};`, `b${result}: {`);
+  const inner = statements(writer, { ...env, yields: { name: result, kind } }, expr.statements);
+  if (inner === undefined) return undefined;
+
+  // The result of the block is outside it for a yield, which leaves the block around this one.
+  const value = emitExpression(writer, { ...inner, yields: env.yields }, expr.result, statements);
+  const typed = value === undefined ? undefined : convert(writer, value, kind);
+  if (typed === undefined) return undefined;
+
+  writer.lines.push(`${result} = ${typed.js};`, "}");
+  return { js: result, kind };
+}
+
+function emitIf(writer: Writer, expr: IfExpr, emit: Emit): Emitted | undefined {
+  const kind = scalarKind(writer, expr);
+  const condition = emit(expr.condition);
+  if (kind === undefined || condition?.kind !== ValueKind.Boolean) return undefined;
+
+  const result = fresh(writer, "v");
+  const branch = (inner: Expr): boolean => {
+    const value = emit(inner);
+    const typed = value === undefined ? undefined : convert(writer, value, kind);
+    if (typed === undefined) return false;
+
+    writer.lines.push(`${result} = ${typed.js};`);
+    return true;
+  };
+  writer.lines.push(`let ${result};`, `if (${condition.js}) {`);
+  if (!branch(expr.thenBranch)) return undefined;
+
+  writer.lines.push("} else {");
+  if (!branch(expr.elseBranch)) return undefined;
+
+  writer.lines.push("}");
+  return { js: result, kind };
+}
+
+/** A call of a declared fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
+function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: Emit): Emitted | undefined {
+  const plain = expr.receiver === undefined && expr.typeArgs.length === 0 && expr.local !== true && !env.locals.has(expr.name);
+  const fn = plain ? env.fns.get(expr.name) : undefined;
+  if (fn === undefined || expr.args.length !== fn.params.length) return undefined;
+
+  writer.lines.push("$.step();");
+  const values: Emitted[] = [];
+  for (const argument of expr.args) {
+    const value = emit(argument);
+    if (value === undefined) return undefined;
+
+    values.push(value);
+  }
+
+  writer.lines.push("$.enter();");
+  const inputs: string[] = [];
+  for (const [index, value] of values.entries()) {
+    const wanted = fn.params[index];
+    const typed = wanted === undefined ? undefined : convert(writer, value, wanted);
+    if (typed === undefined) return undefined;
+
+    inputs.push(typed.js);
+  }
+
+  const result = hold(writer, `${fn.name}(${inputs.join(", ")})`, fn.result);
+  writer.lines.push("$.leave();");
+  return result;
+}

@@ -28,7 +28,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Project:** Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and native libraries as the `.ts` files directly in `src/main/ts`.
 - **Compiled file:** the JavaScript the command writes under `out/`. It holds the linked source, the scripts of the libraries it imports, and the compiled function.
 - **Bundle:** what `--bundle` writes beside a compiled file: that file and everything it imports, so it runs without the project.
-- **Runtime:** the part of tuffc a compiled file imports to check the source again and build the helpers its function takes. The file is not standalone.
+- **Runtime:** what a compiled file imports. A standalone file holds plain JavaScript and imports only `runtime/`. Any other file imports `emitted.ts`, which checks its source again and builds the helpers its function takes.
 
 ### Source modules
 
@@ -96,6 +96,7 @@ Lint enforces the last three.
 
 #### Compiled files
 
+- A program that `compile/js/` can write is a standalone file. It fails where the interpreter fails, with the same reason, and with its own message. `runtime/` imports nothing of tuffc but the reasons.
 - A compiled file runs the compiled function alone, with no interpreter to agree with. Its code calls each host itself, once for each call.
 - The runtime runs a compiled function only when it is the one the runtime would emit for the embedded source. Otherwise it is a `backend-mismatch`.
 - Writing a compiled file runs no native library.
@@ -423,6 +424,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/core/`: the code that the interpreter and the compiler share. `core/syntax/` and `core/semantics/` never import either driver, and `core/diagnostics/` holds the diagnostic type, formatting, and input truncation.
 - `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
 - `src/main/ts/compile/`: the compiler, which emits JavaScript for the same tree and imports `core/`.
+- `src/main/ts/compile/js/`: the standalone compiler, which emits typed JavaScript from the recorded kinds. It gives no code for a construct it does not write, and the other compiled file is written.
+- `src/main/ts/runtime/`: the checks a standalone file calls, and its run.
 - `src/main/ts/core/semantics/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it.
 

@@ -1,0 +1,27 @@
+// Why a run failed. A compiled file imports this, so it imports nothing.
+/** Why interpretTuff failed. Each member's value is the reason's name. */
+export enum InterpretTuffReason {
+  UnknownCharacter = "unknown-character",
+  MalformedExpression = "malformed-expression",
+  TooLong = "too-long",
+  TooDeep = "too-deep",
+  TooLarge = "too-large",
+  Overflow = "overflow",
+  DivisionByZero = "division-by-zero",
+  UnknownIdentifier = "unknown-identifier",
+  UnknownModule = "unknown-module",
+  ModuleCycle = "module-cycle",
+  ModuleLayout = "module-layout",
+  ImmutableAssignment = "immutable-assignment",
+  ReferenceMisuse = "reference-misuse",
+  TypeMismatch = "type-mismatch",
+  LoopLimit = "loop-limit",
+  IndexOutOfRange = "index-out-of-range",
+  UseAfterMove = "use-after-move",
+  MoveRejected = "move-rejected",
+  HostFailure = "host-failure",
+  BackendMismatch = "backend-mismatch",
+  FileFailure = "file-failure",
+  InternalError = "internal-error",
+  UnknownOption = "unknown-option",
+}

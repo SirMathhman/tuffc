@@ -18,8 +18,9 @@ const TUFF_EXTENSION = ".tuff";
 const NATIVE_EXTENSION = ".ts";
 const DEFAULT_ENTRY = "Main";
 
-/** The runtime that a compiled file imports. */
-const RUNTIME = join(import.meta.dir, "..", "interpret", "emitted.ts");
+/** The runtimes that a compiled file imports: of a standalone program, and of one that is compiled again when it runs. */
+const STANDALONE_RUNTIME = join(import.meta.dir, "..", "runtime", "run.ts");
+const EMITTED_RUNTIME = join(import.meta.dir, "..", "interpret", "emitted.ts");
 
 /** What the command prints and exits with. */
 export interface CommandResult {
@@ -51,9 +52,9 @@ function readTexts(folder: string, extension: string, deep: boolean, nameOf: (pa
   });
 }
 
-/** The specifier that a file in folder imports the runtime by. */
-function runtimeFrom(folder: string): string {
-  const path = relative(folder, RUNTIME).replaceAll("\\", "/");
+/** The specifier that a file in folder imports a runtime by. */
+function runtimeFrom(folder: string, runtime: string): string {
+  const path = relative(folder, runtime).replaceAll("\\", "/");
   return isAbsolute(path) || path.startsWith(".") ? path : `./${path}`;
 }
 
@@ -61,7 +62,7 @@ function runtimeFrom(folder: string): string {
 function writeCompiled(root: string, entry: string, modules: Natives, natives: Natives): Result<string, InterpretTuffError> {
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
-  const code = emitTuffModules(entry, modules, natives, runtimeFrom(dirname(file)));
+  const code = emitTuffModules(entry, modules, natives, { standalone: runtimeFrom(dirname(file), STANDALONE_RUNTIME), emitted: runtimeFrom(dirname(file), EMITTED_RUNTIME) });
   if (!code.ok) return code;
 
   return onFiles(path, () => {

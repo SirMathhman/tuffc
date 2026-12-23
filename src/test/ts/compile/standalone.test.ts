@@ -1,0 +1,49 @@
+// The standalone compiler writes plain JavaScript that needs only runtime/. Each program here must give what the interpreter
+// gives: the same number, or the same reason of failure.
+import { expect, test } from "bun:test";
+import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
+import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
+import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
+import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
+import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
+import { execute } from "../../../main/ts/runtime/run.ts";
+
+/** What the standalone code of a program gives: its number, or the reason it fails with. */
+function standalone(source: string): number | string {
+  const types: TypeTable = new Map();
+  const tree = frontEnd(source, [], undefined, types);
+  const body = tree.ok ? emitProgram(tree.value, types) : undefined;
+  if (body === undefined) return "not written";
+
+  const built = new Function("$", body);
+  const outcome = execute("Main", (machine) => built(machine));
+  return outcome.ok ? outcome.value : outcome.reason;
+}
+
+function interpreted(source: string): number | string {
+  const result = interpretAndCompileTuff(source);
+  return result.ok ? result.value : result.error.reason;
+}
+
+test.each<[string, number | InterpretTuffReason]>([
+  ["1 + 2 * 3 - 8 / 3", 5],
+  ["let a = 0 - 7; a / 2", -3],
+  ["(0 - 1) * 0", 0],
+  ["let mut x = 1U8; x = x + 2; x", 3],
+  ["9223372036854775807I64 - 1I64 > 0I64", 1],
+  ["let mut i = 0; let mut n = 0; while (i < 5) { if (i > 2 && !(i == 4)) { n += i; } else { n += 1; } i += 1; } n", 7],
+  ["let v = { if (true) { yield 4U8; } 9 }; v", 4],
+  ["fn add(a : I32, b : U8) => a; fn twice(n : I32) : I32 => { if (n < 0I32) { return 0I32; } add(n, 1) + n } twice(21)", 42],
+  ["let mut n = 0; fn bump() => { n += 1; 0 } bump(); n + bump() + n", 3],
+  ["false || { 1 / 0 == 0 }", InterpretTuffReason.DivisionByZero],
+  ["true || { 1 / 0 == 0 }", 1],
+  ["let x = 250U8; x + 10U8", InterpretTuffReason.Overflow],
+  ["300 + 1U8", InterpretTuffReason.Overflow],
+  ["9007199254740991 + 1", InterpretTuffReason.TooLarge],
+  ["9007199254740993USize", InterpretTuffReason.TooLarge],
+  ["let mut x = 1; while (x > 0) { x = 1; } x", InterpretTuffReason.LoopLimit],
+  ["let mut n = 0; let mut i = 0; while (i < 1000) { let mut j = 0; while (j < 1000) { j += 1; } i += 1; } n", InterpretTuffReason.LoopLimit],
+])("%s gives %p", (source, wanted) => {
+  expect(standalone(source)).toBe(wanted);
+  expect(interpreted(source)).toBe(wanted);
+});

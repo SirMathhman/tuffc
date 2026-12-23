@@ -1,0 +1,27 @@
+// The standalone compiler: emits plain typed JavaScript for a checked program, from the types the check recorded.
+import type { TypeTable } from "../../core/semantics/query.ts";
+import { ExprKind, type Expr } from "../../core/syntax/ast.ts";
+import { emitExpression } from "./expressions.ts";
+import { emitStatements } from "./statements.ts";
+import { type EmitExpression, type EmitStatements, type Env, type Writer } from "./writer.ts";
+
+/**
+ * The body of a JavaScript function that takes the machine of a run as $ and gives the value the program ends with. Undefined
+ * when the program uses something this compiler does not write yet.
+ */
+export function emitProgram(tree: Expr, types: TypeTable): string | undefined {
+  const writer: Writer = { lines: [], types, names: 0 };
+  const expression: EmitExpression = (within, env, expr) => emitExpression(within, env, expr, statements);
+  const statements: EmitStatements = (within, env, list) => emitStatements(within, env, list, expression);
+
+  const root: Env = { locals: new Map(), fns: new Map() };
+  const program = tree.kind === ExprKind.Block ? tree : undefined;
+  const env = program === undefined ? root : statements(writer, root, program.statements);
+  if (env === undefined) return undefined;
+
+  const value = expression(writer, env, program === undefined ? tree : program.result);
+  if (value === undefined) return undefined;
+
+  writer.lines.push("return " + value.js + ";");
+  return writer.lines.join("\n");
+}

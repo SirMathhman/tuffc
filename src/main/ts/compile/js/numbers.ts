@@ -1,0 +1,62 @@
+// How the standalone compiler holds numbers: up to 32 bits as a number, 64 bits as a bigint, a boolean as a boolean, and the
+// checks that keep each inside its type.
+import { isSizedKind, ValueKind } from "../../core/semantics/types/kinds.ts";
+import { ARITHMETIC, arithmeticKind } from "../../core/semantics/types/operate.ts";
+import { Operator } from "../../core/syntax/tokenize.ts";
+import { hold, type Emitted, type Writer } from "./writer.ts";
+
+const BIG: ReadonlySet<ValueKind> = new Set([ValueKind.U64, ValueKind.I64, ValueKind.USize, ValueKind.ISize]);
+
+const COMPARISONS: ReadonlyMap<Operator, string> = new Map([
+  [Operator.Equal, "==="],
+  [Operator.NotEqual, "!=="],
+  [Operator.Less, "<"],
+  [Operator.Greater, ">"],
+  [Operator.LessEqual, "<="],
+  [Operator.GreaterEqual, ">="],
+]);
+
+/**
+ * The value as the type wanted. Only a plain number changes type, to a sized one that it must fit. Undefined for any other
+ * change of type, which this backend does not write.
+ */
+export function convert(writer: Writer, value: Emitted, wanted: ValueKind): Emitted | undefined {
+  if (value.kind === wanted) return value;
+  if (value.kind !== ValueKind.Number || !isSizedKind(wanted)) return undefined;
+
+  return hold(writer, BIG.has(wanted) ? `$.fitBig(BigInt(${value.js}), "${wanted}")` : `$.fit(${value.js}, "${wanted}")`, wanted);
+}
+
+/** The JavaScript of a literal of the type, or undefined for one this backend does not write. */
+export function literal(value: bigint, kind: ValueKind): string | undefined {
+  if (BIG.has(kind)) return `${value}n`;
+  if (kind === ValueKind.Boolean || kind === ValueKind.Void) return undefined;
+
+  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? `${value}` : undefined;
+}
+
+function arithmetic(op: Operator, a: string, b: string, kind: ValueKind): string | undefined {
+  const big = BIG.has(kind);
+  if (kind === ValueKind.Boolean || kind === ValueKind.Char || kind === ValueKind.Void) return undefined;
+
+  const raw = op === Operator.Plus ? `${a} + ${b}` : op === Operator.Minus ? `${a} - ${b}` : op === Operator.Times ? `${a} * ${b}` : `$.${big ? "divBig" : "div"}(${a}, ${b})`;
+  if (kind === ValueKind.Number) return `$.safe(${raw})`;
+
+  return `$.${big ? "fitBig" : "fit"}(${raw}, "${kind}")`;
+}
+
+/** An arithmetic or comparison of two values already emitted. && and || are written by the caller, which skips a side. */
+export function binary(writer: Writer, op: Operator, left: Emitted, right: Emitted): Emitted | undefined {
+  const adopted = arithmeticKind(op, left.kind, right.kind);
+  const a = adopted === undefined ? left : convert(writer, left, adopted);
+  const b = adopted === undefined ? right : convert(writer, right, adopted);
+  if (a === undefined || b === undefined || a.kind !== b.kind) return undefined;
+
+  if (ARITHMETIC.has(op)) {
+    const js = arithmetic(op, a.js, b.js, a.kind);
+    return js === undefined ? undefined : hold(writer, js, a.kind);
+  }
+
+  const compared = COMPARISONS.get(op);
+  return compared === undefined ? undefined : hold(writer, `${a.js} ${compared} ${b.js}`, ValueKind.Boolean);
+}
