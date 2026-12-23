@@ -3,6 +3,7 @@
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError as TuffError, echoInput } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { check } from "../core/semantics/checking/check.ts";
+import { exitProblem } from "../core/semantics/checking/exit/exit-problem.ts";
 import type { TypeTable } from "../core/semantics/query.ts";
 import { checkMoves } from "../core/semantics/borrow/moves.ts";
 import { ARGS, argsKind } from "../core/semantics/types/kinds.ts";
@@ -95,6 +96,10 @@ function checkedTree(tuffSourceCode: string, tokens: Token[], required: NativeIm
 
   const moved = checkMoves(tuffSourceCode, tree.value);
   if (!moved.ok) return moved;
+
+  // The exit is checked last, so that a move or a borrow that the program breaks is reported as it is.
+  const exit = exitProblem(tuffSourceCode, checked.value);
+  if (exit !== undefined) return err(exit);
 
   return ok(tree.value);
 }

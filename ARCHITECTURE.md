@@ -157,6 +157,7 @@ Lint enforces the last three.
 - Integers are computed as `bigint`, so a sized value is exact through its whole range. A plain number stays within the safe integer range.
 - A plain literal that the checker gives a sized type is evaluated in that type, so its range is the type's own.
 - A program whose result cannot be held exactly by the public entry's `number` gets a diagnostic. It is never rounded.
+- The checker decides a program's exit before the run. It takes a Number, a Boolean (1 or 0), a Char (its code), a Void (0), or an 8, 16, or 32-bit integer, or a union of those, and refuses a 64-bit or `USize`/`ISize` value (including a length), a struct, an array, a reference, and a value whose kind it cannot tell. A compiled file returns that number directly, so no run-time conversion remains.
 
 ### Moves and copies
 
@@ -386,6 +387,7 @@ Lint enforces the last three.
 ### Static and run-time errors
 
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
+- A program whose exit kind is refused (see [Numbers](#numbers)) fails before the run, so a run-time error in such a program is never reached.
 - An error that depends on a value stays in the run: overflow, an index of a slice out of range, and the loop and call limits.
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
@@ -556,12 +558,14 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `check-for.ts`: the iterable and body of a `for` loop.
 - `calls/refinement/divisor.ts`: the proof that the divisor of `/` is not 0.
 - `calls/refinement/below.ts`: the narrowing of an index by `i < NAME.length`, and its complement in the else-branch.
-- `structs/index-proof.ts`: the proof that each index, and each end of a range, is below the length of its array before the run. It walks a path one step at a time, so nested indexes are each proven.
+- `structs/index-proof.ts`: the proof that each index, and each end of a range, is below the length of its array before the run. It walks a path one step at a time, so nested indexes are each proven. It marks each proven array index for the compiler, which writes that element with no run-time check.
 - `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters, and the refusal of a refined fn as a value.
 - `calls/refinement/narrow.ts`: the refinements that the condition of an `if` gives a name in each branch.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `if`, union members and refinements, and assignment to narrowed names.
+
+- `checking/exit/exit-problem.ts`: the check of the kind a program ends with, run before the run, which the front end calls.
 
 #### Values and scopes
 
@@ -783,6 +787,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Bare this numbers:** each plain number in scope is an I32 field, so one out of range makes every use of `this` overflow, even if unread.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **No-case diagnostic:** exhaustive matching makes the run-time match failure a backstop only.
+- **Unguarded index:** a compiled read or write of an array element has no run-time check, so a proof the checker wrongly gives reads `undefined` or writes outside the array with no diagnostic in a standalone file. Slices keep their check.
 - **Unguarded division:** a compiled division by zero is not a diagnostic. The divisor proof is the only guard in a standalone compiled file, which has no interpreter to compare with, so a case the proof misses gives `NaN` or a JavaScript `RangeError`.
 - **Type parameters:** a function declared in a generic body cannot name the outer parameter in its signature. A let in it that names one is reported as a malformed expression only when it runs.
 

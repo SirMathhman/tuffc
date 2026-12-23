@@ -18,7 +18,7 @@ test.each<[string, number]>([
 test.each<[string, InterpretTuffReason]>([
   ["let a = [1]; let r = &mut a; 0", InterpretTuffReason.ImmutableAssignment],
   ["let a = [1]; let r = &a; r[0] = 2; 0", InterpretTuffReason.ImmutableAssignment],
-  ["let a = [1]; let r = &a; *r", InterpretTuffReason.ReferenceMisuse],
+  ["let a = [1]; let r = &a; let v = *r; 0", InterpretTuffReason.ReferenceMisuse],
   ["let mut a = [1]; let r = &mut a; *r = [2]; 0", InterpretTuffReason.ReferenceMisuse],
   ["let mut a = [1, 2]; let r = &a[0]; r", InterpretTuffReason.TypeMismatch],
   ["let a = [1]; let r = &a[5]; 0", InterpretTuffReason.IndexOutOfRange],

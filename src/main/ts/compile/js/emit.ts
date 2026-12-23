@@ -7,9 +7,10 @@ import { emitExpression } from "./expressions.ts";
 import { carriedDrops, consumerNames, declaresDrop, emitLeaving } from "./base/drops.ts";
 import { borrowedNames } from "./data/references.ts";
 import { boundKind } from "./base/bound.ts";
-import type { Kind } from "../../core/semantics/types/kinds.ts";
+import { isUnionKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
+import { tagOf } from "./base/tags.ts";
 import { emitStatements } from "./statements.ts";
-import { type EmitExpression, type EmitStatements, type Env, type Refusal, type Writer } from "./base/writer.ts";
+import { hold, type Emitted, type EmitExpression, type EmitStatements, type Env, type Refusal, type Writer } from "./base/writer.ts";
 
 /** The lines with the instances of each generic at its mark. */
 function placed(writer: Writer, lines: readonly string[]): readonly string[] {
@@ -28,6 +29,26 @@ const UNWRITTEN: Refusal = {
 };
 
 /**
+ * The JavaScript number a program ends with, written for the kind of its value. The checker refuses every kind that no number or
+ * boolean is written from, so only those reach here.
+ */
+function exitNumber(writer: Writer, value: Emitted): string {
+  const { kind } = value;
+  if (typeof kind === "string") {
+    if (kind === ValueKind.Boolean) return `(${value.js} ? 1 : 0)`;
+
+    return kind === ValueKind.Void ? `(${value.js}, 0)` : value.js;
+  }
+  if (!isUnionKind(kind)) return value.js;
+
+  const held = hold(writer, value.js, kind).js;
+  const boolean = tagOf(writer, ValueKind.Boolean);
+  if (boolean === undefined || !kind.members.includes(ValueKind.Boolean)) return `${held}.v`;
+
+  return `(${held}.t === ${boolean} ? (${held}.v ? 1 : 0) : ${held}.v)`;
+}
+
+/**
  * The body of a JavaScript function that takes the machine of a run as $ and gives the value the program ends with, or why the
  * program has none.
  */
@@ -42,11 +63,11 @@ export function emitProgram(tree: Expr, types: TypeTable): Result<string, Refusa
   const env = program === undefined ? root : statements(writer, root, program.statements, program.result);
   if (env === undefined) return err(writer.refusal ?? UNWRITTEN);
 
-  // A program that ends with anything but a number or a boolean fails when it is run.
   const value = expression(writer, env, program === undefined ? tree : program.result);
   if (value === undefined) return err(writer.refusal ?? UNWRITTEN);
 
+  const exit = exitNumber(writer, value);
   emitLeaving(writer, env, 0);
-  writer.lines.push("return " + value.js + ";");
+  writer.lines.push("return " + exit + ";");
   return ok(placed(writer, [...writer.prelude, ...writer.lines]).join("\n"));
 }

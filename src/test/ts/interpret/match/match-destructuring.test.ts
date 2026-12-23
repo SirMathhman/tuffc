@@ -28,7 +28,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let n = 1U8; match (n) { case [a, b] => a; case _ => 0U8; }", InterpretTuffReason.TypeMismatch, "array or struct shape"],
   ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; a", InterpretTuffReason.UnknownIdentifier, "named \"a\""],
   [`${POINT}match (p) { case { z } => 1U8; case _ => 0U8; }`, InterpretTuffReason.TypeMismatch, "z"],
-  ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; arr", InterpretTuffReason.UseAfterMove, "arr"],
+  ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; let c = arr; 0", InterpretTuffReason.UseAfterMove, "arr"],
   ["let v = [1U8, 2U8]; match (v) { case [_, _] => 1U8; case [a, b] => a; }", InterpretTuffReason.MalformedExpression, "can never run"],
   ["let v = [1U8, 2U8]; match (v) { case [a, b] => a; case [c, d] => d; }", InterpretTuffReason.MalformedExpression, "can never run"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {

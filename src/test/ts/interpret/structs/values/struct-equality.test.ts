@@ -24,7 +24,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["struct Bag { xs : [I32; 2] } let a = Bag { xs : [1, 2] }; let b = Bag { xs : [1, 2] }; a == b", InterpretTuffReason.TypeMismatch, "field xs is an array"],
   [`${POINT}fn eq(Point.this, other : Point) => true; ${PAIR}first == second`, InterpretTuffReason.TypeMismatch, "== is used with a struct Point"],
   [`${POINT}fn eq(&Point.this, other : &Point) => Point.this.x; ${PAIR}first == second`, InterpretTuffReason.TypeMismatch, "where a boolean is required"],
-  [`${POINT}${PAIR}(*first).x`, InterpretTuffReason.ReferenceMisuse, "is not a reference"],
+  [`${POINT}${PAIR}let v = (*first).x; 0`, InterpretTuffReason.ReferenceMisuse, "is not a reference"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
   const result = interpretAndCompileTuff(input);
   expect(result).toMatchObject({ ok: false, error: { reason } });

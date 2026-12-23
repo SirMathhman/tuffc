@@ -4,13 +4,13 @@ import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 
 test.each<[string, string[], number]>([
-  [`args.length`, ["hello"], 1],
-  [`args.length`, [], 0],
-  [`args[0].length`, ["hello", "é"], 5],
+  [`if (args.length == 1USize) 1 else 0`, ["hello"], 1],
+  [`if (args.length == 0USize) 1 else 0`, [], 1],
+  [`if (args[0].length == 5USize) 1 else 0`, ["hello", "é"], 1],
   // Length counts UTF-8 bytes.
-  [`args[1].length`, ["hello", "é"], 2],
+  [`if (args[1].length == 2USize) 1 else 0`, ["hello", "é"], 1],
   [`if (args[0] == "hi") 1 else 0`, ["hi"], 1],
-  [`fn count(a : &[&Str]) : USize => a.length; count(args)`, ["a", "b", "c"], 3],
+  [`fn count(a : &[&Str]) : USize => a.length; if (count(args) == 3USize) 1 else 0`, ["a", "b", "c"], 1],
 ])("%s with args %p is %p", (source, args, value) => {
   expect(interpretAndCompileTuff(source, {}, args)).toEqual(ok(value));
 });
@@ -33,5 +33,5 @@ test.each<[string[], string]>([
 });
 
 test("indexing args with no arguments says the array is empty", () => {
-  expect(interpretAndCompileTuff("args[0].length")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, fix: expect.stringContaining("the array is empty") } });
+  expect(interpretAndCompileTuff("if (args[0].length == 0USize) 1 else 0")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, fix: expect.stringContaining("the array is empty") } });
 });

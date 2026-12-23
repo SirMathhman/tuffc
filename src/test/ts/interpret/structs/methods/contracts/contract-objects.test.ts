@@ -49,12 +49,12 @@ type Box satisfies Cell;
 const POKE = `contract Poke { fn poke() : I32; }`;
 
 test.each<[string, number]>([
-  [`${LIST} ${NEW} let mut object = List<I32>(&mut concreteList); addMembers(&mut object); object.size()`, 2],
-  [`${LIST} let mut lists = [SizedList<I32, 3>(0), SizedList<I32, 3>(0)]; let mut object = List<I32>(&mut (lists[0])); addMembers(&mut object); object.size()`, 2],
+  [`${LIST} ${NEW} let mut object = List<I32>(&mut concreteList); addMembers(&mut object); if (object.size() == 2USize) 1 else 0`, 1],
+  [`${LIST} let mut lists = [SizedList<I32, 3>(0), SizedList<I32, 3>(0)]; let mut object = List<I32>(&mut (lists[0])); addMembers(&mut object); if (object.size() == 2USize) 1 else 0`, 1],
   // The owner is usable again once the object is gone.
-  [`${LIST} ${NEW} { let mut object = List<I32>(&mut concreteList); addMembers(&mut object); } concreteList.size()`, 2],
+  [`${LIST} ${NEW} { let mut object = List<I32>(&mut concreteList); addMembers(&mut object); } if (concreteList.size() == 2USize) 1 else 0`, 1],
   // An object made from & calls the methods that do not change the struct.
-  [`${LIST} ${NEW} let object = List<I32>(&concreteList); object.size()`, 0],
+  [`${LIST} ${NEW} let object = List<I32>(&concreteList); if (object.size() == 0USize) 1 else 0`, 1],
   // mut List<I32> keeps the object writable when it is returned or stored.
   [`${CELL} fn view(box : &mut Box) : mut Cell => Cell(box); let mut box = Box(); let mut cell = view(&mut box); cell.put(3); cell.get()`, 3],
   [`${CELL} struct Holder { cell : mut Cell } let mut box = Box(); let holder = Holder { cell : Cell(&mut box) }; let mut cell = holder.cell; cell.put(5); cell.get()`, 5],
@@ -77,8 +77,8 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${LIST} ${NEW} let object = List<I32>(concreteList); object.size()`, InterpretTuffReason.TypeMismatch, "where a reference is required"],
   [`${LIST} ${NEW} let object = List<I32>(&concreteList); let copy = *object; 0`, InterpretTuffReason.TypeMismatch, "reads through a List<I32> contract object"],
   [`${LIST} fn Other() => { out fn size() => 1USize; this } let other = Other(); let object = List<I32>(&other); 0`, InterpretTuffReason.TypeMismatch, "does not satisfy List<I32>"],
-  [`${LIST} ${NEW} let mut object = List<I32>(&mut concreteList); concreteList.add(1); object.size()`, InterpretTuffReason.ReferenceMisuse, "while object borrows it"],
-  [`${LIST} fn make() : List<I32> => { let list = SizedList<I32, 3>(0); List<I32>(&list) } make().size()`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
+  [`${LIST} ${NEW} let mut object = List<I32>(&mut concreteList); concreteList.add(1); if (object.size() == 0USize) 1 else 0`, InterpretTuffReason.ReferenceMisuse, "while object borrows it"],
+  [`${LIST} fn make() : List<I32> => { let list = SizedList<I32, 3>(0); List<I32>(&list) } if (make().size() == 0USize) 1 else 0`, InterpretTuffReason.ReferenceMisuse, "goes out of scope first"],
   // A method without &mut this sees a &mut that the struct stores as &, so an object made from & changes nothing.
   [`contract Poke { fn poke() : I32; } let mut target = 0I32; fn Holder() => { let held = &mut target; out fn poke() : I32 => { *held = 1; 0I32 } this } type Holder satisfies Poke; 0`, InterpretTuffReason.ImmutableAssignment, "shared reference"],
   // (reviewer-provided)

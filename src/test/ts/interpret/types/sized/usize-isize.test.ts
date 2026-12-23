@@ -4,20 +4,20 @@ import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/dia
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 
 test.each<[string, number]>([
-  ["let x = 5USize; x", 5],
-  ["0 - 3ISize", -3],
-  ["let x : USize = 7; x", 7],
-  ["1 + 2USize", 3],
+  ["let x = 5USize; if (x == 5USize) 1 else 0", 1],
+  ["if (0 - 3ISize == 0ISize - 3ISize) 1 else 0", 1],
+  ["let x : USize = 7; if (x == 7USize) 1 else 0", 1],
+  ["if (1 + 2USize == 3USize) 1 else 0", 1],
   ["let x = 3USize; x is USize", 1],
   ["let x = 3USize; x is ISize", 0],
-  ["type Idx = USize; let i : Idx = 4USize; i", 4],
-  ["let a = [1USize, 2USize]; a[1]", 2],
+  ["type Idx = USize; let i : Idx = 4USize; if (i == 4USize) 1 else 0", 1],
+  ["let a = [1USize, 2USize]; if (a[1] == 2USize) 1 else 0", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
-  ["0USize - 1USize", InterpretTuffReason.Overflow],
+  ["if (0USize - 1USize == 0USize) 1 else 0", InterpretTuffReason.Overflow],
   ["let x : ISize = 9223372036854775808; x", InterpretTuffReason.Overflow],
   ["18446744073709551616USize", InterpretTuffReason.Overflow],
   ["1USize + 1U8", InterpretTuffReason.TypeMismatch],
@@ -27,15 +27,15 @@ test.each<[string, InterpretTuffReason]>([
 });
 
 test.each<[string, number]>([
-  ["let x = 5U64; x", 5],
-  ["0 - 3I64", -3],
-  ["let x : I64 = 9007199254740991; x", 9007199254740991],
+  ["let x = 5U64; if (x == 5U64) 1 else 0", 1],
+  ["if (0 - 3I64 == 0I64 - 3I64) 1 else 0", 1],
+  ["let x : I64 = 9007199254740991; if (x == 9007199254740991I64) 1 else 0", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });
 
 test.each<[string, InterpretTuffReason]>([
-  ["0U64 - 1U64", InterpretTuffReason.Overflow],
+  ["if (0U64 - 1U64 == 0U64) 1 else 0", InterpretTuffReason.Overflow],
   ["18446744073709551616U64", InterpretTuffReason.Overflow],
   ["let x : I64 = 9223372036854775808; x", InterpretTuffReason.Overflow],
   ["18446744073709551615U64", InterpretTuffReason.TooLarge],

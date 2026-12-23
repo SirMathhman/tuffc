@@ -47,5 +47,5 @@ test.each<[string, InterpretTuffReason, string]>([
 });
 
 test("a union with a struct member holds a number of its other member", () => {
-  expect(interpretAndCompileTuff("struct P { v : U8 } let x: U8 | P = 1U8; x")).toEqual(ok(1));
+  expect(interpretAndCompileTuff("struct P { v : U8 } let x: U8 | P = 1U8; if (x is U8) x else 0U8")).toEqual(ok(1));
 });

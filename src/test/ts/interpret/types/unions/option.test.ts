@@ -39,7 +39,7 @@ test.each<[string, number]>([
   // A case of a generic fn names its struct with the fn's type parameter, which the call replaces.
   ["struct W<T> { v : T } struct E<T> {} type O<T> = W<T> | E<T>; fn f<T>(o : O<T>, d : T) : T => match (o) { case W<T> { v } => v; case _ => d; }; f(W<I32> { v : 4 }, 0)", 4],
   ["fn id<T>(a : T) : T => a; let mut x = 0; x = 5U8; let y = id(x); y", 5],
-  ["fn id<T>(a : T) : T => a; let mut x = 0; x = 300I64; let y = id(x); y", 300],
+  ["fn id<T>(a : T) : T => a; let mut x = 0; x = 300I64; let y = id(x); if (y == 300I64) 1 else 0", 1],
   [`fn id<T>(a : T) : T => a; ${"id(".repeat(24)}1${")".repeat(24)}`, 1],
   [`${OPTION} fn pick(b : Bool) : Option<I32> => if (b) Some<I32> { field : 1 } else None<I32>; pick(true).orElse(0)`, 1],
   ["struct S<T> {} type O<T>=S<T>; 1", 1],

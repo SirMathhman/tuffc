@@ -49,29 +49,16 @@ export function runCompiled(tuffSourceCode: string, tree: Expr, types: TypeTable
 
 /** The number a program ends with, or the error for a final value that no number holds. */
 export function toResult(tuffSourceCode: string, result: Value): Result<number, TuffError> {
-  if (isRefValue(result)) {
+  // The checker refuses every program that ends with a kind that no number is written from, so only a fault of tuffc reaches these.
+  if (isRefValue(result) || !isTyped(result)) {
     return err(
       interpretError(
-        InterpretTuffReason.TypeMismatch,
+        InterpretTuffReason.InternalError,
         FILES.interpretTuff,
         echoInput(tuffSourceCode),
-        `the program ends with ${aKind(result.kind)}, but a number or boolean is returned`,
-        "a program returns a number or a boolean, and a reference is neither.",
-        "end the program with the value the reference points to, such as *r.",
-      ),
-    );
-  }
-  if (!isTyped(result)) {
-    return err(
-      interpretError(
-        InterpretTuffReason.TypeMismatch,
-        FILES.interpretTuff,
-        echoInput(tuffSourceCode),
-        `the program ends with ${aKind(result.kind)}, but a number or boolean is returned`,
-        "a program returns a single number or boolean, and a struct or an array is neither.",
-        isStructKind(result.kind)
-          ? "end the program with a field of the struct, such as p.x, so it returns a single value."
-          : "end the program with an element of the array, such as a[0], so it returns a single value.",
+        `the program ends with ${aKind(result.kind)}, although the checker refuses a program that does not end with a number or boolean`,
+        "a program that ends with a reference, an array, or a struct should have been refused before the run.",
+        "report the source as a bug in tuffc.",
       ),
     );
   }

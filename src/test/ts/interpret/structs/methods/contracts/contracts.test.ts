@@ -48,10 +48,10 @@ fn addMembers<L : List<I32>>(list : &mut L) => {
 const NEW = "let mut list = SizedList<I32, 3>(0);";
 
 test.each<[string, number]>([
-  [`${LIST} ${CONTRACT} ${ADD} ${NEW} addMembers<SizedList<I32, 3>>(&mut list); list.size()`, 2],
-  [`${LIST} ${CONTRACT} ${ADD} ${NEW} addMembers(&mut list); list.size()`, 2],
+  [`${LIST} ${CONTRACT} ${ADD} ${NEW} addMembers<SizedList<I32, 3>>(&mut list); if (list.size() == 2USize) 1 else 0`, 1],
+  [`${LIST} ${CONTRACT} ${ADD} ${NEW} addMembers(&mut list); if (list.size() == 2USize) 1 else 0`, 1],
   // A full list takes no more elements.
-  [`${LIST} ${NEW} list.add(1); list.add(2); list.add(3); list.add(4); list.size()`, 3],
+  [`${LIST} ${NEW} list.add(1); list.add(2); list.add(3); list.add(4); if (list.size() == 3USize) 1 else 0`, 1],
 ])("interpretTuff(%#) returns %p", (input, expected) => {
   expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
 });

@@ -26,7 +26,7 @@ test.each<[string, number]>([
   ["fn P() => { let mut c = 3; out fn bump(&mut this) => { c += 1; }; out fn get() => c; this } let mut p = P(); p.bump(); p.get()", 4],
   ["fn Box<T>(v : T) => { out fn get() => v; this } fn f(b : &Box<I32>) => b.get(); let b : Box<I32> = Box<I32>(2); f(&b)", 2],
   ["let a = [2; 3]; a[0] + a[2]", 4],
-  ["let a = [1, 2]; a.length", 2],
+  ["let a = [1, 2]; if (a.length == 2USize) 1 else 0", 1],
   ["let i = 1; if (i >= 0) i + 1 else i", 2],
   ["fn f(x : &mut I32) => { *x = 2I32; } let mut n = 0I32; f(&mut n); n", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {

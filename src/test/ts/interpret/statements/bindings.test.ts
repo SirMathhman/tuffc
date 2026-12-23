@@ -146,7 +146,7 @@ test("a reference can be used in arithmetic after dereferencing", () => {
 });
 
 test("&mut of an immutable name is rejected", () => {
-  expectInterpretError("let x = 1; let y = &mut x; y", InterpretTuffReason.ImmutableAssignment);
+  expectInterpretError("let x = 1; let y = &mut x; 0", InterpretTuffReason.ImmutableAssignment);
 });
 
 test("writing through a shared reference is rejected", () => {
@@ -157,7 +157,7 @@ test("writing through a shared reference is rejected", () => {
 });
 
 test("dereferencing a number is rejected", () => {
-  expectInterpretError("let x = 1; *x", InterpretTuffReason.ReferenceMisuse);
+  expectInterpretError("let x = 1; let v = *x; 0", InterpretTuffReason.ReferenceMisuse);
 });
 
 test("reading a reference as a number is rejected", () => {
@@ -190,11 +190,11 @@ test("a shared reference later in a pointer chain does not block a write", () =>
 });
 
 test("a pointer to a pointer cannot be dereferenced past its value", () => {
-  expectInterpretError("let x = 1; let y = &x; **y", InterpretTuffReason.ReferenceMisuse);
+  expectInterpretError("let x = 1; let y = &x; let v = **y; 0", InterpretTuffReason.ReferenceMisuse);
 });
 
 test("a pointer chain that stops at a reference cannot be read as a number", () => {
-  expectInterpretError("let x = 1; let y = &x; let z = &y; *z", InterpretTuffReason.ReferenceMisuse);
+  expectInterpretError("let x = 1; let y = &x; let z = &y; let v = *z; 0", InterpretTuffReason.ReferenceMisuse);
 });
 
 test("a pointer chain cannot write a reference", () => {

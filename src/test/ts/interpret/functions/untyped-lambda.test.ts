@@ -15,7 +15,7 @@ fn map<T, R>(Option<T>.this, mapper : (T) => R) : Option<R> => {
   }
 }
 
-fn orElse<T>(Option<T>.this, other : T) => {
+fn orElse<T>(Option<T>.this, other : T) : T => {
   match (Option<T>.this) {
     case Some<T> { field } => field;
     case None<T> => other;

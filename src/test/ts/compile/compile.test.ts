@@ -54,18 +54,18 @@ test.each<[string, bigint | string]>([
 });
 
 test.each<[string, string[], bigint | string]>([
-  ["args.length", ["foo"], 1n],
-  ["args.length", [], 0n],
-  ["fn count() => args.length; count() + 1USize", ["a", "b"], 3n],
+  ["if (args.length == 1USize) 1 else 0", ["foo"], 1n],
+  ["if (args.length == 0USize) 1 else 0", [], 1n],
+  ["fn count() => args.length; if (count() + 1USize == 3USize) 1 else 0", ["a", "b"], 1n],
   ["let args = 5; args", ["foo"], 5n],
 ])("%s with args %p compiles to %p", (source, args, value) => {
   expect(compiled(source, args)).toBe(value);
 });
 
 test.each<[string, string[], bigint | string]>([
-  ["args[0].length", ["foo"], 3n],
-  ["args[0]", [], "index-out-of-range"],
-  [`"hi".length`, [], 2n],
+  ["if (args[0].length == 3USize) 1 else 0", ["foo"], 1n],
+  ["if (args[0] == \"hi\") 1 else 0", [], "index-out-of-range"],
+  [`if ("hi".length == 2USize) 1 else 0`, [], 1n],
   [`if ("hi" == args[0]) 1 else 0`, ["hi"], 1n],
   ["struct P { x : I32 } P { x : 1I32 }.x", [], 1n],
   ["let a = [1, 2]; a[0]", [], 1n],
@@ -91,7 +91,7 @@ test.each<[string, string[], bigint | string]>([
   ["struct P { x : I32 } fn get(p : &P) => p.x; let p = P { x : 4I32 }; p.get()", [], 4n],
   ["struct P { x : I32 } fn eq(&P.this, other : &P) : Bool => true; let a = P { x : 1I32 }; let b = P { x : 2I32 }; a == b", [], 1n],
   ["fn id<T>(x : T) : T => x; id<I32>(3I32) + id(4I32)", [], 7n],
-  ["fn z<T : Int, L : USize>(v : T) : USize => { let a = [v; L]; a.length } z<I32, 3>(1I32)", [], 3n],
+  ["fn z<T : Int, L : USize>(v : T) : USize => { let a = [v; L]; a.length } if (z<I32, 3>(1I32) == 3USize) 1 else 0", [], 1n],
   ["fn f<T : Int>(x : T) : T => { let mut n = 1; n = x; n + 254 } f(1U8)", [], 255n],
   ["fn add(a : I32, b : I32) => a + b; let f = add; f(1I32, 2I32)", [], 3n],
   ["fn twice(g : &(I32) => I32, x : I32) => g(x) + x; let h = (y : I32) => twice((z : I32) => z, y + 1I32); twice(h, 1I32)", [], 5n],

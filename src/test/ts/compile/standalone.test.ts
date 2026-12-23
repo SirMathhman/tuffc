@@ -84,7 +84,7 @@ test.each<[string, number | InterpretTuffReason]>([
   ["let mut a = [1, 2, 3, 4]; { let s = &mut a[1..3]; s[0] = 20; } a[1] + a[3]", 24],
   ["let a = [1, 2]; let s = &a[1..]; s[1]", InterpretTuffReason.IndexOutOfRange],
   ["let mut n = 0; for (c in \"abca\") { if (c == 'a') { n += 1; } } if (\"ab\" != \"abc\") n else 0", 2],
-  ["fn len(s : &Str) => s.length; len(\"hello\") + args.length", 5],
+  ["fn len(s : &Str) => s.length; if (len(\"hello\") + args.length == 5USize) 1 else 0", 1],
   ["fn Counter() => { let mut n = 1I32; out fn bump() : Void => { n += 1I32; }; out fn read() => n; out fn twice() => read() * 2I32; this } let mut c = Counter(); c.bump(); c.twice() + c.read()", 6],
   ["fn P(x : I32) => { out fn get() => x; this } let p = P(4I32); let f = P::get; p.get() + f(&p)", 8],
   ["fn Counter() => { let mut n = 0I32; out fn bump() : Void => { n += 1I32; }; out fn read() => n; this } let mut c = Counter(); c.bump(); c.read()", 1],

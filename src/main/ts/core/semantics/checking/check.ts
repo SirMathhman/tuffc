@@ -144,7 +144,7 @@ function checkStatement(
     const narrowed = narrowedAssignment(source, stmt.name, kinds);
     if (narrowed !== undefined) return err(narrowed);
 
-    const unmut = unassignable(source, kinds, stmt.name);
+    const unmut = unassignable(source, kinds, stmt.name);
     if (unmut !== undefined) return err(unmut);
 
     const value = inferKind(source, stmt.value, kinds);
@@ -451,23 +451,24 @@ export function check(
   expr: Expr,
   initial: NameKinds = new Map(),
   types: TypeTable = new Map(),
-): Result<undefined, InterpretTuffError> {
+): Result<Kind | undefined, InterpretTuffError> {
   return recordingInto(types, () => checkPasses(source, expr, initial));
 }
 
-/** Checks the program again until no pass changes what a let holds. */
-function checkPasses(source: string, expr: Expr, initial: NameKinds): Result<undefined, InterpretTuffError> {
+/** Checks the program again until no pass changes what a let holds, and gives the kind of the program's value. */
+function checkPasses(source: string, expr: Expr, initial: NameKinds): Result<Kind | undefined, InterpretTuffError> {
   // A let learns its sized type from the assignments that come after it, in any branch or body. Each pass may record more
   // lets, so the program is checked again until a pass records none, and then every let has its final kind. A pass that fails
   // after recording a let may fail only because the let had no type yet, so its error is reported only when nothing was recorded.
   // A conflict between two sized types is an error in every pass, so it is reported at once.
   let seen = -1;
+  let last: Result<Kind | undefined, InterpretTuffError> = ok(undefined);
   while (seen !== adoptionCount()) {
     seen = adoptionCount();
     const conflictsBefore = adoptionConflicts();
-    const result = checkProgram(source, expr, initial);
-    if (!result.ok && (seen === adoptionCount() || adoptionConflicts() !== conflictsBefore)) return result;
+    last = checkProgram(source, expr, initial);
+    if (!last.ok && (seen === adoptionCount() || adoptionConflicts() !== conflictsBefore)) return last;
   }
 
-  return ok(undefined);
+  return last;
 }
