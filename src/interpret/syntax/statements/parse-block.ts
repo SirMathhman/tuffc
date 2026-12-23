@@ -118,6 +118,11 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   if (refined !== undefined && !refined.ok) return refined;
 
   const annotation: TypeExpr | undefined = refined?.ok ? refined.value.node : undefined;
+  // A mut let may be assigned any value of its type, which the refinement could not check, so it takes none yet.
+  if (mutable && annotation?.kind === TypeKind.Sized && annotation.refinement !== undefined) {
+    return fail(ctx, `"${echoInput(nameTok.text)}" is declared mut with a refinement, which a mut let cannot take yet`, "a mut let is assigned again later, and an assignment is not checked against a refinement.");
+  }
+
   const eqPos = refined?.ok ? refined.value.next : p + 1;
   const eq = ctx.tokens[eqPos];
   if (eq?.kind !== TokenKind.Equals) {

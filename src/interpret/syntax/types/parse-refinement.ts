@@ -17,7 +17,13 @@ const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
 export function parseRefinement(ctx: Context, pos: number, type: TypeExpr): Step<TypeExpr> {
   const op = ctx.tokens[pos];
   const relation = op?.kind === TokenKind.Operator ? RELATIONS.get(op.op) : undefined;
-  if (type.kind !== TypeKind.Sized || relation === undefined) return parsed(type, pos);
+  if (relation === undefined) return parsed(type, pos);
+  // Only an integer type takes a refinement. A >= after another type is left alone, since it may be a > and a =.
+  if (type.kind !== TypeKind.Sized) {
+    if (relation === Relation.GreaterEqual) return parsed(type, pos);
+
+    return fail(ctx, `${describe(ctx.source, op)}, where the let's "=" is required, and a comparison follows the type`, "only integer types take a refinement yet, such as I32 != 0, and this type is not one.");
+  }
 
   // A minus before the number makes it negative, as in I32 > -5.
   const sign = ctx.tokens[pos + 1];

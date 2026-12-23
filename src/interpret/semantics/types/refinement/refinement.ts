@@ -27,6 +27,18 @@ export function refinementHolds(refinement: Refinement, value: bigint): boolean 
 export function refinementProblem(source: string, type: SizedType, value: Expr): InterpretTuffError | undefined {
   if (type.refinement === undefined) return undefined;
 
+  // A bound outside the type's range is no value of the type, so the refinement would not describe the type's values.
+  if (!inRange(literalKind(type.suffix), type.refinement.value)) {
+    return interpretError(
+      InterpretTuffReason.TypeMismatch,
+      FILES.check,
+      echoInput(source),
+      `the bound ${type.refinement.value} of ${typeName(type)} is outside the range of ${type.suffix}`,
+      "a refinement compares the values of its type, and a bound outside the type's range is not one of them.",
+      `write a bound inside the range of ${type.suffix}, or use a wider type.`,
+    );
+  }
+
   if (value.kind === ExprKind.Literal) {
     if (refinementHolds(type.refinement, value.value)) return undefined;
 
