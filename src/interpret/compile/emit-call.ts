@@ -2,6 +2,9 @@
 // a bounded depth, and each argument and result converted to its declared type.
 import { err, ok } from "../../diagnostics/result.ts";
 import { arityMismatch, unknownFunction } from "../semantics/calls/call-errors.ts";
+import { movedReads } from "../semantics/types/move-reads.ts";
+import { ValueKind } from "../semantics/types/kinds.ts";
+import { markMoved } from "./drops/emit-drops.ts";
 import { plainCall } from "../semantics/calls/receiver-call.ts";
 import { callOfFn, emitMethodCall } from "./emit-values.ts";
 import { typeArgsOf } from "../semantics/calls/infer-type-args.ts";
@@ -16,7 +19,9 @@ import type { EmitExpression, Names } from "./names.ts";
 export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
   if (expr.receiver !== undefined) return emitReceiverCall(emitter, names, expr, expr.receiver, expression);
 
-  const fn = names.functions.get(expr.name);
+  const declared = names.functions.get(expr.name);
+  // A method value takes its drops from where it is called, which is after them.
+  const fn = declared?.declared.methodValue === true ? { ...declared, names } : declared;
   if (fn === undefined) return expr.typeArgs.length === 0 ? emitValueCall(emitter, names, expr, expression) : undefined;
   if (expr.args.length !== fn.declared.params.length) return undefined;
 
@@ -31,6 +36,15 @@ export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, express
  * receiver call that compiles is always the call of a declared fn.
  */
 function emitReceiverCall(emitter: Emitter, names: Names, expr: CallExpr, receiver: string, expression: EmitExpression): string | undefined {
+  // A receiver taken by value moves out of its name, as the borrow check found.
+  const taken = names.variables.get(receiver);
+  if (emitter.hasDrops && taken !== undefined && (movedReads.has(expr) || expr.takesReceiver === true)) {
+    emitOperation(emitter, () => {
+      markMoved(emitter, taken.slot);
+      return ok({ kind: ValueKind.Void, value: 0n });
+    });
+  }
+
   const first = names.functions.get(expr.name)?.declared.params[0];
   // Which of the two a call runs depends on the struct the name holds, so a name that both could be is not compiled.
   if (emitter.methodNames.has(expr.name)) return first === undefined ? emitMethodCall(emitter, names, expr, receiver, expression) : undefined;
@@ -42,7 +56,9 @@ function emitReceiverCall(emitter: Emitter, names: Names, expr: CallExpr, receiv
 function emitArguments(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): readonly string[] | undefined {
   const inputs: string[] = [];
   for (const argument of expr.args) {
-    const value = expression(emitter, names, argument);
+    // A return out of this argument drops the ones already taken.
+    const within = emitter.hasDrops ? { ...names, pending: [...(names.pending ?? []), ...inputs] } : names;
+    const value = expression(emitter, within, argument);
     if (value === undefined) return undefined;
 
     inputs.push(value);

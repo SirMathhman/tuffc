@@ -2,9 +2,9 @@
 // names the compiler makes and calls of those operations, so no text of the source or of a caller ever becomes code.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { Expr } from "../syntax/ast.ts";
+import type { Expr, FnStatement } from "../syntax/ast.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
-import { rootScope, spendStep, type HostRecord, type MutableCell, type Scope } from "../semantics/scope.ts";
+import { rootScope, spendStep, type DropOwner, type HostRecord, type MutableCell, type Scope } from "../semantics/scope.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
 import type { Value } from "../semantics/types/operate.ts";
 
@@ -18,15 +18,25 @@ export type Call = (body: () => Result<Value, InterpretTuffError>, ...args: Valu
 export type Library = (...parts: (() => Result<Value, InterpretTuffError>)[]) => Result<Value, InterpretTuffError>;
 
 /** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
-/** The slot a name is bound in. */
-export interface Slot {
+/** A let: the slot that holds its cell, and whether it may be assigned. */
+export interface Variable {
   readonly slot: number;
+  readonly mutable: boolean;
+  /** True for out let and out params, and for a let that a method uses: fields of the struct a bare this builds. */
+  readonly out?: boolean;
+  readonly hidden?: boolean;
+}
+
+/** A drop declared so far, and the variables it was declared among, which its body reads. */
+export interface DropDecl {
+  readonly stmt: FnStatement;
+  readonly variables: ReadonlyMap<string, Variable>;
 }
 
 /** A compiled method body, and the slots that its fields and params are bound in. */
 export interface CompiledMethod {
   readonly run: () => Result<Value, InterpretTuffError>;
-  readonly binds: ReadonlyMap<string, Slot>;
+  readonly binds: ReadonlyMap<string, Variable>;
 }
 
 export interface Program {
@@ -62,21 +72,29 @@ export interface Emitter {
   /** The value a return carries to the call of its fn. */
   returned: Value | undefined;
   names: number;
+  /** What each let owns of the value in its slot, when the program declares drops. */
+  readonly owners: (DropOwner | undefined)[];
+  /** The drops the caller of the method that is running sees, which the values the method owns take. */
+  callerDrops: readonly DropDecl[];
+  /** True when the source may declare a drop, so the code marks moves and drops values. */
+  readonly hasDrops: boolean;
   /** The cell of each let, which the compiled code reaches through its operations. */
   readonly slots: (MutableCell | undefined)[];
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], replay: [], methods: new Map(), methodNames: new Set(), returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined] };
+  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], replay: [], methods: new Map(), methodNames: new Set(), returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined], owners: [undefined], callerDrops: [], hasDrops: /\bdrop\b/.test(source) };
 }
 
 /** Runs run with the slots holding cells, and then puts back what they held before. */
 export function withSlots<T>(emitter: Emitter, cells: readonly (MutableCell | undefined)[], run: () => T): T {
   const held = emitter.slots.slice();
+  const owned = emitter.owners.slice();
   for (const [slot, cell] of cells.entries()) emitter.slots[slot] = cell;
 
   const ran = run();
   for (const [slot, cell] of held.entries()) emitter.slots[slot] = cell;
+  for (const [slot, owner] of owned.entries()) emitter.owners[slot] = owner;
 
   return ran;
 }

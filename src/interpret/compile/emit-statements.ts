@@ -12,11 +12,17 @@ import { booleanValue, fitKind, isElements, isRefValue, isTyped, type Value } fr
 import { RETURNING } from "../semantics/types/returning.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
 import { indexesOf } from "../syntax/access.ts";
-import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement, type YieldStatement, type NamespaceStatement, type TypeExpr } from "../syntax/ast.ts";
-import { emitAnnotatedArray, emitLibrary, dropNothing, viewOf } from "./emit-library.ts";
+import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type AssignElementStatement, type AssignStatement, type Expr, type FnStatement, type ForStatement, type IfStatement, type LetStatement, type ReturnStatement, type Statement, type WhileStatement, type YieldStatement, type NamespaceStatement, type TypeExpr, type ExpressionStatement } from "../syntax/ast.ts";
+import { emitAnnotatedArray, emitLibrary, viewOf } from "./emit-library.ts";
 import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
 import { eqStructOf, structEqKey } from "../semantics/struct-equality.ts";
+import { declaredNames, lastUse } from "../semantics/drop/last-use.ts";
+import { VOID_RESULT } from "../semantics/drop/run-control.ts";
+import { dropOwnerOf } from "../semantics/drop/owner.ts";
+import { droppedBy } from "../semantics/types/drop-keys.ts";
+import { isPlace, isTemporary } from "../syntax/access.ts";
+import { dropsReplaced, emitDrops, ownerScope } from "./drops/emit-drops.ts";
 import { exportedMembers } from "../semantics/export-members.ts";
 import { emitMethods } from "./emit-values.ts";
 import { emitLetPattern } from "./emit-patterns.ts";
@@ -25,24 +31,45 @@ import { emitOperation, emitReturn, emitStep, freshName, type Emitter } from "./
 import type { EmitExpression, Names } from "./names.ts";
 import { isValueType } from "./value-types.ts";
 
-/** Emits statements in order, each spending a step. Gives the names after them, or undefined when one is not compiled yet. */
-export function emitStatements(emitter: Emitter, names: Names, statements: readonly Statement[], expression: EmitExpression): Names | undefined {
+/** The names after the statements of a block, and the slots whose values the block drops once its result is taken. */
+export interface Emitted {
+  readonly names: Names;
+  readonly closing: readonly number[];
+}
+
+/**
+ * Emits statements in order, each spending a step, and the drop of each value after the last statement that refers to its
+ * name. result is the value of the block, which is absent for statements that are no block. Undefined when a statement is
+ * not compiled yet.
+ */
+export function emitStatements(emitter: Emitter, names: Names, statements: readonly Statement[], result: Expr | undefined, expression: EmitExpression): Emitted | undefined {
   let current = names;
-  for (const stmt of statements) {
+  const due = new Map<number, number[]>();
+  for (const [index, stmt] of statements.entries()) {
     emitStep(emitter);
     const next = emitStatement(emitter, current, stmt, expression);
     if (next === undefined) return undefined;
 
     current = next;
+    for (const name of result === undefined ? [] : declaredNames(stmt)) {
+      const slot = current.variables.get(name)?.slot;
+      if (slot === undefined || result === undefined) continue;
+
+      const last = lastUse(name, statements, index, result);
+      due.set(last, [...(due.get(last) ?? []), slot]);
+      current = { ...current, pending: [...(current.pending ?? []), slot] };
+    }
+
+    emitDrops(emitter, current, due.get(index) ?? []);
   }
 
-  return current;
+  return { names: current, closing: due.get(statements.length) ?? [] };
 }
 
 function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expression: EmitExpression): Names | undefined {
   if (stmt.kind === StatementKind.Let) return emitLet(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.Assign) return emitAssign(emitter, names, stmt, expression);
-  if (stmt.kind === StatementKind.Expression) return expression(emitter, names, stmt.value) === undefined ? undefined : names;
+  if (stmt.kind === StatementKind.Expression) return emitExpressionStatement(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.Block) return emitScoped(emitter, names, stmt.statements, expression) ? names : undefined;
   if (stmt.kind === StatementKind.If) return emitIf(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.While) return emitWhile(emitter, names, stmt, expression);
@@ -62,6 +89,17 @@ function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expressi
   return undefined;
 }
 
+/** A value that no name takes ends with its statement. */
+function emitExpressionStatement(emitter: Emitter, names: Names, stmt: ExpressionStatement, expression: EmitExpression): Names | undefined {
+  const value = expression(emitter, names, stmt.value);
+  if (value === undefined) return undefined;
+  if (!emitter.hasDrops || isPlace(stmt.value)) return names;
+
+  const drop = dropsReplaced(emitter, names);
+  emitOperation(emitter, (given: Value) => done(drop(toCell(given))), value);
+  return names;
+}
+
 /** A statement the library ran, as the Void value the compiled code carries on with. */
 function done(ran: Result<unknown, InterpretTuffError>): Result<Value, InterpretTuffError> {
   return ran.ok ? ok({ kind: ValueKind.Void, value: 0n }) : ran;
@@ -70,7 +108,9 @@ function done(ran: Result<unknown, InterpretTuffError>): Result<Value, Interpret
 /** Emits statements in a scope of their own. False when one is not compiled yet. */
 function emitScoped(emitter: Emitter, names: Names, statements: readonly Statement[], expression: EmitExpression): boolean {
   emitter.lines.push("{");
-  const inner = emitStatements(emitter, names, statements, expression);
+  const inner = emitStatements(emitter, names, statements, VOID_RESULT, expression);
+  if (inner !== undefined) emitDrops(emitter, names, inner.closing);
+
   emitter.lines.push("}");
   return inner !== undefined;
 }
@@ -124,9 +164,8 @@ function emitWhile(emitter: Emitter, names: Names, stmt: WhileStatement, express
  * names declared before it, never itself, so no fn is running twice and one slot per parameter is enough.
  */
 function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: EmitExpression): Names | undefined {
-  const plain = stmt.drops === undefined && stmt.name !== "drop";
   const values = stmt.params.every((param) => isValueType(param.type)) && (stmt.returnType.kind === TypeKind.Inferred || isValueType(stmt.returnType));
-  if (!plain || !values) return undefined;
+  if (!values) return undefined;
 
   const name = freshName(emitter, "f");
   const slots = stmt.params.map(() => emitter.slots.push(undefined) - 1);
@@ -139,19 +178,22 @@ function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: E
   if (stmt.thisResult === true && (stmt.returnType.kind !== TypeKind.Struct || !emitMethods(emitter, stmt.returnType, expression))) return undefined;
 
   emitter.lines.push(`const ${name} = () => {`);
-  const value = expression(emitter, { ...names, variables, outer: names.variables, yieldsTo: undefined }, stmt.body);
+  const body = { ...names, variables, outer: names.variables, yieldsTo: undefined, pending: [], yieldDepth: 0 };
+  const value = expression(emitter, body, stmt.body);
   if (value === undefined) return undefined;
 
   emitReturn(emitter, (given: Value) => ok(given), value);
   emitter.lines.push("};");
 
-  const compiled = { name, slots, declared: stmt };
+  // A drop also runs where a value it covers ends.
+  const drops = droppedBy(stmt) === undefined ? names.drops : [...(names.drops ?? []), { stmt, variables: names.variables }];
+  const compiled = { name, slots, declared: stmt, names: { ...names, drops } };
   const functions = new Map(names.functions).set(stmt.name, compiled);
   // An eq of a struct is also what == on that struct calls.
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
   if (struct !== undefined) functions.set(structEqKey(struct), compiled);
 
-  return { ...names, functions };
+  return { ...names, functions, drops };
 }
 
 function emitAssign(emitter: Emitter, names: Names, stmt: AssignStatement, expression: EmitExpression): Names | undefined {
@@ -190,13 +232,13 @@ function emitAssignElement(emitter: Emitter, names: Names, stmt: AssignElementSt
   const parts = [...indexesOf(stmt.path), stmt.value];
   if (!names.variables.has(stmt.name)) return undefined;
 
-  const run = emitLibrary(emitter, names, { parts, reads: [stmt.name], run: (evaluate, scope) => done(runAssignElement(source, stmt, scope, evaluate, dropNothing)) }, expression);
+  const run = emitLibrary(emitter, names, { parts, reads: [stmt.name], run: (evaluate, scope) => done(runAssignElement(source, stmt, scope, evaluate, dropsReplaced(emitter, names))) }, expression);
   return run === undefined ? undefined : names;
 }
 
 function emitAssignDeref(emitter: Emitter, names: Names, stmt: AssignDerefStatement, expression: EmitExpression): Names | undefined {
   const { source } = emitter;
-  const run = emitLibrary(emitter, names, { parts: [stmt.target, stmt.value], reads: [], run: (evaluate, scope) => done(runAssignDeref(source, stmt, scope, evaluate, dropNothing)) }, expression);
+  const run = emitLibrary(emitter, names, { parts: [stmt.target, stmt.value], reads: [], run: (evaluate, scope) => done(runAssignDeref(source, stmt, scope, evaluate, dropsReplaced(emitter, names))) }, expression);
   return run === undefined ? undefined : names;
 }
 
@@ -204,6 +246,7 @@ function emitReturnStatement(emitter: Emitter, names: Names, stmt: ReturnStateme
   const value = expression(emitter, names, stmt.value);
   if (value === undefined) return undefined;
 
+  emitDrops(emitter, names, names.pending ?? []);
   emitReturn(
     emitter,
     (given: Value) => {
@@ -218,8 +261,10 @@ function emitReturnStatement(emitter: Emitter, names: Names, stmt: ReturnStateme
 /** Emits the statements of a namespace, and adds each member it exports to the names around it, under its path. */
 function emitNamespace(emitter: Emitter, names: Names, stmt: NamespaceStatement, expression: EmitExpression): Names | undefined {
   // No braces: the JavaScript names are the compiler's own, and the exported fns are called from outside.
-  const inner = emitStatements(emitter, { ...names, yieldsTo: undefined }, stmt.statements, expression);
-  if (inner === undefined) return undefined;
+  const emitted = emitStatements(emitter, { ...names, yieldsTo: undefined }, stmt.statements, undefined, expression);
+  if (emitted === undefined) return undefined;
+
+  const inner = emitted.names;
 
   const functions = new Map(names.functions);
   const variables = new Map(names.variables);
@@ -239,6 +284,7 @@ function emitYield(emitter: Emitter, names: Names, stmt: YieldStatement, express
   if (value === undefined || names.yieldsTo === undefined) return undefined;
 
   const sized = emitOperation(emitter, (given: Value) => sizedValue(source, stmt.value, ok(given)), value);
+  emitDrops(emitter, names, (names.pending ?? []).slice(names.yieldDepth ?? 0));
   emitter.lines.push(`${names.yieldsTo} = ${sized};`, `break b${names.yieldsTo};`);
   return names;
 }
@@ -284,6 +330,11 @@ function emitFor(emitter: Emitter, names: Names, stmt: ForStatement, expression:
   if (!emitScoped(emitter, { ...names, variables }, stmt.body, expression)) return undefined;
 
   emitter.lines.push("}");
+  if (emitter.hasDrops && isTemporary(stmt.iterable)) {
+    const drop = dropsReplaced(emitter, names);
+    emitOperation(emitter, (held: Value) => done(drop(toCell(held))), iterable);
+  }
+
   return names;
 }
 
@@ -322,6 +373,8 @@ function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression:
       if (!annotated.ok) return annotated;
 
       emitter.slots[slot] = toCell(annotated.value, type === undefined ? undefined : kindOfType(type));
+      if (emitter.hasDrops) emitter.owners[slot] = dropOwnerOf(ownerScope(emitter, names), annotated.value);
+
       return annotated;
     },
     value,

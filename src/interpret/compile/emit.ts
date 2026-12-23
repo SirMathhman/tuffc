@@ -10,9 +10,13 @@ import { Operator } from "../syntax/tokenize.ts";
 import { operatorExpansion } from "../semantics/struct-equality.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr, type IsPatternExpr, type HostExpr } from "../syntax/ast.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr, type IsPatternExpr, type HostExpr, type IdentifierExpr } from "../syntax/ast.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
 import { replayHost } from "../semantics/calls/host/host.ts";
+import { movedReads } from "../semantics/types/move-reads.ts";
+import { toCell } from "../semantics/scope.ts";
+import { isFresh } from "../syntax/access.ts";
+import { dropsReplaced, emitDrops, markMoved } from "./drops/emit-drops.ts";
 import { emitCall } from "./emit-call.ts";
 import { emitHeld } from "./emit-library.ts";
 import { emitFnValue, emitLambda, emitThis } from "./emit-values.ts";
@@ -45,7 +49,7 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   if (expr.kind === ExprKind.Match) return emitMatch(emitter, names, expr, emitExpression);
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(emitter, names, expr);
   if (expr.kind === ExprKind.Lambda) return emitLambda(emitter, names, expr, emitExpression);
-  if (expr.kind === ExprKind.Identifier) return expr.alias === true ? undefined : emitName(emitter, names, expr.name);
+  if (expr.kind === ExprKind.Identifier) return expr.alias === true ? undefined : emitName(emitter, names, expr);
 
   return emitHeld(emitter, names, expr, emitExpression);
 }
@@ -67,7 +71,19 @@ function emitHost(emitter: Emitter, names: Names, expr: HostExpr): string | unde
 
 function emitIs(emitter: Emitter, names: Names, expr: IsExpr): string | undefined {
   const operand = emitExpression(emitter, names, expr.operand);
-  return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => ok(booleanValue(matchesType(value, substitute(expr.type, emitter.typeArgs)))), operand);
+  if (operand === undefined) return undefined;
+
+  const drop = dropsReplaced(emitter, names);
+  return emitOperation(
+    emitter,
+    (value: Value) => {
+      const matched = booleanValue(matchesType(value, substitute(expr.type, emitter.typeArgs)));
+      // An operand that no place holds ends once it has been tested.
+      const ended = emitter.hasDrops && isFresh(expr.operand) ? drop(toCell(value)) : ok(undefined);
+      return ended.ok ? ok(matched) : ended;
+    },
+    operand,
+  );
 }
 
 function emitIsPattern(emitter: Emitter, names: Names, expr: IsPatternExpr): string | undefined {
@@ -76,19 +92,27 @@ function emitIsPattern(emitter: Emitter, names: Names, expr: IsPatternExpr): str
 }
 
 /** Emits the value of a name: a let, or a declared fn used as a value. */
-function emitName(emitter: Emitter, names: Names, name: string): string | undefined {
-  const fn = names.variables.has(name) ? undefined : names.functions.get(name);
-  return fn === undefined ? emitRead(emitter, names, name) : emitFnValue(emitter, names, name, fn);
+function emitName(emitter: Emitter, names: Names, expr: IdentifierExpr): string | undefined {
+  const { name } = expr;
+  const declared = names.variables.has(name) ? undefined : names.functions.get(name);
+  const fn = declared?.declared.methodValue === true ? { ...declared, names } : declared;
+  return fn === undefined ? emitRead(emitter, names, expr) : emitFnValue(emitter, names, name, fn);
 }
 
-function emitRead(emitter: Emitter, names: Names, name: string): string | undefined {
+function emitRead(emitter: Emitter, names: Names, expr: IdentifierExpr): string | undefined {
   const { source } = emitter;
+  const { name } = expr;
   const variable = names.variables.get(name);
   if (variable === undefined) return undefined;
 
   return emitOperation(emitter, () => {
     const cell = emitter.slots[variable.slot];
-    return cell === undefined ? err(unknownName(FILES.evaluate, source, name)) : ok(valueOf(cell));
+    if (cell === undefined) return err(unknownName(FILES.evaluate, source, name));
+
+    const value = valueOf(cell);
+    if (movedReads.has(expr)) markMoved(emitter, variable.slot);
+
+    return ok(value);
   });
 }
 
@@ -97,11 +121,14 @@ function emitBlock(emitter: Emitter, names: Names, expr: BlockExpr): string | un
   const result = freshName(emitter, "v");
   // The label is what a yield among the statements leaves.
   emitter.lines.push(`let ${result};`, `b${result}: {`);
-  const inner = emitStatements(emitter, { ...names, yieldsTo: result }, expr.statements, emitExpression);
+  const entry = { ...names, yieldsTo: result, yieldDepth: names.pending?.length ?? 0 };
+  const inner = emitStatements(emitter, entry, expr.statements, expr.result, emitExpression);
   if (inner === undefined) return undefined;
 
-  const value = emitExpression(emitter, { ...inner, yieldsTo: names.yieldsTo }, expr.result);
+  const value = emitExpression(emitter, { ...inner.names, yieldsTo: names.yieldsTo, yieldDepth: names.yieldDepth }, expr.result);
   if (value === undefined) return undefined;
+
+  emitDrops(emitter, names, inner.closing);
 
   emitter.lines.push(`${result} = ${value};`, "}");
   return emitOperation(emitter, (given: Value) => sizedValue(source, expr, ok(given)), result);

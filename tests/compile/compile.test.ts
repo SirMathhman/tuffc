@@ -96,9 +96,10 @@ test.each<[string, string[], bigint | string]>([
   expect(compiled(source, args)).toBe(value);
 });
 
-test.each<[string]>([
-  ["struct P { x : I32 } fn drop(P.this) => { }; 1"],
-  ["struct B { x : I32 } fn drop(B.this) => { }; let b = B { x : 1I32 }; 1"],
-])("%s is declined, since it is not compiled yet", (source) => {
-  expect(compiled(source)).toBe("declined");
+test.each<[string, bigint]>([
+  ["struct P { x : I32 } fn drop(P.this) => { }; 1", 1n],
+  ["let mut n = 0; struct B { x : I32 } fn drop(B.this) => { n += 1; }; { let b = B { x : 1I32 }; } n", 1n],
+  ["let mut c = 0; struct W { f : I32 } fn drop(W.this) => { c = c + 1; }; fn g(a : W, b : I32) : I32 => b; fn h() : I32 => { let w = W { f : 1 }; g(w, { return 3; 0 }) }; h(); c", 1n],
+])("%s drops as the interpreter does, giving %p", (source, value) => {
+  expect(compiled(source)).toBe(value);
 });

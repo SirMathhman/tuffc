@@ -37,10 +37,13 @@ export function emitLetPattern(emitter: Emitter, names: Names, stmt: LetPatternS
   const bound = patternVariables(emitter, stmt.pattern);
   const run = (evaluate: EvaluateExpr, scope: Parameters<EvaluateExpr>[2]) => {
     // The names a module pattern takes include its methods, which run when they are called.
-    const ran = runLetPattern(source, stmt, scope, stmt.pattern.module === true ? methodEvaluator(emitter, [stmt.value], evaluate) : evaluate);
+    const ran = runLetPattern(source, stmt, scope, stmt.pattern.module === true ? methodEvaluator(emitter, names, [stmt.value], evaluate) : evaluate);
     if (!ran.ok) return ran;
 
-    for (const [name, { slot }] of bound) emitter.slots[slot] = ran.value.bindings.get(name)?.cell;
+    for (const [name, { slot }] of bound) {
+      emitter.slots[slot] = ran.value.bindings.get(name)?.cell;
+      emitter.owners[slot] = ran.value.bindings.get(name)?.owner;
+    }
 
     return ok({ kind: ValueKind.Void, value: 0n });
   };

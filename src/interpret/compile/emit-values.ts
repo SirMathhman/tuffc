@@ -10,18 +10,20 @@ import { annotateArgument, toCell } from "../semantics/scope.ts";
 import { annotate, kindOfType } from "../semantics/types/type-test.ts";
 import { labelResult } from "../semantics/types/this-result.ts";
 import { substitute, type Bindings } from "../syntax/types/instantiate.ts";
+import { dropOwnerOf, invokeDrop } from "../semantics/drop/owner.ts";
+import { bindingsOf, dropsReplaced, ownerScope } from "./drops/emit-drops.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { thisValue } from "../semantics/this-scope.ts";
 import { resolveStruct } from "../semantics/types/this-result.ts";
 import { RETURNING } from "../semantics/types/returning.ts";
-import { lookup, type Binding } from "../semantics/scope.ts";
+import { lookup } from "../semantics/scope.ts";
 import type { Value } from "../semantics/types/operate.ts";
 import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
 import { fnValueOf, lambdaValue } from "../semantics/fn-values/fn-value.ts";
 import type { FunctionDef, Scope } from "../semantics/scope.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
 import { ExprKind, StatementKind, type CallExpr, type LambdaExpr, type StructType, type FnStatement, TypeKind, type Expr } from "../syntax/ast.ts";
-import { dropNothing, emitLibrary, viewOf } from "./emit-library.ts";
+import { emitLibrary, viewOf } from "./emit-library.ts";
 import { emitLibraryCall, emitReturn, freshName, withSlots, type Call, type CompiledMethod, type Emitter } from "./emitter.ts";
 import type { CompiledFn, EmitExpression, Names, Variable } from "./names.ts";
 
@@ -44,6 +46,11 @@ export function callOfFn(emitter: Emitter, fn: CompiledFn, bind: (outer: Binding
       if (!given.ok) return given;
 
       emitter.slots[slot] = toCell(given.value, kindOfType(type));
+      if (emitter.hasDrops && fn.names !== undefined) {
+        const held = dropOwnerOf(ownerScope(emitter, fn.names), given.value);
+        // A fn named after drop ends the value it takes, so only what the value holds is left to drop.
+        emitter.owners[slot] = held !== undefined && scope.budget.consumers.has(fn.declared.body) ? { ...held, shallow: true } : held;
+      }
     }
 
     scope.budget.depth += 1;
@@ -55,13 +62,32 @@ export function callOfFn(emitter: Emitter, fn: CompiledFn, bind: (outer: Binding
     const result = !ran.ok && ran.error === RETURNING && emitter.returned !== undefined ? ok(emitter.returned) : ran;
 
     // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
-    if (!result.ok || returnType.kind === TypeKind.Inferred) return result;
+    if (!result.ok) return result;
+
+    const ended = dropParams(emitter, fn);
+    if (!ended.ok) return ended;
+    if (returnType.kind === TypeKind.Inferred) return result;
 
     const type = substitute(returnType, bound);
     return annotate(source, type, fn.declared.thisResult === true ? labelResult(result.value, type) : result.value);
   };
   // With closures, a call can come back to a fn that is running, so the call puts back the slots it found.
   return (body, ...args) => (emitter.reentrant ? withSlots(emitter, [], () => run(body, ...args)) : run(body, ...args));
+}
+
+/** A parameter that owns its value drops it when the body ends, last first, unless the body moved it out. */
+function dropParams(emitter: Emitter, fn: CompiledFn): Result<undefined, InterpretTuffError> {
+  const { source } = emitter;
+  for (const slot of emitter.hasDrops ? [...fn.slots].reverse() : []) {
+    const cell = emitter.slots[slot];
+    const owner = emitter.owners[slot];
+    if (cell === undefined || owner === undefined) continue;
+
+    const ended = invokeDrop(source, { mutable: false, cell, owner }, evaluate, runFn);
+    if (!ended.ok) return ended;
+  }
+
+  return ok(undefined);
 }
 
 /** The scope a value reads names in: the visible variables and fns, from which the library takes the mode of the value. */
@@ -114,12 +140,7 @@ export function emitThis(emitter: Emitter, names: Names, outOnly: boolean): stri
   return emitLibraryCall(
     emitter,
     () => {
-      const bindings = new Map<string, Binding>();
-      for (const [name, { slot, mutable, out, hidden }] of locals) {
-        const cell = emitter.slots[slot];
-        if (cell !== undefined) bindings.set(name, { mutable, cell, out, hidden });
-      }
-
+      const bindings = bindingsOf(emitter, locals);
       return thisValue(source, { ...emitter.scope, bindings, fnScope: true }, outOnly);
     },
     [],
@@ -171,7 +192,13 @@ export function emitMethodCall(emitter: Emitter, names: Names, expr: CallExpr, r
   const { source } = emitter;
   if (!names.variables.has(receiver)) return undefined;
 
-  const run = (evaluatePart: EvaluateExpr, scope: Scope) => evaluateMethodCall(source, expr, receiver, scope, methodEvaluator(emitter, expr.args, evaluatePart), runFn, dropNothing);
+  const run = (evaluatePart: EvaluateExpr, scope: Scope) => {
+    const outer = emitter.callerDrops;
+    emitter.callerDrops = names.drops ?? [];
+    const ran = evaluateMethodCall(source, expr, receiver, scope, methodEvaluator(emitter, names, expr.args, evaluatePart), runFn, dropsReplaced(emitter, names));
+    emitter.callerDrops = outer;
+    return ran;
+  };
 
   return emitLibrary(emitter, names, { parts: expr.args, reads: [receiver], run }, expression);
 }
@@ -180,11 +207,11 @@ export function emitMethodCall(emitter: Emitter, names: Names, expr: CallExpr, r
  * The evaluator the library runs method calls with: parts are the expressions compiled for the construct, and each method
  * body runs compiled. Any other node is one the library made, such as a receiver, which the interpreter's evaluator reads.
  */
-export function methodEvaluator(emitter: Emitter, parts: readonly Expr[], evaluatePart: EvaluateExpr): EvaluateExpr {
+export function methodEvaluator(emitter: Emitter, names: Names, parts: readonly Expr[], evaluatePart: EvaluateExpr): EvaluateExpr {
   const taken: EvaluateExpr = (text, part, scope) => {
     const method = emitter.methods.get(part);
     if (method !== undefined) return runMethod(emitter, method, scope);
-    if (part.kind === ExprKind.Call && part.receiver !== undefined) return evaluateMethodCall(text, part, part.receiver, scope, taken, runFn, dropNothing);
+    if (part.kind === ExprKind.Call && part.receiver !== undefined) return evaluateMethodCall(text, part, part.receiver, scope, taken, runFn, dropsReplaced(emitter, names));
 
     return parts.includes(part) ? evaluatePart(text, part, scope) : evaluate(text, part, scope);
   };
@@ -194,7 +221,10 @@ export function methodEvaluator(emitter: Emitter, parts: readonly Expr[], evalua
 /** Runs the body of a method, with the fields and params of the call in their slots. */
 function runMethod(emitter: Emitter, method: CompiledMethod, scope: Scope): Result<Value, InterpretTuffError> {
   return withSlots(emitter, [], () => {
-    for (const [name, { slot }] of method.binds) emitter.slots[slot] = lookup(scope, name)?.cell;
+    for (const [name, { slot }] of method.binds) {
+      emitter.slots[slot] = lookup(scope, name)?.cell;
+      emitter.owners[slot] = lookup(scope, name)?.owner;
+    }
 
     const outer = emitter.typeArgs;
     emitter.typeArgs = scope.typeArgs;

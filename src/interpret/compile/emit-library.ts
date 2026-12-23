@@ -4,23 +4,22 @@
 // the cells of the names visible where the construct is compiled.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat, type DropReplaced, type EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
+import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat, type EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
 import { evaluateDeref, evaluateRef } from "../semantics/arrays/references.ts";
-import type { Binding, MutableCell, Scope } from "../semantics/scope.ts";
+import type { MutableCell, Scope } from "../semantics/scope.ts";
 import { evaluateStruct } from "../semantics/structs/evaluate-struct.ts";
 import type { Value } from "../semantics/types/operate.ts";
 import { accessChain, indexesOf } from "../syntax/access.ts";
 import { ExprKind, TypeKind, type ArrayType, type Expr, type FieldExpr, type IndexExpr, type RefExpr } from "../syntax/ast.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
+import { bindingsOf, dropFunctions, dropsReplaced } from "./drops/emit-drops.ts";
+import { evaluate } from "../semantics/evaluate.ts";
 import { RETURNING } from "../semantics/types/returning.ts";
 import { emitLibraryCall, emitReturn, freshName, withSlots, type Emitter } from "./emitter.ts";
 import type { EmitExpression, Names, Variable } from "./names.ts";
 
 /** What a library call runs with: the evaluator of its parts, and the scope that holds the names it may read. */
 export type LibraryRun = (evaluate: EvaluateExpr, scope: Scope) => Result<Value, InterpretTuffError>;
-
-/** A compiled program declares no drop, so no value the library replaces or leaves has one to run. */
-export const dropNothing: DropReplaced = () => ok(undefined);
 
 /** A construct the library builds: its parts, the names the library itself looks up, and the run of it. */
 export interface Construct {
@@ -57,13 +56,18 @@ export function emitLibrary(emitter: Emitter, names: Names, construct: Construct
 
     return (source, expr, scope) => {
       const own = binds?.get(expr);
-      const thunk = given[positions.get(expr) ?? -1] ?? (() => err(missingPart(source)));
+      // A helper that drops a value also asks for the drop's body, which is no part and which the interpreter runs.
+      const unknown = () => (emitter.hasDrops ? evaluate(source, expr, scope) : err(missingPart(source)));
+      const thunk = given[positions.get(expr) ?? -1] ?? unknown;
       if (own === undefined) return thunk();
 
       return withSlots(emitter, captured, () => {
         const outer = emitter.typeArgs;
         emitter.typeArgs = scope.typeArgs;
-        for (const [name, { slot }] of own) emitter.slots[slot] = scope.bindings.get(name)?.cell;
+        for (const [name, { slot }] of own) {
+          emitter.slots[slot] = scope.bindings.get(name)?.cell;
+          emitter.owners[slot] = scope.bindings.get(name)?.owner;
+        }
 
         const ran = thunk();
         emitter.typeArgs = outer;
@@ -105,13 +109,8 @@ export function viewOf(emitter: Emitter, names: Names, reads: readonly string[])
     if (scope !== undefined && scope.typeArgs === emitter.typeArgs && read.every(([, { slot }], index) => emitter.slots[slot] === held[index])) return scope;
 
     held = read.map(([, { slot }]) => emitter.slots[slot]);
-    const bindings = new Map<string, Binding>();
-    for (const [name, { slot, mutable }] of read) {
-      const cell = emitter.slots[slot];
-      if (cell !== undefined) bindings.set(name, { mutable, cell });
-    }
-
-    scope = { ...emitter.scope, typeArgs: emitter.typeArgs, bindings };
+    const functions = emitter.hasDrops ? dropFunctions(emitter, names) : emitter.scope.functions;
+    scope = { ...emitter.scope, typeArgs: emitter.typeArgs, functions, bindings: bindingsOf(emitter, read) };
     return scope;
   };
 }
@@ -123,7 +122,7 @@ export function emitHeld(emitter: Emitter, names: Names, expr: Expr, expression:
     const { repeat } = expr;
     if (repeat !== undefined && repeat.param === undefined && repeat.count === 0n) return undefined;
 
-    const run: LibraryRun = (evaluate, scope) => (repeat === undefined ? evaluateArray(source, expr.elements, scope, evaluate, dropNothing) : evaluateRepeat(source, expr, repeat, scope, evaluate));
+    const run: LibraryRun = (evaluate, scope) => (repeat === undefined ? evaluateArray(source, expr.elements, scope, evaluate, dropsReplaced(emitter, names)) : evaluateRepeat(source, expr, repeat, scope, evaluate));
     return emitLibrary(emitter, names, { parts: expr.elements, reads: [], run }, expression);
   }
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return emitAccess(emitter, names, expr, expression);
@@ -131,7 +130,7 @@ export function emitHeld(emitter: Emitter, names: Names, expr: Expr, expression:
   if (expr.kind === ExprKind.Deref) return emitLibrary(emitter, names, { parts: [expr.operand], reads: [], run: (evaluate, scope) => evaluateDeref(source, expr, scope, evaluate) }, expression);
   if (expr.kind === ExprKind.Struct) {
     const parts = expr.fields.map((field) => field.value);
-    return emitLibrary(emitter, names, { parts, reads: [], run: (evaluate, scope) => evaluateStruct(source, expr, scope, evaluate, dropNothing) }, expression);
+    return emitLibrary(emitter, names, { parts, reads: [], run: (evaluate, scope) => evaluateStruct(source, expr, scope, evaluate, dropsReplaced(emitter, names)) }, expression);
   }
 
   return undefined;
@@ -146,7 +145,7 @@ function emitAccess(emitter: Emitter, names: Names, expr: IndexExpr | FieldExpr,
   const roots = root.kind === ExprKind.Identifier ? [] : root.kind === ExprKind.Deref ? [root.operand, root] : [root];
 
   const reads = root.kind === ExprKind.Identifier ? [root.name] : [];
-  return emitLibrary(emitter, names, { parts: [...indexesOf(path), ...roots], reads, run: (evaluate, scope) => evaluateAccess(source, expr, scope, evaluate, dropNothing) }, expression);
+  return emitLibrary(emitter, names, { parts: [...indexesOf(path), ...roots], reads, run: (evaluate, scope) => evaluateAccess(source, expr, scope, evaluate, dropsReplaced(emitter, names)) }, expression);
 }
 
 function emitRef(emitter: Emitter, names: Names, expr: RefExpr, expression: EmitExpression): string | undefined {
@@ -171,5 +170,5 @@ function substituteArray(type: ArrayType, scope: Scope): ArrayType {
 
 export function emitAnnotatedArray(emitter: Emitter, names: Names, elements: readonly Expr[], type: ArrayType, expression: EmitExpression): string | undefined {
   const { source } = emitter;
-  return emitLibrary(emitter, names, { parts: leavesOf(elements, type), reads: [], run: (evaluate, scope) => evaluateAnnotatedArray(source, elements, substituteArray(type, scope), scope, evaluate, dropNothing) }, expression);
+  return emitLibrary(emitter, names, { parts: leavesOf(elements, type), reads: [], run: (evaluate, scope) => evaluateAnnotatedArray(source, elements, substituteArray(type, scope), scope, evaluate, dropsReplaced(emitter, names)) }, expression);
 }

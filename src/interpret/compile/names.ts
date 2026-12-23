@@ -1,15 +1,8 @@
 // What a name means where it is compiled: a let the compiled code holds in a slot of the run, or a fn.
 import type { Expr, FnStatement } from "../syntax/ast.ts";
-import type { Emitter } from "./emitter.ts";
+import type { DropDecl, Emitter, Variable } from "./emitter.ts";
 
-/** A let: the slot that holds its cell, and whether it may be assigned. */
-export interface Variable {
-  readonly slot: number;
-  readonly mutable: boolean;
-  /** True for out let and out params, and for a let that a method uses: fields of the struct a bare this builds. */
-  readonly out?: boolean;
-  readonly hidden?: boolean;
-}
+export type { DropDecl, Variable } from "./emitter.ts";
 
 /** A declared fn: the JavaScript name of its body, and the slot each parameter is passed in. */
 export interface CompiledFn {
@@ -18,7 +11,10 @@ export interface CompiledFn {
   readonly declared: FnStatement;
   /** True for a method called by a later method of its struct, which sees the type arguments of the struct. */
   readonly member?: boolean;
+  /** The names where the fn was declared, in which its parameters own their values. */
+  readonly names?: Names;
 }
+
 
 export interface Names {
   readonly variables: ReadonlyMap<string, Variable>;
@@ -27,6 +23,14 @@ export interface Names {
   readonly yieldsTo?: string;
   /** The variables there were where the fn being written began, which its bare this leaves out. Absent outside any fn. */
   readonly outer?: ReadonlyMap<string, Variable>;
+  readonly drops?: readonly DropDecl[];
+  /**
+   * What a yield or a return leaves behind, since the fn began: the slot of each let of the blocks the code is in, and the
+   * JavaScript name of each argument already taken by a call whose later argument the code is in.
+   */
+  readonly pending?: readonly (number | string)[];
+  /** How many of pending are outside the innermost block expression, which a yield keeps. */
+  readonly yieldDepth?: number;
 }
 
 /** Emits an expression, and gives the name that holds its value. Undefined when it is not compiled yet. */
