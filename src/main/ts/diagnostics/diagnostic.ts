@@ -3,6 +3,7 @@ export enum InterpretTuffReason {
   UnknownCharacter = "unknown-character",
   MalformedExpression = "malformed-expression",
   TooLong = "too-long",
+  TooDeep = "too-deep",
   TooLarge = "too-large",
   Overflow = "overflow",
   DivisionByZero = "division-by-zero",
@@ -19,6 +20,7 @@ export enum InterpretTuffReason {
   MoveRejected = "move-rejected",
   HostFailure = "host-failure",
   BackendMismatch = "backend-mismatch",
+  FileFailure = "file-failure",
 }
 
 /** Characters of the input echoed into a diagnostic before it is cut off with "...". */
@@ -95,6 +97,8 @@ export interface StageFiles {
   readonly check: string;
   readonly moves: string;
   readonly host: string;
+  readonly nesting: string;
+  readonly cli: string;
 }
 
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
@@ -108,4 +112,6 @@ export const FILES: StageFiles = {
   check: "src/main/ts/interpret/semantics/checking/check.ts",
   moves: "src/main/ts/interpret/semantics/borrow/moves.ts",
   host: "src/main/ts/interpret/semantics/calls/host/host.ts",
+  nesting: "src/main/ts/interpret/syntax/nesting.ts",
+  cli: "src/main/ts/cli/tuffc.ts",
 };

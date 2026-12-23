@@ -4,6 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "tuffc": "bun src/main/ts/cli/main.ts",
     "typecheck": "bun check",
     "lint": "bun run lint:eslint && bun run lint:circular && bun run lint:folders",
     "lint:eslint": "eslint -c tuffc.eslint.config.js --max-warnings 0 .",

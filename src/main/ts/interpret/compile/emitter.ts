@@ -4,7 +4,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { Expr, FnStatement } from "../syntax/ast.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
-import { rootScope, spendStep, type DropOwner, type HostRecord, type MutableCell, type Scope } from "../semantics/scope.ts";
+import { rootScope, spendStep, type DropOwner, type HostFns, type HostRecord, type MutableCell, type Scope } from "../semantics/scope.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
 import type { Value } from "../semantics/types/operate.ts";
 
@@ -98,11 +98,13 @@ export interface Emitter {
   readonly slots: (MutableCell | undefined)[];
 }
 
-export function newEmitter(source: string): Emitter {
-  const scope = rootScope();
+/** hosts is given for a run of its own, whose extern fns call them. Without it the run replays the calls the interpreter made. */
+export function newEmitter(source: string, hosts?: HostFns): Emitter {
+  const scope = rootScope(hosts);
   const replay: HostRecord[] = [];
   // The interpreter runs the drop bodies on this scope, so an extern fn they call takes its result from the same calls.
-  scope.budget.replay = replay;
+  if (hosts === undefined) scope.budget.replay = replay;
+
 
   return { source, scope, lines: [], operations: [], calls: [], libraries: [], replay, dropBodies: new Set(), methods: new Map(), methodNames: new Set([...source.matchAll(/\bout\s+fn\s+([A-Za-z_]\w*)/g)].flatMap((found) => found[1] ?? [])), returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined], owners: [undefined], callerDrops: [], hasDrops: /\bdrop\b/.test(source) };
 }

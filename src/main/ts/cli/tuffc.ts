@@ -1,0 +1,93 @@
+// The tuffc command: reads the Tuff modules and native libraries of a project, writes the compiled JavaScript of the entry
+// module to out, and runs the module.
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative } from "node:path";
+import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../diagnostics/result.ts";
+import { emitTuffModules, type Natives } from "../interpret/emitted.ts";
+import { interpretAndCompileTuffModules } from "../interpret/interpret-tuff.ts";
+import { PATH_SEPARATOR } from "../interpret/syntax/ast-kinds.ts";
+
+/** The folders of a project, from its root. */
+const TUFF_FOLDER = "src/main/tuff";
+const NATIVE_FOLDER = "src/main/ts";
+const OUT_FOLDER = "out";
+
+const TUFF_EXTENSION = ".tuff";
+const NATIVE_EXTENSION = ".ts";
+const DEFAULT_ENTRY = "Main";
+
+/** The runtime that a compiled file imports. */
+const RUNTIME = join(import.meta.dir, "..", "interpret", "emitted.ts");
+
+/** What the command prints and exits with. */
+export interface CommandResult {
+  readonly exitCode: number;
+  readonly lines: readonly string[];
+}
+
+/** Runs action on files, and gives an error in place of what it throws. */
+function onFiles<T>(path: string, action: () => T): Result<T, InterpretTuffError> {
+  try {
+    return ok(action());
+  } catch (thrown) {
+    const why = "the command reads its modules and writes its output as files, and the file system refused.";
+    const fix = `run tuffc from a project root that has a ${TUFF_FOLDER} folder, and check that the path can be read and written.`;
+    return err(interpretError(InterpretTuffReason.FileFailure, FILES.cli, echoInput(path), `"${path}" could not be used: ${thrownText(thrown)}`, why, fix));
+  }
+}
+
+/** The text of each file in folder that ends in extension, by the name that nameOf gives its path from folder. */
+function readTexts(folder: string, extension: string, deep: boolean, nameOf: (path: string) => string): Result<Natives, InterpretTuffError> {
+  return onFiles(folder, () => {
+    const found = readdirSync(folder, { recursive: deep, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(extension));
+    return Object.fromEntries(
+      found.map((entry) => {
+        const path = join(entry.parentPath, entry.name);
+        return [nameOf(relative(folder, path).slice(0, -extension.length)), readFileSync(path, "utf8")];
+      }),
+    );
+  });
+}
+
+/** The specifier that a file in folder imports the runtime by. */
+function runtimeFrom(folder: string): string {
+  const path = relative(folder, RUNTIME).replaceAll("\\", "/");
+  return isAbsolute(path) || path.startsWith(".") ? path : `./${path}`;
+}
+
+/** Writes the compiled JavaScript of the entry module, and gives the path of the file from root. */
+function writeCompiled(root: string, entry: string, modules: Natives, natives: Natives): Result<string, InterpretTuffError> {
+  const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
+  const file = join(root, path);
+  const code = emitTuffModules(entry, modules, natives, runtimeFrom(dirname(file)));
+  if (!code.ok) return code;
+
+  return onFiles(path, () => {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, code.value);
+    return path;
+  });
+}
+
+function failed(error: InterpretTuffError, lines: readonly string[] = []): CommandResult {
+  return { exitCode: 1, lines: [...lines, error.message] };
+}
+
+/** Compiles and runs the project at root. args holds the name of the entry module, which is Main when it is absent. */
+export function tuffc(root: string, args: readonly string[]): CommandResult {
+  const entry = args[0] ?? DEFAULT_ENTRY;
+  const modules = readTexts(join(root, TUFF_FOLDER), TUFF_EXTENSION, true, (path) => path.split(/[\\/]/).join(PATH_SEPARATOR));
+  if (!modules.ok) return failed(modules.error);
+
+  // A library is a file at the top of the folder. The folders there hold the compiler.
+  const natives = readTexts(join(root, NATIVE_FOLDER), NATIVE_EXTENSION, false, (path) => path);
+  if (!natives.ok) return failed(natives.error);
+
+  const written = writeCompiled(root, entry, modules.value, natives.value);
+  if (!written.ok) return failed(written.error);
+
+  const lines = [`wrote ${written.value}`];
+  const result = interpretAndCompileTuffModules(entry, modules.value, natives.value);
+  return result.ok ? { exitCode: 0, lines: [...lines, `${result.value}`] } : failed(result.error, lines);
+}

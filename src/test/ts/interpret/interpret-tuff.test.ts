@@ -99,7 +99,7 @@ test("interpretTuff rejects input longer than MAX_SOURCE_LENGTH", () => {
 });
 
 test("the diagnostic for a very long input stays under 210 characters", () => {
-  const error = expectInterpretError("5".repeat(5000), InterpretTuffReason.TooLong);
+  const error = expectInterpretError("5".repeat(MAX_SOURCE_LENGTH + 1), InterpretTuffReason.TooLong);
   expect(error.message.length).toBeLessThan(210);
 });
 

@@ -1,0 +1,4 @@
+let { extern base } = extern nativeLib;
+extern fn base() : I32;
+
+base() + lib::Math.double(21I32)

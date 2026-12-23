@@ -10,7 +10,7 @@ import { aKind, isStructKind } from "./semantics/types/kinds.ts";
 import { isRefValue, isTyped, type Value } from "./semantics/types/operate.ts";
 import type { Expr } from "./syntax/ast.ts";
 import { evaluate } from "./semantics/evaluate.ts";
-import { compile, execute } from "./compile/compile.ts";
+import { compile, execute, type Body, type Program } from "./compile/compile.ts";
 import { ARGS, frontEnd } from "./front-end.ts";
 import { rootScope, toCell, type HostFns, type HostRecord } from "./semantics/scope.ts";
 import { argsValue } from "./semantics/arrays/text.ts";
@@ -72,19 +72,15 @@ export function interpretAndCompileTuffModules(
   const imports: NativeImport[] = [];
   const tree = frontEnd(program.value, [], imports);
   const result = tree.ok ? runWithNatives(program.value, tree.value, imports, natives) : tree;
-  // An error in a linked program names text the caller did not write, so it is restated with the entry as its input.
-  if (result.ok || program.value === modules[entry]) return result;
+  return program.value === modules[entry] ? result : restated(entry, result);
+}
 
-  return err(
-    interpretError(
-      result.error.reason,
-      result.error.file,
-      echoInput(entry),
-      `${result.error.cause} (in the program linked from this entry)`,
-      result.error.why,
-      result.error.fix,
-    ),
-  );
+/** An error in a linked program names text the caller did not write, so it is restated with the entry as its input. */
+export function restated<T>(entry: string, result: Result<T, TuffError>): Result<T, TuffError> {
+  if (result.ok) return result;
+
+  const { reason, file, cause, why, fix } = result.error;
+  return err(interpretError(reason, file, echoInput(entry), `${cause} (in the program linked from this entry)`, why, fix));
 }
 
 /** Loads the libraries that a checked program imports from, and runs it with their functions as its hosts. */
@@ -116,9 +112,24 @@ function mismatch(tuffSourceCode: string, cause: string): TuffError {
 function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly string[], hostLog: readonly HostRecord[]): Result<number, TuffError> {
   try {
     const program = compile(tuffSourceCode, tree);
-    if (program === undefined) return err(mismatch(tuffSourceCode, "the compiler gave no code, since it does not compile a construct that the program uses"));
+    if (program === undefined) return err(uncompiled(tuffSourceCode));
 
-    const value = execute(program, args, hostLog);
+    return runProgram(tuffSourceCode, program, args, hostLog);
+  } catch (e) {
+    const thrown = e instanceof Error ? e.message : String(e);
+    return err(mismatch(tuffSourceCode, `the compiled code threw: ${thrown}`));
+  }
+}
+
+/** The error for a program that the compiler gives no code for. */
+export function uncompiled(tuffSourceCode: string): TuffError {
+  return mismatch(tuffSourceCode, "the compiler gave no code, since it does not compile a construct that the program uses");
+}
+
+/** Runs a compiled program, or body in place of its JavaScript, and gives the number it ends with. */
+export function runProgram(tuffSourceCode: string, program: Program, args: readonly string[], hostLog: readonly HostRecord[], body?: Body): Result<number, TuffError> {
+  try {
+    const value = execute(program, args, hostLog, body);
     if (program.replay.length > 0 && value.ok) return err(mismatch(tuffSourceCode, "the compiled code made fewer calls of extern fns than the interpreter"));
 
     return value.ok ? toResult(tuffSourceCode, value.value) : value;

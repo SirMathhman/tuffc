@@ -2,7 +2,7 @@
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
 import { argsValue } from "../semantics/arrays/text.ts";
-import { toCell, type HostRecord } from "../semantics/scope.ts";
+import { toCell, type HostFns, type HostRecord } from "../semantics/scope.ts";
 import { RETURNING } from "../semantics/types/returning.ts";
 import type { Value } from "../semantics/types/operate.ts";
 import type { Expr } from "../syntax/ast.ts";
@@ -12,9 +12,18 @@ import { emitReturn, newEmitter, type Program } from "./emitter.ts";
 
 export type { Program } from "./emitter.ts";
 
-/** Compiles the program the front end gave. Undefined when it uses a construct that is not compiled yet. */
-export function compile(source: string, tree: Expr): Program | undefined {
-  const emitter = newEmitter(source);
+/** The names by which the compiled JavaScript reads its helpers, in the order a body takes them. */
+export const HELPERS: readonly string[] = ["$", "$call", "$lib", "$returning"];
+
+/** The compiled JavaScript as a function, which takes the helpers of its program. */
+export type Body = (...helpers: unknown[]) => Result<Value, InterpretTuffError>;
+
+/**
+ * Compiles the program the front end gave. Undefined when it uses a construct that is not compiled yet. With hosts, the compiled
+ * code calls them itself, and without them it replays the calls of an interpreted run.
+ */
+export function compile(source: string, tree: Expr, hosts?: HostFns): Program | undefined {
+  const emitter = newEmitter(source, hosts);
   const result = emitExpression(emitter, ROOT_NAMES, tree);
   if (result === undefined) return undefined;
 
@@ -22,10 +31,15 @@ export function compile(source: string, tree: Expr): Program | undefined {
   return { code: emitter.lines.join("\n"), operations: emitter.operations, calls: emitter.calls, libraries: emitter.libraries, replay: emitter.replay, slots: emitter.slots };
 }
 
-/** Runs a compiled program with the arguments it reads as args. A program runs once, since its step budget is spent. */
-export function execute(program: Program, args: readonly string[], hostLog: readonly HostRecord[] = []): Result<Value, InterpretTuffError> {
+/**
+ * Runs a compiled program with the arguments it reads as args. A program runs once, since its step budget is spent. body is the
+ * program's JavaScript as a function, when it was written to a file and read back from it.
+ */
+export function execute(program: Program, args: readonly string[], hostLog: readonly HostRecord[] = [], body?: Body): Result<Value, InterpretTuffError> {
   program.replay.push(...hostLog);
   program.slots[0] = toCell(argsValue(args));
 
-  return new Function("$", "$call", "$lib", "$returning", program.code)(program.operations, program.calls, program.libraries, RETURNING);
+  const built = new Function(...HELPERS, program.code);
+  const run: Body = body ?? ((...helpers) => built(...helpers));
+  return run(program.operations, program.calls, program.libraries, RETURNING);
 }

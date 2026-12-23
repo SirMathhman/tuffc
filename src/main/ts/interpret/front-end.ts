@@ -1,6 +1,6 @@
 // The front end: the limits on the source and the arguments, then tokenize, parse, check, and the move and borrow check.
 // The interpreter and the compiler both start from the tree it gives.
-import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError as TuffError, echoInput } from "../diagnostics/diagnostic.ts";
+import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError as TuffError, echoInput, thrownText } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import { check } from "./semantics/checking/check.ts";
 import { checkMoves } from "./semantics/borrow/moves.ts";
@@ -8,17 +8,14 @@ import { argsKind } from "./semantics/types/kinds.ts";
 import type { Expr } from "./syntax/ast.ts";
 import { parse } from "./syntax/parse.ts";
 import type { NativeImport } from "./syntax/parse-base.ts";
-import { tokenize } from "./syntax/tokenize.ts";
+import { bracketProblem, tooDeep, treeProblem } from "./syntax/nesting.ts";
+import { tokenize, type Token } from "./syntax/tokenize.ts";
 
 /** The name a program reads its command-line arguments by. */
 export const ARGS = "args";
 
-/**
- * Longest source text accepted, in characters. Longer input is rejected before it is scanned.
- * The cap also bounds stack depth: the parser and evaluator recurse once per nesting level,
- * so raising this cap requires a nesting-depth limit first.
- */
-export const MAX_SOURCE_LENGTH = 1024;
+/** Longest source text accepted, in characters. Longer input is rejected before it is scanned. */
+export const MAX_SOURCE_LENGTH = 65536;
 
 /** Most arguments a program accepts. */
 export const MAX_ARGS = 64;
@@ -71,8 +68,26 @@ export function frontEnd(tuffSourceCode: string, args: readonly string[], requir
   const tokens = tokenize(tuffSourceCode);
   if (!tokens.ok) return tokens;
 
-  const tree = parse(tuffSourceCode, tokens.value, required);
+  const deep = bracketProblem(tuffSourceCode, tokens.value);
+  if (deep !== undefined) return err(deep);
+
+  try {
+    return checkedTree(tuffSourceCode, tokens.value, required);
+  } catch (thrown) {
+    // A run of prefixes, such as !!!!x, nests without brackets, and can overflow before the tree can be measured.
+    if (!(thrown instanceof RangeError)) return err(tooDeep(tuffSourceCode, `the program could not be read: ${thrownText(thrown)}`));
+
+    return err(tooDeep(tuffSourceCode, "the program nests too deeply to be read"));
+  }
+}
+
+/** Parses the tokens and checks the tree, whose depth is limited before the checks walk it. */
+function checkedTree(tuffSourceCode: string, tokens: Token[], required: NativeImport[] | undefined): Result<Expr, TuffError> {
+  const tree = parse(tuffSourceCode, tokens, required);
   if (!tree.ok) return tree;
+
+  const deep = treeProblem(tuffSourceCode, tree.value);
+  if (deep !== undefined) return err(deep);
 
   const checked = check(tuffSourceCode, tree.value, new Map([[ARGS, argsKind()]]));
   if (!checked.ok) return checked;

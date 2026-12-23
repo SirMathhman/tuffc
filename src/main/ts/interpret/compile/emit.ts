@@ -12,7 +12,7 @@ import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
 import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr, type IsPatternExpr, type HostExpr, type IdentifierExpr } from "../syntax/ast.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
-import { replayHost } from "../semantics/calls/host/host.ts";
+import { evaluateHost, replayHost } from "../semantics/calls/host/host.ts";
 import { movedReads } from "../semantics/types/move-reads.ts";
 import { toCell } from "../semantics/scope.ts";
 import { isFresh } from "../syntax/access.ts";
@@ -55,18 +55,22 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   return emitHeld(emitter, names, expr, emitExpression);
 }
 
-/** The body of an extern fn: it takes the result the interpreter's call of the host had. */
+/** The body of an extern fn: it takes the result the interpreter's call of the host had, or calls the host in a run of its own. */
 function emitHost(emitter: Emitter, names: Names, expr: HostExpr): string | undefined {
   const { source, scope } = emitter;
   const params = expr.params.flatMap((param) => names.variables.get(param) ?? []);
   if (params.length !== expr.params.length) return undefined;
 
   return emitOperation(emitter, () => {
-    const values = params.flatMap(({ slot }) => {
-      const cell = emitter.slots[slot];
-      return cell === undefined ? [] : [valueOf(cell)];
+    const bound = expr.params.flatMap((param, index) => {
+      const cell = emitter.slots[params[index]?.slot ?? -1];
+      return cell === undefined ? [] : [{ param, cell }];
     });
-    return replayHost(source, expr, values, scope, emitter.replay.shift());
+    if (scope.budget.replay === undefined) {
+      return evaluateHost(source, expr, { ...scope, bindings: new Map(bound.map(({ param, cell }) => [param, { mutable: false, cell }])) });
+    }
+
+    return replayHost(source, expr, bound.map(({ cell }) => valueOf(cell)), scope, emitter.replay.shift());
   });
 }
 
