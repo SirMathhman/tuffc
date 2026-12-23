@@ -37,7 +37,7 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
   const params: Kind[] = [];
   const names: string[] = [];
   for (const param of stmt.params) {
-    const kind = param.out === true ? undefined : annotated(typeIn(writer, param.type));
+    const kind = annotated(typeIn(writer, param.type));
     if (kind === undefined) return undefined;
 
     params.push(kind);
