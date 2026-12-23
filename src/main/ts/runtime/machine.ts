@@ -1,5 +1,5 @@
 // The checks a compiled program calls: ranges, division, and the limits on a run. They fail where the interpreter fails, with
-// the same reason.
+// the same reason. Division has no zero check: the checker proves each divisor non-zero before the run.
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { argsView, viewChecks, type View, type ViewChecks } from "./views.ts";
 import { fail } from "./trap.ts";
@@ -105,10 +105,6 @@ function overflow(value: number | bigint, type: string, low: number | bigint, hi
   return fail(InterpretTuffReason.Overflow, `${value} is outside the range of ${type}, which holds ${low} to ${high}`, "a value must stay inside the range of its type, and this one leaves it.", `keep the value between ${low} and ${high}, or use a type with a wider range.`);
 }
 
-function byZero(): never {
-  return fail(InterpretTuffReason.DivisionByZero, "the divisor after / is 0", "a number cannot be divided by zero, so the division has no result.", "use a non-zero divisor.");
-}
-
 function fitted(value: unknown, type: string): unknown {
   if (Array.isArray(value)) return value.map((part) => fitted(part, type));
   if (typeof value !== "number") return value;
@@ -210,10 +206,10 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     },
     div(left, right) {
       // The remainder is exact, so taking it away first leaves an exact division.
-      return right === 0 ? byZero() : (left - (left % right)) / right;
+      return (left - (left % right)) / right;
     },
     divBig(left, right) {
-      return right === 0n ? byZero() : left / right;
+      return left / right;
     },
   };
 }
