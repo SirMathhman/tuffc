@@ -50,6 +50,25 @@ export function interpretAndCompileTuff(
   );
 }
 
+/** Evaluates the program that modules holds under the name entry. No other module is read. */
+export function interpretAndCompileTuffModules(entry: string, modules: Readonly<Record<string, string>>): Result<number, TuffError> {
+  const source = Object.hasOwn(modules, entry) ? modules[entry] : undefined;
+  if (source === undefined) {
+    return err(
+      interpretError(
+        InterpretTuffReason.UnknownIdentifier,
+        FILES.interpretTuff,
+        echoInput(entry),
+        `no module is named "${echoInput(entry)}"`,
+        "the entry name is not a key of the modules that were given.",
+        "pass the name of one of the given modules as the entry, or add the entry's source to the modules.",
+      ),
+    );
+  }
+
+  return interpretAndCompileTuff(source);
+}
+
 /** Describes a result as the outcome a reader compares: the number it returned, or the message it failed with. */
 function outcome(result: Result<number, TuffError>): string {
   return result.ok ? `returned ${result.value}` : `failed with "${result.error.message}"`;

@@ -1,4 +1,4 @@
-export { interpretAndCompileTuff as interpretTuff } from "./src/interpret/interpret-tuff.ts";
+export { interpretAndCompileTuff as interpretTuff, interpretAndCompileTuffModules } from "./src/interpret/interpret-tuff.ts";
 export type {
   InterpretTuffError,
   InterpretTuffReason,
