@@ -14,7 +14,7 @@ import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type
 /** The test of whether a value has the shape of a pattern, or undefined for a pattern this backend does not write. */
 function shapeTest(writer: Writer, pattern: Pattern, value: Emitted): string | undefined {
   const { kind } = value;
-  if (pattern.borrowed === true || pattern.module === true || pattern.writable === true || typeof kind === "string") return undefined;
+  if (pattern.module === true || pattern.writable === true || typeof kind === "string") return undefined;
   if (isUnionKind(kind)) {
     const member = shaped(pattern, value);
     const tag = member === undefined ? undefined : tagOf(writer, member.kind);
@@ -38,6 +38,14 @@ function shaped(pattern: Pattern, value: Emitted): Emitted | undefined {
   return member === undefined ? undefined : { js: `${value.js}.v`, kind: member };
 }
 
+/** What a borrowing pattern borrows: what the name holds, or for any other expression the value it gave. */
+function borrowedValue(env: Env, subject: Expr, value: Emitted): Emitted | undefined {
+  if (subject.kind !== ExprKind.Identifier) return value;
+
+  const local = env.locals.get(subject.name);
+  return local?.box === undefined ? undefined : { js: `${local.box}[${local.key ?? "0"}]`, kind: local.kind };
+}
+
 /** Writes a let for each name a pattern binds from a value that has its shape, and gives the names after them. */
 function bind(writer: Writer, env: Env, pattern: Pattern, whole: Emitted): Env | undefined {
   const value = shaped(pattern, whole);
@@ -53,6 +61,12 @@ function bind(writer: Writer, env: Env, pattern: Pattern, whole: Emitted): Env |
     const taken = isArrayKind(kind) ? kind.element : field === undefined ? undefined : kindOfType(field.type);
     if (!isHeld(taken)) return undefined;
 
+    // A borrowing pattern names a reference to each part, which stays where it is.
+    if (pattern.borrowed === true) {
+      locals.set(part.name, declare(writer, part.name, `{ o: ${value.js}, k: ${at} }`, { referent: taken, writable: false }, part.mutable));
+      continue;
+    }
+
     locals.set(part.name, declare(writer, part.name, isCopied(taken) ? `$.copy(${value.js}[${at}])` : `${value.js}[${at}]`, taken, part.mutable));
     // A struct or array that a name takes is gone from the value, which then does not drop it.
     if (typeof taken !== "string" && !isCopied(taken) && needsDrop(env.drops, taken)) writer.lines.push(`${value.js}[${at}] = undefined;`);
@@ -62,7 +76,8 @@ function bind(writer: Writer, env: Env, pattern: Pattern, whole: Emitted): Env |
 }
 
 export function emitLetPattern(writer: Writer, env: Env, stmt: LetPatternStatement, expression: EmitExpression): Env | undefined {
-  const value = expression(writer, env, stmt.value);
+  const given = expression(writer, env, stmt.value);
+  const value = given === undefined || stmt.pattern.borrowed !== true ? given : borrowedValue(env, stmt.value, given);
   const test = value === undefined ? undefined : shapeTest(writer, stmt.pattern, value);
   if (value === undefined || test === undefined) return undefined;
   // A lenient let is one that a pattern test adds to the branch it guards, where the value has the shape.
@@ -70,7 +85,7 @@ export function emitLetPattern(writer: Writer, env: Env, stmt: LetPatternStateme
 
   const bound = bind(writer, env, stmt.pattern, value);
   // A pattern test only reads its subject. Any other pattern ends what no name of it takes.
-  if (bound !== undefined && stmt.test !== true) emitDrop(writer, env.drops, value.js, value.kind);
+  if (bound !== undefined && stmt.test !== true && stmt.pattern.borrowed !== true) emitDrop(writer, env.drops, value.js, value.kind);
 
   return bound;
 }
@@ -127,13 +142,14 @@ export function emitMatch(writer: Writer, env: Env, expr: MatchExpr, expression:
     writer.lines.push(`if (${test}) {`);
     // The names of a case that takes its value apart own their parts, and end with the case.
     const frame: Frame = [];
-    let inside = arm.shape === undefined ? env : bind(writer, env, arm.shape, value);
-    if (inside === undefined) return undefined;
+    const subject = arm.shape?.borrowed === true ? borrowedValue(env, expr.scrutinee, value) : value;
+    let inside = arm.shape === undefined || subject === undefined ? env : bind(writer, env, arm.shape, subject);
+    if (inside === undefined || subject === undefined) return undefined;
 
     if (takes && arm.shape === undefined) emitDrop(writer, env.drops, value.js, value.kind);
     else if (takes) {
       emitDrop(writer, env.drops, value.js, value.kind);
-      for (const name of arm.shape?.parts.flatMap((part) => part.name ?? []) ?? []) {
+      for (const name of arm.shape?.borrowed === true ? [] : (arm.shape?.parts.flatMap((part) => part.name ?? []) ?? [])) {
         const local = inside.locals.get(name);
         if (local !== undefined) inside = { ...inside, locals: new Map(inside.locals).set(name, own(writer, env.drops, frame, local, 0)) };
       }

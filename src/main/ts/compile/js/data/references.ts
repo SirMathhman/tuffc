@@ -7,6 +7,14 @@ import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type Re
 import { isHeld, isViewKind } from "../base/kinds.ts";
 import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 
+function borrows(pattern: unknown): boolean {
+  return typeof pattern === "object" && pattern !== null && "borrowed" in pattern && pattern.borrowed === true;
+}
+
+function addName(subject: unknown, names: Set<string>): void {
+  if (typeof subject === "object" && subject !== null && "kind" in subject && subject.kind === ExprKind.Identifier && "name" in subject && typeof subject.name === "string") names.add(subject.name);
+}
+
 /** The names borrowed anywhere under node, whose lets and parameters are boxed. */
 export function borrowedNames(node: unknown, names = new Set<string>(), seen = new Set<object>()): ReadonlySet<string> {
   if (typeof node !== "object" || node === null || seen.has(node)) return names;
@@ -15,6 +23,10 @@ export function borrowedNames(node: unknown, names = new Set<string>(), seen = n
   if ("kind" in node && node.kind === ExprKind.Ref && "name" in node && typeof node.name === "string") names.add(node.name);
   // A call on a receiver may pass &NAME, which the tree does not write.
   if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") names.add(node.receiver);
+
+  // A borrowing pattern takes references into what a name holds, which its let or its match names.
+  if ("pattern" in node && borrows(node.pattern) && "value" in node) addName(node.value, names);
+  if ("scrutinee" in node && "arms" in node && Array.isArray(node.arms) && node.arms.some((arm: unknown) => typeof arm === "object" && arm !== null && "shape" in arm && borrows(arm.shape))) addName(node.scrutinee, names);
 
   for (const child of Object.values(node)) borrowedNames(child, names, seen);
 
