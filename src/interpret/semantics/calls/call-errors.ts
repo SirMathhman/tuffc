@@ -163,6 +163,30 @@ export function sharedObject(source: string, name: string, method: string, contr
   );
 }
 
+/** A struct read through a shared path has lost its &mut references, so a method that changes it has none to write through. */
+export function sharedCopy(source: string, name: string, method: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(method)}" takes &mut this, but "${echoInput(name)}" was read through a shared reference`,
+    "the &mut references in its struct are only & there, and this method may write through them.",
+    `take &mut this in the method that reads "${echoInput(name)}", or call a method that does not change it.`,
+  );
+}
+
+/** A generic method without &mut this whose result, for this instance's type arguments, could write through the struct. */
+export function writableResult(source: string, name: string, method: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(method)}" of "${echoInput(name)}" gives a value that holds a &mut, but does not take &mut this, so it reaches that value only as a shared reference`,
+    "the type arguments of this instance put a &mut in the result, and a method that does not take &mut this may not hand one out.",
+    `take &mut this in "${echoInput(method)}", or build "${echoInput(name)}" with a type argument that holds no &mut.`,
+  );
+}
+
 /** A write to an out let inside an out fn body that is not Void, which may not change the struct. */
 export function outWriteNotVoid(source: string, name: string): InterpretTuffError {
   return interpretError(

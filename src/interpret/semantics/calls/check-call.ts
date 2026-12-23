@@ -8,7 +8,7 @@ import type { StructType } from "../../syntax/ast.ts";
 import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
@@ -61,9 +61,9 @@ export function checkCall(
 
     const reached = through === undefined ? held : through.referent;
     if (method.value.method?.mutates === true && reached !== undefined && isStructKind(reached) && reached.struct.shared === true) {
-      return err(sharedObject(source, expr.receiver, expr.name, reached.struct.name));
+      return err(sharedCopy(source, expr.receiver, expr.name));
     }
-    if (reached !== undefined && isStructKind(reached) && handsOutWritable(reached.struct, expr.name)) return err(sharedObject(source, expr.receiver, expr.name, reached.struct.name));
+    if (reached !== undefined && isStructKind(reached) && handsOutWritable(reached.struct, expr.name)) return err(writableResult(source, expr.receiver, expr.name));
     if (method.value.method?.mutates === true && !writable) {
       const { receiver } = method.value.method;
       return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name, receiver?.type.kind === TypeKind.Ref && receiver.type.writable));
