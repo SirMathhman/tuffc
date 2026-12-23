@@ -9,6 +9,7 @@ import { Operator } from "../../core/syntax/tokenize.ts";
 import { emitAccess, emitArray, emitStruct, position } from "./data/aggregates.ts";
 import { emitMethodCall, emitThis, isMethodCall } from "./items/methods.ts";
 import { emitCall, emitLambda, fnValue } from "./items/functions.ts";
+import { emitHost } from "./items/externs.ts";
 import { emitLeaving } from "./base/drops.ts";
 import { isCopied, isHeld } from "./base/kinds.ts";
 import { emitIsPattern, emitMatch } from "./data/matching.ts";
@@ -20,6 +21,7 @@ import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, ty
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
   if (expr.kind === ExprKind.Boolean) return { js: `${expr.value}`, kind: ValueKind.Boolean };
+  if (expr.kind === ExprKind.Host) return emitHost(writer, env, expr);
   if (expr.kind === ExprKind.Void) return { js: "undefined", kind: ValueKind.Void };
   if (expr.kind === ExprKind.Text) return hold(writer, `{ o: [[${expr.bytes.join(", ")}]], k: 0 }`, textKind(expr.bytes.length));
   if (expr.kind === ExprKind.Literal) {

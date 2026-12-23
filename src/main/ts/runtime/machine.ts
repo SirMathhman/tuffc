@@ -3,6 +3,7 @@
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { argsView, viewChecks, type View, type ViewChecks } from "./views.ts";
 import { fail } from "./trap.ts";
+import { callHost, type HostCall, type Hosts } from "./natives.ts";
 
 /** The most statements and calls one run takes, as in the interpreter. */
 const MAX_STEPS = 1_000_000;
@@ -68,6 +69,8 @@ export interface Machine extends ViewChecks {
   unmatched(): never;
   /** The value to store over old, which must have the lengths old has. */
   sameLengths(old: unknown, value: unknown): unknown;
+  /** Calls the host function of an extern fn. */
+  host(call: HostCall): unknown;
   /** A copy of an array or struct, with its parts, that changes apart from it. */
   copy(value: unknown): unknown;
   /** An array of count copies of a value. Each element is a step, so a long array cannot exhaust memory. */
@@ -103,7 +106,7 @@ function byZero(): never {
 }
 
 /** A new set of checks, with its limits unspent. */
-export function newMachine(args: readonly string[]): Machine {
+export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine {
   let steps = MAX_STEPS;
   let depth = 0;
   const step = (): void => {
@@ -120,6 +123,7 @@ export function newMachine(args: readonly string[]): Machine {
       return position >= 0 && position < array.length ? position : fail(InterpretTuffReason.IndexOutOfRange, `index ${position} is outside the array, which has ${array.length} elements`, "the index selects an element, and no element exists at that position.", `use an index from 0 to ${array.length - 1}.`);
     },
     copy: copyOf,
+    host: (call) => callHost(hosts, step, call),
     immutable() {
       return fail(InterpretTuffReason.ImmutableAssignment, "a part of a name declared without mut was assigned", "only a name declared with mut has parts that can be assigned.", "declare the name with let mut.");
     },

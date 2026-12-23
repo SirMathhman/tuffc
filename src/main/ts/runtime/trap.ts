@@ -18,3 +18,8 @@ export function fail(reason: InterpretTuffReason, cause: string, why: string, fi
 export function isTrap(thrown: unknown): thrown is Trap {
   return typeof thrown === "object" && thrown !== null && "trap" in thrown && thrown.trap === true;
 }
+
+/** Lets a failed check go on past code that catches what a host throws. */
+export function pass(trap: Trap): never {
+  throw trap;
+}

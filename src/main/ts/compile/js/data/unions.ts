@@ -41,7 +41,7 @@ export function memberOf(union: UnionKind, type: TypeExpr): Kind | undefined {
   return union.members.find((member) => (typeof member !== "string" && isStructKind(member) ? typeof target !== "string" && isStructKind(target) && sameStruct(member.struct, target.struct) : member === target));
 }
 
-function refined(js: string, refinement: Refinement, kind: ValueKind): string {
+export function refined(js: string, refinement: Refinement, kind: ValueKind): string {
   const big = kind === ValueKind.I64 || kind === ValueKind.U64 || kind === ValueKind.USize || kind === ValueKind.ISize;
   const relation = refinement.relation === "==" ? "===" : refinement.relation === "!=" ? "!==" : refinement.relation;
   return `${js} ${relation} ${refinement.value}${big ? "n" : ""}`;

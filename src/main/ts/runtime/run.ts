@@ -2,6 +2,7 @@
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { newMachine, type Machine } from "./machine.ts";
 import { fail, isTrap } from "./trap.ts";
+import { link, type Hosts, type Import } from "./natives.ts";
 
 /** A compiled program: its body, which takes the checks it calls and gives the value the program ends with. */
 export type Compiled = (machine: Machine) => unknown;
@@ -36,9 +37,10 @@ function failed(entry: string, reason: InterpretTuffReason, cause: string, why: 
   return { ok: false, reason, message: `interpretTuff failed: ${reason} in the module ${JSON.stringify(entry)}. Cause: ${cause}. Why: ${why} Fix: ${fix}` };
 }
 
-export function execute(entry: string, program: Compiled, args: readonly string[] = []): Outcome {
+/** Runs program with its arguments. hosts gives the host functions, and is called first, since loading them may fail. */
+export function execute(entry: string, program: Compiled, args: readonly string[] = [], hosts: () => Hosts = () => ({})): Outcome {
   try {
-    return { ok: true, value: numberOf(program(newMachine(args))) };
+    return { ok: true, value: numberOf(program(newMachine(args, hosts()))) };
   } catch (thrown) {
     if (isTrap(thrown)) return failed(entry, thrown.reason, thrown.cause, thrown.why, thrown.fix);
     if (thrown instanceof RangeError) return failed(entry, InterpretTuffReason.TooDeep, "the program nests too deeply to be run", "each level of nesting takes stack space.", "nest fewer calls and expressions.");
@@ -48,8 +50,8 @@ export function execute(entry: string, program: Compiled, args: readonly string[
 }
 
 /** Runs a compiled file as a program: it prints the number, or the error and a failing exit code. */
-export function run(entry: string, program: Compiled): void {
-  const outcome = execute(entry, program);
+export function run(entry: string, program: Compiled, imports: readonly Import[] = [], scripts: Readonly<Record<string, string>> = {}): void {
+  const outcome = execute(entry, program, [], () => link(imports, scripts));
   if (outcome.ok) {
     console.log(outcome.value);
     return;

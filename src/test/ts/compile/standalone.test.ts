@@ -6,17 +6,18 @@ import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnosti
 import type { TypeTable } from "../../../main/ts/core/semantics/query.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
+import type { Hosts } from "../../../main/ts/runtime/natives.ts";
 import { execute } from "../../../main/ts/runtime/run.ts";
 
 /** What the standalone code of a program gives: its number, or the reason it fails with. */
-function standalone(source: string): number | string {
+function standalone(source: string, hosts: Hosts = {}): number | string {
   const types: TypeTable = new Map();
   const tree = frontEnd(source, [], undefined, types);
   const body = tree.ok ? emitProgram(tree.value, types) : undefined;
   if (body === undefined) return "not written";
 
   const built = new Function("$", body);
-  const outcome = execute("Main", (machine) => built(machine));
+  const outcome = execute("Main", (machine) => built(machine), [], () => hosts);
   return outcome.ok ? outcome.value : outcome.reason;
 }
 
@@ -95,4 +96,16 @@ test.each<[string, number | InterpretTuffReason]>([
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);
+});
+
+test.each<[string, Hosts, number | InterpretTuffReason]>([
+  ["extern fn next() : I32; next() + next() * 10I32", { next: () => 2 }, 22],
+  ["struct P { x : I32 } extern fn swap(a : [P; 2]) : [P; 2]; swap([P { x : 1I32 }, P { x : 2I32 }])[0].x", { swap: (a) => (Array.isArray(a) ? [...a].reverse() : a) }, 2],
+  ["extern fn get() : U8; get()", { get: () => 300 }, InterpretTuffReason.Overflow],
+  ["extern fn get() : I32; get()", { get: () => "1" }, InterpretTuffReason.TypeMismatch],
+  ["extern fn get() : I32; get()", {}, InterpretTuffReason.HostFailure],
+])("%s with hosts gives %p", (source, hosts, wanted) => {
+  expect(standalone(source, hosts)).toBe(wanted);
+  const result = interpretAndCompileTuff(source, hosts);
+  expect(result.ok ? result.value : result.error.reason).toBe(wanted);
 });

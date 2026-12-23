@@ -37,13 +37,14 @@ export interface Runtimes {
 }
 
 /** The JavaScript file of a program that the standalone compiler wrote. */
-function standaloneFileOf(entry: string, body: string, runtime: string): string {
+function standaloneFileOf(entry: string, body: string, runtime: string, imports: readonly NativeImport[], scripts: Natives): string {
+  const natives = imports.length === 0 ? "" : `, ${JSON.stringify(imports.map(({ name, library }) => ({ name, library })))}, ${JSON.stringify(scripts)}`;
   return `// Compiled by tuffc from the Tuff module ${JSON.stringify(entry)}. Run it with Bun.
 import { run } from ${JSON.stringify(runtime)};
 
 run(${JSON.stringify(entry)}, ($) => {
 ${body}
-});
+}${natives});
 `;
 }
 
@@ -58,13 +59,6 @@ export function emitTuffModules(entry: string, modules: Natives, natives: Native
   const tree = frontEnd(source, [], imports, types);
   if (!tree.ok) return restated(entry, tree);
 
-  const body = emitProgram(tree.value, types);
-  if (body !== undefined) return ok(standaloneFileOf(entry, body, runtimes.standalone));
-
-  // Code is emitted without running it, so no host is needed yet.
-  const program = compile(source, tree.value, {});
-  if (program === undefined) return restated(entry, err(uncompiled(source)));
-
   const imported = new Set(imports.map((found) => found.library));
   const scripts: [string, string][] = [];
   for (const [name, text] of Object.entries(natives).filter(([name]) => imported.has(name))) {
@@ -73,6 +67,13 @@ export function emitTuffModules(entry: string, modules: Natives, natives: Native
 
     scripts.push([name, script.value]);
   }
+
+  const body = emitProgram(tree.value, types);
+  if (body !== undefined) return ok(standaloneFileOf(entry, body, runtimes.standalone, imports, Object.fromEntries(scripts)));
+
+  // Code is emitted without running it, so no host is needed yet.
+  const program = compile(source, tree.value, {});
+  if (program === undefined) return restated(entry, err(uncompiled(source)));
 
   return ok(fileOf(entry, source, Object.fromEntries(scripts), program.code, runtimes.emitted));
 }
