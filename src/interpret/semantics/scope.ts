@@ -155,11 +155,23 @@ export const MAX_PROGRAM_STEPS = 1_000_000;
 /** The host functions a run may call, by the name of the extern fn that calls each one. */
 export type HostFns = Readonly<Record<string, (...args: readonly unknown[]) => unknown>>;
 
+/** One call of an extern fn as the interpreter ran it, which the compiled run replays, so a host function runs once. */
+export interface HostRecord {
+  readonly name: string;
+  /** The arguments as JSON, or undefined when they could not all be given to the host. */
+  readonly args: string | undefined;
+  /** The steps the call spent, converting its result. */
+  readonly spent: number;
+  readonly result: Result<Value, InterpretTuffError>;
+}
+
 /** The statement runs left for one program, where running a statement uses one, and what else its scopes share. */
 export interface StepBudget {
   remaining: number;
   /** The host functions of the run, which every scope of the run shares through its budget. */
   readonly hosts: HostFns;
+  /** Where the calls of extern fns are recorded, when the run is to be replayed. */
+  hostLog?: HostRecord[];
   /** The calls running now, which a run stops at a fixed depth. */
   depth: number;
   /** The drop of each owned type declared so far, by its chain entry. A value may reach a fn that its drop was declared after. */

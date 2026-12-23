@@ -3,7 +3,7 @@
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
-import { rootScope, spendStep, type MutableCell, type Scope } from "../semantics/scope.ts";
+import { rootScope, spendStep, type HostRecord, type MutableCell, type Scope } from "../semantics/scope.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
 import type { Value } from "../semantics/types/operate.ts";
 
@@ -24,6 +24,8 @@ export interface Program {
   readonly calls: readonly Call[];
   /** The library calls that the JavaScript makes by index as $lib[n]. */
   readonly libraries: readonly Library[];
+  /** The calls of extern fns that the run replays, which each run gives. */
+  readonly replay: HostRecord[];
   /** The cell of each let and parameter. Slot 0 holds args, which each run gives. */
   readonly slots: (MutableCell | undefined)[];
 }
@@ -36,6 +38,7 @@ export interface Emitter {
   readonly operations: Operation[];
   readonly calls: Call[];
   readonly libraries: Library[];
+  readonly replay: HostRecord[];
   /** True once the program makes a closure or a fn value, which can call a fn that is already running. */
   reentrant: boolean;
   /** The type arguments of the call that is running, which the types its body names stand for. */
@@ -48,7 +51,7 @@ export interface Emitter {
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined] };
+  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], replay: [], returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined] };
 }
 
 /** Runs run with the slots holding cells, and then puts back what they held before. */

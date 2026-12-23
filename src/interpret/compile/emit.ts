@@ -10,8 +10,9 @@ import { Operator } from "../syntax/tokenize.ts";
 import { operatorExpansion } from "../semantics/struct-equality.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { applyBinary, applyNot, booleanValue, scalarOperands, shortCircuits, type Value } from "../semantics/types/operate.ts";
-import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr, type IsPatternExpr } from "../syntax/ast.ts";
+import { ExprKind, type BinaryExpr, type BlockExpr, type Expr, type IfExpr, type IsExpr, type IsPatternExpr, type HostExpr } from "../syntax/ast.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
+import { replayHost } from "../semantics/calls/host/host.ts";
 import { emitCall } from "./emit-call.ts";
 import { emitHeld } from "./emit-library.ts";
 import { emitFnValue, emitLambda } from "./emit-values.ts";
@@ -28,6 +29,7 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
     const value = evaluate(source, expr, scope);
     return emitOperation(emitter, () => value);
   }
+  if (expr.kind === ExprKind.Host) return emitHost(emitter, names, expr);
   if (expr.kind === ExprKind.Not) {
     const operand = emitExpression(emitter, names, expr.operand);
     return operand === undefined ? undefined : emitOperation(emitter, (value: Value) => applyNot(source, value), operand);
@@ -45,6 +47,21 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   if (expr.kind === ExprKind.Identifier) return expr.local === true || expr.alias === true ? undefined : emitName(emitter, names, expr.name);
 
   return emitHeld(emitter, names, expr, emitExpression);
+}
+
+/** The body of an extern fn: it takes the result the interpreter's call of the host had. */
+function emitHost(emitter: Emitter, names: Names, expr: HostExpr): string | undefined {
+  const { source, scope } = emitter;
+  const params = expr.params.flatMap((param) => names.variables.get(param) ?? []);
+  if (params.length !== expr.params.length) return undefined;
+
+  return emitOperation(emitter, () => {
+    const values = params.flatMap(({ slot }) => {
+      const cell = emitter.slots[slot];
+      return cell === undefined ? [] : [valueOf(cell)];
+    });
+    return replayHost(source, expr, values, scope, emitter.replay.shift());
+  });
 }
 
 function emitIs(emitter: Emitter, names: Names, expr: IsExpr): string | undefined {

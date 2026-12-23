@@ -12,7 +12,7 @@ import type { Expr } from "./syntax/ast.ts";
 import { evaluate } from "./semantics/evaluate.ts";
 import { compile, execute } from "./compile/compile.ts";
 import { ARGS, frontEnd } from "./front-end.ts";
-import { rootScope, toCell, type HostFns } from "./semantics/scope.ts";
+import { rootScope, toCell, type HostFns, type HostRecord } from "./semantics/scope.ts";
 import { argsValue } from "./semantics/arrays/text.ts";
 
 export { MAX_ARGS, MAX_ARGS_BYTES, MAX_SOURCE_LENGTH } from "./front-end.ts";
@@ -30,8 +30,10 @@ export function interpretAndCompileTuff(
   const tree = frontEnd(tuffSourceCode, args);
   if (!tree.ok) return tree;
 
-  const interpretedResult = interpret(tuffSourceCode, tree.value, hosts, args);
-  const compiledResult = compileAndExecute(tuffSourceCode, tree.value, args);
+  // The calls of extern fns that the interpreter makes, which the compiled run replays.
+  const hostLog: HostRecord[] = [];
+  const interpretedResult = interpret(tuffSourceCode, tree.value, hosts, args, hostLog);
+  const compiledResult = compileAndExecute(tuffSourceCode, tree.value, args, hostLog);
   // The compiler declines a program that uses a construct it does not compile yet, so only the interpreter answers for it.
   if (compiledResult === undefined) return interpretedResult;
 
@@ -69,12 +71,14 @@ function mismatch(tuffSourceCode: string, cause: string): TuffError {
 }
 
 /** Compiles the source to JavaScript and runs it. Undefined when the compiler declines the program. */
-function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly string[]): Result<number, TuffError> | undefined {
+function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly string[], hostLog: readonly HostRecord[]): Result<number, TuffError> | undefined {
   try {
     const program = compile(tuffSourceCode, tree);
     if (program === undefined) return undefined;
 
-    const value = execute(program, args);
+    const value = execute(program, args, hostLog);
+    if (program.replay.length > 0 && value.ok) return err(mismatch(tuffSourceCode, "the compiled code made fewer calls of extern fns than the interpreter"));
+
     return value.ok ? toResult(tuffSourceCode, value.value) : value;
   } catch (e) {
     const thrown = e instanceof Error ? e.message : String(e);
@@ -82,8 +86,9 @@ function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly st
   }
 }
 
-function interpret(tuffSourceCode: string, tree: Expr, hosts: HostFns, args: readonly string[]): Result<number, TuffError> {
+function interpret(tuffSourceCode: string, tree: Expr, hosts: HostFns, args: readonly string[], hostLog: HostRecord[]): Result<number, TuffError> {
   const scope = { ...rootScope(hosts), bindings: new Map([[ARGS, { mutable: false, cell: toCell(argsValue(args)) }]]) };
+  scope.budget.hostLog = hostLog;
   const value = evaluate(tuffSourceCode, tree, scope);
 
   return value.ok ? toResult(tuffSourceCode, value.value) : value;
