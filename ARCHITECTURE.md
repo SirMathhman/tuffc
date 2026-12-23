@@ -47,7 +47,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Refinement:** a comparison with a literal that the values of an integer type satisfy, such as `!= 0` in `I32 != 0`. It is written after the type of a let, a struct field, or a parameter, or after the type of an `is` test.
 - **Char:** one byte of UTF-8 text. It is compared, and it is not a number.
 - **Text:** `Str[L]`, `L` bytes of UTF-8 that behave as an array of Char and are a type of their own. `&Str` is text of any length, and the literal `"hi"` is a `&Str[2]`.
-- **Copy type:** a number, a boolean, a char, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. An array is copy when its elements are copy, as in Rust, and is then copied in full on each read. Any other array, struct, or function value moves.
+- **Copy type:** a number, a boolean, a char, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. An array is copy when its elements are copy, as in Rust, and is then copied in full on each read. An array with a `&mut` element at any depth is not copy, as in Rust. Any other array, struct, or function value moves.
 
 ### Ownership
 
@@ -1003,6 +1003,7 @@ The checker should report each of these, with the reason and message the run giv
 - Compare struct values directly at run time instead of expanding every field into syntax.
 - Iterate an array in place. A `for` loop copies it first, though the borrow rules forbid changing it.
 - Move an array to its new owner without copying it.
+- Reading a copy array, by name or through `*`, copies every element, so a large array of numbers read in a loop costs its length on each read.
 - Charge the arguments of a host call to the budget, as its result is, since each call copies them.
 - Compute each block's drop points once, not on every run of a loop body.
 - Index borrowers by owner, and append borrow events without copying the list.
@@ -1020,6 +1021,7 @@ The checker should report each of these, with the reason and message the run giv
 - **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget, as the run has.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
+- **Aliased `&mut`:** every `&mut` has one live holder, so a write through one name is never seen as a write through another. An array that holds a `&mut` is not copy, so reading it moves it and two names never reach the same `&mut`.
 - **Textual linking:** splicing source into source lets one module change how another is read. A check of each module's braces prevents it until modules are parsed apart.
 
 ##### Native libraries

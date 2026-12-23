@@ -452,9 +452,13 @@ export function movesOnRead(kind: Kind | undefined): boolean {
   return isAggregate(kind) && !(kind !== undefined && isStructKind(kind) && kind.struct.copy === true);
 }
 
-/** An array of copy elements is copy, as in Rust, unless it is owned or a slice: the elements are copied with it. */
+/**
+ * An array of copy elements is copy, as in Rust, unless it is owned or a slice: the elements are copied with it.
+ * A &mut element is never copied, since two copies would then reach one place through two live names.
+ */
 function isCopyArray(kind: ArrayKind): boolean {
   if (kind.slice === true || (kind.owned !== undefined && kind.owned.length > 0)) return false;
+  if (isRefKind(kind.element) && kind.element.writable === true) return false;
 
   return !movesOnRead(kind.element) && !isFnKind(kind.element);
 }

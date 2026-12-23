@@ -164,6 +164,21 @@ export function evaluateRef(
   return ok({ kind: { referent: cell.kind, writable: expr.writable }, target: cell });
 }
 
+/**
+ * The error for a * chain that the checker refuses before the run, so the evaluator reaching it is a fault of tuffc.
+ * The checker owns the user's error; this only stops a run that the checker should have refused.
+ */
+function derefFault(source: string, target: string, cause: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.InternalError,
+    FILES.evaluate,
+    echoInput(source),
+    `the * chain on "${target}" ${cause}, although the checker refuses that chain before the run`,
+    "a * chain the checker refuses before the run is never run, so the evaluator should not reach this.",
+    "report the source as a bug in tuffc.",
+  );
+}
+
 /** The cell that a * chain reaches, and whether the last reference it passed through is &mut. */
 function follow(
   source: string,
@@ -175,14 +190,7 @@ function follow(
   const value = evaluateExpr(source, operand, scope);
   if (!value.ok) return value;
 
-  const name = echoInput(placeText(operand));
-  const notReference = misuse(
-    FILES.scope,
-    source,
-    `the * chain on "${name}" reaches a value that is not a reference, so it cannot be dereferenced`,
-    "a * reads through a reference, and the value here is not one.",
-    `remove a * from the chain, or bind a reference with let ${name} = &x; first.`,
-  );
+  const notReference = derefFault(source, placeText(operand), "reaches a value that is not a reference, so it cannot be dereferenced");
   if (!isRefValue(value.value)) return err(notReference);
 
   let cell = value.value.target;
@@ -208,18 +216,9 @@ export function evaluateDeref(
   if (!found.ok) return found;
 
   const { cell } = found.value;
-  const name = echoInput(placeText(expr.operand));
   // The check before the run refuses a value that moves, so this copies the value that is read.
   if (movesOnRead(cell.kind) || (isRefCell(cell) && cell.kind.writable === true)) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, so it would move out of a reference`,
-        "a value that is not copy cannot be read through a reference, since the reference would lose it.",
-        `read one of its parts instead, or borrow it with & instead of reading it through *.`,
-      ),
-    );
+    return err(derefFault(source, placeText(expr.operand), `reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, so it would move out of a reference`));
   }
 
   return ok(valueOf(cell));
@@ -243,43 +242,16 @@ export function runAssignDeref(
   const { cell, writable } = found.value;
   const name = echoInput(placeText(stmt.target));
   const stars = echoInput("*".repeat(stmt.levels));
-  if (!writable) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.evaluate,
-        echoInput(source),
-        `the * chain on "${name}" reaches a shared reference, which cannot be written through`,
-        "a shared reference in the chain forbids writes through it.",
-        `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
-      ),
-    );
-  }
+  if (!writable) return err(derefFault(source, placeText(stmt.target), "reaches a shared reference, which cannot be written through"));
   // A copy array or struct is written whole, as in Rust; one that is not copy would drop the value it replaces, which is refused before the run.
   if (movesOnRead(cell.kind) && !isRefCell(cell)) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `the * chain on "${name}" reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, which cannot be written through *`,
-        "a value that is not copy is owned by its name, so a write through a reference would take the owner's value.",
-        `write one of its parts instead, such as ${name}.x = ... or ${name}[0] = ..., or make the struct copy.`,
-      ),
-    );
+    return err(derefFault(source, placeText(stmt.target), `reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, which cannot be written through *`));
   }
 
   const value = evaluateExpr(source, stmt.value, scope);
   if (!value.ok) return value;
   if (isRefCell(cell) && !isRefValue(value.value)) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `the * chain on "${name}" ends at a reference, so a number cannot be written into it`,
-        "a number is written by *, and the chain stops one level early, at a reference.",
-        `add one more * to reach the number, such as ${stars}*${name} = ...;`,
-      ),
-    );
+    return err(derefFault(source, placeText(stmt.target), "ends at a reference, so a number cannot be written into it"));
   }
 
   const mismatch = mismatchInto(

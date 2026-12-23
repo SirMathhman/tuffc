@@ -5,7 +5,7 @@ import { ExprKind, TypeKind, type ArrayExpr, type ArrayType, type Expr, type Ind
 import type { InferKind, NameKinds } from "../../calls/signature/signature.ts";
 import { recordKind } from "../../state/query.ts";
 import { Bound, arrayNameOf, indexProblem } from "../../structs/index-proof.ts";
-import { aKind, isArrayKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/base/kinds.ts";
+import { aKind, isArrayKind, isRefKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { annotationMismatch, referentOf, sameLengths, typeMismatch, withoutLengths } from "../../arrays/kind-lengths.ts";
 
@@ -18,6 +18,9 @@ export function inferRepeat(source: string, expr: ArrayExpr, repeat: RepeatCount
   if (!element.ok || element.value === undefined) return element;
   if (movesOnRead(element.value)) {
     return err(typeMismatch(source, `[value; length] repeats ${aKind(element.value)}, which is moved and not copied`, "each element is a copy of the value, so the value must have a type that is copied.", "repeat a number, a boolean, or a value of a copy type, or write each element, such as [a, b]."));
+  }
+  if (isRefKind(element.value) && element.value.writable === true) {
+    return err(typeMismatch(source, `[value; length] repeats ${aKind(element.value)}, a mutable reference that would be copied into every element`, "each element is a copy of the value, so the value must not be a &mut.", "repeat a shared reference, or write each element, such as [&mut a, &mut b]."));
   }
 
   return ok(repeat.param === undefined ? { element: element.value, length: Number(repeat.count) } : { element: element.value, lengthParam: repeat.param });

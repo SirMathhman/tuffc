@@ -108,13 +108,18 @@ export function inferReached(
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
   const operand = inferKind(source, expr.operand, kinds);
-
   if (!operand.ok) return operand;
 
-  const kind = reach(operand.value, expr.levels)?.kind;
-  recordKind(expr, kind);
+  let current = operand.value;
+  for (let level = 0; level < expr.levels && current !== undefined; level++) {
+    if (!isRefKind(current)) return err(notReference(source, expr));
 
-  return ok(kind);
+    current = current.referent;
+  }
+
+  recordKind(expr, current);
+
+  return ok(current);
 }
 
 /** Checks *TARGET = value without running it: the last reference is &mut, and the value fits what it points to. */

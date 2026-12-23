@@ -71,3 +71,29 @@ test("the fix for an element move names that element (reviewer-provided)", () =>
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.UseAfterMove } });
   expect(result.ok ? "" : result.error.fix).toContain("a[1] =");
 });
+
+// Reviewer-provided (architectural review of e2c4ec3): an array that holds a &mut is not copy, so it moves.
+test.each<[string, InterpretTuffReason]>([
+  ["let mut x = 1; let a = [&mut x]; let b = a; a[0]", InterpretTuffReason.UseAfterMove],
+  ["let mut x = 1; let a = [[&mut x]]; let b = a; a[0]", InterpretTuffReason.UseAfterMove],
+  ["let mut x = 1; let a = [&mut x]; let r = &a; let v = *r; 0", InterpretTuffReason.ReferenceMisuse],
+  ["let mut x = 1; let r = [&mut x; 2]; 0", InterpretTuffReason.TypeMismatch],
+])("interpretTuff(%p) is a %p error", (input, reason) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});
+
+test("a &mut read through * of a plain number still succeeds (reviewer-provided)", () => {
+  expect(interpretAndCompileTuff("let mut x = 1; let r = &mut x; let v = *r; v")).toEqual(ok(1));
+});
+
+// Reviewer-provided (architectural review of e2c4ec3): a * read of a copy value copies it, and leaves the reference usable.
+test.each<[string, number]>([
+  ["let a = [1]; let r = &a; let v = *r; let w = *r; v[0]", 1],
+  ["copy struct P { x : I32 } let p = P { x : 1 }; let r = &p; let v = *r; let w = *r; v.x", 1],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test("a * read of a struct that is not copy is refused before the run (reviewer-provided)", () => {
+  expect(interpretAndCompileTuff("struct P { x : I32 } let p = P { x : 1 }; let r = &p; let v = *r; 0")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
+});
