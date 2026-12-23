@@ -11,8 +11,8 @@ test.each<[string, number]>([
   ["fn f() : I32 => { return 7; 0 }; f() + 1", 8],
   ["fn f() => { if (true) { if (true) return 5; } 0 }; f()", 5],
   ["fn f(x: I32) => x + 1; f(1)", 2],
-  ["fn f() => { return [1, 2]; [3, 4] }; f()[0]", 1],
-  ["let x = { yield [5]; [0] }; x[0]", 5],
+  ["fn f() : [I32; 2] => { return [1, 2]; [3, 4] }; f()[0]", 1],
+  ["let x : [I32; 1] = { yield [5]; [0] }; x[0]", 5],
   ["fn P() => { out fn g() => { if (true) return 5; 0 }; this } P().g()", 5],
   ["fn f(p : [I32; 1]) : [I32; 1] => { let v = { if (false) return p; 0 }; p } f([5])[0]", 5],
   // Each path before a return shares its exit, which is kept once, so this is checked in linear time.

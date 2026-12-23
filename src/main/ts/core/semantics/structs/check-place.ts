@@ -5,6 +5,7 @@ import { indexesOf } from "../../syntax/access.ts";
 import type { Accessor, AssignElementStatement, Expr, FieldDecl } from "../../syntax/ast.ts";
 import { receiverWrite, sharedWrite } from "../calls/call-errors.ts";
 import { lengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
+import { provenPath } from "./index-proof.ts";
 import { variableKind } from "../calls/signature.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, kindName, ValueKind, type Kind } from "../types/kinds.ts";
@@ -131,6 +132,9 @@ export function checkAssignElement(
 
   const place = placeAt(source, variableKind(kinds, stmt.name), stmt.path, kinds);
   if (!place.ok) return place;
+
+  const reached = provenPath(source, stmt.name, variableKind(kinds, stmt.name), stmt.path, kinds);
+  if (!reached.ok) return reached;
 
   const { kind, field } = place.value;
   const value = inferKind(source, stmt.value, kinds);

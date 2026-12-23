@@ -39,7 +39,7 @@ test.each<[string, InterpretTuffReason]>([
   ["let mut a = [[1], [2]]; let x = a[1]; a[1][0]", InterpretTuffReason.UseAfterMove],
   ["let a = [1, 2]; if (false) { let b = a; } a[0]", InterpretTuffReason.UseAfterMove],
   ["let a = [1]; let mut i = 0; while (i < 2) { let b = a; i += 1; } i", InterpretTuffReason.UseAfterMove],
-  ["let mut a = [[1], [2]]; let i = 1; let b = a[i]; a[0][0]", InterpretTuffReason.UseAfterMove],
+  ["let mut a = [[1], [2]]; let b = a[1]; a[0][0]", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
@@ -62,7 +62,7 @@ test("reassigning the moved element restores the array (reviewer-provided)", () 
 });
 
 test("reassigning an element other than the moved one does not restore it (reviewer-provided)", () => {
-  expect(interpretAndCompileTuff("let mut a = [[1, 2], [3]]; let b = a[0]; a[0] = [5, 6]; a[0][0] + b[0]")).toEqual(ok(6));
+  expect(interpretAndCompileTuff("let mut a = [[1, 2], [3, 4]]; let b = a[0]; a[0] = [5, 6]; a[0][0] + b[0]")).toEqual(ok(6));
 });
 
 test("the fix for an element move names that element (reviewer-provided)", () => {

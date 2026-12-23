@@ -33,6 +33,8 @@ export interface PlainLet {
 /** A name refined by a let or an if, kept under refinedKey(name): each refinement its value is known to satisfy. */
 export interface RefinedLet {
   readonly refined: readonly Refinement[];
+  /** The names of arrays that this index is known to be below the length of, by a narrowing on i < NAME.length. */
+  readonly below?: readonly string[];
 }
 
 export type NameKind = Kind | undefined | FnSignature | PlainLet | RefinedLet;

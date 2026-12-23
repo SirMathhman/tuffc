@@ -17,7 +17,7 @@ test.each<[string, number]>([
   // A part that was moved out is dropped once, by its new owner.
   [`${HOLDER}{ let w = ${PAIR}; let y = w.a; } n`, 12],
   [`${BASE}{ let v = [B { id : 1 }, B { id : 2 }]; let y = v[0]; } n`, 12],
-  [`${BASE}{ let v = [B { id : 1 }, B { id : 2 }]; let mut i = 0; let y = v[i]; } n`, 12],
+  [`${BASE}{ let v = [B { id : 1 }, B { id : 2 }]; let y = v[0]; } n`, 12],
   // Assigning over a part drops the value it held.
   [`${BASE}struct M { mut a : B, mut b : B } { let mut w : M = ${PAIR.replace("W", "M")}; w.a = B { id : 3 }; } n`, 123],
   [`${BASE}{ let mut v = [B { id : 1 }]; v[0] = B { id : 2 }; } n`, 12],

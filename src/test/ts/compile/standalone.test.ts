@@ -13,8 +13,11 @@ import { execute } from "../../../main/ts/runtime/run.ts";
 function standalone(source: string, hosts: Hosts = {}): number | string {
   const types: TypeTable = new Map();
   const tree = frontEnd(source, [], undefined, types);
-  const body = tree.ok ? emitProgram(tree.value, types) : undefined;
-  if (body?.ok !== true) return "not written";
+  // A program the checker refuses is never written, so its reason is the answer.
+  if (!tree.ok) return tree.error.reason;
+
+  const body = emitProgram(tree.value, types);
+  if (body.ok !== true) return "not written";
 
   const built = new Function("$", body.value);
   const outcome = execute("Main", (machine) => built(machine), [], () => hosts);
@@ -51,7 +54,7 @@ test.each<[string, number | InterpretTuffReason]>([
   ["copy struct P { mut x : I32 } let p = P { x : 1 }; let mut q = p; q.x = 5; p.x + q.x", 6],
   ["let a = [1, 2]; a[2]", InterpretTuffReason.IndexOutOfRange],
   ["let a = [1]; a[0] = 2; a[0]", InterpretTuffReason.ImmutableAssignment],
-  ["let mut a = [[1, 2], [3]]; a[1] = [4, 5, 6]; a[1][2]", InterpretTuffReason.TypeMismatch],
+  ["let mut a = [[1, 2], [3, 4]]; a[1] = [4, 5, 6]; a[1][2]", InterpretTuffReason.TypeMismatch],
   ["let a = [0; 2000000]; a[0]", InterpretTuffReason.LoopLimit],
   ["let x = 2U8; match (x) { case 1 => 10; case 2 => 20; case _ => 30; }", 20],
   ["let [a, b] = [3, 4]; a * 10 + b", 34],
@@ -72,7 +75,7 @@ test.each<[string, number | InterpretTuffReason]>([
   ["fn twice(I32.this) => I32.this * 2I32; let n = 4I32; n.twice()", 8],
   ["struct P { mut x : I32 } fn set(&mut P.this) => { P.this.x = 5I32; 0 } let mut p = P { x : 1I32 }; p.set(); p.x", 5],
   ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; { let a = B { id : 1 }; let b = B { id : 2 }; let c = a; } n", 21],
-  ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; fn one() : B => B { id : 1 }; fn f() : I32 => { let w = [one()][{ return 7I32; 0 }].id; 0I32 }; f(); n", 1],
+  ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; fn one() : B => B { id : 1 }; fn f() : I32 => { let w = [one(), { return 7I32; one() }][0].id; 0I32 }; f(); n", 1],
   ["struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = n * 10 + B.this.id; }; fn dropA(b : B) : Void => { n += 100; }; type A = B drop dropA; { let a : A = B { id : 1 }; let c : B = a; } n", 100],
   ["let x : U8 | Bool = 1U8; let y : U8 | Bool | I32 = x; if (y is U8) y + 1U8 else 0U8", 2],
   ["let mut x : U8 | Bool = 1U8; x = true; x is Bool", 1],

@@ -4,6 +4,7 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type ArrayExpr, type ArrayType, type Expr, type IndexExpr, type RepeatCount, type TypeExpr } from "../../../syntax/ast.ts";
 import type { InferKind, NameKinds } from "../../calls/signature.ts";
 import { recordKind } from "../../query.ts";
+import { Bound, arrayNameOf, indexProblem } from "../../structs/index-proof.ts";
 import { aKind, isArrayKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { annotationMismatch, referentOf, sameLengths, typeMismatch, withoutLengths } from "../../arrays/kind-lengths.ts";
@@ -116,8 +117,7 @@ export function inferIndex(
   }
 
   const indexed = referentOf(target.value);
-  if (indexed === undefined) return ok(undefined);
-  if (!isArrayKind(indexed)) {
+  if (indexed !== undefined && !isArrayKind(indexed)) {
     return err(
       typeMismatch(
         source,
@@ -128,5 +128,8 @@ export function inferIndex(
     );
   }
 
-  return ok(indexed.element);
+  const unproven = indexProblem(source, indexed, arrayNameOf(expr.target), expr.index, Bound.Below, kinds);
+  if (unproven !== undefined) return err(unproven);
+
+  return ok(indexed === undefined || !isArrayKind(indexed) ? undefined : indexed.element);
 }

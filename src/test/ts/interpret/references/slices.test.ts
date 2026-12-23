@@ -30,8 +30,8 @@ test.each<[string, number]>([
 });
 
 test.each<[string, InterpretTuffReason, string]>([
-  [`${ARRAY} let s = &a[1..4]; 0`, InterpretTuffReason.IndexOutOfRange, "the range 1..4 is outside the array"],
-  [`${ARRAY} let s = &a[2..1]; 0`, InterpretTuffReason.IndexOutOfRange, "the range 2..1 is outside the array"],
+  [`${ARRAY} let s = &a[1..4]; 0`, InterpretTuffReason.IndexOutOfRange, "the end of a range is not proven to be at most the length"],
+  [`${ARRAY} let s = &a[2..1]; 0`, InterpretTuffReason.IndexOutOfRange, "the start of a range is not proven to be at most its end"],
   [`${ARRAY} let s = &a[1..]; s[2]`, InterpretTuffReason.IndexOutOfRange, "which has 2 elements"],
   ["let a = [1I32]; let s = &mut a[..]; 0", InterpretTuffReason.ImmutableAssignment, "cannot be borrowed with &mut"],
   [`${ARRAY} let s = &a[..]; a[0] = 9I32; s[0]`, InterpretTuffReason.ReferenceMisuse, "while s borrows it"],

@@ -7,8 +7,8 @@ test.each<[string, number]>([
   ["let a = [1, 2]; let r = &a; r[1]", 2],
   ["let mut a = [1, 2]; let r = &mut a; r[0] = 9; a[0]", 9],
   ["let mut a = [1, 2]; let r = &mut a[1]; *r = 8; a[1]", 8],
-  ["let mut a = [[1, 2], [3]]; let r = &mut a[0]; r[1] = 5; a[0][1]", 5],
-  ["let mut a = [1, 2]; let r = &mut a; let i = 1; r[i] = 7; a[1]", 7],
+  ["let mut a = [[1, 2], [3, 4]]; let r = &mut a[0]; r[1] = 5; a[0][1]", 5],
+  ["let mut a = [1, 2]; let r = &mut a; r[1] = 7; a[1]", 7],
   ["let mut a = [1]; let m = &mut a; let s = &m; s[0] = 4; a[0]", 4],
   ["let a = [3, 4]; let r = &a[1]; *r", 4],
 ])("interpretTuff(%p) returns %p", (input, expected) => {

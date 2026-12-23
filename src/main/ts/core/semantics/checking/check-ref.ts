@@ -6,6 +6,7 @@ import { resolveName } from "../functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { recordKind } from "../query.ts";
 import { checkIndexKinds } from "../structs/check-place.ts";
+import { provenPath, rangeProblem } from "../structs/index-proof.ts";
 import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind, sliceKind } from "../types/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/ast.ts";
 import { placeText } from "../../syntax/access.ts";
@@ -152,6 +153,13 @@ export function inferRef(
   const ends = [expr.range?.start, expr.range?.end].filter((end) => end !== undefined);
   const indexes = checkIndexKinds(source, [...expr.indexes, ...ends], kinds, inferKind);
   if (!indexes.ok) return indexes;
+
+  const reached = provenPath(source, expr.name, found.value, expr.indexes.map((index) => ({ index })), kinds);
+  if (!reached.ok) return reached;
+  if (expr.range !== undefined) {
+    const problem = rangeProblem(source, referentOf(reached.value), expr.indexes.length === 0 ? expr.name : undefined, expr.range, kinds);
+    if (problem !== undefined) return err(problem);
+  }
 
   // A write through &mut could change the member of a union name, which an is test narrowed, so a union name is borrowed only with &.
   if (expr.range !== undefined) return sliceRef(source, expr, found.value);

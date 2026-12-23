@@ -11,7 +11,7 @@ fn SizedList<copy T, L : USize>(default : T) => {
   fn capacity() : USize => array.length;
 
   fn set(&mut this, index : USize, element : T) : Bool => {
-    if (index >= capacity()) return false;
+    if (index >= array.length) return false;
 
     array[index] = element;
     count = if (index >= count) index + 1

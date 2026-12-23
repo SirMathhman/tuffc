@@ -284,6 +284,11 @@ Lint enforces the last three.
 
 - The right operand of `/` must be proven not to be 0 before the run: a literal that is not 0, or a name whose refinement implies `!= 0`, including one narrowed by an `if` when the name is not `mut`. Any other divisor is a static `division-by-zero`. Compiled code does not check a division for zero, since no divisor reaches it unproven. The evaluator's own guard reports an `internal-error`, since only a fault of tuffc can reach it.
 
+#### Indexes
+
+- Each element read, write, or borrow `NAME[index]` must have its index proven below the array's length before the run, and each end of a range must be at most that length. A literal below the length proves it, and so does a name whose refinement implies it, or a name that an `if` narrowed by `i < NAME.length` when `i` is not `mut`. The else-branch of `i >= NAME.length` takes the complement.
+- An array with no known length, such as an element of mixed lengths or a generic length, is refused before the run. A slice has no length in its type, so its indexes are checked by the run, which reports an index out of range.
+
 ### Receivers
 
 - A receiver may have any type, including a generic struct or a union alias such as `Option<T>`, written `T.this`, `&T.this`, or `&mut T.this`. Every place that reads that form builds the same name. An `out fn` and a type share one scanner of its tokens.
@@ -380,7 +385,7 @@ Lint enforces the last three.
 ### Static and run-time errors
 
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
-- An error that depends on a value stays in the run: overflow, an index out of range, and the loop and call limits.
+- An error that depends on a value stays in the run: overflow, an index of a slice out of range, and the loop and call limits.
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A check the checker has taken over leaves no second copy in the evaluator. A guard the evaluator needs only to return a `Result` reports a fault of tuffc.
@@ -753,6 +758,8 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 
 Cells are garbage collected, so a hole in the checker would give a silently wrong answer, not a crash.
 
+- **Early-return drops:** a `return` out of an element block drops the parts of an array temporary built so far, and the borrow checker does not see that drop as a write to the name a reference borrows. `let r = &n; f(); *r`, where `f` returns early from `[one(), { return 1I32; one() }][0]` and its drop changes `n`, gives 1 rather than reference-misuse. A drop at the end of a block is checked.
+- **Unknown result lengths:** a call to a fn with no declared return type has no known length, so an index into its result is refused before the run. Declare the return type, such as `: [I32; 2]`.
 - **Conservative replay:** a call repeats every access, use, and store of the body on every path, so some safe programs are rejected.
 - **One walk per body:** a body is checked once, where declared. A move inside it does not leave the outer name moved.
 - **Loop cost:** each loop body is walked at least twice, so check time doubles per nesting level.
@@ -769,7 +776,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ### Static and runtime split
 
-- **Unknown kinds:** a kind or length unknown before running is checked at run time. The borrow checker assumes it holds references.
+- **Unknown kinds:** a kind unknown before running is checked at run time. The borrow checker assumes it holds references. An index into an array whose length is unknown is refused before the run, and a slice's index is checked at run time.
 - **Bare this numbers:** each plain number in scope is an I32 field, so one out of range makes every use of `this` overflow, even if unread.
 - **Arithmetic under an annotation:** a literal inside arithmetic is range-checked only when it runs.
 - **No-case diagnostic:** exhaustive matching makes the run-time match failure a backstop only.

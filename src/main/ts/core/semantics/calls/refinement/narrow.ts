@@ -7,6 +7,7 @@ import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../name-keys.ts";
 import { isRefinedLet, variableKind, type NameKinds } from "../signature.ts";
 import { isScalarKind, isSizedKind, suffixOf } from "../../types/kinds.ts";
+import { narrowBelow } from "./below.ts";
 
 /** The relation with its sides swapped, as in 0 < x, which is x > 0. */
 const FLIPPED: ReadonlyMap<Relation, Relation> = new Map([
@@ -38,6 +39,9 @@ export function narrowRefined(kinds: NameKinds, condition: Expr, isThen: boolean
   if (condition.kind === ExprKind.Binary && condition.op === (isThen ? Operator.And : Operator.Or)) {
     return narrowRefined(narrowRefined(kinds, condition.left, isThen, original), condition.right, isThen, original);
   }
+
+  const below = narrowBelow(kinds, condition, isThen, original);
+  if (below !== kinds) return below;
 
   const found = conditionRefinement(condition, isThen);
   if (found === undefined) return kinds;

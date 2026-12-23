@@ -10,9 +10,9 @@ test('"let array = [1, 2, 3]; array[0] + array[1] + array[2]" => 6', () => {
 test.each<[string, number]>([
   ["[1, 2][1]", 2],
   ["[true, false][1]", 0],
-  ["let a = [[1, 2], [3]]; a[1][0]", 3],
-  ["let a = [1, 2]; let i = 0; a[i + 1]", 2],
-  ["let a = [5, 6]; a[1 + 0] * 2", 12],
+  ["let a = [[1, 2], [3, 4]]; a[1][0]", 3],
+  ["let a = [1, 2]; let i : USize = 1USize; if (i < a.length) a[i] else 0I32", 2],
+  ["let a = [5, 6]; a[1] * (1 + 0) * 2", 12],
   ["let a = [1]; if (a[0] == 1) a[0] else 9", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
   expect(interpretAndCompileTuff(input)).toEqual(ok(expected));

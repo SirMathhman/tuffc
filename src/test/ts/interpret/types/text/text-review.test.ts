@@ -10,11 +10,11 @@ const B = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n +=
 
 test.each<[string, number]>([
   // A temporary ends also when its index leaves the fn.
-  [`${B}fn f() : I32 => { let w = [one()][{ return 1I32; 0 }].id; 0I32 }; f(); n`, 1],
-  [`${B}fn f() : I32 => { let w = [[one()]][0][{ return 1I32; 0 }].id; 0I32 }; f(); n`, 1],
+  [`${B}fn f() : I32 => { let w = [one(), { return 1I32; one() }][0].id; 0I32 }; f(); n`, 1],
+  [`${B}fn f() : I32 => { let w = [[one(), { return 1I32; one() }]][0][0].id; 0I32 }; f(); n`, 1],
   // A yield leaves only its block, so the index is read and the temporary ends once.
-  [`${B}{ let w = [one()][{ yield 0; 0 }].id; } n`, 1],
-  [`${B}{ let w = [[one()]][0][{ yield 0; 0 }].id; } n`, 1],
+  [`${B}{ let w = [one(), { yield one(); one() }][0].id; } n`, 2],
+  [`${B}{ let w = [[one(), { yield one(); one() }]][0][0].id; } n`, 2],
   // The text mark is kept by a length argument, a slice of a slice, and a struct of a fn.
   [`fn n<L : USize>(s : &Str[L]) : Bool => s == "hi"; n<2>("hi")`, 1],
   [`let s = "hello"; let t = &s[1..4]; let u = &t[1..]; u == "ll"`, 1],
@@ -25,7 +25,7 @@ test.each<[string, number]>([
 
 test.each<[string, InterpretTuffReason]>([
   // The drop of the abandoned temporary writes n, which is borrowed.
-  [`${B}fn f() : I32 => { let w = [one()][{ return 1I32; 0 }].id; 0I32 }; let r = &n; f(); *r`, InterpretTuffReason.ReferenceMisuse],
+  [`${B}fn f() : I32 => { let w = [one(), one()][0].id; 0I32 }; let r = &n; f(); *r`, InterpretTuffReason.ReferenceMisuse],
   [`fn n<L : USize>(s : &Str[L]) : Bool => { let c : &[Char] = s; true }; n<2>("hi")`, InterpretTuffReason.TypeMismatch],
   [`let s = "hello"; let t = &s[1..4]; let u : &[Char] = &t[1..]; 1`, InterpretTuffReason.TypeMismatch],
   [`fn P(s : &Str) => { out let name = s; this } let p = P("bob"); let c : &[Char] = p.name; 1`, InterpretTuffReason.TypeMismatch],
