@@ -75,3 +75,26 @@ test.each<string>([
 ])("the value is not known to fit, so %s is refused", (source) => {
   expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
+
+// The reviewer asked for the cases below.
+test.each<[string, number]>([
+  // Each iteration binds the name again, with the range of that binding.
+  ["let mut i = 0; let mut t = 0; while (i < 3) { let x = 5U8; let y = x + 1U8; if (y == 6U8) { t = t + 1; } i = i + 1; } t", 3],
+  ["let x = 5U8; let f = () => x + 1U8; f()", 6],
+  // A mut name takes += once a copy of it that is not mut is known to fit.
+  ["let mut n = 0I32; let m = n; if (m < I32::MAX && m >= 0I32) { n = m; n = m + 1I32; } n", 1],
+])("a known range holds where the name is bound, so %s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+test.each<string>([
+  // A let in a nested block shadows the name that the condition told of.
+  `fn f(a : I32, b : I32) : I32 => { if (${BOTH}) { { let a = I32::MAX; return a + b; } } 0I32 } f(1I32, 2I32)`,
+  "fn f(a : I32, b : I32) : I32 => { if (a <= I32::MAX - b) { let a = 2I32; return a + b; } 0I32 } f(1I32, 2I32)",
+  "let x = 5U8; { let x = 255U8; x + 1U8 }",
+  "let x = 5U8; fn f(x : U8) : U8 => x + 1U8; f(x)",
+  "let mut n = 0I32; n += 1I32; n",
+  "let mut x = 5U8; while (x < 9U8) { x += 1U8; } x",
+])("no range is known of the name added, so %s is refused", (source) => {
+  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+});

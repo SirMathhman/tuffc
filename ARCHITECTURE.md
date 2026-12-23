@@ -294,7 +294,7 @@ Lint enforces the last three.
 - The ranges of the operands may prove it: a literal, a name's refinements, and a nested `+` or `-`. A let that is not `mut` also keeps the range of its initializer, so `x + 1` is proven after `let x = 5U8`. That range is read by this proof only, and satisfies no written refinement.
 - A condition on two names that are not `mut` may prove it: `a <= T::MAX - b` gives the upper side, and `a >= T::MIN - b` the lower, with the names on either side of the comparison. The subtraction is checked by the run, so a condition that was evaluated is true of the numbers, whatever the sign of `b`.
 - A new binding of either name drops what a condition told of the pair.
-- An addition of values of a type parameter is not proven, since a parameter has no `MAX` to compare with. It is still checked by the run, as `-` and `*` are.
+- The first bullet applies to every sized type, so an addition of values of a type parameter, `T : Int`, is the one exception still open. It has no `MAX` to compare with, and it is checked by the run until the Future Work item for it is done.
 
 #### Indexes
 
@@ -400,7 +400,7 @@ Lint enforces the last three.
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
 - A program whose exit kind is refused (see [Numbers](#numbers)) fails before the run, so a run-time error in such a program is never reached.
 - The run has no `*` or `!` check of its own. Each is refused by the checker, and a compiled file that reaches one anyway is refused as an internal fault rather than written to fail when it runs.
-- An error that depends on a value stays in the run: overflow, an index of a slice out of range, and the loop and call limits.
+- An error that depends on a value stays in the run: overflow of `-` and `*`, an index of a slice out of range, and the loop and call limits. Overflow of a sized `+` is proven before the run (see [Sums](#sums)).
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
 - A write to a part of a name not declared `mut`, a write through a shared reference, and a `&mut` of a name not declared `mut` are refused before the run. A `&mut` of a part of such a name is refused too.
@@ -887,6 +887,10 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
 - Make the copy of a large array cheaper than its length, if reads of one in a loop prove costly.
 
+#### Sum proofs
+
+- Prove each addition of values of a type parameter bounded by `Int` before the run, so that a generic `a + b` is no longer checked only by the run. The bound must name the range the proof needs.
+
 #### Refinement types
 
 - Allow a refinement wherever a type is written: results, type arguments, aliases, closure and contract parameters, and `out` parameters.
@@ -1000,6 +1004,7 @@ The checker should report each of these, with the reason and message the run giv
 ##### Tooling and tests
 
 - Enforce nesting-depth limits by lint.
+- Let test programs add sized values without a helper that returns 0 on overflow, so a test that overflows fails rather than passing with a wrong value.
 - Run every lint check through the one `lint` script.
 - Restore a lint check that declarations are readonly, independent of file order.
 - Keep each parser and evaluator function to one grammar rule, with cursor and scope passed explicitly.
