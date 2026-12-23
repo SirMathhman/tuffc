@@ -1,0 +1,41 @@
+import { expect, test } from "bun:test";
+import { compile, execute } from "../../src/interpret/compile/compile.ts";
+import { check } from "../../src/interpret/semantics/checking/check.ts";
+import { argsKind } from "../../src/interpret/semantics/types/kinds.ts";
+import { parse } from "../../src/interpret/syntax/parse.ts";
+import { tokenize } from "../../src/interpret/syntax/tokenize.ts";
+
+/** What the compiled side alone gives: its number, "declined", or the reason it failed with. */
+function compiled(source: string, args: readonly string[] = []): bigint | string {
+  const tokens = tokenize(source);
+  if (!tokens.ok) return tokens.error.reason;
+
+  const tree = parse(source, tokens.value);
+  if (!tree.ok) return tree.error.reason;
+
+  const checked = check(source, tree.value, new Map([["args", argsKind()]]));
+  if (!checked.ok) return checked.error.reason;
+
+  const program = compile(source, tree.value);
+  if (program === undefined) return "declined";
+
+  const value = execute(program, args);
+  if (!value.ok) return value.error.reason;
+
+  return "value" in value.value ? value.value.value : "not a number";
+}
+
+test.each<[string, bigint | string]>([
+  ["1 + 2 * 3", 7n],
+  ["(10 - 4) / 3", 2n],
+  ["1U8 + 2", 3n],
+  ["'a' < 'b'", 1n],
+  ["!(1 == 1) || 2 > 1", 1n],
+  // The right side does not run when the left side decides.
+  ["false && 1 / 0 == 1", 0n],
+  ["true || 1 / 0 == 1", 1n],
+  ["1 / 0", "division-by-zero"],
+  ["255U8 + 1U8", "overflow"],
+])("%s compiles to %p", (source, value) => {
+  expect(compiled(source)).toBe(value);
+});

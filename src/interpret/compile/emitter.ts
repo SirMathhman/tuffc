@@ -1,0 +1,53 @@
+// What the compiler builds as it goes: the lines of JavaScript, and the typed operations they call. The JavaScript holds only
+// names the compiler makes and calls of those operations, so no text of the source or of a caller ever becomes code.
+import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import type { Result } from "../../diagnostics/result.ts";
+import { rootScope, type Scope } from "../semantics/scope.ts";
+import type { Value } from "../semantics/types/operate.ts";
+
+/** One step of the compiled program on values, such as an addition. */
+export type Operation = (...values: Value[]) => Result<Value, InterpretTuffError>;
+
+/** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
+export interface Program {
+  readonly code: string;
+  readonly operations: readonly Operation[];
+}
+
+export interface Emitter {
+  readonly source: string;
+  /** Holds the step budget, which compiled code spends as the interpreter does. */
+  readonly scope: Scope;
+  readonly lines: string[];
+  readonly operations: Operation[];
+  names: number;
+}
+
+export function newEmitter(source: string): Emitter {
+  return { source, scope: rootScope(), lines: [], operations: [], names: 0 };
+}
+
+/** A JavaScript name no other call gives. */
+export function freshName(emitter: Emitter, prefix: string): string {
+  emitter.names += 1;
+  return `${prefix}${emitter.names}`;
+}
+
+/** The JavaScript that calls operation on the values named by inputs. */
+function callOf(emitter: Emitter, operation: Operation, inputs: readonly string[]): string {
+  emitter.operations.push(operation);
+  return `$[${emitter.operations.length - 1}](${inputs.join(", ")})`;
+}
+
+/** Emits a call of operation, which returns its error from the compiled code, and gives the name that holds its value. */
+export function emitOperation(emitter: Emitter, operation: Operation, ...inputs: string[]): string {
+  const result = freshName(emitter, "r");
+  const value = freshName(emitter, "t");
+  emitter.lines.push(`const ${result} = ${callOf(emitter, operation, inputs)};`, `if (!${result}.ok) return ${result};`, `const ${value} = ${result}.value;`);
+  return value;
+}
+
+/** Emits the return of the value named by input. */
+export function emitReturn(emitter: Emitter, operation: Operation, input: string): void {
+  emitter.lines.push(`return ${callOf(emitter, operation, [input])};`);
+}

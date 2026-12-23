@@ -9,8 +9,10 @@ import { err, ok, type Result } from "../diagnostics/result.ts";
 import { check } from "./semantics/checking/check.ts";
 import { checkMoves } from "./semantics/borrow/moves.ts";
 import { aKind, isStructKind } from "./semantics/types/kinds.ts";
-import { isRefValue, isTyped } from "./semantics/types/operate.ts";
+import { isRefValue, isTyped, type Value } from "./semantics/types/operate.ts";
+import type { Expr } from "./syntax/ast.ts";
 import { evaluate } from "./semantics/evaluate.ts";
+import { compile, execute } from "./compile/compile.ts";
 import { parse } from "./syntax/parse.ts";
 import { rootScope, toCell, type HostFns } from "./semantics/scope.ts";
 import { argsValue } from "./semantics/arrays/text.ts";
@@ -43,7 +45,9 @@ export function interpretAndCompileTuff(
   args: readonly string[] = [],
 ): Result<number, TuffError> {
   const interpretedResult = interpret(tuffSourceCode, hosts, args);
-  const compiledResult = compileAndExecute(tuffSourceCode, hosts, interpretedResult, args);
+  const compiledResult = compileAndExecute(tuffSourceCode, args);
+  // The compiler declines a program that uses a construct it does not compile yet, so only the interpreter answers for it.
+  if (compiledResult === undefined) return interpretedResult;
 
   // The interpreter and the compiler agree when both return the same number, or both fail with the same message.
   if (interpretedResult.ok && compiledResult.ok && interpretedResult.value === compiledResult.value) {
@@ -78,39 +82,21 @@ function mismatch(tuffSourceCode: string, cause: string): TuffError {
   );
 }
 
-function compileAndExecute(
-  tuffSourceCode: string,
-  hosts: HostFns,
-  interpretedResult: Result<number, TuffError>,
-  args: readonly string[],
-): Result<number, TuffError> {
-  // Do NOT pass "args" into `compile`, because compile doesn't have a runtime.
-  // Rather, this requires correct emission.
-
-  const compiledResult = compile(interpretedResult);
-  if (!compiledResult.ok) return compiledResult;
+/** Compiles the source to JavaScript and runs it. Undefined when the compiler declines the program. */
+function compileAndExecute(tuffSourceCode: string, args: readonly string[]): Result<number, TuffError> | undefined {
+  const tree = frontEnd(tuffSourceCode, args);
+  if (!tree.ok) return tree;
 
   try {
-    // I hope it works like this lol
-    // The hosts and the arguments reach the code as two values, so no host name or argument becomes JavaScript source.
-    const result = new Function("hosts", "args", compiledResult.value)(hosts, args);
+    const program = compile(tuffSourceCode, tree.value);
+    if (program === undefined) return undefined;
 
-    if (typeof result !== "number") {
-      return err(mismatch(tuffSourceCode, `the compiled code returned a ${typeof result}, not a number`));
-    }
-
-    return ok(result);
+    const value = execute(program, args);
+    return value.ok ? toResult(tuffSourceCode, value.value) : value;
   } catch (e) {
     const thrown = e instanceof Error ? e.message : String(e);
     return err(mismatch(tuffSourceCode, `the compiled code threw: ${thrown}`));
   }
-}
-
-/** Works as a stub for now until we have a real compiler pipeline. It reuses the interpreter's result, so each program runs once. */
-function compile(interpretedResult: Result<number, TuffError>): Result<string, TuffError> {
-  if (!interpretedResult.ok) return interpretedResult;
-
-  return ok("return " + interpretedResult.value + ";");
 }
 
 /** The error for arguments over a limit, found before any of them is built. */
@@ -125,11 +111,8 @@ function argsProblem(tuffSourceCode: string, args: readonly string[]): TuffError
   return undefined;
 }
 
-function interpret(
-  tuffSourceCode: string,
-  hosts: HostFns,
-  args: readonly string[],
-): Result<number, TuffError> {
+/** Tokenizes, parses, and checks the source. The interpreter and the compiler both start from the tree it gives. */
+function frontEnd(tuffSourceCode: string, args: readonly string[]): Result<Expr, TuffError> {
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
       interpretError(
@@ -170,11 +153,21 @@ function interpret(
   const moved = checkMoves(tuffSourceCode, tree.value);
   if (!moved.ok) return moved;
 
+  return ok(tree.value);
+}
+
+function interpret(tuffSourceCode: string, hosts: HostFns, args: readonly string[]): Result<number, TuffError> {
+  const tree = frontEnd(tuffSourceCode, args);
+  if (!tree.ok) return tree;
+
   const scope = { ...rootScope(hosts), bindings: new Map([[ARGS, { mutable: false, cell: toCell(argsValue(args)) }]]) };
   const value = evaluate(tuffSourceCode, tree.value, scope);
-  if (!value.ok) return value;
 
-  const result = value.value;
+  return value.ok ? toResult(tuffSourceCode, value.value) : value;
+}
+
+/** The number a program ends with, or the error for a final value that no number holds. */
+function toResult(tuffSourceCode: string, result: Value): Result<number, TuffError> {
   if (isRefValue(result)) {
     return err(
       interpretError(

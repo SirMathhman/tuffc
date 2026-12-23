@@ -45,6 +45,18 @@ export function conditionTruth(source: string, keyword: string, value: Value): R
   return ok(value.value === 1n);
 }
 
+/** The error for a while loop that runs its body more than the most times allowed. */
+export function loopLimit(source: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.LoopLimit,
+    FILES.evaluate,
+    echoInput(source),
+    `the while loop ran more than ${MAX_LOOP_ITERATIONS} times, so it was stopped`,
+    "a loop is stopped after a fixed number of runs, so a program cannot run forever.",
+    `make the condition false sooner, such as by counting toward a bound, so the loop ends within ${MAX_LOOP_ITERATIONS} runs.`,
+  );
+}
+
 /** Runs a while loop. The condition is checked before each run of the body, which runs in its own scope. */
 export function runWhile(run: ControlRun, source: string, stmt: WhileStatement, scope: Scope): Result<Completion, InterpretTuffError> {
   let runs = 0;
@@ -57,16 +69,7 @@ export function runWhile(run: ControlRun, source: string, stmt: WhileStatement, 
 
     if (!truth.value) return ok(carryOn(scope));
     if (runs === MAX_LOOP_ITERATIONS) {
-      return err(
-        interpretError(
-          InterpretTuffReason.LoopLimit,
-          FILES.evaluate,
-          echoInput(source),
-          `the while loop ran more than ${MAX_LOOP_ITERATIONS} times, so it was stopped`,
-          "a loop is stopped after a fixed number of runs, so a program cannot run forever.",
-          `make the condition false sooner, such as by counting toward a bound, so the loop ends within ${MAX_LOOP_ITERATIONS} runs.`,
-        ),
-      );
+      return err(loopLimit(source));
     }
 
     runs++;

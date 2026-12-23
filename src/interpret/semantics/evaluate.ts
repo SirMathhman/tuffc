@@ -26,6 +26,7 @@ import {
   aliasAsValue,
   valueOf,
   type Binding,
+  type MutableCell,
   type Scope,
   childScope,
   spendStep,
@@ -230,6 +231,30 @@ function dropsReplaced(source: string, scope: Scope): DropReplaced {
   return (cell) => dropCell(source, cell, scope, { evaluateExpr: evaluate, run: runFn });
 }
 
+/** Why a value cannot replace the one a name holds, by its type or its length. Undefined when it can. */
+export function assignmentProblem(source: string, name: string, cell: MutableCell, value: Value): InterpretTuffError | undefined {
+  const mismatch = mismatchInto(
+    FILES.evaluate,
+    source,
+    echoInput(name),
+    cell,
+    value,
+    "the name holds one type, and the new value has another.",
+    `assign a value of type ${kindName(cell.kind)}, or declare a new name with let.`,
+  );
+  if (mismatch !== undefined) return mismatch;
+
+  return lengthMismatchInto(
+    FILES.evaluate,
+    source,
+    echoInput(name),
+    cell,
+    value,
+    "an array's length is part of its type, so a value with another length cannot be stored in the name.",
+    "assign an array with the same number of elements, or declare a new name with let.",
+  );
+}
+
 /** Runs NAME = expression ; for a binding of its own, after checking that it is mutable and that the kinds and lengths match. */
 function runAssign(
   source: string,
@@ -255,27 +280,8 @@ function runAssign(
   const value = evaluate(source, stmt.value, scope);
   if (!value.ok) return value;
 
-  const mismatch = mismatchInto(
-    FILES.evaluate,
-    source,
-    echoInput(stmt.name),
-    binding.cell,
-    value.value,
-    "the name holds one type, and the new value has another.",
-    `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
-  );
-  if (mismatch !== undefined) return err(mismatch);
-
-  const lengths = lengthMismatchInto(
-    FILES.evaluate,
-    source,
-    echoInput(stmt.name),
-    binding.cell,
-    value.value,
-    "an array's length is part of its type, so a value with another length cannot be stored in the name.",
-    "assign an array with the same number of elements, or declare a new name with let.",
-  );
-  if (lengths !== undefined) return err(lengths);
+  const problem = assignmentProblem(source, stmt.name, binding.cell, value.value);
+  if (problem !== undefined) return err(problem);
 
   // The old value is dropped before the new one is stored, unless a move has taken it out of the name.
   const dropped = binding.owner?.moved === true ? ok(undefined) : dropCell(source, binding.cell, binding.owner?.scope ?? scope, { evaluateExpr: evaluate, run: runFn });
