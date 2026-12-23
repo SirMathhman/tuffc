@@ -248,6 +248,7 @@ Lint enforces the last three.
 - Only a parameter, or a let or struct field that is not `mut`, takes a refinement, on an integer type. Nothing assigns it again, so checking the value once is enough. An `out` parameter takes none yet.
 - The literal of a refinement is in the range of its base type, wherever it is written, checked even where no value ever reaches it.
 - An `is` test with a refinement is true only when the value has the type and satisfies the comparison.
+- The right operand of `/` must be proven not to be 0 before the run: a literal that is not 0, or a name whose refinement implies `!= 0`, including one narrowed by an `if`. Any other divisor is a static `division-by-zero`. The run still checks each division.
 - A refinement written where none is allowed gets a diagnostic that says so.
 - The run checks the value again wherever it annotates it: at a let, at a parameter, at a field of a struct literal, and at a field of a host's result. Compiled code checks at the same places, and neither side reads what the checker tracked.
 - A kind query of the borrow check reports no refinement problem. It has no tracked refinements, and a failed query would leave a kind unknown, which turns move checks off.
@@ -544,6 +545,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 #### Constructs
 
 - `check-for.ts`: the iterable and body of a `for` loop.
+- `calls/refinement/divisor.ts`: the proof that the divisor of `/` is not 0.
 - `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters, and the refusal of a refined fn as a value.
 - `calls/refinement/narrow.ts`: the refinements that the condition of an `if` gives a name in each branch.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.

@@ -25,8 +25,9 @@ test.each<[string, bigint | string]>([
   ["'a' < 'b'", 1n],
   ["!(1 == 1) || 2 > 1", 1n],
   // The right side does not run when the left side decides.
-  ["false && 1 / 0 == 1", 0n],
-  ["true || 1 / 0 == 1", 1n],
+  // The divisor is proven non-zero by its refinement, so the right side runs without a failed division.
+  ["let d : I32 != 0 = 1I32; false && 1I32 / d == 1I32", 0n],
+  ["let d : I32 != 0 = 1I32; true || 1I32 / d == 1I32", 1n],
   ["1 / 0", "division-by-zero"],
   ["255U8 + 1U8", "overflow"],
   ["let x = 1; let y = x + 1; y", 2n],
@@ -73,7 +74,7 @@ test.each<[string, string[], bigint | string]>([
   ["struct P { mut x : I32 } let mut p = P { x : 1I32 }; p.x = 4I32; p.x", [], 4n],
   ["fn first(a : &[I32]) => a[0]; let a = [7I32, 8I32]; first(&a)", [], 7n],
   ["fn find(a : [I32; 3]) : I32 => { for (x in a) { if (x > 1I32) { return x; } } 0I32 } find([1I32, 2I32, 3I32])", [], 2n],
-  ["let a = [[1], [2]]; a[5][1 / 0]", [], "index-out-of-range"],
+  ["let a = [[1], [2]]; let d : USize != 0 = 1USize; a[5][1 / d]", [], "index-out-of-range"],
   ["let x = 2I32; match (x) { case 1 => 10; case 2 => 20; case _ => 0; }", [], 20n],
   ["let a = [1I32, 2I32]; let [b, c] = a; b + c", [], 3n],
   ["let a = [1I32, 2I32]; if (a is [b, c]) b + c else 0I32", [], 3n],

@@ -10,6 +10,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProblem } from "../calls/refinement/problem.ts";
+import { divisorKind } from "../calls/refinement/divisor.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
 import { mutableKey, refinedKey } from "../calls/name-keys.ts";
 import { checkEquality } from "./check-equality.ts";
@@ -294,7 +295,7 @@ function inferExpr(
     const left = inferKind(source, expr.left, kinds);
     if (!left.ok) return left;
 
-    const right = inferKind(source, expr.right, kinds);
+    const right = divisorKind(source, expr, kinds, inferKind);
     if (!right.ok) return right;
 
     if ((expr.op === Operator.Equal || expr.op === Operator.NotEqual) && isText(left.value) && isText(right.value)) return ok(ValueKind.Boolean);
