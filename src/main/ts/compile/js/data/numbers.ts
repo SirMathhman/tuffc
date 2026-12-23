@@ -26,7 +26,14 @@ const COMPARISONS: ReadonlyMap<Operator, string> = new Map([
 export function convert(writer: Writer, value: Emitted, wanted: Kind, consumed = false): Emitted | undefined {
   // A value keeps the owned types it has, which choose its drop. A place whose type would forget them is not written.
   const owned = ownedChainOf(value.kind);
-  if (!consumed && owned !== undefined && !sameChain(storedChain(ownedChainOf(wanted), owned), ownedChainOf(wanted))) return undefined;
+  if (!consumed && owned !== undefined && !sameChain(storedChain(ownedChainOf(wanted), owned), ownedChainOf(wanted))) {
+    // A value that forgets its owned type carries the drop of that type with it.
+    const drop = owned[0] === undefined ? undefined : writer.ownedDrops.get(owned[0]);
+    if (drop === undefined || typeof value.kind === "string" || isUnionKind(wanted)) return undefined;
+
+    writer.lines.push(`${value.js}.d = ${drop};`);
+    return { js: value.js, kind: wanted };
+  }
   if (sameForm(value.kind, wanted)) return { js: value.js, kind: wanted };
   if (typeof wanted !== "string" && isUnionKind(wanted)) return wrap(writer, value, wanted);
 

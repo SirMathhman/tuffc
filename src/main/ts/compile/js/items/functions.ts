@@ -82,7 +82,10 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
   if (dropped === undefined || taken === undefined) return { ...env, fns };
 
   const key = stmt.drops === undefined ? structKey(dropped) : dropped;
-  return { ...env, fns, drops: new Map(env.drops).set(key, { name: fn.name, kind: taken }) };
+  const drops = new Map(env.drops).set(key, { name: fn.name, kind: taken });
+  if (stmt.drops !== undefined) writer.ownedDrops.set(dropped, fn.name);
+
+  return { ...env, fns, drops };
 }
 
 /**
@@ -117,7 +120,8 @@ export function emitLambda(writer: Writer, env: Env, expr: LambdaExpr, expressio
 
 /** The name of a declared fn read as a value, which is the JavaScript function itself. */
 export function fnValue(writer: Writer, env: Env, expr: IdentifierExpr): Emitted | undefined {
-  const fn = expr.local === true ? undefined : env.fns.get(expr.name);
+  const named = expr.local === true ? undefined : env.fns.get(expr.name);
+  const fn = named?.deferred === true ? named.instance?.([], env.drops) : named;
   if (fn === undefined || fn.instance !== undefined) return undefined;
 
   // The check knows which names the fn writes, which gives the value its mode.
@@ -160,7 +164,7 @@ function argumentsOf(env: Env, expr: CallExpr, fn: Fn): readonly Expr[] | undefi
 /** A call of a fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
 export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: Expr, within: Env) => Emitted | undefined): Emitted | undefined {
   const named = expr.receiver === undefined ? callee(env, expr.name) : env.fns.get(expr.name);
-  const fn = named?.instance === undefined ? (expr.typeArgs.length > 0 ? undefined : named) : named.instance(typeArgsOf(expr).map((type) => typeIn(writer, type)));
+  const fn = named?.instance === undefined ? (expr.typeArgs.length > 0 ? undefined : named) : named.instance(typeArgsOf(expr).map((type) => typeIn(writer, type)), env.drops);
   const args = fn === undefined ? undefined : argumentsOf(env, expr, fn);
   if (fn === undefined || args === undefined || args.length !== fn.params.length) return undefined;
 

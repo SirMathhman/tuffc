@@ -57,22 +57,22 @@ function fieldLocals(struct: StructKind, method: MethodDecl): Map<string, Local>
 }
 
 /** Writes a method with the type parameters of its struct standing for the arguments of this instance of it. */
-export function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression): Fn | undefined {
+export function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression, takes = false): Fn | undefined {
   const { template, args } = struct.struct;
   const held = writer.bindings;
   if (template !== undefined) writer.bindings = new Map([...held, ...bindTypes(template.params, args)]);
 
-  const fn = writeMethod(writer, drops, struct, method, expression);
+  const fn = writeMethod(writer, drops, struct, method, expression, takes);
   writer.bindings = held;
   return fn;
 }
 
 /** The function of a method, which is written the first time it is asked for. Its earlier siblings are written before it. */
-function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression): Fn | undefined {
+function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression, takes: boolean): Fn | undefined {
   const owner = keyOf(writer, struct);
   if (owner === undefined) return undefined;
 
-  const key = `${owner}.${method.name}`;
+  const key = `${owner}.${method.name}${takes ? " taken" : ""}`;
   const written = writer.methods.get(key);
   if (written !== undefined) return written;
   if (method.thisResult === true && method.returnType.kind !== TypeKind.Struct) return undefined;
@@ -113,8 +113,8 @@ function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: M
     if (kind === undefined || name === undefined) return undefined;
 
     const local = declare(writer, param.name, name, kind, false);
-    // The receiver is the method's to drop only when the call moves its name, which is not written for one with a drop.
-    locals.set(param.name, param === method.receiver ? local : own(writer, drops, frame, local, 0));
+    // The receiver is the method's to drop only when the call takes it from its name.
+    locals.set(param.name, param === method.receiver && !takes ? local : own(writer, drops, frame, local, 0));
   }
 
   const inside: Env = { locals, fns: siblings, returns: result, drops, frames: [frame], fnDepth: 0 };
@@ -169,13 +169,17 @@ export function emitMethodCall(writer: Writer, env: Env, expr: CallExpr, express
   if (reached === undefined || kind === undefined || typeof kind === "string" || !isStructKind(kind)) return undefined;
 
   const method = kind.struct.methods?.find((candidate) => candidate.name === expr.name);
-  const fn = method === undefined ? undefined : methodFn(writer, env.drops, kind, method, expression);
+  const takes = method?.receiver !== undefined && method.receiver.type.kind !== TypeKind.Ref && (movedReads.has(expr) || expr.takesReceiver === true) && needsDrop(env.drops, kind);
+  const fn = method === undefined ? undefined : methodFn(writer, env.drops, kind, method, expression, takes);
   if (method === undefined || fn === undefined || expr.args.length !== fn.params.length) return undefined;
   if (method.mutates === true && !reached.writable) writer.lines.push("$.immutable();");
 
   const receiver = methodReceiver(writer, env, expr, method, reached.value, expression);
   const inputs = argumentsOf(writer, env, expr.args, fn.params, expression);
   if (receiver === undefined || inputs === undefined) return undefined;
+
+  // The name is the method's to drop from here on.
+  if (takes && local.moved !== undefined) writer.lines.push(`${local.moved} = true;`);
 
   return hold(writer, `${fn.name}(${[reached.value.js, ...receiver, ...inputs].join(", ")})`, fn.result);
 }
@@ -188,9 +192,6 @@ function methodReceiver(writer: Writer, env: Env, expr: CallExpr, method: Method
   if (name === undefined) return undefined;
 
   const taken = receiver.type.kind !== TypeKind.Ref;
-  // A method value takes its receiver, and is written where its struct is, ahead of any drop of the struct.
-  if (taken && expr.takesReceiver === true && writer.hasDrops) return undefined;
-  if (taken && needsDrop(env.drops, struct.kind) && movedReads.has(expr)) return undefined;
 
   const held = env.locals.get(name)?.kind;
   // Through a reference the receiver is that reference, or the struct it holds when the method takes the struct itself.

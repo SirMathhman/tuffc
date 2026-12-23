@@ -6,10 +6,10 @@ import { exportedMembers } from "../../core/semantics/export-members.ts";
 import { isPlace } from "../../core/syntax/access.ts";
 import { sameChain, storedChain } from "../../core/syntax/types/owned-chain.ts";
 import { declaredNames, lastUse } from "../../core/semantics/drop/last-use.ts";
-import { ExprKind, StatementKind, type Expr, type IfStatement, type LetStatement, type NamespaceStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
+import { ExprKind, StatementKind, type Expr, type FnStatement, type IfStatement, type LetStatement, type NamespaceStatement, type Statement, type WhileStatement } from "../../core/syntax/ast.ts";
 import { emitAssignElement, emitFor, stored, typed } from "./data/aggregates.ts";
 import { emitFn } from "./items/functions.ts";
-import { declareGeneric } from "./items/generics.ts";
+import { declareGeneric, declareGenericDrop } from "./items/generics.ts";
 import { emitModuleLet } from "./items/modules.ts";
 import { annotated } from "./base/kinds.ts";
 import { boundKind, seesUnbound, typeIn } from "./base/bound.ts";
@@ -52,7 +52,7 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   if (stmt.kind === StatementKind.Block) return emitScoped(writer, env, stmt.statements, expression) ? env : undefined;
   if (stmt.kind === StatementKind.If) return emitIf(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.While) return emitWhile(writer, env, stmt, expression);
-  if (stmt.kind === StatementKind.Fn) return stmt.typeParams.length > 0 && droppedBy(stmt) === undefined ? declareGeneric(writer, env, stmt, expression) : emitFn(writer, env, stmt, expression);
+  if (stmt.kind === StatementKind.Fn) return emitDeclared(writer, env, stmt, expression);
   // this.x = value is the assignment of the name x.
   if (stmt.kind === StatementKind.AssignElement && stmt.path.length === 0) return emitStatement(writer, env, { kind: StatementKind.Assign, name: stmt.name, value: stmt.value }, expression);
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(writer, env, stmt, expression);
@@ -113,6 +113,16 @@ function emitDiscarded(writer: Writer, env: Env, expr: Expr, expression: EmitExp
 }
 
 /** A namespace runs its statements, and each member it exports is then seen under its path. */
+/** A fn declaration. A generic fn is written when it is used, and so is a method value of a program with drops. */
+function emitDeclared(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
+  const dropped = droppedBy(stmt);
+  if (stmt.typeParams.length > 0) return dropped === undefined ? declareGeneric(writer, env, stmt, expression) : declareGenericDrop(writer, env, stmt, dropped, expression);
+  // A method value is declared with its struct, ahead of any drop of the struct, which its caller sees.
+  if (stmt.methodValue === true && writer.hasDrops) return declareGeneric(writer, env, stmt, expression, true);
+
+  return emitFn(writer, env, stmt, expression);
+}
+
 function emitNamespace(writer: Writer, env: Env, stmt: NamespaceStatement, expression: EmitExpression): Env | undefined {
   const inner = emitStatements(writer, env, stmt.statements, expression);
   if (inner === undefined) return undefined;

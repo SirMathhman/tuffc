@@ -17,6 +17,8 @@ export interface Writer {
   /** The lines of generic instances, by the line that marks where each goes. */
   readonly inserts: Map<string, string[]>;
   instances: number;
+  /** The fn that drops each owned type, by its name, which a value that forgets the type carries. */
+  readonly ownedDrops: Map<string, string>;
   /** The kinds of the fn values whose fn declares no result, which a fn value of the run does not carry. */
   readonly unannotated: WeakSet<object>;
   /** The bindings that the type of a let may name, which a fn nested in a generic fn does not have. */
@@ -58,13 +60,17 @@ export interface Fn {
   /** Set for a fn that declares no result type. */
   readonly inferred?: boolean;
   /** Set for a generic fn, which is no function itself: gives the one for a set of type arguments. */
-  readonly instance?: (typeArgs: readonly TypeExpr[]) => Fn | undefined;
+  readonly instance?: (typeArgs: readonly TypeExpr[], drops: Drops) => Fn | undefined;
+  /** Set for a fn that is written when it is first used, though it is not generic. */
+  readonly deferred?: boolean;
 }
 
 /** A fn that drops: its JavaScript name, and the type it takes. */
 export interface Drop {
   readonly name: string;
   readonly kind: Kind;
+  /** Set for a generic drop: the name of the one for a value of the kind. */
+  readonly resolve?: (kind: Kind) => string | undefined;
 }
 
 export type Drops = ReadonlyMap<string, Drop>;
