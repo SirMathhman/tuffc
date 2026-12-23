@@ -12,7 +12,7 @@ To compile and run a project, in its root:
 bun run tuffc [Entry]
 ```
 
-The command reads the Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and the native libraries at the top of `src/main/ts`, where `extern nativeLib` loads `nativeLib.ts`. It writes the compiled JavaScript of the entry module, `Main` by default, under `out/`, then runs the module. A compiled file imports tuffc, so it is not standalone.
+The command reads the Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and the native libraries at the top of `src/main/ts`, where `extern nativeLib` loads `nativeLib.ts`. It writes the compiled JavaScript of the entry module, `Main` by default, under `out/`, then runs the module. A compiled file imports tuffc, so it is not standalone. With `--bundle`, it also writes `out/<Entry>.bundle.js`, which holds tuffc and runs without the project.
 
 Running a project, or a compiled file, runs its TypeScript with full access to your machine, so run only code you trust.
 

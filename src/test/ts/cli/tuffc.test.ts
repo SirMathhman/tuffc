@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { tuffc } from "../../../main/ts/cli/tuffc.ts";
@@ -39,21 +39,32 @@ function runFile(root: string, path: string): [number, string] {
   return [ran.exitCode ?? -1, `${ran.stdout}${ran.stderr}`.trim()];
 }
 
-test("tuffc runs Main and writes JavaScript that gives the same result", () => {
+test("tuffc runs Main and writes JavaScript that gives the same result", async () => {
   const root = project(EXAMPLE);
-  expect(tuffc(root, [])).toEqual({ exitCode: 0, lines: ["wrote out/Main.js", "100"] });
+  expect(await tuffc(root, [])).toEqual({ exitCode: 0, lines: ["wrote out/Main.js", "100"] });
   expect(runFile(root, "out/Main.js")).toEqual([0, "100"]);
 });
 
-test("tuffc takes the name of another entry module", () => {
+test("tuffc takes the name of another entry module", async () => {
   const root = project({ ...EXAMPLE, "src/main/tuff/app/Start.tuff": "7" });
-  expect(tuffc(root, ["app::Start"])).toEqual({ exitCode: 0, lines: ["wrote out/app/Start.js", "7"] });
+  expect(await tuffc(root, ["app::Start"])).toEqual({ exitCode: 0, lines: ["wrote out/app/Start.js", "7"] });
   expect(runFile(root, "out/app/Start.js")).toEqual([0, "7"]);
 });
 
-test("a compiled file that fails prints the diagnostic and a failing exit code", () => {
+test("a bundle runs on its own, once copied out of the project", async () => {
+  const root = project(EXAMPLE);
+  expect(await tuffc(root, ["--bundle"])).toEqual({ exitCode: 0, lines: ["wrote out/Main.js", "wrote out/Main.bundle.js", "100"] });
+
+  const copy = mkdtempSync(join(tmpdir(), "tuffc-copy-"));
+  roots.push(copy);
+  writeFileSync(join(copy, "Main.bundle.js"), readFileSync(join(root, "out/Main.bundle.js")));
+  const ran = Bun.spawnSync([process.execPath, join(copy, "Main.bundle.js")]);
+  expect([ran.exitCode, ran.stdout.toString().trim()]).toEqual([0, "100"]);
+});
+
+test("a compiled file that fails prints the diagnostic and a failing exit code", async () => {
   const root = project({ "src/main/tuff/Main.tuff": "let mut x = 1; while (x > 0) { x = 1; } x" });
-  expect(tuffc(root, []).exitCode).toBe(1);
+  expect((await tuffc(root, [])).exitCode).toBe(1);
   const [exitCode, output] = runFile(root, "out/Main.js");
   expect(exitCode).toBe(1);
   expect(output).toContain("interpretTuff failed");
@@ -62,14 +73,14 @@ test("a compiled file that fails prints the diagnostic and a failing exit code",
 test.each([
   [{ "src/main/tuff/Main.tuff": "missing" }, "missing"],
   [{ "src/main/tuff/Other.tuff": "1" }, "Main"],
-])("tuffc reports %p", (files, cause) => {
-  const result = tuffc(project(files), []);
+])("tuffc reports %p", async (files, cause) => {
+  const result = await tuffc(project(files), []);
   expect(result.exitCode).toBe(1);
   expect(result.lines.join("\n")).toContain(cause);
 });
 
-test("tuffc reports a root without the Tuff folder", () => {
-  const result = tuffc(join(tmpdir(), "tuffc-no-such-project"), []);
+test("tuffc reports a root without the Tuff folder", async () => {
+  const result = await tuffc(join(tmpdir(), "tuffc-no-such-project"), []);
   expect(result.exitCode).toBe(1);
   expect(result.lines.join("\n")).toContain("src/main/tuff");
 });
@@ -79,10 +90,10 @@ test("a compiled body from another runtime is a diagnostic, and is not run", () 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.BackendMismatch } });
 });
 
-test("tuffc runs a project that has no native folder", () => {
+test("tuffc runs a project that has no native folder", async () => {
   const root = mkdtempSync(join(tmpdir(), "tuffc-"));
   roots.push(root);
   mkdirSync(join(root, "src/main/tuff"), { recursive: true });
   writeFileSync(join(root, "src/main/tuff/Main.tuff"), "1 + 2");
-  expect(tuffc(root, [])).toEqual({ exitCode: 0, lines: ["wrote out/Main.js", "3"] });
+  expect(await tuffc(root, [])).toEqual({ exitCode: 0, lines: ["wrote out/Main.js", "3"] });
 });

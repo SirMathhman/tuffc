@@ -74,9 +74,27 @@ function failed(error: InterpretTuffError, lines: readonly string[] = []): Comma
   return { exitCode: 1, lines: [...lines, error.message] };
 }
 
-/** Compiles and runs the project at root. args holds the name of the entry module, which is Main when it is absent. */
-export function tuffc(root: string, args: readonly string[]): CommandResult {
-  const entry = args[0] ?? DEFAULT_ENTRY;
+/**
+ * Bundles the compiled file at path with the runtime it imports, into a file that runs without the project. Gives the path of the
+ * bundle, which sits beside the compiled file.
+ */
+async function bundleCompiled(root: string, path: string): Promise<Result<string, InterpretTuffError>> {
+  const built = await Bun.build({ entrypoints: [join(root, path)], outdir: join(root, dirname(path)), naming: "[name].bundle.[ext]", target: "bun" });
+  const bundled = `${path.slice(0, -".js".length)}.bundle.js`;
+  if (built.success) return ok(bundled);
+
+  const why = "a bundle holds the compiled file and every module it imports, so the bundler must read each of them.";
+  const cause = built.logs.map((log) => String(log)).join("; ");
+  return err(interpretError(InterpretTuffReason.FileFailure, FILES.cli, echoInput(path), `the bundle "${bundled}" could not be built: ${cause}`, why, "fix the module that the bundler reports, and run tuffc again."));
+}
+
+/**
+ * Compiles and runs the project at root. args holds the name of the entry module, which is Main when it is absent, and --bundle
+ * also writes a bundle of the compiled file that runs without the project.
+ */
+export async function tuffc(root: string, args: readonly string[]): Promise<CommandResult> {
+  const names = args.filter((arg) => !arg.startsWith("--"));
+  const entry = names[0] ?? DEFAULT_ENTRY;
   const modules = readTexts(join(root, TUFF_FOLDER), TUFF_EXTENSION, true, (path) => path.split(/[\\/]/).join(PATH_SEPARATOR));
   if (!modules.ok) return failed(modules.error);
 
@@ -89,6 +107,13 @@ export function tuffc(root: string, args: readonly string[]): CommandResult {
   if (!written.ok) return failed(written.error);
 
   const lines = [`wrote ${written.value}`];
+  if (args.includes("--bundle")) {
+    const bundled = await bundleCompiled(root, written.value);
+    if (!bundled.ok) return failed(bundled.error, lines);
+
+    lines.push(`wrote ${bundled.value}`);
+  }
+
   const result = interpretAndCompileTuffModules(entry, modules.value, natives.value);
   return result.ok ? { exitCode: 0, lines: [...lines, `${result.value}`] } : failed(result.error, lines);
 }
