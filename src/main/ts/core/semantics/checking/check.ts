@@ -20,7 +20,7 @@ import { checkArms, matchProblem } from "../matching/match.ts";
 import { checkCondition, checkIf, checkStatementIf, kindsAfterIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../adoption.ts";
-import { asQuery } from "../query.ts";
+import { asQuery, recordKind, recordingInto, type TypeTable } from "../query.ts";
 import { blockKind, checkYield, inBlock } from "../yield/check-yield.ts";
 import { checkReturn } from "../check-return.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
@@ -188,10 +188,19 @@ function checkStatement(
     return ok(kinds);
   }
 
-  const value = stmt.value.kind === ExprKind.Call ? checkCallExpr(source, stmt.value, kinds, inferKind) : inferKind(source, stmt.value, kinds);
-  if (!value.ok) return value;
+  const value = checkValueStatement(source, stmt.value, kinds);
 
-  return ok(kinds);
+  return value.ok ? ok(kinds) : value;
+}
+
+/** Checks the value of an expression statement, which may be a call of a fn with no value. */
+function checkValueStatement(source: string, expr: Expr, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
+  if (expr.kind !== ExprKind.Call) return inferKind(source, expr, kinds);
+
+  const call = checkCallExpr(source, expr, kinds, inferKind);
+  if (call.ok) recordKind(expr, call.value);
+
+  return call;
 }
 
 /**
@@ -238,8 +247,19 @@ function literalExprKind(source: string, expr: LiteralExpr): Result<Kind, Interp
   return fit.ok ? ok(kind) : fit;
 }
 
-/** The kind of the value an expression gives, or undefined when it is not known before running. */
+/** The kind of the value an expression gives, or undefined when it is not known before running. Each kind found is recorded. */
 function inferKind(
+  source: string,
+  expr: Expr,
+  kinds: Kinds,
+): Result<Kind | undefined, InterpretTuffError> {
+  const kind = inferExpr(source, expr, kinds);
+  if (kind.ok) recordKind(expr, kind.value);
+
+  return kind;
+}
+
+function inferExpr(
   source: string,
   expr: Expr,
   kinds: Kinds,
@@ -418,7 +438,10 @@ function checkProgram(source: string, expr: Expr, kinds: Kinds): Result<Kind | u
   const statements = checkStatements(source, expr.statements, new Map(kinds));
   if (!statements.ok) return statements;
 
-  return inferKind(source, expr.result, statements.value);
+  const result = inferKind(source, expr.result, statements.value);
+  if (result.ok) recordKind(expr, result.value);
+
+  return result;
 }
 
 /** Checks a whole program before it runs: operand, condition, and assignment kinds in every branch. */
@@ -426,7 +449,13 @@ export function check(
   source: string,
   expr: Expr,
   initial: NameKinds = new Map(),
+  types: TypeTable = new Map(),
 ): Result<undefined, InterpretTuffError> {
+  return recordingInto(types, () => checkPasses(source, expr, initial));
+}
+
+/** Checks the program again until no pass changes what a let holds. */
+function checkPasses(source: string, expr: Expr, initial: NameKinds): Result<undefined, InterpretTuffError> {
   // A let learns its sized type from the assignments that come after it, in any branch or body. Each pass may record more
   // lets, so the program is checked again until a pass records none, and then every let has its final kind. A pass that fails
   // after recording a let may fail only because the let had no type yet, so its error is reported only when nothing was recorded.

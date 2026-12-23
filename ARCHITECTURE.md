@@ -423,6 +423,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/core/`: the code that the interpreter and the compiler share. `core/syntax/` and `core/semantics/` never import either driver, and `core/diagnostics/` holds the diagnostic type, formatting, and input truncation.
 - `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
 - `src/main/ts/compile/`: the compiler, which emits JavaScript for the same tree and imports `core/`.
+- `src/main/ts/core/semantics/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it.
 
 ### Source modules

@@ -3,6 +3,7 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type ArrayExpr, type ArrayType, type Expr, type IndexExpr, type RepeatCount, type TypeExpr } from "../../../syntax/ast.ts";
 import type { InferKind, NameKinds } from "../../calls/signature.ts";
+import { recordKind } from "../../query.ts";
 import { aKind, isArrayKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { annotationMismatch, referentOf, sameLengths, typeMismatch, withoutLengths } from "../../arrays/kind-lengths.ts";
@@ -23,9 +24,16 @@ export function inferRepeat(source: string, expr: ArrayExpr, repeat: RepeatCount
 
 /** The kind of a let's value. An array literal under an array annotation is checked element by element. */
 export function letValueKind(source: string, value: Expr, annotation: TypeExpr | undefined, kinds: NameKinds, inferKind: InferKind): Result<Kind | undefined, InterpretTuffError> {
-  if (annotation?.kind === TypeKind.Array && value.kind === ExprKind.Array && value.repeat === undefined) return checkAnnotatedArray(source, value.elements, annotation, kinds, inferKind);
+  if (annotation?.kind === TypeKind.Array && value.kind === ExprKind.Array && value.repeat === undefined) return recorded(value, checkAnnotatedArray(source, value.elements, annotation, kinds, inferKind));
 
   return inferKind(source, value, kinds);
+}
+
+/** Records the kind found for an array literal, which is checked here and not by inferKind. */
+function recorded(expr: Expr, kind: Result<Kind, InterpretTuffError>): Result<Kind, InterpretTuffError> {
+  if (kind.ok) recordKind(expr, kind.value);
+
+  return kind;
 }
 
 /**
@@ -36,7 +44,7 @@ function checkAnnotatedArray(source: string, elements: readonly Expr[], type: Ar
   const element = kindOfType(type.element);
   for (const part of elements) {
     const kind = part.kind === ExprKind.Array && part.repeat === undefined && type.element.kind === TypeKind.Array
-      ? checkAnnotatedArray(source, part.elements, type.element, kinds, inferKind)
+      ? recorded(part, checkAnnotatedArray(source, part.elements, type.element, kinds, inferKind))
       : inferKind(source, part, kinds);
     if (!kind.ok) return kind;
 

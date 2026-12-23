@@ -4,6 +4,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths.ts";
 import { resolveName } from "../functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
+import { recordKind } from "../query.ts";
 import { checkIndexKinds } from "../structs/check-place.ts";
 import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind, sliceKind } from "../types/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/ast.ts";
@@ -67,7 +68,12 @@ export function inferReached(
 ): Result<Kind | undefined, InterpretTuffError> {
   const operand = inferKind(source, expr.operand, kinds);
 
-  return operand.ok ? ok(reach(operand.value, expr.levels)?.kind) : operand;
+  if (!operand.ok) return operand;
+
+  const kind = reach(operand.value, expr.levels)?.kind;
+  recordKind(expr, kind);
+
+  return ok(kind);
 }
 
 /** Checks *TARGET = value without running it: the last reference is &mut, and the value fits what it points to. */

@@ -291,7 +291,7 @@ export function fnValueKind(kinds: NameKinds, name: string): FnKind | undefined 
   const signature = kinds.get(signatureKey(name));
   if (!isSignature(signature) || signature.typeParams.length > 0 || signature.receiver) return undefined;
 
-  const result = signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(signature.result);
+  const result = signature.result.kind === TypeKind.Inferred ? signature.inferred : kindOfType(signature.result);
   const mode = modeOfWrites(signature.assigns, [], (name) => kinds.has(name) && isKindEntry(kinds.get(name)));
   return { params: signature.params.map((param) => kindOfType(param)), result, mode };
 }
