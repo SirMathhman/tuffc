@@ -78,3 +78,7 @@ test("an unreadable character in a module names that module", () => {
     error: { reason: InterpretTuffReason.UnknownCharacter, input: "src::Lib" },
   });
 });
+
+test('interpretAndCompileTuffModules("src::Main", ...) calls an out fn of a module it reaches', () => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.get()", "src::Lib": "out fn get() => 100;" })).toEqual(ok(100));
+});
