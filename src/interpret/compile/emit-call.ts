@@ -14,7 +14,6 @@ import type { Value } from "../semantics/types/operate.ts";
 import type { EmitExpression, Names } from "./names.ts";
 
 export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
-  if (expr.local === true) return undefined;
   if (expr.receiver !== undefined) return emitReceiverCall(emitter, names, expr, expr.receiver, expression);
 
   const fn = names.functions.get(expr.name);

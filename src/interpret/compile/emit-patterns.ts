@@ -8,6 +8,7 @@ import { runLetPattern } from "../semantics/matching/patterns.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
 import { ExprKind, type Expr, type LetPatternStatement, type MatchExpr, type Pattern } from "../syntax/ast.ts";
 import { emitLibrary } from "./emit-library.ts";
+import { methodEvaluator } from "./emit-values.ts";
 import type { Emitter } from "./emitter.ts";
 import type { EmitExpression, Names, Variable } from "./names.ts";
 
@@ -30,14 +31,13 @@ export function emitMatch(emitter: Emitter, names: Names, expr: MatchExpr, expre
   return emitLibrary(emitter, names, { parts, binds, reads: subjectReads(expr.scrutinee), run }, expression);
 }
 
-/** Emits let PATTERN = value, and gives the names after it. Undefined for a module pattern, which is not compiled yet. */
+/** Emits let PATTERN = value, and gives the names after it. */
 export function emitLetPattern(emitter: Emitter, names: Names, stmt: LetPatternStatement, expression: EmitExpression): Names | undefined {
   const { source } = emitter;
-  if (stmt.pattern.module === true) return undefined;
-
   const bound = patternVariables(emitter, stmt.pattern);
   const run = (evaluate: EvaluateExpr, scope: Parameters<EvaluateExpr>[2]) => {
-    const ran = runLetPattern(source, stmt, scope, evaluate);
+    // The names a module pattern takes include its methods, which run when they are called.
+    const ran = runLetPattern(source, stmt, scope, stmt.pattern.module === true ? methodEvaluator(emitter, [stmt.value], evaluate) : evaluate);
     if (!ran.ok) return ran;
 
     for (const [name, { slot }] of bound) emitter.slots[slot] = ran.value.bindings.get(name)?.cell;

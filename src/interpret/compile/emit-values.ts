@@ -20,7 +20,7 @@ import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
 import { fnValueOf, lambdaValue } from "../semantics/fn-values/fn-value.ts";
 import type { FunctionDef, Scope } from "../semantics/scope.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
-import { StatementKind, type CallExpr, type LambdaExpr, type StructType, type FnStatement, TypeKind } from "../syntax/ast.ts";
+import { ExprKind, StatementKind, type CallExpr, type LambdaExpr, type StructType, type FnStatement, TypeKind, type Expr } from "../syntax/ast.ts";
 import { dropNothing, emitLibrary, viewOf } from "./emit-library.ts";
 import { emitLibraryCall, emitReturn, freshName, withSlots, type Call, type CompiledMethod, type Emitter } from "./emitter.ts";
 import type { CompiledFn, EmitExpression, Names, Variable } from "./names.ts";
@@ -171,18 +171,24 @@ export function emitMethodCall(emitter: Emitter, names: Names, expr: CallExpr, r
   const { source } = emitter;
   if (!names.variables.has(receiver)) return undefined;
 
-  const run = (evaluatePart: EvaluateExpr, scope: Scope) => {
-    const taken: EvaluateExpr = (text, part, inner) => {
-      const method = emitter.methods.get(part);
-      if (method !== undefined) return runMethod(emitter, method, inner);
-
-      // The receiver the library passes to a method is a node of its own, which the interpreter's evaluator reads.
-      return expr.args.includes(part) ? evaluatePart(text, part, inner) : evaluate(text, part, inner);
-    };
-    return evaluateMethodCall(source, expr, receiver, scope, taken, runFn, dropNothing);
-  };
+  const run = (evaluatePart: EvaluateExpr, scope: Scope) => evaluateMethodCall(source, expr, receiver, scope, methodEvaluator(emitter, expr.args, evaluatePart), runFn, dropNothing);
 
   return emitLibrary(emitter, names, { parts: expr.args, reads: [receiver], run }, expression);
+}
+
+/**
+ * The evaluator the library runs method calls with: parts are the expressions compiled for the construct, and each method
+ * body runs compiled. Any other node is one the library made, such as a receiver, which the interpreter's evaluator reads.
+ */
+export function methodEvaluator(emitter: Emitter, parts: readonly Expr[], evaluatePart: EvaluateExpr): EvaluateExpr {
+  const taken: EvaluateExpr = (text, part, scope) => {
+    const method = emitter.methods.get(part);
+    if (method !== undefined) return runMethod(emitter, method, scope);
+    if (part.kind === ExprKind.Call && part.receiver !== undefined) return evaluateMethodCall(text, part, part.receiver, scope, taken, runFn, dropNothing);
+
+    return parts.includes(part) ? evaluatePart(text, part, scope) : evaluate(text, part, scope);
+  };
+  return taken;
 }
 
 /** Runs the body of a method, with the fields and params of the call in their slots. */

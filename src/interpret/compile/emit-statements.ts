@@ -54,6 +54,8 @@ function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expressi
   if (stmt.kind === StatementKind.LetPattern) return emitLetPattern(emitter, names, stmt, expression);
   // An out fn is a method, whose body was compiled where the fn that holds it was declared.
   if (stmt.kind === StatementKind.OutFn) return names;
+  // A satisfies declaration is for the checker, and the run does nothing for it.
+  if (stmt.kind === StatementKind.Satisfies) return names;
   if (stmt.kind === StatementKind.Namespace) return emitNamespace(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.Yield) return emitYield(emitter, names, stmt, expression);
 
