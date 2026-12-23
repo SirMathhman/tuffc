@@ -136,14 +136,14 @@ export interface DropOwner {
 /** The most statements one program may run. Every scope of the program draws on the same budget. */
 export const MAX_PROGRAM_STEPS = 1_000_000;
 
-/** The statement runs left for one program. Running a statement uses one. */
 /** The host functions a run may call, by the name of the extern fn that calls each one. */
 export type HostFns = Readonly<Record<string, (...args: readonly unknown[]) => unknown>>;
 
+/** The statement runs left for one program, where running a statement uses one, and what else its scopes share. */
 export interface StepBudget {
   remaining: number;
   /** The host functions of the run, which every scope of the run shares through its budget. */
-  hosts?: HostFns;
+  readonly hosts: HostFns;
   /** The calls running now, which a run stops at a fixed depth. */
   depth: number;
 }

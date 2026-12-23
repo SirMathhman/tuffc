@@ -51,7 +51,7 @@ import { operatorExpansion } from "./struct-equality.ts";
 import { runAssignElement } from "./arrays/assign-element.ts";
 import { evaluateDeref, evaluateRef, runAssignDeref } from "./arrays/references.ts";
 import { runIsPattern, runLetPattern } from "./matching/patterns.ts";
-import { evaluateHost } from "./host/host.ts";
+import { evaluateHost } from "./calls/host/host.ts";
 import {
   ExprKind,
   StatementKind,

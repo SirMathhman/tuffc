@@ -51,6 +51,8 @@ import {
   TypeKind,
   type ArrayType,
   type ArrayExpr,
+  type HostExpr,
+  type VoidExpr,
   type RepeatCount,
   type Expr,
   type TypeExpr,
@@ -196,6 +198,11 @@ function inferName(source: string, expr: IdentifierExpr, kinds: Kinds): Result<K
   return !found.ok && expr.alias ? err(aliasAsValue(FILES.check, source, expr.name)) : found;
 }
 
+/** The kind of an expression that states its own: Void, or a host call, which gives its declared return type. */
+function statedKind(expr: VoidExpr | HostExpr): Kind {
+  return expr.kind === ExprKind.Host ? kindOfType(expr.returnType) : ValueKind.Void;
+}
+
 /** The kind of the value an expression gives, or undefined when it is not known before running. */
 function inferKind(
   source: string,
@@ -212,7 +219,7 @@ function inferKind(
     return ok(kind);
   }
   if (expr.kind === ExprKind.Boolean) return ok(ValueKind.Boolean);
-  if (expr.kind === ExprKind.Void || expr.kind === ExprKind.Host) return ok(expr.kind === ExprKind.Host ? kindOfType(expr.returnType) : ValueKind.Void);
+  if (expr.kind === ExprKind.Void || expr.kind === ExprKind.Host) return ok(statedKind(expr));
   if (expr.kind === ExprKind.ThisScope) return ok(thisKind(kinds, expr.out === true));
   if (expr.kind === ExprKind.Identifier && expr.local === true) return localKind(source, kinds, expr.name);
   if (expr.kind === ExprKind.Identifier) return inferName(source, expr, kinds);

@@ -19,6 +19,13 @@ export function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
   return err(malformed(ctx.source, cause, why, FN_FIX));
 }
 
+/** Whether the token at pos is Void, which is a word in a return type and not a type name. */
+export function opensVoid(ctx: Context, pos: number): boolean {
+  const word = ctx.tokens[pos];
+
+  return word?.kind === TokenKind.Identifier && word.text === "Void";
+}
+
 /**
  * Parses "fn NAME [<T, ...>] ( [NAME : TYPE, ...] ) : TYPE => expression ;". The "fn" is at pos. Each
  * type parameter is opaque inside the signature and the body: the body is checked once, for every argument.
@@ -63,8 +70,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
   }
 
-  const voidName = ctx.tokens[params.value.next + 1];
-  if (voidName?.kind === TokenKind.Identifier && voidName.text === "Void") {
+  if (opensVoid(ctx, params.value.next + 1)) {
     return withBounds(ctx, parseVoidFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next + 2), typeParams.value.node.bounds);
   }
 

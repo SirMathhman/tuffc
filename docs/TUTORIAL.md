@@ -940,13 +940,15 @@ add(2I32, 3I32)
 ```
 
 ```text
-interpretTuff(source, { add: (a, b) => Number(a) + Number(b) }) // returns 5
+interpretTuff(source, { add: (a, b) => Number(a) + Number(b) }) // gives the value 5
 ```
 
-- Parameters and the return type are numbers, booleans, `Void`, arrays, and structs, all passed by value. A reference or a function type is an error.
-- `Void` is written as the return type, such as `extern fn log() : Void;`. The host returns `undefined`.
-- An array passes as a JS array, and a struct as an object with its fields by name. The host must return the declared length and fields.
-- Tuff trusts the declared signature: it does not read the JS function. A missing host function, a throw, a value of the wrong JS type, a wrong array length, or a number out of range is an error instead.
+- Parameters and the return type are numbers, booleans, and structs and arrays of these, all passed by value. A reference, a function type, or the struct of a fn is an error, also as a field of a struct.
+- `Void` is written only as the return type, such as `extern fn log() : Void;`. The host returns `undefined`.
+- An array passes as a JS array, and a struct as an object with its fields by name. The host must return the declared length and every field. Other properties are ignored.
+- Numbers pass as JS numbers. An argument outside the safe integer range is an error. A host returns a safe integer, or a `bigint` for a larger value.
+- Tuff trusts the declared signature: it does not read the JS function. A missing host function, a throw, a `Promise`, a value of the wrong JS type, a wrong array length, or a number out of range is an error instead.
+- A module cannot declare an extern fn. Declare it outside the module.
 
 ## 15. When something goes wrong
 

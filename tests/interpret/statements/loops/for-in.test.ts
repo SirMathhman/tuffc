@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { interpretTuff } from "../../../src/interpret/interpret-tuff.ts";
-import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
-import { ok } from "../../../src/diagnostics/result.ts";
+import { interpretTuff } from "../../../../src/interpret/interpret-tuff.ts";
+import { InterpretTuffReason } from "../../../../src/diagnostics/diagnostic.ts";
+import { ok } from "../../../../src/diagnostics/result.ts";
 
 test("a for loop adds each element to the sum", () => {
   expect(interpretTuff("let array = [1, 2, 3];\nlet mut sum = 0;\nfor (element in array) {\n  sum += element;\n}\nsum")).toEqual(ok(6));

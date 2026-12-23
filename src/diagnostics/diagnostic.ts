@@ -81,6 +81,7 @@ export interface StageFiles {
   readonly scope: string;
   readonly check: string;
   readonly moves: string;
+  readonly host: string;
 }
 
 /** The source file of each stage. Every diagnostic names the stage that produced it. */
@@ -93,4 +94,5 @@ export const FILES: StageFiles = {
   scope: "src/interpret/semantics/scope.ts",
   check: "src/interpret/semantics/checking/check.ts",
   moves: "src/interpret/semantics/borrow/moves.ts",
+  host: "src/interpret/semantics/calls/host/host.ts",
 };

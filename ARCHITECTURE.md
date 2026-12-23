@@ -177,11 +177,14 @@ Lint enforces the last three.
 
 ### Extern fns
 
-- An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types, and the host call holds no loans, since only values cross.
-- Only numbers, booleans, Void, arrays, and structs by value cross to the host. The parser rejects any other type in an extern signature.
-- The host functions are passed to `interpretTuff`, and they travel in the step budget, so every scope of a run reaches them, including method bodies.
-- The result converts to the declared type. A missing function, a throw, a JS value of the wrong type, a wrong array length, or an out-of-range number is an error.
-- The declared signature is trusted, so a host function that does not match it is detected only when a value converts.
+- An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since only values cross.
+- Only numbers, booleans, Void, and structs and arrays of these by value cross. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build.
+- A module takes no extern fn, since none of its out fns could call it.
+- Only the own functions of the map given to `interpretTuff` are registered. The map travels in the step budget, so every scope of a run reaches it, method bodies included.
+- The declared signature is trusted, not read from the JS function. It is checked where each value converts.
+- A number crosses exactly or not at all: an argument outside the safe integer range is an error, and a result is a safe integer or a `bigint`, in the range of its type.
+- Host code never throws past `interpretTuff`. A missing function, a throw from the call or from reading the result, or a result of the wrong type or length is a diagnostic.
+- Each element or field of a result uses one step of the budget. Struct properties that are not fields are ignored.
 
 ### Operators that stand for calls
 
@@ -290,10 +293,6 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `patterns.ts`: the names a let pattern binds, with their kinds and run-time parts.
 - `joined.ts`: the kind of a value that several branches give.
 
-### Semantics: host
-
-- `host.ts`: runs an extern fn's host call, converting Tuff values to JS values for the arguments and JS results back to the declared type.
-
 ### Semantics: yield
 
 `semantics/yield/` holds what `yield` and `return` add, apart from the walk the borrow checker does itself.
@@ -311,6 +310,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `calls/evaluate-call.ts`: runs a call.
 - `calls/method-call.ts`: runs `NAME.f(...)` on a struct, with a body that sees its fields, its params, and the methods before it.
 - `calls/receiver-call.ts`: the plain call `f(&NAME, ...)` that `NAME.f(...)` stands for, shared by checking and running.
+- `calls/host/host.ts`: runs an extern fn's host call, and turns anything it throws into a diagnostic.
+- `calls/host/convert.ts`: converts Tuff values to JS for the arguments, and JS results back to the declared type.
 - `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
 - `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `calls/lambda-params.ts`: the types of closure parameters, written or taken from the callee, which checking records and running reads.
@@ -411,6 +412,12 @@ Tests live in `tests/`, with interpreter tests in `tests/interpret/` grouped by 
 - **Whole-value borrows:** a method takes `&mut` of the whole module, so a reference to one field blocks every method call.
 - **Pattern access:** a module pattern reads the module's cell where it lives. A method value is a function value that runs the method on that cell, so it holds a loan on the module for as long as it is used. One that changes the module also writes it at each call: `&` references into the module end there, and `&mut` references and other method values do not.
 
+### Extern fns
+
+- **Synchronous hosts:** a host function runs to its end inside the evaluator. A `Promise` is a wrong result, and a host that never returns hangs the run, since the budget counts only Tuff's steps.
+- **Host effects:** the host can have effects that no pass knows of, so a call can do more than its Tuff signature says.
+- **Unchecked names:** a missing host function is reported only when its extern fn is called.
+
 ### Struct operators
 
 - **Two readings of `eq`:** a written call `eq(&a, &b)` finds the latest fn of that name, while `==` finds the fn of its struct.
@@ -492,6 +499,13 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Read a whole `copy` struct through a reference, `*r`.
 - Let an array of copy types be a copy type, once its length limits the cost.
 
+#### Extern fns
+
+- Pass strings and unions to a host, once the language has the values.
+- Declare an extern fn in a namespace, so a host's functions can be grouped by path.
+- Report a missing host function before the program runs.
+- Let a host function be asynchronous.
+
 #### Loops
 
 - Iterate over a range of numbers.
@@ -550,6 +564,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Maintainability
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
+- Separate what a run shares, such as the host functions, from the step budget that now carries it.
 - Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
@@ -568,6 +583,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Compare struct values directly at run time instead of expanding every field into syntax.
 - Iterate an array in place. A `for` loop copies it first, though the borrow rules forbid changing it.
 - Move an array to its new owner without copying it.
+- Charge the arguments of a host call to the budget, as its result is, since each call copies them.
 - Compute each block's drop points once, not on every run of a loop body.
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, and error formatting near linear in input length. Nested loop checks are exponential now.
@@ -575,6 +591,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Security Concerns
 
-- **Untrusted input:** source text can come from files and network clients. It must never be executed. It is capped at 1024 characters, and every echoed fragment is cut to 16.
+- **Untrusted input:** source text can come from files and network clients. It must never be executed. It is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
+- **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
 - **Missing controls:** there are no fuzz or property tests. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.
