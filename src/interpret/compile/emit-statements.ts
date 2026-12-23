@@ -16,6 +16,7 @@ import { ExprKind, StatementKind, TypeKind, type AssignDerefStatement, type Assi
 import { emitAnnotatedArray, emitLibrary, dropNothing, viewOf } from "./emit-library.ts";
 import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
+import { eqStructOf, structEqKey } from "../semantics/struct-equality.ts";
 import { exportedMembers } from "../semantics/export-members.ts";
 import { emitLetPattern } from "./emit-patterns.ts";
 import { sizedValue } from "../semantics/matching/joined.ts";
@@ -137,7 +138,13 @@ function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: E
   emitReturn(emitter, (given: Value) => ok(given), value);
   emitter.lines.push("};");
 
-  return { ...names, functions: new Map(names.functions).set(stmt.name, { name, slots, declared: stmt }) };
+  const compiled = { name, slots, declared: stmt };
+  const functions = new Map(names.functions).set(stmt.name, compiled);
+  // An eq of a struct is also what == on that struct calls.
+  const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+  if (struct !== undefined) functions.set(structEqKey(struct), compiled);
+
+  return { ...names, functions };
 }
 
 function emitAssign(emitter: Emitter, names: Names, stmt: AssignStatement, expression: EmitExpression): Names | undefined {
