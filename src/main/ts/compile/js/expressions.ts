@@ -11,7 +11,7 @@ import { emitMethodCall, emitThis, isMethodCall } from "./items/methods.ts";
 import { emitCall, emitLambda, fnValue } from "./items/functions.ts";
 import { emitContractCall, emitContractObject, isContractCall } from "./items/contracts.ts";
 import { emitHost } from "./items/externs.ts";
-import { emitLeaving } from "./base/drops.ts";
+import { emitDrop, emitLeaving } from "./base/drops.ts";
 import { isCopied, isHeld } from "./base/kinds.ts";
 import { emitIsPattern, emitMatch } from "./data/matching.ts";
 import { typedLiteralKind } from "../../core/semantics/types/type-test.ts";
@@ -31,7 +31,7 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Literal) return emitLiteral(writer, expr);
   if (expr.kind === ExprKind.Identifier) {
     const local = env.locals.get(expr.name);
-    if (local === undefined) return expr.name === ARGS && expr.local !== true && !env.fns.has(ARGS) ? { js: "$.args", kind: argsKind() } : fnValue(env, expr);
+    if (local === undefined) return expr.name === ARGS && expr.local !== true && !env.fns.has(ARGS) ? { js: "$.args", kind: argsKind() } : fnValue(writer, env, expr);
 
     const value = hold(writer, isCopied(local.kind) ? `$.copy(${local.name})` : local.name, local.kind);
     if (local.moved !== undefined && movedReads.has(expr)) writer.lines.push(`${local.moved} = true;`);
@@ -60,12 +60,18 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Array) return emitArray(writer, env, expr, expression);
   if (expr.kind === ExprKind.Struct) return emitStruct(writer, env, expr, expression);
   if (expr.kind === ExprKind.Match) return emitMatch(writer, env, expr, expression);
-  // A new value that only a test reads ends with the test, which is not written for one with a drop.
-  if ((expr.kind === ExprKind.IsPattern || expr.kind === ExprKind.Is) && isFresh(expr.operand) && env.drops.size > 0) return undefined;
+  // A new value that only a pattern test reads ends with the test, which is not written for one with a drop.
+  if (expr.kind === ExprKind.IsPattern && isFresh(expr.operand) && env.drops.size > 0) return undefined;
   if (expr.kind === ExprKind.Is) {
     const operand = emit(expr.operand);
     const test = operand === undefined ? undefined : isTest(writer, operand, expr.type);
-    return test === undefined ? undefined : hold(writer, test, ValueKind.Boolean);
+    if (operand === undefined || test === undefined) return undefined;
+
+    const result = hold(writer, test, ValueKind.Boolean);
+    // A new value that only the test reads ends with it.
+    if (isFresh(expr.operand)) emitDrop(writer, env.drops, operand.js, operand.kind);
+
+    return result;
   }
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(writer, env, expr, expression);
   if (expr.kind === ExprKind.Ref) return emitRef(writer, env, expr, expression, (index) => position(writer, env, index, expression));

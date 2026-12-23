@@ -53,7 +53,7 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
   }
   if (result === undefined) return undefined;
 
-  const fn: Fn = { name: fresh(writer, "f"), params, result };
+  const fn: Fn = { name: fresh(writer, "f"), params, result, inferred: stmt.returnType.kind === TypeKind.Inferred };
   writer.lines.push(`const ${fn.name} = (${names.join(", ")}) => {`);
   // A fn owns what it takes by value and drops it when it ends. A drop does not: it ends the value it is given.
   const frame: Frame = [];
@@ -110,13 +110,23 @@ export function emitLambda(writer: Writer, env: Env, expr: LambdaExpr, expressio
 
   emitDue(writer, frame);
   writer.lines.push("return " + typed.js + ";", "};");
+  if (expr.result === undefined) writer.unannotated.add(kind);
+
   return { js: name, kind };
 }
 
 /** The name of a declared fn read as a value, which is the JavaScript function itself. */
-export function fnValue(env: Env, expr: IdentifierExpr): Emitted | undefined {
+export function fnValue(writer: Writer, env: Env, expr: IdentifierExpr): Emitted | undefined {
   const fn = expr.local === true ? undefined : env.fns.get(expr.name);
-  return fn === undefined || fn.instance !== undefined ? undefined : { js: fn.name, kind: { params: fn.params, result: fn.result, mode: FnMode.Fn } };
+  if (fn === undefined || fn.instance !== undefined) return undefined;
+
+  // The check knows which names the fn writes, which gives the value its mode.
+  const checked = writer.types.get(expr);
+  const mode = checked !== undefined && typeof checked !== "string" && isFnKind(checked) ? checked.mode : FnMode.Fn;
+  const kind = { params: fn.params, result: fn.result, mode };
+  if (fn.inferred === true) writer.unannotated.add(kind);
+
+  return { js: fn.name, kind };
 }
 
 /** What a call by this name runs: a fn value a local holds, or else a declared fn. */

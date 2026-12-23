@@ -53,6 +53,8 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   if (stmt.kind === StatementKind.If) return emitIf(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.While) return emitWhile(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.Fn) return stmt.typeParams.length > 0 && droppedBy(stmt) === undefined ? declareGeneric(writer, env, stmt, expression) : emitFn(writer, env, stmt, expression);
+  // this.x = value is the assignment of the name x.
+  if (stmt.kind === StatementKind.AssignElement && stmt.path.length === 0) return emitStatement(writer, env, { kind: StatementKind.Assign, name: stmt.name, value: stmt.value }, expression);
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.LetPattern) return stmt.pattern.module === true ? emitModuleLet(writer, env, stmt, expression) : emitLetPattern(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(writer, env, stmt, expression, (old, value, wanted) => {

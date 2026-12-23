@@ -17,6 +17,8 @@ export interface Writer {
   /** The lines of generic instances, by the line that marks where each goes. */
   readonly inserts: Map<string, string[]>;
   instances: number;
+  /** The kinds of the fn values whose fn declares no result, which a fn value of the run does not carry. */
+  readonly unannotated: WeakSet<object>;
   /** The bindings that the type of a let may name, which a fn nested in a generic fn does not have. */
   lets: Bindings;
   /** The names borrowed anywhere, which are boxed. */
@@ -53,6 +55,8 @@ export interface Fn {
   readonly name: string;
   readonly params: readonly Kind[];
   readonly result: Kind;
+  /** Set for a fn that declares no result type. */
+  readonly inferred?: boolean;
   /** Set for a generic fn, which is no function itself: gives the one for a set of type arguments. */
   readonly instance?: (typeArgs: readonly TypeExpr[]) => Fn | undefined;
 }

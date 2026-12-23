@@ -22,7 +22,7 @@ function placed(writer: Writer, lines: readonly string[]): readonly string[] {
  * when the program uses something this compiler does not write yet.
  */
 export function emitProgram(tree: Expr, types: TypeTable): string | undefined {
-  const writer: Writer = { lines: [], types: { get: (expr) => boundIn(types.get(expr)) }, bindings: new Map(), inserts: new Map(), instances: 0, lets: new Map(), borrowed: borrowedNames(tree), consumers: consumerNames(tree), hasDrops: declaresDrop(tree), tags: new Map(), structs: new Map(), methods: new Map(), prelude: [], names: 0 };
+  const writer: Writer = { lines: [], types: { get: (expr) => boundIn(types.get(expr)) }, bindings: new Map(), inserts: new Map(), instances: 0, unannotated: new WeakSet(), lets: new Map(), borrowed: borrowedNames(tree), consumers: consumerNames(tree), hasDrops: declaresDrop(tree), tags: new Map(), structs: new Map(), methods: new Map(), prelude: [], names: 0 };
   const boundIn = (kind: Kind | undefined): Kind | undefined => (kind === undefined ? undefined : boundKind(kind, writer.bindings));
   const expression: EmitExpression = (within, env, expr) => emitExpression(within, env, expr, statements);
   const statements: EmitStatements = (within, env, list, result) => emitStatements(within, env, list, expression, result);

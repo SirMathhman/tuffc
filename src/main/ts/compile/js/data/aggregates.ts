@@ -110,14 +110,27 @@ function rootValue(writer: Writer, env: Env, root: Expr, expression: EmitExpress
   if (root.kind !== ExprKind.Deref) return expression(writer, env, root);
 
   let value = expression(writer, env, root.operand);
-  for (let level = 0; level < root.levels && value !== undefined; level += 1) value = followed(writer, value);
+  for (let level = 0; level < root.levels && value !== undefined; level += 1) {
+    // A * on a value that is no reference fails when it is reached.
+    if (typeof value.kind === "string" || !isRefKind(value.kind)) {
+      writer.lines.push("$.misused();");
+      return value;
+    }
+
+    value = followed(writer, value);
+  }
 
   return value;
 }
 
 /** Reads the part that a chain of [index] and .field selects. A name is read where it is held, and only the part is copied. */
 export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr, expression: EmitExpression): Emitted | undefined {
-  const { root, path } = accessChain(expr);
+  const chain = accessChain(expr);
+  // this.x in an ordinary scope is the name x, which the rest of the chain starts from.
+  const [first] = chain.path;
+  const named = chain.root.kind === ExprKind.ThisScope && first !== undefined && !("index" in first) && env.locals.has(first.field) ? first.field : undefined;
+  const root: Expr = named === undefined ? chain.root : { kind: ExprKind.Identifier, name: named, alias: false };
+  const path = named === undefined ? chain.path : chain.path.slice(1);
   const local = root.kind === ExprKind.Identifier && root.local !== true ? env.locals.get(root.name) : undefined;
   let whole: Emitted | undefined = local !== undefined ? { js: local.name, kind: local.kind } : root.kind === ExprKind.Identifier && root.name !== ARGS ? undefined : rootValue(writer, env, root, expression);
   if (whole !== undefined && local !== undefined) whole = narrowed(writer, root, whole);
@@ -146,7 +159,8 @@ export function emitAccess(writer: Writer, env: Env, expr: IndexExpr | FieldExpr
 
   if (temporary !== undefined) emitDrop(writer, env.drops, temporary.js, temporary.kind);
 
-  return whole;
+  // A chain that is only this.x reads the name.
+  return path.length === 0 && whole !== undefined ? read(writer, whole.js, whole.kind) : whole;
 }
 
 /** The value to store over old, whose arrays must have the lengths old has, all the way down. */
