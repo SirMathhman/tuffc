@@ -1,15 +1,68 @@
 // Emits closures and fns used as values. The runtime library builds the value, so it has the kind and converts its arguments
 // as in the interpreter. Each value keeps the slots from where it was made, and its calls run with them.
-import { ok } from "../../diagnostics/result.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { evaluateMethodCall } from "../semantics/calls/method-call.ts";
+import { runFn } from "../semantics/calls/evaluate-call.ts";
+import { MAX_CALL_DEPTH } from "../semantics/calls/evaluate-call.ts";
+import { tooDeepCalls } from "../semantics/calls/call-errors.ts";
+import { annotateArgument, toCell } from "../semantics/scope.ts";
+import { annotate, kindOfType } from "../semantics/types/type-test.ts";
+import { labelResult } from "../semantics/types/this-result.ts";
+import { substitute, type Bindings } from "../syntax/types/instantiate.ts";
+import { evaluate } from "../semantics/evaluate.ts";
+import { thisValue } from "../semantics/this-scope.ts";
+import { resolveStruct } from "../semantics/types/this-result.ts";
+import { RETURNING } from "../semantics/types/returning.ts";
+import { lookup, type Binding } from "../semantics/scope.ts";
+import type { Value } from "../semantics/types/operate.ts";
 import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
 import { fnValueOf, lambdaValue } from "../semantics/fn-values/fn-value.ts";
 import type { FunctionDef, Scope } from "../semantics/scope.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
-import type { LambdaExpr } from "../syntax/ast.ts";
-import { callOfFn } from "./emit-call.ts";
-import { emitLibrary, viewOf } from "./emit-library.ts";
-import { emitLibraryCall, withSlots, type Emitter } from "./emitter.ts";
+import { StatementKind, type CallExpr, type LambdaExpr, type StructType, type FnStatement, TypeKind } from "../syntax/ast.ts";
+import { dropNothing, emitLibrary, viewOf } from "./emit-library.ts";
+import { emitLibraryCall, emitReturn, freshName, withSlots, type Call, type CompiledMethod, type Emitter } from "./emitter.ts";
 import type { CompiledFn, EmitExpression, Names, Variable } from "./names.ts";
+
+/** The run of one call of fn. bind gives the type arguments of the call from those in force where it is made. */
+export function callOfFn(emitter: Emitter, fn: CompiledFn, bind: (outer: Bindings) => Bindings): Call {
+  const { source, scope } = emitter;
+  const { params, returnType } = fn.declared;
+  const run: Call = (body, ...args) => {
+    const outer = emitter.typeArgs;
+    const bound = bind(outer);
+    if (scope.budget.depth >= MAX_CALL_DEPTH) return err(tooDeepCalls(source, MAX_CALL_DEPTH));
+
+    for (const [index, param] of params.entries()) {
+      const value = args[index];
+      const slot = fn.slots[index];
+      if (value === undefined || slot === undefined) continue;
+
+      const type = substitute(param.type, bound);
+      const given = annotateArgument(source, type, value);
+      if (!given.ok) return given;
+
+      emitter.slots[slot] = toCell(given.value, kindOfType(type));
+    }
+
+    scope.budget.depth += 1;
+    emitter.typeArgs = bound;
+    const ran = body();
+    emitter.typeArgs = outer;
+    scope.budget.depth -= 1;
+    // A return leaves the body as a signal, which this call takes, and its value waits in the emitter.
+    const result = !ran.ok && ran.error === RETURNING && emitter.returned !== undefined ? ok(emitter.returned) : ran;
+
+    // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
+    if (!result.ok || returnType.kind === TypeKind.Inferred) return result;
+
+    const type = substitute(returnType, bound);
+    return annotate(source, type, fn.declared.thisResult === true ? labelResult(result.value, type) : result.value);
+  };
+  // With closures, a call can come back to a fn that is running, so the call puts back the slots it found.
+  return (body, ...args) => (emitter.reentrant ? withSlots(emitter, [], () => run(body, ...args)) : run(body, ...args));
+}
 
 /** The scope a value reads names in: the visible variables and fns, from which the library takes the mode of the value. */
 function valueScope(view: Scope, names: Names): Scope {
@@ -52,3 +105,97 @@ export function emitFnValue(emitter: Emitter, names: Names, name: string, fn: Co
   );
 }
 
+
+/** A bare this: the library builds its struct from the names that the fn being written declares, or the program outside any fn. */
+export function emitThis(emitter: Emitter, names: Names, outOnly: boolean): string {
+  const { source } = emitter;
+  const locals = [...names.variables].filter(([name, variable]) => names.outer?.get(name) !== variable);
+
+  return emitLibraryCall(
+    emitter,
+    () => {
+      const bindings = new Map<string, Binding>();
+      for (const [name, { slot, mutable, out, hidden }] of locals) {
+        const cell = emitter.slots[slot];
+        if (cell !== undefined) bindings.set(name, { mutable, cell, out, hidden });
+      }
+
+      return thisValue(source, { ...emitter.scope, bindings, fnScope: true }, outOnly);
+    },
+    [],
+  );
+}
+
+/**
+ * Emits the body of each method of the struct that a fn returns. A body sees the fields, the methods before it, and its
+ * params. The run records each body, which a method call finds by its node.
+ */
+export function emitMethods(emitter: Emitter, struct: StructType, expression: EmitExpression): boolean {
+  const resolved = resolveStruct(struct);
+  const functions = new Map<string, CompiledFn>();
+  const slot = (): number => emitter.slots.push(undefined) - 1;
+  // The methods of one struct share the slots of its fields, so a method that calls an earlier one gives it the fields.
+  const fields = resolved.fields.map((field): [string, Variable] => [field.name, { slot: slot(), mutable: field.mutable }]);
+  for (const method of resolved.methods ?? []) {
+    const slots = method.params.map(slot);
+    const binds = new Map<string, Variable>(fields);
+    if (method.receiver !== undefined) binds.set(method.receiver.name, { slot: slot(), mutable: false });
+    for (const [index, param] of method.params.entries()) binds.set(param.name, { slot: slots[index] ?? 0, mutable: false });
+
+    const name = freshName(emitter, "m");
+    emitter.lines.push(`const ${name} = () => {`);
+    const value = expression(emitter, { variables: binds, functions: new Map(functions), outer: new Map() }, method.body);
+    if (value === undefined) return false;
+
+    emitReturn(emitter, (given: Value) => ok(given), value);
+    emitter.lines.push("};");
+    emitLibraryCall(
+      emitter,
+      (body) => {
+        if (body !== undefined) emitter.methods.set(method.body, { run: body, binds });
+
+        return ok({ kind: ValueKind.Void, value: 0n });
+      },
+      [name],
+    );
+    emitter.methodNames.add(method.name);
+    const declared: FnStatement = { kind: StatementKind.Fn, name: method.name, typeParams: [], params: method.params, returnType: method.returnType, body: method.body, thisResult: method.thisResult };
+    functions.set(method.name, { name, slots, declared, member: true });
+  }
+
+  return true;
+}
+
+/** Emits NAME.f(...) as a method of the struct that NAME holds: the library runs it, with each argument a part. */
+export function emitMethodCall(emitter: Emitter, names: Names, expr: CallExpr, receiver: string, expression: EmitExpression): string | undefined {
+  const { source } = emitter;
+  if (!names.variables.has(receiver)) return undefined;
+
+  const run = (evaluatePart: EvaluateExpr, scope: Scope) => {
+    const taken: EvaluateExpr = (text, part, inner) => {
+      const method = emitter.methods.get(part);
+      if (method !== undefined) return runMethod(emitter, method, inner);
+
+      // The receiver the library passes to a method is a node of its own, which the interpreter's evaluator reads.
+      return expr.args.includes(part) ? evaluatePart(text, part, inner) : evaluate(text, part, inner);
+    };
+    return evaluateMethodCall(source, expr, receiver, scope, taken, runFn, dropNothing);
+  };
+
+  return emitLibrary(emitter, names, { parts: expr.args, reads: [receiver], run }, expression);
+}
+
+/** Runs the body of a method, with the fields and params of the call in their slots. */
+function runMethod(emitter: Emitter, method: CompiledMethod, scope: Scope): Result<Value, InterpretTuffError> {
+  return withSlots(emitter, [], () => {
+    for (const [name, { slot }] of method.binds) emitter.slots[slot] = lookup(scope, name)?.cell;
+
+    const outer = emitter.typeArgs;
+    emitter.typeArgs = scope.typeArgs;
+    const ran = method.run();
+    emitter.typeArgs = outer;
+    if (!ran.ok && ran.error === RETURNING && scope.returns !== undefined) scope.returns.value = emitter.returned;
+
+    return ran;
+  });
+}

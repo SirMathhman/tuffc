@@ -15,7 +15,7 @@ import { substitute } from "../syntax/types/instantiate.ts";
 import { replayHost } from "../semantics/calls/host/host.ts";
 import { emitCall } from "./emit-call.ts";
 import { emitHeld } from "./emit-library.ts";
-import { emitFnValue, emitLambda } from "./emit-values.ts";
+import { emitFnValue, emitLambda, emitThis } from "./emit-values.ts";
 import { emitMatch } from "./emit-patterns.ts";
 import { matchesPattern } from "../semantics/matching/patterns.ts";
 import { emitCondition, emitStatements } from "./emit-statements.ts";
@@ -29,6 +29,7 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
     const value = evaluate(source, expr, scope);
     return emitOperation(emitter, () => value);
   }
+  if (expr.kind === ExprKind.ThisScope) return emitThis(emitter, names, expr.out === true);
   if (expr.kind === ExprKind.Host) return emitHost(emitter, names, expr);
   if (expr.kind === ExprKind.Not) {
     const operand = emitExpression(emitter, names, expr.operand);
@@ -44,7 +45,7 @@ export function emitExpression(emitter: Emitter, names: Names, expr: Expr): stri
   if (expr.kind === ExprKind.Match) return emitMatch(emitter, names, expr, emitExpression);
   if (expr.kind === ExprKind.IsPattern) return emitIsPattern(emitter, names, expr);
   if (expr.kind === ExprKind.Lambda) return emitLambda(emitter, names, expr, emitExpression);
-  if (expr.kind === ExprKind.Identifier) return expr.local === true || expr.alias === true ? undefined : emitName(emitter, names, expr.name);
+  if (expr.kind === ExprKind.Identifier) return expr.alias === true ? undefined : emitName(emitter, names, expr.name);
 
   return emitHeld(emitter, names, expr, emitExpression);
 }

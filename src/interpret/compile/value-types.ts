@@ -9,5 +9,5 @@ export function isValueType(type: TypeExpr): boolean {
   if (type.kind === TypeKind.Fn || type.kind === TypeKind.Param || type.kind === TypeKind.Length) return true;
   if (type.kind === TypeKind.Union) return type.members.every(isValueType);
 
-  return type.kind === TypeKind.Struct && type.methods === undefined && type.fromFn !== true;
+  return type.kind === TypeKind.Struct;
 }

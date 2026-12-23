@@ -18,6 +18,7 @@ import type { EvaluateExpr } from "../semantics/arrays/evaluate-array.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
 import { eqStructOf, structEqKey } from "../semantics/struct-equality.ts";
 import { exportedMembers } from "../semantics/export-members.ts";
+import { emitMethods } from "./emit-values.ts";
 import { emitLetPattern } from "./emit-patterns.ts";
 import { sizedValue } from "../semantics/matching/joined.ts";
 import { emitOperation, emitReturn, emitStep, freshName, type Emitter } from "./emitter.ts";
@@ -51,6 +52,8 @@ function emitStatement(emitter: Emitter, names: Names, stmt: Statement, expressi
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.LetPattern) return emitLetPattern(emitter, names, stmt, expression);
+  // An out fn is a method, whose body was compiled where the fn that holds it was declared.
+  if (stmt.kind === StatementKind.OutFn) return names;
   if (stmt.kind === StatementKind.Namespace) return emitNamespace(emitter, names, stmt, expression);
   if (stmt.kind === StatementKind.Yield) return emitYield(emitter, names, stmt, expression);
 
@@ -119,7 +122,7 @@ function emitWhile(emitter: Emitter, names: Names, stmt: WhileStatement, express
  * names declared before it, never itself, so no fn is running twice and one slot per parameter is enough.
  */
 function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: EmitExpression): Names | undefined {
-  const plain = stmt.drops === undefined && stmt.name !== "drop" && stmt.methodValue !== true && stmt.thisResult !== true;
+  const plain = stmt.drops === undefined && stmt.name !== "drop";
   const values = stmt.params.every((param) => isValueType(param.type)) && (stmt.returnType.kind === TypeKind.Inferred || isValueType(stmt.returnType));
   if (!plain || !values) return undefined;
 
@@ -128,11 +131,13 @@ function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: E
   const variables = new Map(names.variables);
   for (const [index, param] of stmt.params.entries()) {
     const slot = slots[index];
-    if (slot !== undefined) variables.set(param.name, { slot, mutable: false });
+    if (slot !== undefined) variables.set(param.name, { slot, mutable: false, out: param.out });
   }
 
+  if (stmt.thisResult === true && (stmt.returnType.kind !== TypeKind.Struct || !emitMethods(emitter, stmt.returnType, expression))) return undefined;
+
   emitter.lines.push(`const ${name} = () => {`);
-  const value = expression(emitter, { ...names, variables }, stmt.body);
+  const value = expression(emitter, { ...names, variables, outer: names.variables, yieldsTo: undefined }, stmt.body);
   if (value === undefined) return undefined;
 
   emitReturn(emitter, (given: Value) => ok(given), value);
@@ -320,5 +325,5 @@ function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression:
     value,
   );
 
-  return { ...names, variables: new Map(names.variables).set(stmt.name, { slot, mutable: stmt.mutable }) };
+  return { ...names, variables: new Map(names.variables).set(stmt.name, { slot, mutable: stmt.mutable, out: stmt.out, hidden: stmt.captured }) };
 }

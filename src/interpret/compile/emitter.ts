@@ -2,6 +2,7 @@
 // names the compiler makes and calls of those operations, so no text of the source or of a caller ever becomes code.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
+import type { Expr } from "../syntax/ast.ts";
 import type { Bindings } from "../syntax/types/instantiate.ts";
 import { rootScope, spendStep, type HostRecord, type MutableCell, type Scope } from "../semantics/scope.ts";
 import { ValueKind } from "../semantics/types/kinds.ts";
@@ -17,6 +18,17 @@ export type Call = (body: () => Result<Value, InterpretTuffError>, ...args: Valu
 export type Library = (...parts: (() => Result<Value, InterpretTuffError>)[]) => Result<Value, InterpretTuffError>;
 
 /** A compiled program: its JavaScript, and the operations that the JavaScript calls by index as $[n]. */
+/** The slot a name is bound in. */
+export interface Slot {
+  readonly slot: number;
+}
+
+/** A compiled method body, and the slots that its fields and params are bound in. */
+export interface CompiledMethod {
+  readonly run: () => Result<Value, InterpretTuffError>;
+  readonly binds: ReadonlyMap<string, Slot>;
+}
+
 export interface Program {
   readonly code: string;
   readonly operations: readonly Operation[];
@@ -39,6 +51,10 @@ export interface Emitter {
   readonly calls: Call[];
   readonly libraries: Library[];
   readonly replay: HostRecord[];
+  /** The method bodies declared so far in the run, by their nodes. */
+  readonly methods: Map<Expr, CompiledMethod>;
+  /** The names of the methods declared so far in the source. */
+  readonly methodNames: Set<string>;
   /** True once the program makes a closure or a fn value, which can call a fn that is already running. */
   reentrant: boolean;
   /** The type arguments of the call that is running, which the types its body names stand for. */
@@ -51,7 +67,7 @@ export interface Emitter {
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], replay: [], returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined] };
+  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], replay: [], methods: new Map(), methodNames: new Set(), returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined] };
 }
 
 /** Runs run with the slots holding cells, and then puts back what they held before. */
