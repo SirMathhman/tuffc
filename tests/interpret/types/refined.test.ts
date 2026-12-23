@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
 import { InterpretTuffReason } from "../../../src/diagnostics/diagnostic.ts";
+import { Relation, TypeKind, type SizedType } from "../../../src/interpret/syntax/ast.ts";
+import { annotateArgument } from "../../../src/interpret/semantics/scope.ts";
+import { literalKind } from "../../../src/interpret/semantics/types/kinds.ts";
+import { parameterHolder } from "../../../src/interpret/semantics/types/refinement/refinement.ts";
 import { interpretAndCompileTuff } from "../../../src/interpret/interpret-tuff.ts";
 import type { HostFns } from "../../../src/interpret/semantics/scope.ts";
 
@@ -217,5 +221,32 @@ test.each<[string, string]>([
   const result = interpretAndCompileTuff(source);
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
+});
+
+test("a method with a refined parameter does not satisfy a contract whose parameter is plain", () => {
+  const result = interpretAndCompileTuff("contract C { fn m(x : I32) : I32; } fn P() => { out fn m(x : I32 != 0) : I32 => x; this } type P satisfies C; fn use<T : C>(c : &T) : I32 => c.m(0I32); 1");
+  expect(!result.ok && result.error.message.includes('the parameter "x" of "m"')).toBe(true);
+  expect(!result.ok && result.error.message.includes('"C"')).toBe(true);
+});
+
+test("a method body sees the refinement of its parameter", () => {
+  expect(interpretAndCompileTuff("fn P() => { out fn m(x : I32 != 0) : I32 => { let y : I32 != 0 = x; y } this } P().m(1I32)")).toEqual({ ok: true, value: 1 });
+  const result = interpretAndCompileTuff("fn P() => { out fn m(x : I32 != 0) : I32 => { let y : I32 > 5 = x; y } this } P().m(1I32)");
+  expect(!result.ok && result.error.message.includes("is refined by a different refinement")).toBe(true);
+});
+
+test.each<string>([
+  "fn f(x : U8 < 1000) => x; 1",
+  "fn f(x : U8 > 300) : U8 => { let y : U8 == 0 = x; y } 1",
+  "extern fn h(x : U8 < 1000) : U8; 1",
+])("a parameter bound outside its type's range is refused: %s", (source) => {
+  const result = interpretAndCompileTuff(source);
+  expect(!result.ok && result.error.message.includes("outside the range of U8")).toBe(true);
+});
+
+test("a run-time argument that breaks its parameter's refinement names the parameter", () => {
+  const type: SizedType = { kind: TypeKind.Sized, suffix: "I32", refinement: { relation: Relation.NotEqual, value: 0n } };
+  const result = annotateArgument("fn f(x : I32 != 0) : I32 => x;", type, { kind: literalKind("I32"), value: 0n }, parameterHolder("x"));
+  expect(!result.ok && result.error.message.includes('0 is not allowed by I32 != 0 for the parameter "x"')).toBe(true);
 });
 

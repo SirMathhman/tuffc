@@ -19,6 +19,7 @@ import {
 } from "./arrays/kind-lengths.ts";
 import type { EvaluateExpr } from "./arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../syntax/types/instantiate.ts";
+import { parameterBoundProblem } from "./calls/refinement/problem.ts";
 import { paramNames } from "../syntax/types/same-type.ts";
 import { typeName } from "../syntax/types/type-name.ts";
 import { mutatingWithoutMut, arityMismatch, methodShadowed, nestedParamMismatch, noMethod, referenceMethod, typeArityMismatch, unknownFunction } from "./calls/call-errors.ts";
@@ -168,16 +169,22 @@ function eqOfOwnedType(source: string, stmt: FnStatement): InterpretTuffError | 
   );
 }
 
-/** The names the parameters of a fn hold in its body. A refined parameter's name holds its refinement, as a refined let's name does. */
-function bindParams(kinds: NameKinds, params: readonly FnParam[]): Map<string, NameKind> {
+/**
+ * The names the parameters of a fn hold in its body. A refined parameter's name holds its refinement, as a refined let's name does.
+ * A refinement whose bound lies outside its type's range is refused here, since no argument could satisfy it.
+ */
+export function bindParams(source: string, kinds: NameKinds, params: readonly FnParam[]): Result<Map<string, NameKind>, InterpretTuffError> {
   let bound = new Map(kinds);
   for (const param of params) {
+    const range = parameterBoundProblem(source, param);
+    if (range !== undefined) return err(range);
+
     bound = bindName(bound, param.name, kindOfType(param.type));
     // Each call checks its argument against the refinement, so the body may rely on it.
     if (param.type.kind === TypeKind.Sized && param.type.refinement !== undefined) bound.set(refinedKey(param.name), { refined: [param.type.refinement] });
   }
 
-  return bound;
+  return ok(bound);
 }
 
 /**
@@ -212,7 +219,10 @@ export function checkFn(
     if (struct.methods?.some((method) => method.name === stmt.name) === true) return err(methodShadowed(source, stmt.name, struct.name));
   }
 
-  const inside = bindParams(bindName(kinds, SCOPE_MARK, undefined), stmt.params);
+  const paramKinds = bindParams(source, bindName(kinds, SCOPE_MARK, undefined), stmt.params);
+  if (!paramKinds.ok) return err(paramKinds.error);
+
+  const inside = paramKinds.value;
 
   const declaredTypes: readonly TypeExpr[] = stmt.returnType.kind === TypeKind.Inferred ? [] : [stmt.returnType];
   const outer = [...declaredTypes, ...stmt.params.map((param) => param.type)]

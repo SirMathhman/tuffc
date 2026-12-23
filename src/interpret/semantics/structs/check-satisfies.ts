@@ -63,7 +63,10 @@ function mismatch(found: MethodDecl, wanted: ContractMethod, bindings: Bindings)
 
   for (const [index, param] of wanted.params.entries()) {
     const type = substitute(param.type, bindings);
-    const given = found.params[index]?.type;
+    const own = found.params[index];
+    const given = own?.type;
+    // A contract states no refinement, so a method whose parameter has one does not match the contract's plain parameter.
+    if (own !== undefined && given?.kind === TypeKind.Sized && given.refinement !== undefined) return `the parameter "${own.name}" of "${wanted.name}" is ${typeName(given)}, a refinement that the contract cannot state`;
     if (given !== undefined && !sameType(given, type)) return `the parameter "${param.name}" of "${wanted.name}" is ${typeName(given)}, but the contract asks for ${typeName(type)}`;
   }
 

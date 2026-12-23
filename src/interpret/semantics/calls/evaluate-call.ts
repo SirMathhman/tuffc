@@ -8,6 +8,7 @@ import { bindTypes, substitute, type Bindings } from "../../syntax/types/instant
 import { arityMismatch, tooDeepCalls, unknownFunction } from "./call-errors.ts";
 import { plainCallOnValue } from "./receiver-call.ts";
 import { evaluateMethodCall } from "./method-call.ts";
+import { parameterHolder } from "../types/refinement/refinement.ts";
 import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type ReturnSlot, type Scope } from "../scope.ts";
 import { bodyValue } from "../drop/returns.ts";
 import { type Value } from "../types/operate.ts";
@@ -101,7 +102,7 @@ export function runFn(
     if (value === undefined) continue;
 
     const type = substitute(param.type, bound);
-    const given = annotateArgument(source, type, value);
+    const given = annotateArgument(source, type, value, parameterHolder(param.name));
     if (!given.ok) return given;
 
     const held = ownsArguments ? dropOwnerOf(owners, given.value) : undefined;

@@ -3,6 +3,7 @@ import { FILES, echoInput, type InterpretTuffError } from "../../../diagnostics/
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { TypeKind, type CallExpr, type MethodDecl } from "../../syntax/ast.ts";
 import { abandon, type DropReplaced, type EvaluateExpr } from "../arrays/evaluate-array.ts";
+import { parameterHolder } from "../types/refinement/refinement.ts";
 import { annotateArgument, isAggregateCell, unknownName, lookup, spendStep, toCell, valueOf, type Binding, type ReturnSlot, type FunctionDef, type Scope } from "../scope.ts";
 import { dropOwnerOf, invokeDrop, type RunFunction } from "../drop/owner.ts";
 import { structDropKey } from "../types/drop-keys.ts";
@@ -78,7 +79,7 @@ export function evaluateMethodCall(
       : ok(method.receiver.type.kind === TypeKind.Ref ? named : held);
     if (!value.ok) return value;
 
-    const given = annotateArgument(source, method.receiver.type, value.value);
+    const given = annotateArgument(source, method.receiver.type, value.value, parameterHolder(method.receiver.name));
     if (!given.ok) return given;
 
     // A receiver taken by value from the name, which the move check saw, is the method's to drop.
@@ -96,7 +97,7 @@ export function evaluateMethodCall(
     const value = evaluateExpr(source, argument, scope);
     if (!value.ok) return abandon(value.error, owned.map((taken) => valueOf(taken.cell)), drop);
 
-    const given = annotateArgument(source, param.type, value.value);
+    const given = annotateArgument(source, param.type, value.value, parameterHolder(param.name));
     if (!given.ok) return given;
 
     const binding: Binding = { mutable: false, cell: toCell(given.value, kindOfType(param.type)), owner: dropOwnerOf(scope, given.value) };

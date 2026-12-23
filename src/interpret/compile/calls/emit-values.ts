@@ -6,6 +6,7 @@ import { runFn } from "../../semantics/calls/evaluate-call.ts";
 import { MAX_CALL_DEPTH } from "../../semantics/calls/evaluate-call.ts";
 import { tooDeepCalls } from "../../semantics/calls/call-errors.ts";
 import { annotateArgument, toCell } from "../../semantics/scope.ts";
+import { parameterHolder } from "../../semantics/types/refinement/refinement.ts";
 import { annotate, kindOfType } from "../../semantics/types/type-test.ts";
 import { labelResult } from "../../semantics/types/this-result.ts";
 import { substitute, type Bindings } from "../../syntax/types/instantiate.ts";
@@ -37,7 +38,7 @@ export function callOfFn(emitter: Emitter, fn: CompiledFn, bind: (outer: Binding
       if (value === undefined || slot === undefined) continue;
 
       const type = substitute(param.type, bound);
-      const given = annotateArgument(source, type, value);
+      const given = annotateArgument(source, type, value, parameterHolder(param.name));
       if (!given.ok) return given;
 
       emitter.slots[slot] = toCell(given.value, kindOfType(type));

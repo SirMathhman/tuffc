@@ -16,6 +16,7 @@ import { annotate, kindOfType } from "./types/type-test.ts";
 import { sameChain, storedChain } from "../syntax/types/owned-chain.ts";
 import { ownedChainOf, withOwnedChain } from "./types/kinds.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type AggregateCell, type FnCell, type MutableCell, type RefCell, type ScalarCell, type Value } from "./types/operate.ts";
+import type { Holder } from "./types/refinement/refinement.ts";
 
 export type { MutableCell, ScalarCell, AggregateCell, RefCell };
 
@@ -72,8 +73,8 @@ export function declaredKind(cell: MutableCell): Kind {
  * Annotates a value given to a parameter or a receiver. A shared reference to an array, given a sized element type, points at a
  * converted copy, so each plain-number element reads with its sized type, and an element that does not fit is an error.
  */
-export function annotateArgument(source: string, type: TypeExpr, value: Value): Result<Value, InterpretTuffError> {
-  if (type.kind !== TypeKind.Ref || type.writable || type.referent.kind !== TypeKind.Array || !isRefValue(value)) return annotate(source, type, value);
+export function annotateArgument(source: string, type: TypeExpr, value: Value, holder: Holder): Result<Value, InterpretTuffError> {
+  if (type.kind !== TypeKind.Ref || type.writable || type.referent.kind !== TypeKind.Array || !isRefValue(value)) return annotate(source, type, value, holder);
 
   const converted = annotate(source, type.referent, valueOf(value.target));
   if (!converted.ok) return converted;

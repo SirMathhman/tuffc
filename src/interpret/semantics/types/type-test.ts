@@ -14,7 +14,7 @@ import { containsParam, sameStruct } from "../../syntax/types/same-type.ts";
 import { typeName } from "../../syntax/types/type-name.ts";
 import { sameChain, storedChain } from "../../syntax/types/owned-chain.ts";
 import { acceptsKind, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./kinds.ts";
-import { refinementHolds, runtimeRefinement } from "./refinement/refinement.ts";
+import { LET_HOLDER, refinementHolds, runtimeRefinement, type Holder } from "./refinement/refinement.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./operate.ts";
 
 /**
@@ -164,7 +164,7 @@ function retag(value: Value, type: TypeExpr): Value {
  * The value an annotated let stores. It must match the declared type, and a plain number
  * takes a sized type when its value fits. Otherwise the let is an error.
  */
-export function annotate(source: string, written: TypeExpr, value: Value): Result<Value, InterpretTuffError> {
+export function annotate(source: string, written: TypeExpr, value: Value, holder: Holder = LET_HOLDER): Result<Value, InterpretTuffError> {
   const type = written.kind === TypeKind.Struct ? resolveStruct(written) : written;
   // The type tests answer false for a type parameter, so one that reaches here is reported, not matched.
   if (containsParam(type)) {
@@ -180,7 +180,7 @@ export function annotate(source: string, written: TypeExpr, value: Value): Resul
     );
   }
 
-  const broken = type.kind === TypeKind.Sized ? runtimeRefinement(source, type, value) : undefined;
+  const broken = type.kind === TypeKind.Sized ? runtimeRefinement(source, type, value, holder) : undefined;
   if (broken !== undefined) return err(broken);
   if (matchesType(value, type)) return ok(retag(value, type));
 

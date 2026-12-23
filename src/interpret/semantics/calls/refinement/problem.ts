@@ -1,7 +1,7 @@
 // The static check of a refined let's value, which reads the names the checker holds. The value is checked before the run, so a
 // name may only give its refinement when the let that declared it refined it.
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
-import { ExprKind, StatementKind, TypeKind, type Expr, type Pattern, type SizedType, type Statement, type StructExpr } from "../../../syntax/ast.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Pattern, type SizedType, type Statement, type StructExpr } from "../../../syntax/ast.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";
 import { refinedKey } from "../name-keys.ts";
 import { isRefinedLet, type FnSignature, type NameKinds } from "../signature.ts";
@@ -140,6 +140,11 @@ function identifierProblem(source: string, type: SizedType, name: string, kinds:
   );
 }
 
+
+/** The problem with a refined parameter whose bound lies outside the range of its type, or undefined when none does. */
+export function parameterBoundProblem(source: string, param: FnParam): InterpretTuffError | undefined {
+  return param.type.kind === TypeKind.Sized ? boundProblem(source, param.type) : undefined;
+}
 
 /** Whether a fn has a refined parameter, whose argument each call checks against the refinement. */
 export function hasRefinedParam(signature: FnSignature): boolean {

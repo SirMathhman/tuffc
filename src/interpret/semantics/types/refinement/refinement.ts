@@ -48,6 +48,15 @@ export const LET_HOLDER: Holder = {
   fix: (type) => `give the let a value that satisfies ${type}, or change the refinement.`,
 };
 
+/** The holder of the value given to a parameter, which a call checks at run time: its message names the parameter. */
+export function parameterHolder(name: string): Holder {
+  return {
+    where: `the parameter "${name}"`,
+    file: FILES.evaluate,
+    fix: (type) => `pass "${name}" a value that satisfies ${type}, or change the refinement.`,
+  };
+}
+
 /** The run-time error for a number of the refined type that fails the refinement, or undefined when none applies. */
 export function runtimeRefinement(source: string, type: SizedType, value: Value, holder: Holder = LET_HOLDER): InterpretTuffError | undefined {
   if (type.refinement === undefined || !isTyped(value)) return undefined;

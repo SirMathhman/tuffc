@@ -8,7 +8,7 @@ import { isObjectType } from "../../syntax/types/object-type.ts";
 import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
 import { capturedKey, mutableKey, outFieldKey, MEMBER_KEY, MUTATING_KEY, PRIVATE_PREFIX } from "../calls/name-keys.ts";
-import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions.ts";
+import { BODY_KEY, mutOutKey, bindName, bindParams, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions.ts";
 import { SCOPE_MARK, signatureKey } from "../calls/signature.ts";
 import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKind, type NameKinds } from "../calls/signature.ts";
 import { outFields, outProblem } from "../this-scope.ts";
@@ -52,7 +52,10 @@ export function checkOutFn(
   }
 
   inside = withSiblings(inside, kinds);
-  for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
+  const paramKinds = bindParams(source, inside, stmt.params);
+  if (!paramKinds.ok) return err(paramKinds.error);
+
+  inside = paramKinds.value;
   if (stmt.receiver !== undefined) inside = bindName(inside, stmt.receiver.name, receiverKind(stmt.receiver, kinds));
 
   if (stmt.thisResult === true) return checkStructOutFn(source, stmt, kinds, inside, inferKind);

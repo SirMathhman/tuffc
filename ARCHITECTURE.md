@@ -25,7 +25,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 ### Values
 
 - **Sized type:** an integer type with a fixed range and a literal suffix, such as `U8` or `USize`. `USize` and `ISize` are 64 bits wide on every host.
-- **Refinement:** a comparison with a literal that the values of an integer type satisfy, such as `!= 0` in `I32 != 0`. It is written after a let's annotation, after the type of a struct field, or after the type of an `is` test.
+- **Refinement:** a comparison with a literal that the values of an integer type satisfy, such as `!= 0` in `I32 != 0`. It is written after the type of a let, a struct field, or a parameter, or after the type of an `is` test.
 - **Char:** one byte of UTF-8 text. It is compared, and it is not a number.
 - **Text:** `Str[L]`, `L` bytes of UTF-8 that behave as an array of Char and are a type of their own. `&Str` is text of any length, and the literal `"hi"` is a `&Str[2]`.
 - **Copy type:** a number, a boolean, a char, a reference, a struct declared `copy`, or a type parameter bounded by `copy` or `Int`. Reading one leaves its name usable. An `&` or `&mut` function value is copied too. Any other array, struct, or function value moves.
@@ -193,14 +193,21 @@ Lint enforces the last three.
 ### Refinements
 
 - A refinement is part of a written type, never of a kind. A refined value has the kind of its base type, so it fits wherever that type does.
-- Only a let or a struct field that is not `mut` takes a refinement, on an integer type. Nothing assigns it again, so checking the value once is enough.
-- The literal of a refinement is in the range of its base type, in a let and in an `is` test alike.
+- Only a parameter, or a let or struct field that is not `mut`, takes a refinement, on an integer type. Nothing assigns it again, so checking the value once is enough. An `out` parameter takes none yet.
+- The literal of a refinement is in the range of its base type, wherever it is written, checked even where no value ever reaches it.
 - An `is` test with a refinement is true only when the value has the type and satisfies the comparison.
 - A refinement written where none is allowed gets a diagnostic that says so.
-- The run checks the value again wherever it annotates it: at a let, at a field of a struct literal, and at a field of a host's result. Both backends use the same helpers, and neither reads what the checker tracked.
+- The run checks the value again wherever it annotates it: at a let, at a parameter, at a field of a struct literal, and at a field of a host's result. Both backends use the same helpers, and neither reads what the checker tracked.
 - A kind query of the borrow check reports no refinement problem. It has no tracked refinements, and a failed query would leave a kind unknown, which turns move checks off.
 
-#### Which values a refined let or field takes
+#### Refined parameters
+
+- Every call that the checker resolves to a signature checks each argument for a refined parameter: plain, path, receiver, method, generic, module, and extern calls.
+- The body of a fn or method holds the refinement of its parameters, as it holds that of a refined let.
+- A fn or method with a refined parameter is not a value, since a call of a function value knows only kinds and would check nothing.
+- A contract states no refinement, so a method with a refined parameter satisfies no contract method. A call through a contract would skip the check.
+
+#### Which values a refinement takes
 
 - The checker takes a number literal that satisfies the refinement, or a name whose refinement implies it. A plain value is refused, even one that would satisfy it.
 - Each value a struct literal gives a refined field is checked as the value of a refined let is.
@@ -428,7 +435,7 @@ A method body is compiled where the fn that returns its struct is declared. The 
 - `types/object-type.ts`: the type of a contract object.
 - `types/array-type.ts`: builds one array type from another, keeping the marks such as text.
 - `types/owned-chain.ts`: the owned chain of a type, and which chain a stored value takes.
-- `types/parse-refinement.ts`: the refinement that may follow a let's annotation, a field's type, or the type of an `is` test.
+- `types/parse-refinement.ts`: the refinement that may follow the type of a let, field, parameter, or `is` test.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
 
 ### Semantics: core
@@ -455,7 +462,7 @@ A method body is compiled where the fn that returns its struct is declared. The 
 #### Constructs
 
 - `check-for.ts`: the iterable and body of a `for` loop.
-- `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters.
+- `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters, and the refusal of a refined fn as a value.
 - `calls/refinement/narrow.ts`: the refinements that the condition of an `if` gives a name in each branch.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
@@ -735,7 +742,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Refinement types
 
-- Allow a refinement wherever a type is written: parameters, results, type arguments, and aliases.
+- Allow a refinement wherever a type is written: results, type arguments, aliases, closure and contract parameters, and `out` parameters.
+- Make a fn with a refined parameter a value, with the refinement in the type of the function.
 - Keep the refinement of a value that a field, result, element, or pattern gives, so it can go where a refinement is required.
 - Accept a name declared inside a block of the value.
 - Narrow a name after an `if` whose branch leaves, such as `if (y == 0I32) { return 0I32; }`.
