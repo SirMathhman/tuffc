@@ -82,3 +82,7 @@ test("an unreadable character in a module names that module", () => {
 test('interpretAndCompileTuffModules("src::Main", ...) calls an out fn of a module it reaches', () => {
   expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.get()", "src::Lib": "out fn get() => 100;" })).toEqual(ok(100));
 });
+
+test('interpretAndCompileTuffModules("src::Main", ...) destructures a reference to a module it reaches', () => {
+  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "let &{ x } = src::Lib; *x", "src::Lib": "out let x = 100;" })).toEqual(ok(100));
+});
