@@ -5,6 +5,7 @@ import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths
 import { resolveName } from "../functions/functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
 import { recordKind } from "../state/query.ts";
+import { misuse } from "../state/scope.ts";
 import { checkIndexKinds } from "../structs/check-place.ts";
 import { provenPath, rangeProblem } from "../structs/index-proof.ts";
 import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, movesOnRead, type Kind, sliceKind } from "../types/base/kinds.ts";
@@ -153,11 +154,21 @@ export function checkAssignDeref(
     );
   }
 
-  // An array or struct cannot be written as a whole, and only a reference replaces a reference; the run reports both.
+  // An array or struct cannot be written as a whole, and only a reference replaces a reference.
   const place = reached.kind;
   const given = value.value;
   if (place === undefined || given === undefined) return ok(undefined);
-  if (movesOnRead(place)) return ok(undefined);
+  if (movesOnRead(place)) {
+    return err(
+      misuse(
+        FILES.check,
+        source,
+        `the * chain on "${name}" reaches ${aKind(place)}, which is not copy and cannot be written through *`,
+        "a value that is not copy is owned by its name, so a write through a reference would take the owner's value.",
+        `write one of its parts instead, such as ${name}.x = ... or ${name}[0] = ..., or make the struct copy.`,
+      ),
+    );
+  }
   if (!compatibleKinds(place, given)) {
     return err(
       typeMismatch(

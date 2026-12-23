@@ -97,3 +97,11 @@ test.each<[string, number]>([
 test("a * read of a struct that is not copy is refused before the run (reviewer-provided)", () => {
   expect(interpretAndCompileTuff("struct P { x : I32 } let p = P { x : 1 }; let r = &p; let v = *r; 0")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
 });
+
+// A whole write of a struct that is not copy through * is refused before the run, in an unrun branch too, as in Rust.
+test.each<[string, InterpretTuffReason]>([
+  ["struct P { x : I32 } let mut p = P { x : 1 }; let r = &mut p; *r = P { x : 2 }; 0", InterpretTuffReason.ReferenceMisuse],
+  ["struct P { x : I32 } let mut p = P { x : 1 }; let r = &mut p; if (false) { *r = P { x : 2 }; } 0", InterpretTuffReason.ReferenceMisuse],
+])("interpretTuff(%p) is a %p error", (input, reason) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+});

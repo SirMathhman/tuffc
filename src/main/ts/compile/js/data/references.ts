@@ -6,7 +6,7 @@ import { operatorExpansion } from "../../../core/semantics/state/struct-equality
 import { isReceiverName, PATH_SEPARATOR } from "../../../core/syntax/nodes/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/base/ast.ts";
 import { isCopied, isHeld, isViewKind } from "../base/kinds.ts";
-import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
+import { CHECKED_DEREF, hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
 
 /** Adds a borrowed name. A member of a namespace is named by its path here, and by its own name where it is declared. */
 function boxed(name: string, names: Set<string>): void {
@@ -125,10 +125,10 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
 export function emitDeref(writer: Writer, env: Env, expr: DerefExpr, expression: EmitExpression): Emitted | undefined {
   let value = expression(writer, env, expr.operand);
   for (let level = 0; level < expr.levels && value !== undefined; level += 1) {
-    // A * on a value that is no reference fails when it is reached.
+    // A * on a value that is no reference is refused before the run.
     if (typeof value.kind === "string" || !isRefKind(value.kind)) {
-      writer.lines.push("$.misused();");
-      return value;
+      writer.refusal = CHECKED_DEREF;
+      return undefined;
     }
 
     value = followed(writer, value);
@@ -138,14 +138,16 @@ export function emitDeref(writer: Writer, env: Env, expr: DerefExpr, expression:
   if (value === undefined || typeof value.kind === "string") return value;
   if (isRefKind(value.kind)) {
     // A &mut would move out of its reference, which the check before the run refuses.
-    if (value.kind.writable) writer.lines.push("$.misused();");
+    if (value.kind.writable) {
+      writer.refusal = CHECKED_DEREF;
+      return undefined;
+    }
 
     return value;
   }
   if (!isCopied(value.kind)) {
-    writer.lines.push("$.misused();");
-
-    return value;
+    writer.refusal = CHECKED_DEREF;
+    return undefined;
   }
 
   return hold(writer, `$.copy(${value.js})`, value.kind);
@@ -160,13 +162,16 @@ export function emitAssignDeref(writer: Writer, env: Env, stmt: AssignDerefState
   if (reference === undefined || kind === undefined || typeof kind === "string" || !isRefKind(kind) || !isHeld(kind.referent)) return undefined;
 
   if (!kind.writable) writer.lines.push("$.immutable();");
-  else if (typeof kind.referent !== "string" && !isRefKind(kind.referent) && !isCopied(kind.referent)) writer.lines.push("$.misused();");
+  else if (typeof kind.referent !== "string" && !isRefKind(kind.referent) && !isCopied(kind.referent)) {
+    writer.refusal = CHECKED_DEREF;
+    return undefined;
+  }
 
   const value = expression(writer, env, stmt.value);
   // A number cannot be written over a reference that the chain ends at.
   if (value !== undefined && typeof value.kind === "string" && typeof kind.referent !== "string" && isRefKind(kind.referent)) {
-    writer.lines.push("$.misused();");
-    return env;
+    writer.refusal = CHECKED_DEREF;
+    return undefined;
   }
 
   const place = `${reference.js}.o[${reference.js}.k]`;

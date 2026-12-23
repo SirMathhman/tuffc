@@ -71,7 +71,7 @@ import {
 import { aliasAsValue, immutableName, misuse, unknownName } from "../state/scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
 import { inferContractObject } from "../structs/check-contract-object.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind } from "../types/base/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind, type RefKind } from "../types/base/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/base/operate.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
@@ -278,6 +278,7 @@ function inferExpr(
   if (expr.kind === ExprKind.Not) {
     const operand = inferKind(source, expr.operand, kinds);
     if (!operand.ok) return operand;
+    if (operand.value !== undefined && isRefKind(operand.value)) return err(notBooleanReference(source, operand.value));
     if (operand.value !== undefined && isUnionKind(operand.value)) {
       return err(
         typeMismatch(
@@ -358,6 +359,11 @@ function inferExpr(
   if (expr.kind === ExprKind.Lambda) return checkLambda(source, expr, kinds, inferKind);
 
   return checkIf(source, expr, kinds, inferKind);
+}
+
+/** The error for a ! on a reference: a reference is not a boolean, so the value must be read with * first. */
+function notBooleanReference(source: string, kind: RefKind): InterpretTuffError {
+  return misuse(FILES.check, source, `! is used with ${aKind(kind)}, where a boolean is required`, "a ! reads a boolean, and a reference is not one.", "read the value it refers to with *, such as !*r.");
 }
 
 /** Checks a struct literal: its fields have their declared kinds, and each refined field takes a value that satisfies it. */

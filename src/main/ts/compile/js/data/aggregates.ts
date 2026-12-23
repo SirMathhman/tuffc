@@ -10,7 +10,7 @@ import { emitDrop, emitDue, emitLeaving, holding, needsDrop } from "../base/drop
 import { convert } from "./numbers.ts";
 import { narrowed } from "./unions.ts";
 import { followed } from "./references.ts";
-import { declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Frame, type Writer } from "../base/writer.ts";
+import { CHECKED_DEREF, declare, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Frame, type Writer } from "../base/writer.ts";
 
 /** The value of an expression as the type wanted. */
 export function typed(writer: Writer, env: Env, expr: Expr, wanted: Kind, expression: EmitExpression): Emitted | undefined {
@@ -112,10 +112,10 @@ function rootValue(writer: Writer, env: Env, root: Expr, expression: EmitExpress
 
   let value = expression(writer, env, root.operand);
   for (let level = 0; level < root.levels && value !== undefined; level += 1) {
-    // A * on a value that is no reference fails when it is reached.
+    // A * on a value that is no reference is refused before the run.
     if (typeof value.kind === "string" || !isRefKind(value.kind)) {
-      writer.lines.push("$.misused();");
-      return value;
+      writer.refusal = CHECKED_DEREF;
+      return undefined;
     }
 
     value = followed(writer, value);

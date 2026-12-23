@@ -18,7 +18,7 @@ import { typedLiteralKind } from "../../core/semantics/types/type-test.ts";
 import { binary, convert, literal } from "./data/numbers.ts";
 import { isTest, narrowed } from "./data/unions.ts";
 import { emitDeref, emitRef, followed } from "./data/references.ts";
-import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
+import { CHECKED_DEREF, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
@@ -41,8 +41,13 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
     if (operand === undefined) return undefined;
     if (operand.kind === ValueKind.Boolean) return hold(writer, `!${operand.js}`, ValueKind.Boolean);
 
-    // The check lets some of these through, and they fail when they are reached.
-    writer.lines.push(typeof operand.kind !== "string" && isRefKind(operand.kind) ? "$.misused();" : "$.mistyped();");
+    // A ! on a reference is refused before the run, so the compiler is not asked to write it.
+    if (typeof operand.kind !== "string" && isRefKind(operand.kind)) {
+      writer.refusal = CHECKED_DEREF;
+      return undefined;
+    }
+
+    writer.lines.push("$.mistyped();");
     return { js: "false", kind: ValueKind.Boolean };
   }
   if (expr.kind === ExprKind.Binary) return emitBinary(writer, expr, emit);

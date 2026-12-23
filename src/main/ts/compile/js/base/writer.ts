@@ -1,6 +1,6 @@
 // What the standalone compiler writes as it goes: the lines of JavaScript, and what each Tuff name is in them. Only names the
 // compiler makes, numbers, and its own strings are written, so no text of the source becomes code.
-import type { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
+import { InterpretTuffReason } from "../../../core/diagnostics/reason.ts";
 import type { Bindings } from "../../../core/syntax/types/instantiate.ts";
 import type { Kind, ValueKind } from "../../../core/semantics/types/base/kinds.ts";
 import type { Expr, Statement, TypeExpr } from "../../../core/syntax/base/ast.ts";
@@ -17,6 +17,17 @@ export interface Refusal {
   readonly why: string;
   readonly fix: string;
 }
+
+/**
+ * The refusal of a * that the checker refuses before the run. The compiler reaches one only if the checker has a hole, so
+ * the program is not written rather than written to fail at run time.
+ */
+export const CHECKED_DEREF: Refusal = {
+  reason: InterpretTuffReason.InternalError,
+  cause: "a * reaches a value that the checker refuses before the run, so the compiler was asked to write code for it",
+  why: "the checker refuses every * that reaches a non-reference, that reads or writes a value which is not copy, or that writes through a shared reference, before the run.",
+  fix: "report the source as a bug in tuffc.",
+};
 
 export interface Writer {
   readonly lines: string[];
