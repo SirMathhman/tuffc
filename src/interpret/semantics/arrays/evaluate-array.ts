@@ -1,4 +1,4 @@
-import { movedReads } from "../drop/move-reads.ts";
+import { movedReads } from "../types/move-reads.ts";
 import {
   FILES,
   InterpretTuffReason,

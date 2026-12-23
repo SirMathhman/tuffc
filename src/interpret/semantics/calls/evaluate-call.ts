@@ -11,7 +11,7 @@ import { evaluateMethodCall } from "./method-call.ts";
 import { annotateArgument, childScope, isFnCell, lookup, lookupFunction, lookupLocalFunction, spendStep, toCell, valueOf, type Binding, type FunctionDef, type ReturnSlot, type Scope } from "../scope.ts";
 import { RETURNING, bodyValue } from "../drop/returns.ts";
 import { type Value } from "../types/operate.ts";
-import { movedReads } from "../drop/move-reads.ts";
+import { movedReads } from "../types/move-reads.ts";
 import { dropOwnerOf, invokeDrop } from "../drop/owner.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
 

@@ -23,7 +23,7 @@ import { FnMode } from "../../syntax/ast-kinds.ts";
 import { captures } from "../fn-values/fn-mode.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
 import { writesThrough } from "../writes.ts";
-import { movedReads } from "../drop/move-reads.ts";
+import { movedReads } from "../types/move-reads.ts";
 import { writableOwners, mayHoldRef, storedByMethod, writtenByMethodValues, receiverMoves, methodResultLoans, writtenReceiver, calledMethod } from "./methods/method-loans.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type RefExpr } from "../../syntax/ast.ts";
 

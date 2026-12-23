@@ -29,7 +29,7 @@ import { kindOfType } from "../types/type-test.ts";
 import { operatorExpansion } from "../struct-equality.ts";
 import { loansOfKind, NO_LOANS, unionLoans, type Loans } from "./loans.ts";
 import { EventKind, borrowConflicts, outlives, useAfterMove } from "./borrow-conflicts.ts";
-import { movedReads } from "../drop/move-reads.ts";
+import { movedReads } from "../types/move-reads.ts";
 import { copyValues, endValues, ownFamilies, partFamilies, partKind, reachableFamilies, SOME_ELEMENT, takeParts, WHOLE } from "./drops/drop-effects.ts";
 import { pendingDrop, replayDrops, replayParamDrops, replayOnExits, type PendingDrop } from "./drops/drop-points.ts";
 import {

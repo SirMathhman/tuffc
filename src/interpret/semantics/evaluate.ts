@@ -44,7 +44,7 @@ import { runReturn } from "./yield/run-return.ts";
 import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./drop/run-control.ts";
 import { dropOwnerOf, dropCell } from "./drop/owner.ts";
 import type { DropReplaced } from "./arrays/assign-element.ts";
-import { movedReads } from "./drop/move-reads.ts";
+import { movedReads } from "./types/move-reads.ts";
 import { exportMembers } from "./export-members.ts";
 
 import { fnValueOf, lambdaValue } from "./fn-values/fn-value.ts";

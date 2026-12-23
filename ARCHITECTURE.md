@@ -387,7 +387,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `returns.ts`: the slot a fn call reads a return's value from, and the error value that unwinds to the call.
 - `run-control.ts`: runs `if`, `while`, and `for`. The evaluator and the block runner are passed in, so the module does not import `evaluate.ts`.
 - `completion.ts`: how a statement completed, carried on or yielded. The blocks and statements that run another statement read it, and so does `yield`.
-- `move-reads.ts`: the reads the borrow checker found to move, which the run consults.
+- `types/move-reads.ts`: the reads the borrow checker found to move, which the run consults.
 - `check-drop.ts`: the rules a drop declaration keeps, checked with the fn.
 
 #### In the borrow checker
