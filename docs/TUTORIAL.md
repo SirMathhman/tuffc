@@ -629,6 +629,38 @@ list.size()
 
 Each contract method must be an `out fn` with the same parameter and return types. A method that changes the object needs `&mut this` in the contract. `satisfies` goes in the same function body as the function it names (or at the top level, for a top-level one), and writes that function's type parameters with the same bounds.
 
+#### Contract objects
+
+A bound picks the method when the program is checked. A **contract object** picks it while the program runs, so one variable or parameter can hold any type that satisfies the contract. `List<I32>(&mut x)` makes an object that borrows `x`:
+
+```
+fn Box() => {
+  let mut held = 0I32;
+  out fn get() => held;
+  out fn put(&mut this, value : I32) : Bool => { held = value; true }
+  this
+}
+
+contract Cell {
+  fn get() : I32;
+  fn put(&mut this, value : I32) : Bool;
+}
+
+type Box satisfies Cell;
+
+fn fill(cell : &mut Cell) => { cell.put(5); }
+
+let mut box = Box();
+let mut cell = Cell(&mut box);
+fill(&mut cell);
+cell.get() // => 5
+```
+
+- `Cell(&x)` makes a read-only object, which calls only the methods that do not take `&mut this`.
+- As a written type, `Cell` is a read-only object and `mut Cell` a writable one, as in `fn view(box : &mut Box) : mut Cell => Cell(box);`. `&mut Cell` is a reference to a writable object.
+- An object only borrows. It owns and drops nothing, follows the rules of references, and cannot be read with `*`.
+- A method without `&mut this` sees a `&mut` reference stored in its struct as `&`.
+
 ### Receiver shorthands
 
 In the receiver of an `out fn`, the name of the enclosing function may be left out:

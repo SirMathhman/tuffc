@@ -1,4 +1,5 @@
 import { TypeKind, type ArrayType, type StructType, type TypeExpr } from "../ast.ts";
+import { objectType } from "./object-type.ts";
 
 /** The type that each type parameter stands for, by its name. */
 export type Bindings = ReadonlyMap<string, TypeExpr>;
@@ -42,6 +43,7 @@ export function instantiate(template: StructType, args: readonly TypeExpr[]): St
 
 /** The type with each type parameter in it replaced by the type bound to it. */
 export function substitute(type: TypeExpr, bindings: Bindings): TypeExpr {
+  if (type.kind === TypeKind.Param && type.object === true && type.contract !== undefined) return objectType({ ...type.contract, args: type.contract.args.map((arg) => substitute(arg, bindings)) }, false).referent;
   if (type.kind === TypeKind.Param) return bindings.get(type.name) ?? type;
   if (type.kind === TypeKind.Ref) return { ...type, referent: substitute(type.referent, bindings) };
   if (type.kind === TypeKind.Array) return substituteArray(type, bindings);

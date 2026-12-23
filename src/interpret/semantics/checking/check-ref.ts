@@ -5,7 +5,7 @@ import { lengthMismatch, referentOf, typeMismatch } from "../arrays/kind-lengths
 import { resolveName } from "../functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature.ts";
 import { checkIndexKinds } from "../structs/check-place.ts";
-import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "../types/kinds.ts";
+import { compatibleKinds, aKind, isArrayKind, isParamKind, isRefKind, isScalarKind, isUnionKind, kindName, type Kind } from "../types/kinds.ts";
 import type { AssignDerefStatement, DerefExpr, RefExpr } from "../../syntax/ast.ts";
 import { placeText } from "../../syntax/access.ts";
 import { isReceiverName } from "../../syntax/ast-kinds.ts";
@@ -41,7 +41,21 @@ export function inferDeref(
   if (!operand.ok) return operand;
 
   const kind = reach(operand.value, expr.levels)?.kind;
+  if (kind !== undefined && isParamKind(kind) && kind.object === true) return err(derefObject(source, kind.param));
+
   return ok(kind !== undefined && isScalarKind(kind) ? kind : undefined);
+}
+
+/** The error for *object, which would copy a value whose size is not known. */
+function derefObject(source: string, contract: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `* reads through a ${echoInput(contract)} contract object`,
+    "a contract object refers to some type that satisfies the contract, and which type is not known, so it has no value to read.",
+    "call a method of the contract on the object instead, such as object.size().",
+  );
 }
 
 /** The kind of whatever a * chain reaches, a struct included, which only a field of it can be read from. */

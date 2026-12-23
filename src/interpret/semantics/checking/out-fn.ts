@@ -3,7 +3,7 @@
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/ast.ts";
-import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/kinds.ts";
+import { aKind, compatibleKinds, sharedKind, ValueKind, type Kind } from "../types/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
 import { capturedKey, mutableKey, outFieldKey, MEMBER_KEY, MUTATING_KEY, PRIVATE_PREFIX } from "../calls/name-keys.ts";
 import { BODY_KEY, mutOutKey, bindName, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions.ts";
@@ -45,7 +45,8 @@ export function checkOutFn(
   if (stmt.mutates === true) inside = bindName(inside, MUTATING_KEY, undefined);
   for (const [name, kind] of outFields(kinds)) {
     const mutable = kinds.has(mutOutKey(name)) || (kinds.has(capturedKey(name)) && kinds.has(mutableKey(name)));
-    inside = new Map(bindName(inside, name, kind, false, mutable)).set(outFieldKey(name), undefined);
+    const seen = stmt.mutates !== true && isKindEntry(kind) && kind !== undefined ? sharedKind(kind) : kind;
+    inside = new Map(bindName(inside, name, seen, false, mutable)).set(outFieldKey(name), undefined);
   }
 
   inside = withSiblings(inside, kinds);

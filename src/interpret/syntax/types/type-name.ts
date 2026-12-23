@@ -14,6 +14,10 @@ export function typeName(type: TypeExpr): string {
     const shown = type.display ?? type.name;
     return type.args.length === 0 ? shown : `${shown}<${type.args.map(typeName).join(", ")}>`;
   }
+  // A contract object is written by its contract, with mut when it was made from &mut.
+  if (type.kind === TypeKind.Ref && type.referent.kind === TypeKind.Param && type.referent.object === true) return `${type.writable ? "mut " : ""}${type.referent.name}`;
+  // &mut List<I32> reaches a writable object, so the mut is written once.
+  if (type.kind === TypeKind.Ref && type.writable && type.referent.kind === TypeKind.Ref && type.referent.referent.kind === TypeKind.Param && type.referent.referent.object === true) return `&mut ${type.referent.referent.name}`;
   if (type.kind === TypeKind.Ref) return `${type.writable ? "&mut " : "&"}${typeName(type.referent)}`;
   if (type.kind === TypeKind.Length) return type.length.toString();
   if (type.kind === TypeKind.Fn) {

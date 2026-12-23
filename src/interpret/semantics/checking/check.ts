@@ -62,6 +62,7 @@ import {
 } from "../../syntax/ast.ts";
 import { aliasAsValue, misuse } from "../scope.ts";
 import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-ref.ts";
+import { inferContractObject } from "../structs/check-contract-object.ts";
 import { compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead } from "../types/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/operate.ts";
 
@@ -217,6 +218,7 @@ function inferKind(
   if (expr.kind === ExprKind.Identifier) return inferName(source, expr, kinds);
   if (expr.kind === ExprKind.Deref) return inferDeref(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Ref) return inferRef(source, expr, kinds, inferKind);
+  if (expr.kind === ExprKind.ContractObject) return inferContractObject(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Not) {
     const operand = inferKind(source, expr.operand, kinds);
     if (!operand.ok) return operand;

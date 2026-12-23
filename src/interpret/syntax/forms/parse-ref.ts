@@ -20,6 +20,7 @@ export function parseRef(
   const target = ctx.tokens[at];
   const receiver = receiverRef(ctx, at, writable);
   if (receiver !== undefined) return receiver;
+  if (target?.kind === TokenKind.OpenParen) return parseGroupedRef(ctx, at, writable, reserved, expression);
   if (target?.kind !== TokenKind.Identifier || reserved.has(target.text)) {
     return fail(ctx, `${describe(ctx.source, target)}, where a name is required after "&"`, "a reference borrows a variable, and the token after & is not a name.");
   }
@@ -28,6 +29,22 @@ export function parseRef(
   if (!indexes.ok) return indexes;
 
   return parsed({ kind: ExprKind.Ref, name: target.text, indexes: indexes.value.node, writable }, indexes.value.next);
+}
+
+/** Parses "( NAME [index]... )" after a "&" or "&mut", with the "(" at pos, which refers to the same place without it. */
+function parseGroupedRef(ctx: Context, pos: number, writable: boolean, reserved: ReadonlySet<string>, expression: ExpressionParser): Step<Expr> {
+  const target = ctx.tokens[pos + 1];
+  if (target?.kind !== TokenKind.Identifier || reserved.has(target.text)) {
+    return fail(ctx, `${describe(ctx.source, target)}, where a name is required after "&("`, "a reference borrows a variable or one of its elements, and the token is not a name.");
+  }
+
+  const indexes = parseRefIndexes(ctx, pos + 2, expression);
+  if (!indexes.ok) return indexes;
+  if (ctx.tokens[indexes.value.next]?.kind !== TokenKind.CloseParen) {
+    return fail(ctx, `${describe(ctx.source, ctx.tokens[indexes.value.next])}, where ")" is required to close "&("`, "parentheses after & hold a name with its indexes, and nothing else.");
+  }
+
+  return parsed({ kind: ExprKind.Ref, name: target.text, indexes: indexes.value.node, writable }, indexes.value.next + 1);
 }
 
 /**

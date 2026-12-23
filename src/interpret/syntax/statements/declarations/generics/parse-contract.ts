@@ -2,11 +2,11 @@
 import { err } from "../../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../../tokenize.ts";
 import { StatementKind, TypeKind, type Contract, type ContractMethod, type ContractParam, type Statement, type TypeExpr } from "../../../ast.ts";
-import { parseType } from "../../../types/parse-type.ts";
+import { parseContractRef, parseType } from "../../../types/parse-type.ts";
 import { bindTypes, substitute, type Bindings } from "../../../types/instantiate.ts";
 import { sameType } from "../../../types/same-type.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../../parse-base.ts";
-import { parseBoundedTypeParams, parseContractRef, parseTypeParams } from "./parse-type-params.ts";
+import { parseBoundedTypeParams, parseTypeParams } from "./parse-type-params.ts";
 
 const CONTRACT_FIX = `write a contract as contract List<T> { fn add(&mut this, element : T) : Bool; fn size() : USize; }`;
 

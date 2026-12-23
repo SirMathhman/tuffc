@@ -119,6 +119,36 @@ export interface ParamKind {
   readonly bound?: string;
   /** The contract, when the bound names one. */
   readonly contract?: Contract;
+  /** True for what a contract object refers to. */
+  readonly object?: boolean;
+}
+
+/**
+ * The kind as it is seen through a shared path: every &mut in it is only a &. A method that does not take &mut this sees its
+ * struct's fields this way, so it cannot change anything through a reference that the struct stores.
+ */
+export function sharedKind(kind: Kind): Kind {
+  if (isRefKind(kind)) return { referent: kind.referent === undefined ? undefined : sharedKind(kind.referent), writable: false };
+
+  return isArrayKind(kind) ? { ...kind, element: sharedKind(kind.element) } : kind;
+}
+
+/** Whether a kind is a contract object: a reference to some type that satisfies a contract. */
+export function isObjectKind(kind: Kind | undefined): kind is RefKind {
+  if (kind === undefined || !isRefKind(kind) || kind.referent === undefined) return false;
+
+  return isParamKind(kind.referent) && kind.referent.object === true;
+}
+
+/**
+ * What a method call on a name of this kind reaches, and whether it may change it. A reference to a contract object reaches
+ * through both, and may change it only when both are &mut. Undefined for a name that holds no reference.
+ */
+export function reachedKind(kind: Kind): RefKind | undefined {
+  if (!isRefKind(kind)) return undefined;
+  if (!isObjectKind(kind.referent)) return kind;
+
+  return { referent: kind.referent.referent, writable: kind.writable && kind.referent.writable };
 }
 
 /** A type parameter bounded by Int, which every sized integer type satisfies: an arithmetic operator works on it. */
@@ -198,7 +228,7 @@ interface FitRule {
  */
 function fits(target: Kind, value: Kind, rule: FitRule): boolean {
   // A type parameter fits only itself, since its argument is not known while the body is checked.
-  if (isParamKind(target) || isParamKind(value)) return isParamKind(target) && isParamKind(value) && target.param === value.param;
+  if (isParamKind(target) || isParamKind(value)) return isParamKind(target) && isParamKind(value) && target.param === value.param && (target.object !== true || target.contract?.id === value.contract?.id);
   if (isRefKind(target)) {
     if (!isRefKind(value)) return false;
     if (rule.invariant ? target.writable !== value.writable : target.writable && !value.writable) return false;
@@ -309,6 +339,10 @@ export function kindName(kind: Kind): string {
   if (isScalarKind(kind)) return kind;
   if (isParamKind(kind)) return kind.param;
   if (isStructKind(kind)) return typeName(kind.struct);
+  // An object is named by its contract, with how it was made, which decides what it can call.
+  if (isObjectKind(kind) && kind.referent !== undefined) return `${kind.writable ? "mut " : ""}${kindName(kind.referent)}`;
+  // &mut List<I32> reaches a writable object, so mut is written once, and an object made from & is marked.
+  if (isRefKind(kind) && kind.writable && isObjectKind(kind.referent) && kind.referent.referent !== undefined) return `&mut ${kind.referent.writable ? "" : "read-only "}${kindName(kind.referent.referent)}`;
   if (isRefKind(kind)) return `${kind.writable ? "&mut " : "&"}${kind.referent === undefined ? "value" : kindName(kind.referent)}`;
   if (isUnionKind(kind)) return kind.members.map(kindName).join(" | ");
   if (isFnKind(kind)) return fnName(kind);
@@ -327,6 +361,7 @@ function fnName(kind: FnKind): string {
 /** The name of a type with its article, such as a number or an array of number. */
 export function aKind(kind: Kind): string {
   if (isScalarKind(kind)) return `a ${kind}`;
+  if (isObjectKind(kind)) return `a ${kindName(kind)}`;
   if (isParamKind(kind)) return `the type parameter ${kind.param}`;
   if (isStructKind(kind)) return `a struct ${typeName(kind.struct)}`;
   if (isRefKind(kind)) return `a reference ${kindName(kind)}`;

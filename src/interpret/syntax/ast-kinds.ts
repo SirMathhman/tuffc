@@ -74,6 +74,7 @@ export enum ExprKind {
   Struct = "struct",
   Field = "field",
   ThisScope = "this-scope",
+  ContractObject = "contract-object",
   /** (x : T, ...) => body: a closure, whose result is the type of its body. */
   Lambda = "lambda",
 }

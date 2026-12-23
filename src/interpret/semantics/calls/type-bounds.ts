@@ -63,7 +63,7 @@ export function boundProblem(
 }
 
 /** Whether a struct or a type parameter meets a contract: it declares it, with the same type arguments. */
-function meets(contract: Contract, arg: TypeExpr): boolean {
+export function meets(contract: Contract, arg: TypeExpr): boolean {
   const same = (given: Contract, bindings: Bindings): boolean => given.id === contract.id && given.args.every((each, index) => {
     const wanted = contract.args[index];
     return wanted !== undefined && sameType(substitute(each, bindings), wanted);

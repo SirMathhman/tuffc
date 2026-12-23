@@ -31,8 +31,16 @@ export function evaluateMethodCall(
   if (binding === undefined) return err(unknownName(FILES.evaluate, source, receiver));
 
   // A name that holds a reference to a struct calls the struct's methods through the reference.
-  const named = valueOf(binding.cell);
-  const through = isRefValue(named) ? named : undefined;
+  // A reference to a contract object is followed to the object, and then to the struct, and may change it only when both can.
+  let named = valueOf(binding.cell);
+  let through = isRefValue(named) ? named : undefined;
+  let writableThrough = through?.kind.writable === true;
+  while (through !== undefined && isRefValue(valueOf(through.target))) {
+    named = valueOf(through.target);
+    through = isRefValue(named) ? named : undefined;
+    writableThrough = writableThrough && through?.kind.writable === true;
+  }
+
   const structCell = through === undefined ? binding.cell : through.target;
   const held = valueOf(structCell);
   if (!("elements" in held) || !isStructKind(held.kind)) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
@@ -40,7 +48,7 @@ export function evaluateMethodCall(
   const method = held.kind.struct.methods?.find((candidate) => candidate.name === expr.name);
   if (method === undefined || method.private === true) return err(unknownFunction(FILES.evaluate, source, `${receiver}.${expr.name}`));
 
-  const writable = through === undefined ? binding.mutable : through.kind.writable;
+  const writable = through === undefined ? binding.mutable : writableThrough;
 
   if (method.mutates === true && !writable) return err(mutatingWithoutMut(FILES.evaluate, source, receiver, expr.name));
   if (expr.args.length !== method.params.length) {

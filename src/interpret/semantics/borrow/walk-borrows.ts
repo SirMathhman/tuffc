@@ -47,7 +47,7 @@ import {
   outlives,
 } from "./borrow-conflicts.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
-import { isFnKind, isRefKind, isStructKind, type Kind } from "../types/kinds.ts";
+import { isFnKind, isParamKind, isRefKind, isStructKind, reachedKind, type Kind } from "../types/kinds.ts";
 import { FnMode } from "../../syntax/ast-kinds.ts";
 import { captures } from "../fn-values/fn-mode.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
@@ -267,6 +267,12 @@ function writableOwners(loans: Loans): readonly number[] {
   return [...loans].filter(([, writable]) => writable).map(([owner]) => owner);
 }
 
+/** Whether the holder can come to hold a reference: not when it is a binding whose kind has no place for one. */
+function mayHoldRef(flow: Flow, owner: number): boolean {
+  const entry = [...flow.scope.values()].find((each) => each.id === owner);
+  return entry === undefined || holdsRef(entry.kind);
+}
+
 /**
  * Walks a call, which does again what the body does to outer names. A returned value that holds
  * a reference borrows from every argument, and from what the function captured or uses. A &mut
@@ -319,7 +325,7 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   for (const [index, type] of declared.signature.params.entries()) {
     const owners = writableOwners(parts.value.loans[index] ?? NO_LOANS);
     current = storedIn(current, owners, summary.params[index] ?? NO_LOANS);
-    if (holdsMutRef(kindOfType(substitute(type, typeArgs)))) current = storedIn(current, owners, all);
+    if (holdsMutRef(kindOfType(substitute(type, typeArgs)))) current = storedIn(current, owners.filter((owner) => mayHoldRef(current, owner)), all);
   }
 
   const returned = declared.signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(substitute(declared.signature.result, typeArgs));
@@ -400,8 +406,10 @@ function methodResultLoans(expr: CallExpr, flow: Flow): Loans {
   const name = expr.receiver;
   const entry = name === undefined ? undefined : flow.scope.get(name);
   const held = name === undefined ? undefined : variableKind(kindsOf(flow), name);
-  const struct = held !== undefined && isRefKind(held) ? held.referent : held;
-  const method = struct !== undefined && isStructKind(struct) ? struct.struct.methods?.find((candidate) => candidate.name === expr.name) : undefined;
+  const struct = held === undefined ? undefined : (reachedKind(held)?.referent ?? held);
+  // A contract, which an object or a bounded type parameter reaches, gives the method's result type itself.
+  const methods = struct !== undefined && isStructKind(struct) ? struct.struct.methods : struct !== undefined && isParamKind(struct) ? struct.contract?.methods : undefined;
+  const method = methods?.find((candidate) => candidate.name === expr.name);
   if (entry === undefined || held === undefined || method?.returnType.kind !== TypeKind.Ref) return NO_LOANS;
 
   return isRefKind(held) ? loansOf(flow, entry.id) : new Map([[entry.id, true]]);

@@ -339,6 +339,8 @@ export function evaluate(
   }
   if (expr.kind === ExprKind.Lambda) return ok(lambdaValue(expr, scope, evaluate));
   if (expr.kind === ExprKind.Deref) return evaluateDeref(source, expr, scope, evaluate);
+  // A contract object is the reference it was made from: a call on it finds the method on the struct it refers to.
+  if (expr.kind === ExprKind.ContractObject) return evaluate(source, expr.value, scope);
   if (expr.kind === ExprKind.Ref) return evaluateRef(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Block) {
     const ran = runBlock(source, expr.statements, expr.result, childScope(scope), BLOCK_RUNNER);

@@ -1,11 +1,11 @@
 import { FILES, type InterpretTuffError, echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { ExprKind, TypeKind, type CallExpr, type Contract, type MethodDecl } from "../../syntax/ast.ts";
-import { compatibleKinds, isFnKind, isParamKind, isRefKind, isStructKind, type FnKind } from "../types/kinds.ts";
+import { compatibleKinds, isFnKind, isParamKind, isStructKind, reachedKind, type FnKind } from "../types/kinds.ts";
 import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./name-keys.ts";
 import { argumentLengthMismatch, typeMismatch } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import { mutatingWithoutMut, mutatingInShared, unseenSibling, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, arityMismatch, noMethod, notAFunction, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { modeOfWrites } from "../writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
@@ -50,7 +50,11 @@ export function checkCall(
     if (method.value === undefined) return ok(undefined);
 
     const held = variableKind(kinds, expr.receiver);
-    const writable = held !== undefined && isRefKind(held) ? held.writable : kinds.has(mutableKey(expr.receiver));
+    const through = held === undefined ? undefined : reachedKind(held);
+    const writable = through === undefined ? kinds.has(mutableKey(expr.receiver)) : through.writable;
+    if (method.value.method?.mutates === true && !writable && through?.referent !== undefined && isParamKind(through.referent) && through.referent.object === true) {
+      return err(sharedObject(source, expr.receiver, expr.name, through.referent.param));
+    }
     if (method.value.method?.mutates === true && !writable) {
       const { receiver } = method.value.method;
       return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name, receiver?.type.kind === TypeKind.Ref && receiver.type.writable));
@@ -96,7 +100,8 @@ function receiverMethod(source: string, receiver: string, name: string, kinds: N
   if (held === undefined) return ok(undefined);
 
   // A name that holds a reference to a struct has the methods of the struct.
-  const struct = isRefKind(held) ? held.referent : held;
+  const through = reachedKind(held);
+  const struct = through === undefined ? held : through.referent;
   // A parameter bounded by a contract has the methods of the contract.
   if (struct !== undefined && isParamKind(struct) && struct.contract !== undefined) return contractMethod(source, receiver, name, struct.contract);
   if (struct === undefined || !isStructKind(struct)) {

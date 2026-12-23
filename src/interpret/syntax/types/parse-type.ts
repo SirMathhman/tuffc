@@ -3,10 +3,11 @@ import { scanReceiver } from "../scan-receiver.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../tokenize.ts";
 import { FnMode } from "../ast-kinds.ts";
-import { TypeKind, type FnType, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
+import { TypeKind, type Contract, type FnType, type LengthType, type StructType, type TypeExpr } from "../ast.ts";
 import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../parse-base.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { bindTypes, instantiate, substitute } from "./instantiate.ts";
+import { isObjectType, objectType } from "./object-type.ts";
 
 /** The fix for a malformed array type: the length goes after the element type. */
 const LENGTH_FIX = `write the length as a plain number after the element type, such as [I32; 2].`;
@@ -207,6 +208,38 @@ function parseArguments(ctx: Context, pos: number, before: readonly TypeExpr[]):
   );
 }
 
+/** The contract named at pos with its type arguments, such as List<I32>. */
+export function parseContractRef(ctx: Context, pos: number): Step<Contract> {
+  const token = ctx.tokens[pos];
+  const name = token?.kind === TokenKind.Identifier ? token.text : undefined;
+  const contract = name === undefined ? undefined : ctx.contracts?.get(name);
+  if (contract === undefined) return fail(ctx, `${describe(ctx.source, token)}, where the name of a contract is required`, "only a contract declared earlier can be named here.");
+
+  const angle = ctx.tokens[pos + 1];
+  const args = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeArguments(ctx, pos + 1) : parsed<readonly TypeExpr[]>([], pos + 1);
+  if (!args.ok) return args;
+  if (args.value.node.length !== contract.typeParams.length) {
+    return fail(ctx, `"${contract.name}" takes ${contract.typeParams.length} type arguments, but ${args.value.node.length} are given`, "a contract needs one type argument for each of its parameters.");
+  }
+
+  return parsed({ ...contract, args: args.value.node }, args.value.next);
+}
+
+/** Parses the name of a contract as a type: the type of a contract object, writable when mut was written before the name. */
+function parseObjectType(ctx: Context, pos: number, writable: boolean): Step<TypeExpr> {
+  const contract = parseContractRef(ctx, pos);
+  return contract.ok ? parsed(objectType(contract.value.node, writable), contract.value.next) : contract;
+}
+
+/** The type written mut NAME, a contract object made from &mut, or undefined when the tokens at pos are not one. */
+function writableObjectType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
+  const word = ctx.tokens[pos];
+  const name = ctx.tokens[pos + 1];
+  if (word?.kind !== TokenKind.Identifier || word.text !== "mut" || name?.kind !== TokenKind.Identifier || ctx.contracts?.has(name.text) !== true) return undefined;
+
+  return parseObjectType(ctx, pos + 1, true);
+}
+
 /** The members a parsed type adds to a union. A union inside a union contributes its own members, so a union alias can be a member. */
 function membersOf(type: TypeExpr): readonly TypeExpr[] {
   return type.kind === TypeKind.Union ? type.members : [type];
@@ -237,6 +270,9 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
     return parsed({ kind: TypeKind.Bool }, pos + 1);
   }
 
+  const object = writableObjectType(ctx, pos);
+  if (object !== undefined) return object;
+
   const word = isNameToken(token) ? token.text : undefined;
   const named = word !== undefined ? ctx.types.get(word) : undefined;
   const aliasParams = word !== undefined ? ctx.aliasParams.get(word) : undefined;
@@ -246,6 +282,7 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   const asType = lengthAsTypeProblem(ctx, word, named);
   if (asType !== undefined) return err(asType);
   if (named !== undefined) return parsed(named, pos + 1);
+  if (word !== undefined && ctx.contracts?.has(word) === true) return parseObjectType(ctx, pos, false);
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(
       malformed(
@@ -364,5 +401,8 @@ function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
   const referent = parseSingleType(ctx, writable ? pos + 1 : pos);
   if (!referent.ok) return referent;
 
-  return parsed({ kind: TypeKind.Ref, referent: referent.value.node, writable }, referent.value.next);
+  // &mut List<I32> reaches an object that was itself made from &mut, since its methods may change what it refers to.
+  const inner = referent.value.node;
+  const held = writable && isObjectType(inner) ? { ...inner, writable } : inner;
+  return parsed({ kind: TypeKind.Ref, referent: held, writable }, referent.value.next);
 }

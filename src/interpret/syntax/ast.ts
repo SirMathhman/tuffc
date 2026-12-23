@@ -234,6 +234,15 @@ export interface ParamType {
   readonly bound?: string;
   /** The contract, when the bound names one. */
   readonly contract?: Contract;
+  /** True for what a contract object refers to, which has no size, so it is only reached through the object. */
+  readonly object?: boolean;
+}
+
+/** List<I32>(value): a contract object made from value, which is a reference to a type that satisfies the contract. */
+export interface ContractObjectExpr {
+  readonly kind: ExprKind.ContractObject;
+  readonly contract: Contract;
+  readonly value: Expr;
 }
 
 /**
@@ -413,6 +422,7 @@ export type Expr =
   | StructExpr
   | FieldExpr
   | ThisScopeExpr
+  | ContractObjectExpr
   | LambdaExpr;
 
 /** (x : T, ...) => body. The closure reads and writes the names it sees, by reference. */

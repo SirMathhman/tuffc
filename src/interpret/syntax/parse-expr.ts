@@ -32,6 +32,7 @@ import { opensLambda, opensNamedLambda, parseLambda, parseNamedLambda } from "./
 import { opensPattern, parseIsPattern, withTestValue } from "./forms/parse-pattern.ts";
 import { parseIf } from "./forms/parse-if.ts";
 import { parseArray } from "./forms/parse-array.ts";
+import { contractObjectOperand } from "./forms/parse-contract-object.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "./parse-base.ts";
 
@@ -175,7 +176,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     }
     if (token.text === "this") return parsed({ kind: ExprKind.ThisScope }, pos + 1);
 
-    const receiver = typeReceiverOperand(ctx, pos) ?? receiverOperand(ctx, word, pos);
+    const receiver = contractObjectOperand(ctx, pos, parseExpression) ?? typeReceiverOperand(ctx, pos) ?? receiverOperand(ctx, word, pos);
     if (receiver !== undefined) return receiver;
 
     // NAME.f(...) calls the out fn f of the struct that NAME holds. A dot not followed by a call reads a field.

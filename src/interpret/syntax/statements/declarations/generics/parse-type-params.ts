@@ -1,7 +1,7 @@
 import { err } from "../../../../../diagnostics/result.ts";
 import { COPY_BOUND, TYPE_BOUNDS } from "../../../ast-kinds.ts";
-import { TypeKind, type Contract, type TypeBound, type TypeExpr } from "../../../ast.ts";
-import { parseTypeArguments } from "../../../types/parse-type.ts";
+import { TypeKind, type TypeBound, type TypeExpr } from "../../../ast.ts";
+import { parseContractRef } from "../../../types/parse-type.ts";
 import { Operator, TokenKind } from "../../../tokenize.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../../parse-expr.ts";
 
@@ -82,21 +82,4 @@ export function parseTypeParams(ctx: Context, pos: number, before: readonly stri
   }
 
   return parsed(list.value.node.names, list.value.next);
-}
-
-/** The contract named at pos with its type arguments, such as List<I32>. */
-export function parseContractRef(ctx: Context, pos: number): Step<Contract> {
-  const token = ctx.tokens[pos];
-  const name = token?.kind === TokenKind.Identifier ? token.text : undefined;
-  const contract = name === undefined ? undefined : ctx.contracts?.get(name);
-  if (contract === undefined) return problem(ctx, `${describe(ctx.source, ctx.tokens[pos])}, where the name of a contract is required`, "only a contract declared earlier can be named here.");
-
-  const angle = ctx.tokens[pos + 1];
-  const args = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeArguments(ctx, pos + 1) : parsed<readonly TypeExpr[]>([], pos + 1);
-  if (!args.ok) return args;
-  if (args.value.node.length !== contract.typeParams.length) {
-    return problem(ctx, `"${contract.name}" takes ${contract.typeParams.length} type arguments, but ${args.value.node.length} are given`, "a contract needs one type argument for each of its parameters.");
-  }
-
-  return parsed({ ...contract, args: args.value.node }, args.value.next);
 }

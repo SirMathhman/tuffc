@@ -102,6 +102,8 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
     return walkName(source, expr.name, flow, moving);
   }
   if (expr.kind === ExprKind.Ref) return walkRef(source, expr, flow, walkExpr);
+  // A contract object holds its reference, so it borrows what the reference does.
+  if (expr.kind === ExprKind.ContractObject) return walkExpr(source, expr.value, flow, moving);
   if (expr.kind === ExprKind.Deref) {
     const operand = walkExpr(source, expr.operand, flow, false);
     if (!operand.ok) return operand;

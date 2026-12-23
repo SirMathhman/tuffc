@@ -151,6 +151,18 @@ export function mutatingWithoutMut(file: string, source: string, name: string, m
   );
 }
 
+/** A contract object made from & only reads what it refers to, so it cannot call a &mut this method. */
+export function sharedObject(source: string, name: string, method: string, contract: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ImmutableAssignment,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(method)}" takes &mut this, but "${echoInput(name)}" reaches its ${echoInput(contract)} contract object through &`,
+    "a contract object made from &, or reached through &, only reads the value it refers to, and this method may change it.",
+    `make the object with ${echoInput(contract)}(&mut value), and write its type as mut ${echoInput(contract)} or &mut ${echoInput(contract)}.`,
+  );
+}
+
 /** A write to an out let inside an out fn body that is not Void, which may not change the struct. */
 export function outWriteNotVoid(source: string, name: string): InterpretTuffError {
   return interpretError(

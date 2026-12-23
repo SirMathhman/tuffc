@@ -55,6 +55,8 @@ export function matchesType(value: Value, type: TypeExpr): boolean {
  * mutability of inner references must match too.
  */
 function holdsType(cell: MutableCell, type: TypeExpr, invariant: boolean): boolean {
+  // A contract object refers to a struct, which the checker has found to satisfy the contract.
+  if (type.kind === TypeKind.Param && type.object === true) return isStructKind(cell.kind);
   // A reference's target is never a union: the parser reads a reference to one member only.
   if (type.kind === TypeKind.Union) return false;
   if (type.kind === TypeKind.Bool) return cell.kind === ValueKind.Boolean;
@@ -97,7 +99,7 @@ export function kindOfType(type: TypeExpr): Kind {
   if (type.kind === TypeKind.Ref) return { referent: kindOfType(type.referent), writable: type.writable };
 
   // A type parameter is opaque while a generic body is checked. At run time, it is replaced first.
-  if (type.kind === TypeKind.Param) return { param: type.name, bound: type.bound, contract: type.contract };
+  if (type.kind === TypeKind.Param) return { param: type.name, bound: type.bound, contract: type.contract, object: type.object };
   // A length is an argument for a length parameter, never the type of a value. The checker rejects it where a type is needed.
   if (type.kind === TypeKind.Length) return ValueKind.Number;
 
