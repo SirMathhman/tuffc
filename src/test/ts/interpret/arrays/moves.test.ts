@@ -105,3 +105,8 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
 });
+
+// Reviewer-provided (architectural review of b6e0976): a ! on a reference is refused before the run, in an unrun branch too.
+test("a ! on a reference in an unrun branch is refused before the run (reviewer-provided)", () => {
+  expect(interpretAndCompileTuff("let b = true; let r = &b; if (false) { !r } else { 0 }")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
+});

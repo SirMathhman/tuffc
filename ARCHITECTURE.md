@@ -166,7 +166,7 @@ Lint enforces the last three.
 - `copy` belongs to the declaration. Every struct type built from it, including each generic instance and namespace path, keeps it.
 - A `copy` struct's fields are copy types, checked where it is declared. It is valid wherever a struct is, including in a namespace.
 - The run copies every aggregate it reads, so each copy has its own `mut` fields.
-- A `*` reads a copy of the value its chain reaches, as in Rust, and writes a whole copy array or copy struct through `&mut`. A `*` that would move a value out of its reference, such as a non-copy struct or a `&mut`, and a `*` on a value that is not a reference, are refused before the run.
+- A `*` reads a copy of the value its chain reaches, as in Rust, and writes a whole copy array or copy struct through `&mut`. A `*` that would move a value out of its reference, such as a non-copy struct or a `&mut`, a whole write of a non-copy aggregate through `*`, and a `*` on a value that is not a reference are refused before the run, in unrun branches too. A `!` on a reference is refused the same way. The compiler writes no run-time check for either, so a `*` or `!` it cannot write is a tuffc fault and the program is not written.
 
 ### Drop
 
@@ -389,6 +389,7 @@ Lint enforces the last three.
 
 - An error that names and types decide is reported by the checker, whether or not the code would run. A run then assumes it cannot happen.
 - A program whose exit kind is refused (see [Numbers](#numbers)) fails before the run, so a run-time error in such a program is never reached.
+- The run has no `*` or `!` check of its own. Each is refused by the checker, and a compiled file that reaches one anyway is refused as an internal fault rather than written to fail when it runs.
 - An error that depends on a value stays in the run: overflow, an index of a slice out of range, and the loop and call limits.
 - A name no binding holds is rejected before the run, in a read, a reference, or an assignment. So is an assignment to a name bound without `mut`.
 - A name a pattern binds keeps its `mut` mark, so the checker knows what may be assigned.
@@ -934,7 +935,6 @@ The checker should report each of these, with the reason and message the run giv
 - An assignment of a new reference to a reference name bound without `mut`, `r = &mut y`.
 - An element assignment to an array bound without `mut`, `a[0] = 2`.
 - `&mut x` of a name that is not `mut`.
-- `*x` on a value that is not a reference.
 - The evaluator's own reports of unknown names. The checker rejects every such program first, so they can become one internal fault.
 
 #### The command
