@@ -121,7 +121,26 @@ export function parseAfterAlias(
   const types = new Map(ctx.types).set(name, type);
   const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
 
-  return parseBody({ ...ctx, types, aliasParams }, opener, declared.value.next, statements);
+  const rest = parseBody({ ...ctx, types, aliasParams }, opener, declared.value.next, statements);
+  if (!rest.ok || !owned || dropsType(rest.value.node.statements[statements.length], name)) return rest;
+
+  return err(
+    malformed(
+      ctx.source,
+      `the owned type "${name}" at index ${ctx.tokens[pos]?.index ?? 0} is not followed by its drop`,
+      "a value of an owned type must be cleaned up, so its drop is declared before anything can make one.",
+      `declare the drop directly after the type, such as owned type ${name} = ...; fn drop(${name}.this) : Void => { ... };`,
+    ),
+  );
+}
+
+/** Whether a statement declares the drop of the owned type name: a fn drop that takes it by value as its receiver. */
+function dropsType(stmt: Statement | undefined, name: string): boolean {
+  if (stmt?.kind !== StatementKind.Fn || stmt.name !== "drop" || stmt.params.length !== 1) return false;
+
+  const receiver = stmt.params[0];
+  const type = receiver?.type;
+  return receiver?.name.endsWith(".this") === true && (type?.kind === TypeKind.Struct || type?.kind === TypeKind.Array) && type.owned?.[0] === name;
 }
 
 /** Parses a contract and then the rest of the sequence, which can name it. A contract leaves no statement behind. */

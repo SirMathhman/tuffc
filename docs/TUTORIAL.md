@@ -374,16 +374,16 @@ An alias is just another spelling of the same type. It follows the same scope ru
 
 ### Owned types
 
-`owned type A = B;` declares `A` as an owned type over `B`, where `B` is a struct or an array. The two hold the same data and can be used in place of each other. What sets `A` apart is that it can have a `drop` of its own (see [Moves and borrows](#11-moves-and-borrows)):
+`owned type A = B;` declares `A` as an owned type over `B`, where `B` is an array or a struct that is not `copy`. The two hold the same data and can be used in place of each other. What sets `A` apart is that it has a `drop` of its own (see [Moves and borrows](#11-moves-and-borrows)):
 
 <!-- expect: 100 -->
 ```tuff
 struct Handle { id : I32 }
-owned type File = Handle;
 let mut n = 0;
 fn drop(Handle.this) : Void => {
   n += 1;
 };
+owned type File = Handle;
 fn drop(File.this) : Void => {
   n += 100;
 };
@@ -393,9 +393,10 @@ fn drop(File.this) : Void => {
 n
 ```
 
+- The `drop` is required, and it is the statement directly after the declaration.
 - A value becomes an `A` where `A` is declared: a `let`, a parameter, or a result of that type.
 - Once it is an `A`, it stays one. Passing it where a `B` is expected keeps the drop of `A`.
-- An `A` with no `drop` uses the drop of `B`. Everything else, such as `==` and receiver functions, comes from `B`.
+- Everything else, such as `==` and receiver functions, comes from `B`.
 - Inside the drop of `A`, the receiver counts as a `B` again, so moving it into another name runs the drop of `B`.
 - A struct literal uses the struct's own name, not the owned type's.
 

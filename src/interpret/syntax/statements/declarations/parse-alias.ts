@@ -84,15 +84,15 @@ export function parseAlias(ctx: Context, pos: number, owned = false): Step<Alias
 
 /** The base type with name added to its chain. Only a struct or an array moves, so only they can have a drop of their own. */
 function asOwnedType(ctx: Context, name: string, base: TypeExpr): Step<TypeExpr> {
-  if (base.kind === TypeKind.Struct || (base.kind === TypeKind.Array && base.slice !== true)) {
+  if ((base.kind === TypeKind.Struct && base.copy !== true) || (base.kind === TypeKind.Array && base.slice !== true)) {
     return parsed({ ...base, owned: [name, ...(base.owned ?? [])] }, 0);
   }
 
   return err(
     malformed(
       ctx.source,
-      `the base of the owned type "${name}" is ${typeName(base)}, which is not a struct or an array`,
-      "an owned type has its own drop, and only a struct or an array is moved, so only they can be dropped once.",
+      `the base of the owned type "${name}" is ${typeName(base)}, which is not a struct that moves or an array`,
+      "an owned type has its own drop, and only an array or a struct that is not copy is moved, so only they can be dropped once.",
       `use a struct or an array as the base, such as owned type ${name} = [I32; 2];, or write type ${name} = ${typeName(base)}; for an alias.`,
     ),
   );
