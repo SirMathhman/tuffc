@@ -92,7 +92,10 @@ function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: M
   const siblings = new Map<string, Fn>();
   for (const [name, sibling] of earlier) {
     const bound = fresh(writer, "f");
-    writer.lines.push(`const ${bound} = (...args) => ${sibling.name}(self, ...args);`);
+    // A sibling that names a receiver is given this struct as it, which its caller does not write.
+    const receiver = methods.find((candidate) => candidate.name === name)?.receiver;
+    const given = receiver === undefined ? "" : receiver.type.kind === TypeKind.Ref ? "{ o: [self], k: 0 }, " : "$.copy(self), ";
+    writer.lines.push(`const ${bound} = (...args) => ${sibling.name}(self, ${given}...args);`);
     siblings.set(name, { ...sibling, name: bound });
   }
 

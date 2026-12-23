@@ -1,8 +1,8 @@
 // Inside an instance of a generic, reads the types the check recorded with each type parameter replaced by what is bound to it.
 import { isArrayKind, isFnKind, isParamKind, isRefKind, isStructKind, isUnionKind, sameKind, type ArrayKind, type Kind } from "../../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
-import { substitute, substituteStruct, type Bindings } from "../../../core/syntax/types/instantiate.ts";
-import { TypeKind, type TypeExpr } from "../../../core/syntax/ast.ts";
+import { instantiate, substitute, substituteStruct, type Bindings } from "../../../core/syntax/types/instantiate.ts";
+import { TypeKind, type StructType, type TypeExpr } from "../../../core/syntax/ast.ts";
 import type { Writer } from "./writer.ts";
 
 /** The type with the parameters of the instance being written replaced. */
@@ -33,6 +33,16 @@ function boundArray(kind: ArrayKind, bindings: Bindings): Kind {
   return { ...kind, element, length: Number(given.length), lengthParam: undefined };
 }
 
+/**
+ * A struct with each type parameter replaced. The struct that a generic struct-fn builds has no template, so it becomes the
+ * instance of itself for the bindings, when a field names one of them.
+ */
+function boundStruct(struct: StructType, bindings: Bindings): StructType {
+  if (struct.template !== undefined || !struct.fields.some((field) => annotationNames(field.type, bindings))) return substituteStruct(struct, bindings);
+
+  return instantiate({ ...struct, params: [...bindings.keys()] }, [...bindings.values()]);
+}
+
 /** The kind with each type parameter in it replaced. */
 export function boundKind(kind: Kind, bindings: Bindings): Kind {
   if (bindings.size === 0 || typeof kind === "string") return kind;
@@ -43,7 +53,7 @@ export function boundKind(kind: Kind, bindings: Bindings): Kind {
   if (isRefKind(kind)) return kind.referent === undefined ? kind : { ...kind, referent: boundKind(kind.referent, bindings) };
   if (isArrayKind(kind)) return boundArray(kind, bindings);
   if (isFnKind(kind)) return { ...kind, params: kind.params.map((param) => boundKind(param, bindings)), result: kind.result === undefined ? undefined : boundKind(kind.result, bindings) };
-  if (isStructKind(kind)) return { ...kind, struct: substituteStruct(kind.struct, bindings) };
+  if (isStructKind(kind)) return { ...kind, struct: boundStruct(kind.struct, bindings) };
   if (!isUnionKind(kind)) return kind;
 
   const members = kind.members.map((member) => boundKind(member, bindings)).filter((member, index, all) => all.findIndex((other) => sameKind(member, other)) === index);

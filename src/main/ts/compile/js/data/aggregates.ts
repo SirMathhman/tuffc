@@ -3,7 +3,7 @@ import { ARGS, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { movedReads } from "../../../core/semantics/types/move-reads.ts";
 import { accessChain, isFresh, isTemporary } from "../../../core/syntax/access.ts";
-import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr } from "../../../core/syntax/ast.ts";
+import { ExprKind, type Accessor, type ArrayExpr, type AssignElementStatement, type Expr, type FieldExpr, type ForStatement, type IndexExpr, type StructExpr, TypeKind } from "../../../core/syntax/ast.ts";
 import { isCopied, isHeld, isViewKind } from "../base/kinds.ts";
 import { emitDrop, emitDue, emitLeaving, holding, needsDrop } from "../base/drops.ts";
 import { convert } from "./numbers.ts";
@@ -30,8 +30,11 @@ export function emitArray(writer: Writer, env: Env, expr: ArrayExpr, expression:
   if (repeat !== undefined && needsDrop(env.drops, kind.element)) return undefined;
   if (repeat !== undefined) {
     const [element] = expr.elements;
-    const value = repeat.param !== undefined || repeat.count === 0n || element === undefined ? undefined : typed(writer, env, element, kind.element, expression);
-    return value === undefined ? undefined : hold(writer, `$.repeat(${value.js}, ${repeat.count})`, kind);
+    // [value; L] in an instance of a generic repeats as often as the length that L stands for.
+    const given = repeat.param === undefined ? undefined : writer.bindings.get(repeat.param);
+    const count = repeat.param === undefined ? repeat.count : given?.kind === TypeKind.Length ? given.length : undefined;
+    const value = count === undefined || count === 0n || element === undefined ? undefined : typed(writer, env, element, kind.element, expression);
+    return value === undefined ? undefined : hold(writer, `$.repeat(${value.js}, ${count})`, kind);
   }
 
   const values: string[] = [];
