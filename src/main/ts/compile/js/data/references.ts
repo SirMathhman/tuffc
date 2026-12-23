@@ -3,17 +3,24 @@
 // borrowed text are not written yet.
 import { isArrayKind, isRefKind, sliceKind, type Kind, type RefKind } from "../../../core/semantics/types/kinds.ts";
 import { operatorExpansion } from "../../../core/semantics/struct-equality.ts";
-import { isReceiverName } from "../../../core/syntax/ast-kinds.ts";
+import { isReceiverName, PATH_SEPARATOR } from "../../../core/syntax/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/ast.ts";
 import { isHeld, isViewKind } from "../base/kinds.ts";
 import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
+
+/** Adds a borrowed name. A member of a namespace is named by its path here, and by its own name where it is declared. */
+function boxed(name: string, names: Set<string>): void {
+  names.add(name);
+  const at = name.lastIndexOf(PATH_SEPARATOR);
+  if (at >= 0) names.add(name.slice(at + PATH_SEPARATOR.length));
+}
 
 function borrows(pattern: unknown): boolean {
   return typeof pattern === "object" && pattern !== null && "borrowed" in pattern && pattern.borrowed === true;
 }
 
 function addName(subject: unknown, names: Set<string>): void {
-  if (typeof subject === "object" && subject !== null && "kind" in subject && subject.kind === ExprKind.Identifier && "name" in subject && typeof subject.name === "string") names.add(subject.name);
+  if (typeof subject === "object" && subject !== null && "kind" in subject && subject.kind === ExprKind.Identifier && "name" in subject && typeof subject.name === "string") boxed(subject.name, names);
 }
 
 /** The names borrowed anywhere under node, whose lets and parameters are boxed. */
@@ -23,9 +30,9 @@ export function borrowedNames(node: unknown, names = new Set<string>(), seen = n
   seen.add(node);
   const expansion = operatorExpansion(node);
   if (expansion !== undefined) borrowedNames(expansion, names, seen);
-  if ("kind" in node && node.kind === ExprKind.Ref && "name" in node && typeof node.name === "string") names.add(node.name);
+  if ("kind" in node && node.kind === ExprKind.Ref && "name" in node && typeof node.name === "string") boxed(node.name, names);
   // A call on a receiver may pass &NAME, which the tree does not write.
-  if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") names.add(node.receiver);
+  if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") boxed(node.receiver, names);
 
   // A borrowing pattern takes references into what a name holds, which its let or its match names.
   if ("pattern" in node && borrows(node.pattern) && "value" in node) addName(node.value, names);
@@ -111,7 +118,15 @@ export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: Emi
 
 export function emitDeref(writer: Writer, env: Env, expr: DerefExpr, expression: EmitExpression): Emitted | undefined {
   let value = expression(writer, env, expr.operand);
-  for (let level = 0; level < expr.levels && value !== undefined; level += 1) value = followed(writer, value);
+  for (let level = 0; level < expr.levels && value !== undefined; level += 1) {
+    // A * on a value that is no reference fails when it is reached.
+    if (typeof value.kind === "string" || !isRefKind(value.kind)) {
+      writer.lines.push("$.misused();");
+      return value;
+    }
+
+    value = followed(writer, value);
+  }
 
   // The chain must reach a number or boolean: an array, a struct, or another reference is not read with *.
   if (value !== undefined && typeof value.kind !== "string") writer.lines.push("$.misused();");

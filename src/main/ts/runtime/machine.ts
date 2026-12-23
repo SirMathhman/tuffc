@@ -65,6 +65,8 @@ export interface Machine extends ViewChecks {
   immutable(): never;
   /** Fails a * that reaches an array, a struct, or a reference, none of which is read or written as a whole. */
   misused(): never;
+  /** Fails an operator given a value of a type it does not take. */
+  mistyped(): never;
   /** Fails a let in a fn inside a generic fn whose type names a parameter of that outer fn, which it cannot see. */
   unbound(): never;
   /** Fails a value that no case of a match, or no shape of a pattern, takes. */
@@ -145,6 +147,9 @@ export function newMachine(args: readonly string[], hosts: Hosts = {}): Machine 
     },
     misused() {
       return fail(InterpretTuffReason.ReferenceMisuse, "a * reaches an array, a struct, or another reference", "a * reads and writes one number, boolean, or reference.", "reach one element or field instead, or add one more *.");
+    },
+    mistyped() {
+      return fail(InterpretTuffReason.TypeMismatch, "an operator is given a value of a type it does not take", "each operator takes values of certain types.", "give the operator a value of its type, such as a boolean after !.");
     },
     unbound() {
       return fail(InterpretTuffReason.MalformedExpression, "the type of a let names a type parameter of an enclosing fn", "the body of a nested fn cannot see the type parameters of the fn around it.", "declare the let outside the nested fn, or pass the value as a parameter.");

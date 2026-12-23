@@ -37,7 +37,12 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   }
   if (expr.kind === ExprKind.Not) {
     const operand = emit(expr.operand);
-    return operand?.kind === ValueKind.Boolean ? hold(writer, `!${operand.js}`, ValueKind.Boolean) : undefined;
+    if (operand === undefined) return undefined;
+    if (operand.kind === ValueKind.Boolean) return hold(writer, `!${operand.js}`, ValueKind.Boolean);
+
+    // The check lets some of these through, and they fail when they are reached.
+    writer.lines.push(typeof operand.kind !== "string" && isRefKind(operand.kind) ? "$.misused();" : "$.mistyped();");
+    return { js: "false", kind: ValueKind.Boolean };
   }
   if (expr.kind === ExprKind.Binary) return emitBinary(writer, expr, emit);
   if (expr.kind === ExprKind.Block) return emitBlock(writer, env, expr, statements);
