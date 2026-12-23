@@ -19,6 +19,10 @@ function borrows(pattern: unknown): boolean {
   return typeof pattern === "object" && pattern !== null && "borrowed" in pattern && pattern.borrowed === true;
 }
 
+function takesModule(pattern: unknown): boolean {
+  return typeof pattern === "object" && pattern !== null && "module" in pattern && pattern.module === true;
+}
+
 function addName(subject: unknown, names: Set<string>): void {
   if (typeof subject === "object" && subject !== null && "kind" in subject && subject.kind === ExprKind.Identifier && "name" in subject && typeof subject.name === "string") boxed(subject.name, names);
 }
@@ -35,7 +39,7 @@ export function borrowedNames(node: unknown, names = new Set<string>(), seen = n
   if ("kind" in node && node.kind === ExprKind.Call && "receiver" in node && typeof node.receiver === "string") boxed(node.receiver, names);
 
   // A borrowing pattern takes references into what a name holds, which its let or its match names.
-  if ("pattern" in node && borrows(node.pattern) && "value" in node) addName(node.value, names);
+  if ("pattern" in node && (borrows(node.pattern) || takesModule(node.pattern)) && "value" in node) addName(node.value, names);
   if ("scrutinee" in node && "arms" in node && Array.isArray(node.arms) && node.arms.some((arm: unknown) => typeof arm === "object" && arm !== null && "shape" in arm && borrows(arm.shape))) addName(node.scrutinee, names);
 
   for (const child of Object.values(node)) borrowedNames(child, names, seen);

@@ -10,6 +10,7 @@ import { ExprKind, StatementKind, type Expr, type IfStatement, type LetStatement
 import { emitAssignElement, emitFor, stored, typed } from "./data/aggregates.ts";
 import { emitFn } from "./items/functions.ts";
 import { declareGeneric } from "./items/generics.ts";
+import { emitModuleLet } from "./items/modules.ts";
 import { annotated } from "./base/kinds.ts";
 import { boundKind, seesUnbound, typeIn } from "./base/bound.ts";
 import { emitLetPattern } from "./data/matching.ts";
@@ -53,7 +54,7 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   if (stmt.kind === StatementKind.While) return emitWhile(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.Fn) return stmt.typeParams.length > 0 && droppedBy(stmt) === undefined ? declareGeneric(writer, env, stmt, expression) : emitFn(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(writer, env, stmt, expression);
-  if (stmt.kind === StatementKind.LetPattern) return emitLetPattern(writer, env, stmt, expression);
+  if (stmt.kind === StatementKind.LetPattern) return stmt.pattern.module === true ? emitModuleLet(writer, env, stmt, expression) : emitLetPattern(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.AssignDeref) return emitAssignDeref(writer, env, stmt, expression, (old, value, wanted) => {
     const given = convert(writer, value, wanted);
     return given === undefined ? undefined : stored(old, given);

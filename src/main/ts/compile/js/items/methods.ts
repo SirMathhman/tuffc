@@ -50,7 +50,7 @@ function fieldLocals(struct: StructKind, method: MethodDecl): Map<string, Local>
 }
 
 /** Writes a method with the type parameters of its struct standing for the arguments of this instance of it. */
-function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression): Fn | undefined {
+export function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression): Fn | undefined {
   const { template, args } = struct.struct;
   const held = writer.bindings;
   if (template !== undefined) writer.bindings = new Map([...held, ...bindTypes(template.params, args)]);
