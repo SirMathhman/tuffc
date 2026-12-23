@@ -68,6 +68,8 @@ test.each<[string, number | InterpretTuffReason]>([
   ["args.length == 0USize", 1],
   ["let mut n = 1; let c = (x : I32) : I32 => { n += 1; x }; c(5) + c(5); n", 3],
   ["fn apply(g : (I32) => I32) => g(4); let k = 2I32; apply((x) => x * k)", 8],
+  ["fn twice(I32.this) => I32.this * 2I32; let n = 4I32; n.twice()", 8],
+  ["struct P { mut x : I32 } fn set(&mut P.this) => { P.this.x = 5I32; 0 } let mut p = P { x : 1I32 }; p.set(); p.x", 5],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);

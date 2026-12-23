@@ -1,7 +1,7 @@
 // Writes the JavaScript of fns and closures, which are JavaScript functions, and of the calls of them.
 import { droppedBy } from "../../../core/semantics/types/drop-keys.ts";
-import { isFnKind, type Kind } from "../../../core/semantics/types/kinds.ts";
-import { TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../../core/syntax/ast.ts";
+import { isFnKind, isRefKind, isStructKind, type Kind } from "../../../core/semantics/types/kinds.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type IdentifierExpr, type LambdaExpr } from "../../../core/syntax/ast.ts";
 import { FnMode } from "../../../core/syntax/ast-kinds.ts";
 import { typed } from "../data/aggregates.ts";
 import { annotated, isHeld } from "../base/kinds.ts";
@@ -28,7 +28,7 @@ export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: 
   const params: Kind[] = [];
   const names: string[] = [];
   for (const param of stmt.params) {
-    const kind = param.out === true || param.name.endsWith(".this") ? undefined : annotated(param.type);
+    const kind = param.out === true ? undefined : annotated(param.type);
     if (kind === undefined) return undefined;
 
     params.push(kind);
@@ -92,15 +92,33 @@ function callee(env: Env, name: string): Fn | undefined {
   return typeof kind !== "string" && isFnKind(kind) && kind.result !== undefined ? { name: local.name, params: kind.params, result: kind.result } : undefined;
 }
 
+/**
+ * The arguments of a call. NAME.f(...) is f(NAME, ...), or f(&NAME, ...) when f takes a reference. A method of a struct, and
+ * a receiver that is itself a reference, are not written yet.
+ */
+function argumentsOf(env: Env, expr: CallExpr, fn: Fn): readonly Expr[] | undefined {
+  const { receiver } = expr;
+  if (receiver === undefined) return expr.args;
+
+  const held = env.locals.get(receiver)?.kind;
+  const [first] = fn.params;
+  if (held === undefined || first === undefined || (typeof held !== "string" && (isRefKind(held) || isStructKind(held) && held.struct.methods !== undefined))) return undefined;
+
+  const self: Expr = typeof first !== "string" && isRefKind(first) ? { kind: ExprKind.Ref, name: receiver, indexes: [], writable: first.writable } : { kind: ExprKind.Identifier, name: receiver, alias: false };
+  return [self, ...expr.args];
+}
+
 /** A call of a fn: one step, the arguments in order, a bounded depth, and each argument taking its declared type. */
 export function emitCall(writer: Writer, env: Env, expr: CallExpr, emit: (expr: Expr) => Emitted | undefined): Emitted | undefined {
-  const plain = expr.receiver === undefined && expr.typeArgs.length === 0 && expr.local !== true;
-  const fn = plain ? callee(env, expr.name) : undefined;
-  if (fn === undefined || expr.args.length !== fn.params.length) return undefined;
+  if (expr.typeArgs.length > 0 || expr.local === true) return undefined;
+
+  const fn = expr.receiver === undefined ? callee(env, expr.name) : env.fns.get(expr.name);
+  const args = fn === undefined ? undefined : argumentsOf(env, expr, fn);
+  if (fn === undefined || args === undefined || args.length !== fn.params.length) return undefined;
 
   writer.lines.push("$.step();");
   const values: Emitted[] = [];
-  for (const argument of expr.args) {
+  for (const argument of args) {
     const value = emit(argument);
     if (value === undefined) return undefined;
 

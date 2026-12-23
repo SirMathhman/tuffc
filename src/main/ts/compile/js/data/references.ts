@@ -2,6 +2,7 @@
 // the place. A name that is borrowed anywhere is held in a box of one element, which its references share. A slice and a
 // borrowed text are not written yet.
 import { isArrayKind, isRefKind, type Kind, type RefKind } from "../../../core/semantics/types/kinds.ts";
+import { isReceiverName } from "../../../core/syntax/ast-kinds.ts";
 import { ExprKind, type AssignDerefStatement, type DerefExpr, type Expr, type RefExpr } from "../../../core/syntax/ast.ts";
 import { isHeld } from "../base/kinds.ts";
 import { hold, type EmitExpression, type Emitted, type Env, type Writer } from "../base/writer.ts";
@@ -30,6 +31,9 @@ export function followed(writer: Writer, value: Emitted): Emitted | undefined {
 export function emitRef(writer: Writer, env: Env, expr: RefExpr, expression: EmitExpression, position: (index: Expr) => string | undefined): Emitted | undefined {
   const local = env.locals.get(expr.name);
   if (local?.box === undefined || expr.range !== undefined) return undefined;
+
+  // &T.this of a receiver that already is a reference is that same reference.
+  if (isReceiverName(expr.name) && expr.indexes.length === 0 && typeof local.kind !== "string" && isRefKind(local.kind)) return hold(writer, local.name, local.kind);
 
   let place = { container: local.box, key: "0", kind: local.kind };
   // The name's mut says whether the place may be written, until a reference is passed through, which then says it.
