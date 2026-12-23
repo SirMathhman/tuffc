@@ -1,6 +1,6 @@
 # Architecture: tuffc
 
-Tuffc is an interpreter for the Tuff language. The language itself is described in [the tutorial](docs/TUTORIAL.md); this document describes the interpreter. It has five parts:
+Tuffc is an interpreter and a compiler for the Tuff language. The language itself is described in [the tutorial](docs/TUTORIAL.md); this document describes the two programs. It has five parts:
 
 - [Definitions](#definitions): the terms of the interpreter.
 - [Invariants](#invariants): the rules the code must always hold.
@@ -16,7 +16,8 @@ Tuffc is an interpreter for the Tuff language. The language itself is described 
 - **Interpreter:** the function from source text to a value, which walks the syntax tree.
 - **Compiler:** the second function from source text to a value. It emits JavaScript from the syntax tree and runs it.
 - **Entry point:** `interpretTuff` takes the source, the host functions, and the program's arguments. It runs the interpreter and the compiler, and returns a value only when both agree.
-- **Declined:** a program that uses a construct the compiler does not compile yet. Only the interpreter answers for it.
+- **Library construct:** a construct that compiled code builds by calling an interpreter helper, with each of its parts compiled to a function.
+- **Replay:** the compiled run takes the result of each host call from the interpreter's record, so a host function runs once.
 - **Public entry:** the module that exports the public API and nothing else.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and nothing is thrown. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
@@ -65,13 +66,18 @@ Lint enforces the last three.
 ### The two backends
 
 - Emitted code holds only names the compiler makes, calls of its typed operations, and its own enum values. No name or string that the source or the caller gives becomes JavaScript source.
-- Unless the compiler declines a program, `interpretTuff` returns the interpreter's result only when the compiler gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
-- The compiler declines rather than guesses. It never gives a result for a construct it does not compile.
+- `interpretTuff` returns the interpreter's result only when the compiler gives the same number, or the same error message. Otherwise it returns a `backend-mismatch` diagnostic.
+- Every program the front end accepts is compiled. A construct the compiler cannot emit is a `backend-mismatch`, never a silent run of the interpreter alone.
 - The front end runs once, and both sides read the tree it gives.
-- Seeded tests generate programs of the compiled constructs, and fail on any `backend-mismatch`. They compile the tree the front end gives, as a real run does.
+- A host function runs once for each call. Every run of an extern fn inside the compiled run takes the recorded result, whichever code makes it, and a call that differs from the record is a mismatch.
+- Seeded tests generate programs, order-sensitive drops included, and fail on any `backend-mismatch`.
 - Compiled operations use the interpreter's own helpers for arithmetic, conversions, assignment, limits, and diagnostics.
-- Arrays, indexing, references, and structs are built by the interpreter's helpers. The compiler emits each part of such a construct as a JavaScript function, so the helper runs the parts in the language's order.
-- A program that declares a drop is declined, so compiled code runs none.
+
+#### What compiled code must keep
+
+- A fn, a fn value, and a drop body see the fns visible where they were declared, never a later fn of the same name.
+- Drops run in the interpreter's order on every way out of a block, loop, or call.
+- The size of the emitted code grows linearly with the source. No expression is emitted twice for two branches of one call.
 
 ### Checking
 
@@ -315,22 +321,39 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 ### Compiler
 
 - `compile.ts`: compiles the tree of a program, and runs the result.
-- `emitter.ts`: the lines of JavaScript being built, the typed operations they call, and the step each statement spends.
+- `emitter.ts`: the lines of JavaScript being built, the typed operations they call, the state of the run, and the step each statement spends.
 - `names.ts`: the slot of each let and the JavaScript name of each fn, where they are in scope.
 - `emit.ts`: expressions.
 - `emit-statements.ts`: statements and fn declarations. The expression emitter is passed in.
-- `emit-call.ts`: calls of declared fns.
-- `emit-library.ts`: the constructs that the interpreter's helpers build.
+- `emit-library.ts`: library constructs, and the scope their helpers read names in.
+- `emit-patterns.ts`: `match` and the lets of patterns, whose names are copied into slots.
 - `value-types.ts`: the types whose values compiled code can hold.
+- `calls/`: every kind of call, below.
+- `drops/emit-drops.ts`: the owner of each binding, the marks of moves, and the drop points.
 
-Each emitter gives nothing when a construct is not compiled, which declines the whole program.
+#### Calls
+
+- `calls/emit-call.ts`: calls by name, and receiver calls.
+- `calls/emit-values.ts`: the run of one call of a fn, closures, and fns used as values.
+- `calls/emit-methods.ts`: a bare `this`, the bodies of methods, and method calls.
+
+A method body is compiled where the fn that returns its struct is declared. The run records it by its tree node, where a method call finds it.
 
 #### How compiled code holds names
 
 - Each let and parameter has a slot that holds its cell. Slot 0 holds `args`.
+- A closure or fn value keeps a copy of the slots from where it was made, and its calls run with them. Once a program has one, a fn can be called while it runs, so each call puts back the slots it found.
+- The run holds the type arguments of the running call, which the types in a body stand for.
 - A helper looks names up in a scope. The compiler gives it one that holds only the names that construct reads.
-- The parts of a construct are found by their tree node. A part a helper asks for and the compiler did not emit is a `backend-mismatch`.
+- The parts of a construct are found by their tree node. A part a helper asks for and the compiler did not emit is a `backend-mismatch`. Only drop bodies, which are no part, and the receiver a method call reads run in the interpreter.
+
+#### How compiled code leaves
+
+- A `yield` is a labelled break out of the JavaScript block of its Tuff block.
 - A `return` sets its value aside and unwinds as the interpreter's signal does, so it leaves through any helper.
+- Drop points are fixed when the code is emitted. A part function drops only what was declared inside it. What encloses a library construct is dropped where the construct returns the signal, after the helper has dropped what it had built.
+- A temporary array that a `for` loop iterates is dropped on every way out of the loop.
+- A drop body runs in the interpreter, on the cells the compiled code holds.
 
 ### Syntax: core
 
@@ -609,10 +632,12 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 ### Compiled runs
 
-- **Partial compiler:** a declined program is checked by the interpreter alone, so agreement says nothing about it. The constructs not yet compiled are listed under Future Work.
-- **Shared helpers:** a bug in a helper that both sides use, such as an operator, gives two equal wrong results.
-- **Code generation:** a runtime that forbids `new Function`, such as under a content security policy, fails every program that is not declined.
-- **Double run:** a compiled program runs twice. Compiling extern fns this way would call each host function twice.
+- **Shared helpers:** a bug in a helper that both sides use, such as an operator or a library construct, gives two equal wrong results.
+- **Code generation:** a runtime that forbids `new Function`, such as under a content security policy, fails every program.
+- **Double run:** every program runs twice, so it takes about the time of both runs.
+- **Compiler gaps:** since no program is declined, a gap in the compiler refuses a program that the interpreter could run.
+- **Unobserved state:** agreement compares one number or error message, so a difference that a program does not read, such as a fn value's mode, goes unseen.
+- **Two walks of a drop:** compiled drop points are emitted apart from the interpreter's, so each new way out of a block must be added to both.
 
 ## Future Work
 
@@ -672,14 +697,6 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a `copy` struct have type parameters in its fields, checking that each argument is a copy type, `copy struct W<copy T>`.
 - Read a whole `copy` struct through a reference, `*r`.
 - Let an array of copy types be a copy type, once its length limits the cost.
-
-#### Compiler
-
-- Compile methods, receiver calls, and a struct's own `eq`.
-- Compile drops and owned types, so compiled code runs each drop where the interpreter does.
-- Compile generics, contracts, and modules.
-- Compile extern fns, deciding how host functions are called once across the two sides.
-- Emit JavaScript that does the operations itself, so agreement also checks the helpers that both sides call today.
 
 #### Extern fns
 
@@ -765,6 +782,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Keep each parser and evaluator function to one grammar rule, with cursor and scope passed explicitly.
 - Cite a test for each grammar rule in `parse.ts`.
 - Fail the lint run when `diagrams/modules.svg` is stale.
+- Emit JavaScript that does the operations itself, so agreement also checks the helpers that both sides call today.
 
 #### Performance
 
@@ -775,7 +793,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Charge the arguments of a host call to the budget, as its result is, since each call copies them.
 - Compute each block's drop points once, not on every run of a loop body.
 - Index borrowers by owner, and append borrow events without copying the list.
-- Keep parsing, checking, and error formatting near linear in input length. Nested loop checks are exponential now.
+- Keep parsing, checking, compiling, and error formatting near linear in input length. Nested loop checks are exponential now.
 - Profile and benchmark before changing structure for speed.
 
 #### Security Concerns
@@ -783,4 +801,4 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed. The arguments are capped in count and total bytes before any is built. The source is capped at 1024 characters, and every echoed fragment is cut to 16, the text of a host function's throw included.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments.
 - **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
-- **Missing controls:** the generated programs cover only the compiled constructs. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.
+- **Missing controls:** the generated programs cover only part of the language. Arbitrary input must evaluate or return a diagnostic, and a generator should check that accepted programs never break a borrow invariant.

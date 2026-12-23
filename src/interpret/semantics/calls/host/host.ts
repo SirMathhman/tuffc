@@ -50,6 +50,15 @@ function callHost(call: HostCall, expr: HostExpr, given: (args: string) => void)
  * value, and the host's result becomes the declared return type. A missing host function, a throw, or a wrong result is an error.
  */
 export function evaluateHost(source: string, expr: HostExpr, scope: Scope): Result<Value, InterpretTuffError> {
+  const { replay } = scope.budget;
+  if (replay !== undefined) {
+    const values = expr.params.flatMap((param) => {
+      const binding = lookup(scope, param);
+      return binding === undefined ? [] : [valueOf(binding.cell)];
+    });
+    return replayHost(source, expr, values, scope, replay.shift());
+  }
+
   const before = scope.budget.remaining;
   let args: string | undefined;
   const result = guardedCall({ source, scope, name: expr.name }, expr, (text) => {

@@ -5,12 +5,12 @@ import { ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import type { DropReplaced } from "../../semantics/arrays/evaluate-array.ts";
 import { runFn } from "../../semantics/calls/evaluate-call.ts";
-import { dropCell, invokeDrop } from "../../semantics/drop/owner.ts";
+import { dropCell, dropOwnerOf, invokeDrop } from "../../semantics/drop/owner.ts";
 import { evaluate } from "../../semantics/evaluate.ts";
-import { declareFunction, toCell, type Binding, type FunctionDef, type Scope } from "../../semantics/scope.ts";
+import { declareFunction, toCell, type Binding, type DropOwner, type FunctionDef, type Scope } from "../../semantics/scope.ts";
 import { ValueKind } from "../../semantics/types/kinds.ts";
-import type { Value } from "../../semantics/types/operate.ts";
-import { emitOperation, type Emitter } from "../emitter.ts";
+import { isElements, type Value } from "../../semantics/types/operate.ts";
+import { emitOperation, type Declaring, type DropDecl, type Emitter } from "../emitter.ts";
 import type { Names, Variable } from "../names.ts";
 
 /** A program that declares no drop replaces and leaves no value that has one to run. */
@@ -27,25 +27,55 @@ export function bindingsOf(emitter: Emitter, variables: Iterable<readonly [strin
   return bindings;
 }
 
-/** The fns a drop body and the drop lookup see: the fns declared so far, and each drop with the names it was declared among. */
-export function dropFunctions(emitter: Emitter, names: Names): ReadonlyMap<string, FunctionDef> {
+/**
+ * The definitions of the fns declared, and of the drops, each in a scope of what was visible where it was declared, so a call
+ * in one of them reaches the fn it reaches in the interpreter. memo builds each fn once.
+ */
+export function visibleFunctions(
+  emitter: Emitter,
+  declared: ReadonlyMap<string, Declaring>,
+  drops: readonly DropDecl[],
+  memo = new Map<Declaring, FunctionDef>(),
+): Map<string, FunctionDef> {
   const functions = new Map<string, FunctionDef>();
-  // Each fn reads the variables it was declared among, and the fns declared so far.
-  for (const [name, { declared, names: declaring }] of names.functions) {
-    const scope: Scope = { ...emitter.scope, functions, bindings: bindingsOf(emitter, declaring?.variables ?? []) };
-    functions.set(name, { typeParams: declared.typeParams, params: declared.params, returnType: declared.returnType, body: declared.body, scope });
-  }
-  for (const { stmt, variables } of [...emitter.callerDrops, ...(names.drops ?? [])]) {
-    const declaring: Scope = { ...emitter.scope, functions: new Map(functions), bindings: bindingsOf(emitter, variables) };
-    for (const [name, definition] of declareFunction(stmt, declaring).functions) functions.set(name, definition);
+  for (const [name, fn] of declared) functions.set(name, definitionOf(emitter, fn, memo));
+
+  const added = new Map<string, FunctionDef>();
+  for (const { stmt, variables, functions: before } of drops) {
+    const declaring: Scope = { ...emitter.scope, functions: new Map([...visibleFunctions(emitter, before, [], memo), ...added]), bindings: bindingsOf(emitter, variables) };
+    // The drop is found by the key of its struct, and its plain name stays with the fns declared.
+    for (const [name, definition] of declareFunction(stmt, declaring).functions) {
+      if (name !== stmt.name && declaring.functions.get(name) !== definition) added.set(name, definition);
+    }
   }
 
-  return functions;
+  return new Map([...functions, ...added]);
+}
+
+function definitionOf(emitter: Emitter, fn: Declaring, memo: Map<Declaring, FunctionDef>): FunctionDef {
+  const held = memo.get(fn);
+  if (held !== undefined) return held;
+
+  const { declared, names } = fn;
+  const scope: Scope = { ...emitter.scope, functions: visibleFunctions(emitter, names?.functions ?? new Map(), names?.drops ?? [], memo), bindings: bindingsOf(emitter, names?.variables ?? []) };
+  const definition = { typeParams: declared.typeParams, params: declared.params, returnType: declared.returnType, body: declared.body, scope };
+  memo.set(fn, definition);
+  return definition;
+}
+
+/** The fns a drop body and the drop lookup see where names are in force. */
+export function dropFunctions(emitter: Emitter, names: Names): ReadonlyMap<string, FunctionDef> {
+  return visibleFunctions(emitter, names.functions, [...emitter.callerDrops, ...(names.drops ?? [])]);
 }
 
 /** The scope a binding owns its value in, which is where the drop of the value is looked up and run. */
 export function ownerScope(emitter: Emitter, names: Names): Scope {
   return { ...emitter.scope, typeArgs: emitter.typeArgs, functions: dropFunctions(emitter, names), bindings: bindingsOf(emitter, names.variables) };
+}
+
+/** The owner of a value a name takes. Only a struct or an array has one, so no scope is built for any other value. */
+export function ownerOf(emitter: Emitter, names: Names, value: Value): DropOwner | undefined {
+  return isElements(value) ? dropOwnerOf(ownerScope(emitter, names), value) : undefined;
 }
 
 /** The drop of a value that is replaced or left behind. */

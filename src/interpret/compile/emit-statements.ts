@@ -19,10 +19,9 @@ import { substitute } from "../syntax/types/instantiate.ts";
 import { eqStructOf, structEqKey } from "../semantics/struct-equality.ts";
 import { declaredNames, lastUse } from "../semantics/drop/last-use.ts";
 import { VOID_RESULT } from "../semantics/drop/run-control.ts";
-import { dropOwnerOf } from "../semantics/drop/owner.ts";
 import { droppedBy } from "../semantics/types/drop-keys.ts";
 import { isPlace, isTemporary } from "../syntax/access.ts";
-import { dropsReplaced, emitDrops, ownerScope } from "./drops/emit-drops.ts";
+import { dropsReplaced, emitDrops, ownerOf } from "./drops/emit-drops.ts";
 import { exportedMembers } from "../semantics/export-members.ts";
 import { emitMethods } from "./calls/emit-methods.ts";
 import { emitLetPattern } from "./emit-patterns.ts";
@@ -186,7 +185,9 @@ function emitFn(emitter: Emitter, names: Names, stmt: FnStatement, expression: E
   emitter.lines.push("};");
 
   // A drop also runs where a value it covers ends.
-  const drops = droppedBy(stmt) === undefined ? names.drops : [...(names.drops ?? []), { stmt, variables: names.variables }];
+  const drops = droppedBy(stmt) === undefined ? names.drops : [...(names.drops ?? []), { stmt, variables: names.variables, functions: names.functions }];
+  if (droppedBy(stmt) !== undefined || stmt.drops !== undefined) emitter.dropBodies.add(stmt.body);
+
   const compiled = { name, slots, declared: stmt, names: { ...names, drops } };
   const functions = new Map(names.functions).set(stmt.name, compiled);
   // An eq of a struct is also what == on that struct calls.
@@ -323,10 +324,13 @@ function emitFor(emitter: Emitter, names: Names, stmt: ForStatement, expression:
     `{ kind: ${JSON.stringify(ValueKind.Number)}, value: ${index} }`,
   );
   const variables = new Map(names.variables).set(stmt.name, { slot, mutable: false });
-  if (!emitScoped(emitter, { ...names, variables }, stmt.body, expression)) return undefined;
+  // A temporary array ends with the loop, and also when a return or a yield leaves the loop early.
+  const temporary = emitter.hasDrops && isTemporary(stmt.iterable);
+  const pending = temporary ? [...(names.pending ?? []), iterable] : names.pending;
+  if (!emitScoped(emitter, { ...names, variables, pending }, stmt.body, expression)) return undefined;
 
   emitter.lines.push("}");
-  if (emitter.hasDrops && isTemporary(stmt.iterable)) {
+  if (temporary) {
     const drop = dropsReplaced(emitter, names);
     emitOperation(emitter, (held: Value) => done(drop(toCell(held))), iterable);
   }
@@ -369,7 +373,7 @@ function emitLet(emitter: Emitter, names: Names, stmt: LetStatement, expression:
       if (!annotated.ok) return annotated;
 
       emitter.slots[slot] = toCell(annotated.value, type === undefined ? undefined : kindOfType(type));
-      if (emitter.hasDrops) emitter.owners[slot] = dropOwnerOf(ownerScope(emitter, names), annotated.value);
+      if (emitter.hasDrops) emitter.owners[slot] = ownerOf(emitter, names, annotated.value);
 
       return annotated;
     },

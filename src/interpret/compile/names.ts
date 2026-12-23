@@ -1,17 +1,16 @@
 // What a name means where it is compiled: a let the compiled code holds in a slot of the run, or a fn.
-import type { Expr, FnStatement } from "../syntax/ast.ts";
-import type { DropDecl, Emitter, Variable } from "./emitter.ts";
+import type { Expr } from "../syntax/ast.ts";
+import type { Declaring, DropDecl, Emitter, Variable } from "./emitter.ts";
 
 export type { DropDecl, Variable } from "./emitter.ts";
 
 /** A declared fn: the JavaScript name of its body, and the slot each parameter is passed in. */
-export interface CompiledFn {
+export interface CompiledFn extends Declaring {
   readonly name: string;
   readonly slots: readonly number[];
-  readonly declared: FnStatement;
   /** True for a method called by a later method of its struct, which sees the type arguments of the struct. */
   readonly member?: boolean;
-  /** The names where the fn was declared, in which its parameters own their values. */
+  /** The names where the fn was declared, which its body sees and in which its parameters own their values. */
   readonly names?: Names;
 }
 

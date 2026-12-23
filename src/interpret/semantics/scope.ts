@@ -172,6 +172,8 @@ export interface StepBudget {
   readonly hosts: HostFns;
   /** Where the calls of extern fns are recorded, when the run is to be replayed. */
   hostLog?: HostRecord[];
+  /** The calls of extern fns to replay in place of running the hosts, set for the run of compiled code. */
+  replay?: HostRecord[];
   /** The calls running now, which a run stops at a fixed depth. */
   depth: number;
   /** The drop of each owned type declared so far, by its chain entry. A value may reach a fn that its drop was declared after. */

@@ -15,7 +15,7 @@ import type { EvaluateExpr } from "../../semantics/arrays/evaluate-array.ts";
 import type { Scope } from "../../semantics/scope.ts";
 import { ValueKind } from "../../semantics/types/kinds.ts";
 import { ExprKind, StatementKind, type CallExpr, type StructType, type FnStatement, TypeKind, type Expr } from "../../syntax/ast.ts";
-import { emitLibrary } from "../emit-library.ts";
+import { emitBuilt, emitLibrary } from "../emit-library.ts";
 import { emitLibraryCall, emitReturn, freshName, withSlots, type Call, type CompiledMethod, type Emitter } from "../emitter.ts";
 import type { CompiledFn, EmitExpression, Names, Variable } from "../names.ts";
 
@@ -70,14 +70,15 @@ export function emitMethods(emitter: Emitter, struct: StructType, expression: Em
       [name],
     );
     const declared: FnStatement = { kind: StatementKind.Fn, name: method.name, typeParams: [], params: method.params, returnType: method.returnType, body: method.body, thisResult: method.thisResult };
-    functions.set(method.name, { name, slots, declared, member: true });
+    // A method sees the fields and the methods before it.
+    functions.set(method.name, { name, slots, declared, member: true, names: { variables: new Map(fields), functions: new Map(functions) } });
   }
 
   return true;
 }
 
 /** Emits NAME.f(...) as a method of the struct that NAME holds: the library runs it, with each argument a part. */
-export function emitMethodCall(emitter: Emitter, names: Names, expr: CallExpr, receiver: string, expression: EmitExpression): string | undefined {
+export function emitMethodCall(emitter: Emitter, names: Names, expr: CallExpr, receiver: string, expression: EmitExpression, functions?: readonly string[]): string | undefined {
   const { source } = emitter;
   if (!names.variables.has(receiver)) return undefined;
 
@@ -89,12 +90,13 @@ export function emitMethodCall(emitter: Emitter, names: Names, expr: CallExpr, r
     return ran;
   };
 
-  return emitLibrary(emitter, names, { parts: expr.args, reads: [receiver], run }, expression);
+  const construct = { parts: expr.args, reads: [receiver], run };
+  return functions === undefined ? emitLibrary(emitter, names, construct, expression) : emitBuilt(emitter, names, construct, functions);
 }
 
 /**
  * The evaluator the library runs method calls with: parts are the expressions compiled for the construct, and each method
- * body runs compiled. Any other node is one the library made, such as a receiver, which the interpreter's evaluator reads.
+ * body runs compiled.
  */
 export function methodEvaluator(emitter: Emitter, names: Names, parts: readonly Expr[], evaluatePart: EvaluateExpr): EvaluateExpr {
   const taken: EvaluateExpr = (text, part, scope) => {
@@ -102,7 +104,10 @@ export function methodEvaluator(emitter: Emitter, names: Names, parts: readonly 
     if (method !== undefined) return runMethod(emitter, method, scope);
     if (part.kind === ExprKind.Call && part.receiver !== undefined) return evaluateMethodCall(text, part, part.receiver, scope, taken, runFn, dropsReplaced(emitter, names));
 
-    return parts.includes(part) ? evaluatePart(text, part, scope) : evaluate(text, part, scope);
+    // A receiver is a name or a reference the library made. Any other node is for the construct, which runs its parts and the
+    // drop bodies, and reports a node that is neither.
+    const receiver = !parts.includes(part) && (part.kind === ExprKind.Identifier || part.kind === ExprKind.Ref);
+    return receiver ? evaluate(text, part, scope) : evaluatePart(text, part, scope);
   };
   return taken;
 }

@@ -4,30 +4,35 @@ import { err, ok } from "../../../diagnostics/result.ts";
 import { arityMismatch, unknownFunction } from "../../semantics/calls/call-errors.ts";
 import { movedReads } from "../../semantics/types/move-reads.ts";
 import { isStructKind, ValueKind } from "../../semantics/types/kinds.ts";
-import { markMoved } from "../drops/emit-drops.ts";
+import { emitDrops, markMoved } from "../drops/emit-drops.ts";
+import { emitParts } from "../emit-library.ts";
 import { plainCall } from "../../semantics/calls/receiver-call.ts";
 import { callOfFn } from "./emit-values.ts";
 import { emitMethodCall } from "./emit-methods.ts";
 import { typeArgsOf } from "../../semantics/calls/infer-type-args.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
-import type { CallExpr } from "../../syntax/ast.ts";
-import { emitCallOf, emitOperation, emitStep, freshName, type Emitter } from "../emitter.ts";
+import type { CallExpr, Expr } from "../../syntax/ast.ts";
+import { emitCallOf, emitOperation, emitReturning, emitStep, freshName, type Emitter } from "../emitter.ts";
 import { FILES } from "../../../diagnostics/diagnostic.ts";
 import { isFnCell, valueOf, type MutableCell } from "../../semantics/scope.ts";
 import { booleanValue, isElements, isRefValue, type Value } from "../../semantics/types/operate.ts";
 import type { EmitExpression, Names } from "../names.ts";
 
-export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): string | undefined {
+/** Emits a call. parts names the functions of the arguments that are already emitted as parts. */
+export function emitCall(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression, parts?: ReadonlyMap<Expr, string>): string | undefined {
   if (expr.receiver !== undefined) return emitReceiverCall(emitter, names, expr, expr.receiver, expression);
 
   const declared = names.functions.get(expr.name);
   // A method value takes its drops from where it is called, which is after them.
   const fn = declared?.declared.methodValue === true ? { ...declared, names } : declared;
   if (fn === undefined) return expr.typeArgs.length === 0 ? emitValueCall(emitter, names, expr, expression) : undefined;
-  if (expr.args.length !== fn.declared.params.length) return undefined;
 
   emitStep(emitter);
-  const inputs = emitArguments(emitter, names, expr, expression);
+  const { source } = emitter;
+  const taken = fn.declared.params.length;
+  if (expr.args.length !== taken) return emitOperation(emitter, () => err(arityMismatch(FILES.evaluate, source, expr.name, taken, expr.args.length)));
+
+  const inputs = emitArguments(emitter, names, expr, expression, parts);
 
   return inputs === undefined ? undefined : emitCallOf(emitter, callOfFn(emitter, fn, (outer) => (fn.member === true ? outer : bindTypes(fn.declared.typeParams, typeArgsOf(expr).map((type) => substitute(type, outer))))), fn.name, inputs);
 }
@@ -56,16 +61,23 @@ function emitReceiverCall(emitter: Emitter, names: Names, expr: CallExpr, receiv
   return emitEither(emitter, names, expr, receiver, plain, held.slot, expression);
 }
 
-/** Emits a call that is a method of the struct the name holds when that struct has one, and else the plain call. */
+/**
+ * Emits a call that is a method of the struct the name holds when that struct has one, and else the plain call. Both take
+ * the arguments as parts, emitted once, so the code grows with the source and not twice over at each call inside a call.
+ */
 function emitEither(emitter: Emitter, names: Names, expr: CallExpr, receiver: string, plain: CallExpr, slot: number, expression: EmitExpression): string | undefined {
+  const functions = emitParts(emitter, names, expr.args, undefined, expression);
+  if (functions === undefined) return undefined;
+
+  const parts = new Map(expr.args.map((argument, index): [Expr, string] => [argument, functions[index] ?? ""]));
   const test = emitOperation(emitter, () => ok(booleanValue(holdsMethod(emitter.slots[slot], expr.name))));
   const result = freshName(emitter, "v");
   emitter.lines.push(`let ${result};`, `if (${test}.value === 1n) {`);
-  const method = emitMethodCall(emitter, names, expr, receiver, expression);
+  const method = emitMethodCall(emitter, names, expr, receiver, expression, functions);
   if (method === undefined) return undefined;
 
   emitter.lines.push(`${result} = ${method};`, "} else {");
-  const called = emitCall(emitter, names, plain, expression);
+  const called = emitCall(emitter, names, plain, expression, parts);
   if (called === undefined) return undefined;
 
   emitter.lines.push(`${result} = ${called};`, "}");
@@ -80,18 +92,29 @@ function holdsMethod(cell: MutableCell | undefined, name: string): boolean {
   return held !== undefined && isElements(held) && isStructKind(held.kind) && held.kind.struct.methods?.some((method) => method.name === name && method.private !== true) === true;
 }
 
-function emitArguments(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression): readonly string[] | undefined {
+function emitArguments(emitter: Emitter, names: Names, expr: CallExpr, expression: EmitExpression, parts?: ReadonlyMap<Expr, string>): readonly string[] | undefined {
   const inputs: string[] = [];
   for (const argument of expr.args) {
     // A return out of this argument drops the ones already taken.
     const within = emitter.hasDrops ? { ...names, pending: [...(names.pending ?? []), ...inputs] } : names;
-    const value = expression(emitter, within, argument);
+    const part = parts?.get(argument);
+    const value = part === undefined ? expression(emitter, within, argument) : emitPartCall(emitter, within, part);
     if (value === undefined) return undefined;
 
     inputs.push(value);
   }
 
   return inputs;
+}
+
+/** Emits a call of the function of an argument, and gives the name that holds its value. */
+function emitPartCall(emitter: Emitter, names: Names, part: string): string {
+  const result = freshName(emitter, "r");
+  const value = freshName(emitter, "t");
+  emitter.lines.push(`const ${result} = ${part}();`);
+  emitReturning(emitter, result, () => emitDrops(emitter, names, names.pending ?? []));
+  emitter.lines.push(`if (!${result}.ok) return ${result};`, `const ${value} = ${result}.value;`);
+  return value;
 }
 
 /** Emits a call of a name that holds a fn value. */

@@ -34,9 +34,6 @@ export function interpretAndCompileTuff(
   const hostLog: HostRecord[] = [];
   const interpretedResult = interpret(tuffSourceCode, tree.value, hosts, args, hostLog);
   const compiledResult = compileAndExecute(tuffSourceCode, tree.value, args, hostLog);
-  // The compiler declines a program that uses a construct it does not compile yet, so only the interpreter answers for it.
-  if (compiledResult === undefined) return interpretedResult;
-
   // The interpreter and the compiler agree when both return the same number, or both fail with the same message.
   if (interpretedResult.ok && compiledResult.ok && interpretedResult.value === compiledResult.value) {
     return interpretedResult;
@@ -70,11 +67,11 @@ function mismatch(tuffSourceCode: string, cause: string): TuffError {
   );
 }
 
-/** Compiles the source to JavaScript and runs it. Undefined when the compiler declines the program. */
-function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly string[], hostLog: readonly HostRecord[]): Result<number, TuffError> | undefined {
+/** Compiles the source to JavaScript and runs it. A program the compiler compiles no code for is a mismatch. */
+function compileAndExecute(tuffSourceCode: string, tree: Expr, args: readonly string[], hostLog: readonly HostRecord[]): Result<number, TuffError> {
   try {
     const program = compile(tuffSourceCode, tree);
-    if (program === undefined) return undefined;
+    if (program === undefined) return err(mismatch(tuffSourceCode, "the compiler gave no code, since it does not compile a construct that the program uses"));
 
     const value = execute(program, args, hostLog);
     if (program.replay.length > 0 && value.ok) return err(mismatch(tuffSourceCode, "the compiled code made fewer calls of extern fns than the interpreter"));

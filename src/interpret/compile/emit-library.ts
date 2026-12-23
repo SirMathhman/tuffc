@@ -12,7 +12,7 @@ import type { Value } from "../semantics/types/operate.ts";
 import { accessChain, indexesOf } from "../syntax/access.ts";
 import { ExprKind, TypeKind, type ArrayType, type Expr, type FieldExpr, type IndexExpr, type RefExpr } from "../syntax/ast.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
-import { bindingsOf, dropFunctions, dropsReplaced } from "./drops/emit-drops.ts";
+import { bindingsOf, dropFunctions, dropsReplaced, emitDrops } from "./drops/emit-drops.ts";
 import { evaluate } from "../semantics/evaluate.ts";
 import { RETURNING } from "../semantics/types/returning.ts";
 import { emitLibraryCall, emitReturn, freshName, withSlots, type Emitter } from "./emitter.ts";
@@ -32,16 +32,16 @@ export interface Construct {
   readonly captures?: boolean;
 }
 
-/** Emits each part as a function, then the call of run with them. Undefined when a part is not compiled yet. */
-export function emitLibrary(emitter: Emitter, names: Names, construct: Construct, expression: EmitExpression): string | undefined {
-  const { parts, reads, binds, captures, run } = construct;
+/** Emits each part as a function of its own, and gives their names. Undefined when a part is not compiled yet. */
+export function emitParts(emitter: Emitter, names: Names, parts: readonly Expr[], binds: ReadonlyMap<Expr, ReadonlyMap<string, Variable>> | undefined, expression: EmitExpression): readonly string[] | undefined {
   const functions: string[] = [];
   for (const part of parts) {
     const name = freshName(emitter, "p");
     emitter.lines.push(`const ${name} = () => {`);
     const own = binds?.get(part);
-    const inner = own === undefined ? names : { ...names, variables: new Map([...names.variables, ...own]) };
-    const value = expression(emitter, inner, part);
+    const variables = own === undefined ? names.variables : new Map([...names.variables, ...own]);
+    // A return or a yield in a part drops what the part declares. What is around the construct drops after the construct has.
+    const value = expression(emitter, { ...names, variables, pending: [], yieldDepth: 0 }, part);
     if (value === undefined) return undefined;
 
     emitReturn(emitter, (given: Value) => ok(given), value);
@@ -49,6 +49,19 @@ export function emitLibrary(emitter: Emitter, names: Names, construct: Construct
     functions.push(name);
   }
 
+  return functions;
+}
+
+/** Emits each part as a function, then the call of run with them. Undefined when a part is not compiled yet. */
+export function emitLibrary(emitter: Emitter, names: Names, construct: Construct, expression: EmitExpression): string | undefined {
+  const functions = emitParts(emitter, names, construct.parts, construct.binds, expression);
+  return functions === undefined ? undefined : emitBuilt(emitter, names, construct, functions);
+}
+
+/** Emits the call of run on parts already emitted as the functions named. */
+export function emitBuilt(emitter: Emitter, names: Names, construct: Construct, functions: readonly string[]): string {
+  const { source } = emitter;
+  const { parts, reads, binds, captures, run } = construct;
   const view = viewOf(emitter, names, reads);
   const positions = new Map(parts.map((part, index) => [part, index]));
   const evaluatePart = (given: (() => Result<Value, InterpretTuffError>)[]): EvaluateExpr => {
@@ -57,7 +70,7 @@ export function emitLibrary(emitter: Emitter, names: Names, construct: Construct
     return (source, expr, scope) => {
       const own = binds?.get(expr);
       // A helper that drops a value also asks for the drop's body, which is no part and which the interpreter runs.
-      const unknown = () => (emitter.hasDrops ? evaluate(source, expr, scope) : err(missingPart(source)));
+      const unknown = () => (emitter.dropBodies.has(expr) ? evaluate(source, expr, scope) : err(missingPart(source)));
       const thunk = given[positions.get(expr) ?? -1] ?? unknown;
       if (own === undefined) return thunk();
 
@@ -78,7 +91,9 @@ export function emitLibrary(emitter: Emitter, names: Names, construct: Construct
       });
     };
   };
-  return emitLibraryCall(emitter, (...given) => run(evaluatePart(given), view()), functions);
+  const pending = emitter.hasDrops ? (names.pending ?? []) : [];
+  const leaving = pending.length === 0 ? undefined : () => emitDrops(emitter, names, pending);
+  return emitLibraryCall(emitter, (...given) => run(evaluatePart(given), view()), functions, leaving);
 }
 
 /** The error for a part the library asks for that the compiler did not emit, which is a fault of the compiler. */

@@ -9,13 +9,13 @@ import { annotateArgument, toCell } from "../../semantics/scope.ts";
 import { annotate, kindOfType } from "../../semantics/types/type-test.ts";
 import { labelResult } from "../../semantics/types/this-result.ts";
 import { substitute, type Bindings } from "../../syntax/types/instantiate.ts";
-import { dropOwnerOf, invokeDrop } from "../../semantics/drop/owner.ts";
-import { ownerScope } from "../drops/emit-drops.ts";
+import { invokeDrop } from "../../semantics/drop/owner.ts";
+import { ownerOf, visibleFunctions } from "../drops/emit-drops.ts";
 import { evaluate } from "../../semantics/evaluate.ts";
 import { RETURNING } from "../../semantics/types/returning.ts";
 import type { EvaluateExpr } from "../../semantics/arrays/evaluate-array.ts";
 import { fnValueOf, lambdaValue } from "../../semantics/fn-values/fn-value.ts";
-import type { FunctionDef, Scope } from "../../semantics/scope.ts";
+import type { Scope } from "../../semantics/scope.ts";
 import { ValueKind } from "../../semantics/types/kinds.ts";
 import { type LambdaExpr, TypeKind } from "../../syntax/ast.ts";
 import { emitLibrary, viewOf } from "../emit-library.ts";
@@ -41,8 +41,9 @@ export function callOfFn(emitter: Emitter, fn: CompiledFn, bind: (outer: Binding
       if (!given.ok) return given;
 
       emitter.slots[slot] = toCell(given.value, kindOfType(type));
-      if (emitter.hasDrops && fn.names !== undefined) {
-        const held = dropOwnerOf(ownerScope(emitter, fn.names), given.value);
+      // A method called by a later one takes its drops from the method that calls it.
+      if (emitter.hasDrops && fn.names !== undefined && fn.member !== true) {
+        const held = ownerOf(emitter, fn.names, given.value);
         // A fn named after drop ends the value it takes, so only what the value holds is left to drop.
         emitter.owners[slot] = held !== undefined && scope.budget.consumers.has(fn.declared.body) ? { ...held, shallow: true } : held;
       }
@@ -86,18 +87,14 @@ function dropParams(emitter: Emitter, fn: CompiledFn): Result<undefined, Interpr
 }
 
 /** The scope a value reads names in: the visible variables and fns, from which the library takes the mode of the value. */
-function valueScope(view: Scope, names: Names): Scope {
-  const functions = new Map<string, FunctionDef>();
-  const scope = { ...view, functions };
-  for (const [name, { declared }] of names.functions) functions.set(name, { typeParams: [], params: declared.params, returnType: declared.returnType, body: declared.body, scope });
-
-  return scope;
+function valueScope(emitter: Emitter, view: Scope, names: Names): Scope {
+  return { ...view, functions: visibleFunctions(emitter, names.functions, []) };
 }
 
 export function emitLambda(emitter: Emitter, names: Names, expr: LambdaExpr, expression: EmitExpression): string | undefined {
   emitter.reentrant = true;
   const params = new Map(expr.params.map((param): [string, Variable] => [param.name, { slot: emitter.slots.push(undefined) - 1, mutable: false }]));
-  const run = (evaluate: EvaluateExpr, scope: Scope) => ok(lambdaValue(expr, valueScope(scope, names), evaluate));
+  const run = (evaluate: EvaluateExpr, scope: Scope) => ok(lambdaValue(expr, valueScope(emitter, scope, names), evaluate));
   // A yield cannot leave the closure, so no block outside it is a target.
   const inner = { ...names, yieldsTo: undefined };
 
@@ -115,7 +112,7 @@ export function emitFnValue(emitter: Emitter, names: Names, name: string, fn: Co
       // The fn keeps the type arguments of the call that made the value.
       const { typeArgs } = emitter;
       const call = callOfFn(emitter, fn, () => typeArgs);
-      const scope = valueScope(view(), names);
+      const scope = valueScope(emitter, view(), names);
       const declared = scope.functions.get(name);
       if (body === undefined || declared === undefined) return ok({ kind: ValueKind.Void, value: 0n });
 

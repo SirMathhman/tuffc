@@ -27,10 +27,24 @@ export interface Variable {
   readonly hidden?: boolean;
 }
 
-/** A drop declared so far, and the variables it was declared among, which its body reads. */
+/** A drop declared so far, and the variables and fns it was declared among, which its body reads. */
 export interface DropDecl {
   readonly stmt: FnStatement;
   readonly variables: ReadonlyMap<string, Variable>;
+  readonly functions: ReadonlyMap<string, Declaring>;
+}
+
+/** A declared fn, and what it was declared among: the names its body sees. */
+export interface Declaring {
+  readonly declared: FnStatement;
+  readonly names?: DeclaredAmong;
+}
+
+/** The variables, fns, and drops visible where a fn is declared. */
+export interface DeclaredAmong {
+  readonly variables: ReadonlyMap<string, Variable>;
+  readonly functions: ReadonlyMap<string, Declaring>;
+  readonly drops?: readonly DropDecl[];
 }
 
 /** A compiled method body, and the slots that its fields and params are bound in. */
@@ -61,6 +75,8 @@ export interface Emitter {
   readonly calls: Call[];
   readonly libraries: Library[];
   readonly replay: HostRecord[];
+  /** The bodies of the drops, which alone run in the interpreter. */
+  readonly dropBodies: Set<Expr>;
   /** The method bodies declared so far in the run, by their nodes. */
   readonly methods: Map<Expr, CompiledMethod>;
   /** The names that out fns have anywhere in the source, so a call can be compiled before its method is declared. */
@@ -83,7 +99,12 @@ export interface Emitter {
 }
 
 export function newEmitter(source: string): Emitter {
-  return { source, scope: rootScope(), lines: [], operations: [], calls: [], libraries: [], replay: [], methods: new Map(), methodNames: new Set([...source.matchAll(/\bout\s+fn\s+([A-Za-z_]\w*)/g)].flatMap((found) => found[1] ?? [])), returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined], owners: [undefined], callerDrops: [], hasDrops: /\bdrop\b/.test(source) };
+  const scope = rootScope();
+  const replay: HostRecord[] = [];
+  // The interpreter runs the drop bodies on this scope, so an extern fn they call takes its result from the same calls.
+  scope.budget.replay = replay;
+
+  return { source, scope, lines: [], operations: [], calls: [], libraries: [], replay, dropBodies: new Set(), methods: new Map(), methodNames: new Set([...source.matchAll(/\bout\s+fn\s+([A-Za-z_]\w*)/g)].flatMap((found) => found[1] ?? [])), returned: undefined, reentrant: false, typeArgs: new Map(), names: 0, slots: [undefined], owners: [undefined], callerDrops: [], hasDrops: /\bdrop\b/.test(source) };
 }
 
 /** Runs run with the slots holding cells, and then puts back what they held before. */
@@ -128,12 +149,25 @@ export function emitCallOf(emitter: Emitter, call: Call, body: string, inputs: r
   return value;
 }
 
-/** Emits a call of library on the part functions named by parts, and gives the name that holds its value. */
-export function emitLibraryCall(emitter: Emitter, library: Library, parts: readonly string[]): string {
+/** Emits the test of whether a failed result is a return on its way out, and runs leaving when it is. */
+export function emitReturning(emitter: Emitter, result: string, leaving: () => void): void {
+  emitter.lines.push(`if (!${result}.ok && ${result}.error === $returning) {`);
+  leaving();
+  emitter.lines.push("}");
+}
+
+/**
+ * Emits a call of library on the part functions named by parts, and gives the name that holds its value. leaving emits what
+ * a return out of one of the parts does here, once the library has dropped what it built.
+ */
+export function emitLibraryCall(emitter: Emitter, library: Library, parts: readonly string[], leaving?: () => void): string {
   emitter.libraries.push(library);
   const result = freshName(emitter, "r");
   const value = freshName(emitter, "t");
-  emitter.lines.push(`const ${result} = $lib[${emitter.libraries.length - 1}](${parts.join(", ")});`, `if (!${result}.ok) return ${result};`, `const ${value} = ${result}.value;`);
+  emitter.lines.push(`const ${result} = $lib[${emitter.libraries.length - 1}](${parts.join(", ")});`);
+  if (leaving !== undefined) emitReturning(emitter, result, leaving);
+
+  emitter.lines.push(`if (!${result}.ok) return ${result};`, `const ${value} = ${result}.value;`);
   return value;
 }
 

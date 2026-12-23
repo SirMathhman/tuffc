@@ -3,6 +3,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { ok, type Result } from "../../diagnostics/result.ts";
 import { argsValue } from "../semantics/arrays/text.ts";
 import { toCell, type HostRecord } from "../semantics/scope.ts";
+import { RETURNING } from "../semantics/types/returning.ts";
 import type { Value } from "../semantics/types/operate.ts";
 import type { Expr } from "../syntax/ast.ts";
 import { emitExpression } from "./emit.ts";
@@ -26,5 +27,5 @@ export function execute(program: Program, args: readonly string[], hostLog: read
   program.replay.push(...hostLog);
   program.slots[0] = toCell(argsValue(args));
 
-  return new Function("$", "$call", "$lib", program.code)(program.operations, program.calls, program.libraries);
+  return new Function("$", "$call", "$lib", "$returning", program.code)(program.operations, program.calls, program.libraries, RETURNING);
 }
