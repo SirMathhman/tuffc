@@ -37,8 +37,8 @@ export function dropNames(kind: Kind): readonly string[] {
 export const ARRAY_FAMILY = "drops array";
 
 /** The family of the drops of one struct and its owned types. */
-export function structFamily(id: number): string {
-  return `drops ${String(id)}`;
+export function structFamily(id: string): string {
+  return `drops ${id}`;
 }
 
 /**
@@ -47,7 +47,7 @@ export function structFamily(id: number): string {
  */
 export function dropFamilyKey(kind: Kind): string | undefined {
   if (isScalarKind(kind)) return undefined;
-  if (isStructKind(kind)) return structFamily(kind.struct.id);
+  if (isStructKind(kind)) return structFamily(String(kind.struct.id));
 
   return isArrayKind(kind) ? ARRAY_FAMILY : undefined;
 }
@@ -57,5 +57,5 @@ export function familyOfDrop(fn: DropShape): string | undefined {
   const type = fn.params[0]?.type;
   if (droppedBy(fn) === undefined || type === undefined) return undefined;
 
-  return type.kind === TypeKind.Struct ? structFamily(type.id) : ARRAY_FAMILY;
+  return type.kind === TypeKind.Struct ? structFamily(String(type.id)) : ARRAY_FAMILY;
 }
