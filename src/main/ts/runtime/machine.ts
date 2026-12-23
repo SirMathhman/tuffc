@@ -45,6 +45,33 @@ export interface Machine {
   /** The quotient, truncated toward zero. */
   div(left: number, right: number): number;
   divBig(left: bigint, right: bigint): bigint;
+  /** The position an index selects, which the array must have. */
+  index(array: readonly unknown[], position: number): number;
+  /** Fails a write to a part of a name that was declared without mut. */
+  immutable(): never;
+  /** The value to store over old, which must have the lengths old has. */
+  sameLengths(old: unknown, value: unknown): unknown;
+  /** A copy of an array or struct, with its parts, that changes apart from it. */
+  copy(value: unknown): unknown;
+  /** An array of count copies of a value. Each element is a step, so a long array cannot exhaust memory. */
+  repeat(value: unknown, count: number): unknown[];
+}
+
+/** The first lengths that differ between old and value, at the top or at the same position in a nested array. */
+function lengthsThatDiffer(old: unknown, value: unknown): readonly [number, number] | undefined {
+  if (!Array.isArray(old) || !Array.isArray(value)) return undefined;
+  if (old.length !== value.length) return [old.length, value.length];
+
+  for (const [index, part] of old.entries()) {
+    const found = lengthsThatDiffer(part, value[index]);
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
+function copyOf(value: unknown): unknown {
+  return Array.isArray(value) ? value.map(copyOf) : value;
 }
 
 function overflow(value: number | bigint, type: string, low: number | bigint, high: number | bigint): never {
@@ -59,12 +86,33 @@ function byZero(): never {
 export function newMachine(): Machine {
   let steps = MAX_STEPS;
   let depth = 0;
+  const step = (): void => {
+    if (steps === 0) fail(InterpretTuffReason.LoopLimit, `the program ran more than ${MAX_STEPS} statements and calls in total, so it was stopped`, "each statement and call uses one step of a fixed budget, so a program cannot run forever.", "reduce the nesting, the bounds of the loops, or the calls so the program runs fewer steps.");
+
+    steps -= 1;
+  };
 
   return {
-    step() {
-      if (steps === 0) fail(InterpretTuffReason.LoopLimit, `the program ran more than ${MAX_STEPS} statements and calls in total, so it was stopped`, "each statement and call uses one step of a fixed budget, so a program cannot run forever.", "reduce the nesting, the bounds of the loops, or the calls so the program runs fewer steps.");
+    step,
+    index(array, position) {
+      return position >= 0 && position < array.length ? position : fail(InterpretTuffReason.IndexOutOfRange, `index ${position} is outside the array, which has ${array.length} elements`, "the index selects an element, and no element exists at that position.", `use an index from 0 to ${array.length - 1}.`);
+    },
+    copy: copyOf,
+    immutable() {
+      return fail(InterpretTuffReason.ImmutableAssignment, "a part of a name declared without mut was assigned", "only a name declared with mut has parts that can be assigned.", "declare the name with let mut.");
+    },
+    sameLengths(old, value) {
+      const found = lengthsThatDiffer(old, value);
+      return found === undefined ? value : fail(InterpretTuffReason.TypeMismatch, `an array of ${found[0]} elements takes a value of ${found[1]}`, "an array's length is part of its type, so it cannot take a value of another length.", "assign an array with the same number of elements.");
+    },
+    repeat(value, count) {
+      const elements: unknown[] = [];
+      for (let index = 0; index < count; index += 1) {
+        step();
+        elements.push(copyOf(value));
+      }
 
-      steps -= 1;
+      return elements;
     },
     loop(runs) {
       if (runs === MAX_LOOPS) fail(InterpretTuffReason.LoopLimit, `the while loop ran more than ${MAX_LOOPS} times, so it was stopped`, "a loop is stopped after a fixed number of runs, so a program cannot run forever.", `make the condition false sooner, so the loop ends within ${MAX_LOOPS} runs.`);

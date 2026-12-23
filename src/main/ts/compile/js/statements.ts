@@ -1,11 +1,13 @@
 // Writes the JavaScript of statements. Each one spends a step before it runs, as in the interpreter.
 import { adoptedKind } from "../../core/semantics/adoption.ts";
 import { droppedBy } from "../../core/semantics/types/drop-keys.ts";
-import { ValueKind } from "../../core/semantics/types/kinds.ts";
+import { ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
 import { kindOfType } from "../../core/semantics/types/type-test.ts";
-import { StatementKind, TypeKind, type Expr, type FnStatement, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../../core/syntax/ast.ts";
+import { StatementKind, TypeKind, type FnStatement, type IfStatement, type LetStatement, type Statement, type TypeExpr, type WhileStatement } from "../../core/syntax/ast.ts";
+import { emitAssignElement, emitFor, stored, typed } from "./aggregates.ts";
+import { isHeld } from "./kinds.ts";
 import { convert } from "./numbers.ts";
-import { fresh, scalarKind, type EmitExpression, type Emitted, type Env, type Fn, type Writer } from "./writer.ts";
+import { fresh, type EmitExpression, type EmitStatements, type Env, type Fn, type Writer } from "./writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
 export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression): Env | undefined {
@@ -28,12 +30,17 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   if (stmt.kind === StatementKind.If) return emitIf(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.While) return emitWhile(writer, env, stmt, expression);
   if (stmt.kind === StatementKind.Fn) return emitFn(writer, env, stmt, expression);
+  if (stmt.kind === StatementKind.AssignElement) return emitAssignElement(writer, env, stmt, expression);
+  if (stmt.kind === StatementKind.For) {
+    const statements: EmitStatements = (within, inside, list) => emitStatements(within, inside, list, expression);
+    return emitFor(writer, env, stmt, expression, statements);
+  }
   if (stmt.kind === StatementKind.Assign) {
     const local = env.locals.get(stmt.name);
     const value = local === undefined ? undefined : typed(writer, env, stmt.value, local.kind, expression);
     if (local === undefined || value === undefined) return undefined;
 
-    writer.lines.push(`${local.name} = ${value.js};`);
+    writer.lines.push(`${local.name} = ${stored(local.name, value)};`);
     return env;
   }
   if (stmt.kind === StatementKind.Return) {
@@ -55,12 +62,6 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
   return undefined;
 }
 
-/** The value of an expression as the type wanted. */
-function typed(writer: Writer, env: Env, expr: Expr, wanted: ValueKind, expression: EmitExpression): Emitted | undefined {
-  const value = expression(writer, env, expr);
-  return value === undefined ? undefined : convert(writer, value, wanted);
-}
-
 function emitScoped(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression): boolean {
   writer.lines.push("{");
   const inner = emitStatements(writer, env, statements, expression);
@@ -68,10 +69,10 @@ function emitScoped(writer: Writer, env: Env, statements: readonly Statement[], 
   return inner !== undefined;
 }
 
-/** The type an annotation names, when it is a single value. */
-function annotated(type: TypeExpr): ValueKind | undefined {
+/** The type an annotation names, when this backend holds it. */
+function annotated(type: TypeExpr): Kind | undefined {
   const kind = kindOfType(type);
-  return typeof kind === "string" ? kind : undefined;
+  return isHeld(kind) ? kind : undefined;
 }
 
 function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitExpression): Env | undefined {
@@ -86,7 +87,7 @@ function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitE
 
   const name = fresh(writer, "x");
   writer.lines.push(`let ${name} = ${held.js};`);
-  return { ...env, locals: new Map(env.locals).set(stmt.name, { name, kind: held.kind }) };
+  return { ...env, locals: new Map(env.locals).set(stmt.name, { name, kind: held.kind, mutable: stmt.mutable }) };
 }
 
 function emitIf(writer: Writer, env: Env, stmt: IfStatement, expression: EmitExpression): Env | undefined {
@@ -114,8 +115,11 @@ function emitWhile(writer: Writer, env: Env, stmt: WhileStatement, expression: E
 }
 
 /** The result type of a fn: the one it declares, or that of its body. */
-function resultKind(writer: Writer, stmt: FnStatement): ValueKind | undefined {
-  return stmt.returnType.kind === TypeKind.Inferred ? scalarKind(writer, stmt.body) : annotated(stmt.returnType);
+function resultKind(writer: Writer, stmt: FnStatement): Kind | undefined {
+  const body = writer.types.get(stmt.body);
+  if (stmt.returnType.kind !== TypeKind.Inferred) return annotated(stmt.returnType);
+
+  return isHeld(body) ? body : undefined;
 }
 
 /**
@@ -127,7 +131,7 @@ function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExp
 
   const result = resultKind(writer, stmt);
   const locals = new Map(env.locals);
-  const params: ValueKind[] = [];
+  const params: Kind[] = [];
   const names: string[] = [];
   for (const param of stmt.params) {
     const kind = param.out === true || param.name.endsWith(".this") ? undefined : annotated(param.type);
@@ -136,7 +140,7 @@ function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExp
     const name = fresh(writer, "x");
     params.push(kind);
     names.push(name);
-    locals.set(param.name, { name, kind });
+    locals.set(param.name, { name, kind, mutable: false });
   }
   if (result === undefined) return undefined;
 

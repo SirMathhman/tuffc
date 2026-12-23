@@ -1,8 +1,9 @@
 // How the standalone compiler holds numbers: up to 32 bits as a number, 64 bits as a bigint, a boolean as a boolean, and the
 // checks that keep each inside its type.
-import { isSizedKind, ValueKind } from "../../core/semantics/types/kinds.ts";
+import { isSizedKind, ValueKind, type Kind } from "../../core/semantics/types/kinds.ts";
 import { ARITHMETIC, arithmeticKind } from "../../core/semantics/types/operate.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
+import { sameForm } from "./kinds.ts";
 import { hold, type Emitted, type Writer } from "./writer.ts";
 
 const BIG: ReadonlySet<ValueKind> = new Set([ValueKind.U64, ValueKind.I64, ValueKind.USize, ValueKind.ISize]);
@@ -20,9 +21,9 @@ const COMPARISONS: ReadonlyMap<Operator, string> = new Map([
  * The value as the type wanted. Only a plain number changes type, to a sized one that it must fit. Undefined for any other
  * change of type, which this backend does not write.
  */
-export function convert(writer: Writer, value: Emitted, wanted: ValueKind): Emitted | undefined {
-  if (value.kind === wanted) return value;
-  if (value.kind !== ValueKind.Number || !isSizedKind(wanted)) return undefined;
+export function convert(writer: Writer, value: Emitted, wanted: Kind): Emitted | undefined {
+  if (sameForm(value.kind, wanted)) return { js: value.js, kind: wanted };
+  if (value.kind !== ValueKind.Number || typeof wanted !== "string" || !isSizedKind(wanted)) return undefined;
 
   return hold(writer, BIG.has(wanted) ? `$.fitBig(BigInt(${value.js}), "${wanted}")` : `$.fit(${value.js}, "${wanted}")`, wanted);
 }
@@ -47,14 +48,17 @@ function arithmetic(op: Operator, a: string, b: string, kind: ValueKind): string
 
 /** An arithmetic or comparison of two values already emitted. && and || are written by the caller, which skips a side. */
 export function binary(writer: Writer, op: Operator, left: Emitted, right: Emitted): Emitted | undefined {
+  if (typeof left.kind !== "string" || typeof right.kind !== "string") return undefined;
+
   const adopted = arithmeticKind(op, left.kind, right.kind);
   const a = adopted === undefined ? left : convert(writer, left, adopted);
   const b = adopted === undefined ? right : convert(writer, right, adopted);
-  if (a === undefined || b === undefined || a.kind !== b.kind) return undefined;
+  const kind = a?.kind;
+  if (a === undefined || b === undefined || typeof kind !== "string" || kind !== b.kind) return undefined;
 
   if (ARITHMETIC.has(op)) {
-    const js = arithmetic(op, a.js, b.js, a.kind);
-    return js === undefined ? undefined : hold(writer, js, a.kind);
+    const js = arithmetic(op, a.js, b.js, kind);
+    return js === undefined ? undefined : hold(writer, js, kind);
   }
 
   const compared = COMPARISONS.get(op);

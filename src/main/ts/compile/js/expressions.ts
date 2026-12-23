@@ -4,21 +4,23 @@ import { operatorExpansion } from "../../core/semantics/struct-equality.ts";
 import { ValueKind } from "../../core/semantics/types/kinds.ts";
 import { ExprKind, type BinaryExpr, type BlockExpr, type CallExpr, type Expr, type IfExpr } from "../../core/syntax/ast.ts";
 import { Operator } from "../../core/syntax/tokenize.ts";
+import { emitAccess, emitArray, emitStruct } from "./aggregates.ts";
+import { isCopied, isHeld } from "./kinds.ts";
 import { binary, convert, literal } from "./numbers.ts";
-import { fresh, hold, scalarKind, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
+import { fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
   const emit = (inner: Expr, within: Env = env): Emitted | undefined => emitExpression(writer, within, inner, statements);
   if (expr.kind === ExprKind.Boolean) return { js: `${expr.value}`, kind: ValueKind.Boolean };
   if (expr.kind === ExprKind.Void) return { js: "undefined", kind: ValueKind.Void };
   if (expr.kind === ExprKind.Literal) {
-    const kind = scalarKind(writer, expr);
-    const js = kind === undefined ? undefined : literal(expr.value, kind);
+    const kind = writer.types.get(expr);
+    const js = typeof kind === "string" ? literal(expr.value, kind) : undefined;
     return kind === undefined || js === undefined ? undefined : { js, kind };
   }
   if (expr.kind === ExprKind.Identifier) {
     const local = expr.local === true ? undefined : env.locals.get(expr.name);
-    return local === undefined ? undefined : hold(writer, local.name, local.kind);
+    return local === undefined ? undefined : hold(writer, isCopied(local.kind) ? `$.copy(${local.name})` : local.name, local.kind);
   }
   if (expr.kind === ExprKind.Not) {
     const operand = emit(expr.operand);
@@ -28,6 +30,11 @@ export function emitExpression(writer: Writer, env: Env, expr: Expr, statements:
   if (expr.kind === ExprKind.Block) return emitBlock(writer, env, expr, statements);
   if (expr.kind === ExprKind.If) return emitIf(writer, expr, emit);
   if (expr.kind === ExprKind.Call) return emitCall(writer, env, expr, emit);
+
+  const expression: EmitExpression = (within, inside, inner) => emitExpression(within, inside, inner, statements);
+  if (expr.kind === ExprKind.Array) return emitArray(writer, env, expr, expression);
+  if (expr.kind === ExprKind.Struct) return emitStruct(writer, env, expr, expression);
+  if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return emitAccess(writer, env, expr, expression);
 
   return undefined;
 }
@@ -56,8 +63,8 @@ function emitBinary(writer: Writer, expr: BinaryExpr, emit: Emit): Emitted | und
 }
 
 function emitBlock(writer: Writer, env: Env, expr: BlockExpr, statements: EmitStatements): Emitted | undefined {
-  const kind = scalarKind(writer, expr);
-  if (kind === undefined) return undefined;
+  const kind = writer.types.get(expr);
+  if (!isHeld(kind)) return undefined;
 
   const result = fresh(writer, "v");
   // The label is what a yield among the statements leaves.
@@ -75,9 +82,9 @@ function emitBlock(writer: Writer, env: Env, expr: BlockExpr, statements: EmitSt
 }
 
 function emitIf(writer: Writer, expr: IfExpr, emit: Emit): Emitted | undefined {
-  const kind = scalarKind(writer, expr);
+  const kind = writer.types.get(expr);
   const condition = emit(expr.condition);
-  if (kind === undefined || condition?.kind !== ValueKind.Boolean) return undefined;
+  if (!isHeld(kind) || condition?.kind !== ValueKind.Boolean) return undefined;
 
   const result = fresh(writer, "v");
   const branch = (inner: Expr): boolean => {

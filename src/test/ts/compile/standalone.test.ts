@@ -43,6 +43,15 @@ test.each<[string, number | InterpretTuffReason]>([
   ["9007199254740993USize", InterpretTuffReason.TooLarge],
   ["let mut x = 1; while (x > 0) { x = 1; } x", InterpretTuffReason.LoopLimit],
   ["let mut n = 0; let mut i = 0; while (i < 1000) { let mut j = 0; while (j < 1000) { j += 1; } i += 1; } n", InterpretTuffReason.LoopLimit],
+  ["let mut a = [1, 2, 3]; a[1] = 5; a[0] + a[1] + a[2]", 9],
+  ["let x : [U8; 2] = [1, 2]; let mut n = 0U8; for (e in x) { n += e; } n", 3],
+  ["let a = [7U8; 4]; if (a.length == 4USize) a[3] else 0U8", 7],
+  ["struct P { mut x : I32, y : I32 } let mut p = P { y : 2, x : 1 }; p.x = p.x + 10; p.x - p.y", 9],
+  ["copy struct P { mut x : I32 } let p = P { x : 1 }; let mut q = p; q.x = 5; p.x + q.x", 6],
+  ["let a = [1, 2]; a[2]", InterpretTuffReason.IndexOutOfRange],
+  ["let a = [1]; a[0] = 2; a[0]", InterpretTuffReason.ImmutableAssignment],
+  ["let mut a = [[1, 2], [3]]; a[1] = [4, 5, 6]; a[1][2]", InterpretTuffReason.TypeMismatch],
+  ["let a = [0; 2000000]; a[0]", InterpretTuffReason.LoopLimit],
 ])("%s gives %p", (source, wanted) => {
   expect(standalone(source)).toBe(wanted);
   expect(interpreted(source)).toBe(wanted);
