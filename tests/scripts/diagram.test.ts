@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cyclesOf, findCycles } from "../../scripts/diagram-cycles.ts";
-import { problem, readGraph, readTypeImports, type Graph } from "../../scripts/diagram-graph.ts";
+import { readGraph, readTypeImports, unresolvedProblem, type Graph } from "../../scripts/diagram-graph.ts";
 import { layout, rowsOf } from "../../scripts/diagram-layout.ts";
 import { drawNested, levelGraph, splitCycles } from "../../scripts/diagram-nest.ts";
 import { draw } from "../../scripts/diagram-svg.ts";
@@ -75,7 +75,7 @@ test("an import without its extension is reported as unresolved", async () => {
     await Bun.write(join(root, "src/a.ts"), "export const a = 1;\n");
     const graph = await readGraph(root);
 
-    expect(problem(graph, rowsOf(graph))).toStartWith('diagram: unresolved import in index.ts: "src/a"');
+    expect(unresolvedProblem(graph)).toStartWith('diagram: unresolved import in index.ts: "src/a"');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -286,4 +286,22 @@ test("findCycles lists a cycle of files once", () => {
   ]);
 
   expect(findCycles(graph)).toHaveLength(1);
+});
+
+test("a cycle between two files in one folder is still drawn", async () => {
+  await withProject(
+    {
+      "index.ts": "",
+      "src/a.ts": 'import { b } from "./b.ts";\nexport const a = 1;\n',
+      "src/b.ts": 'import { a } from "./a.ts";\nexport const b = a;\n',
+    },
+    (graph, types) => {
+      const svg = drawNested(graph, types);
+
+      expect(svg).not.toStartWith("diagram:");
+      expect(svg).toContain(">a.ts</text>");
+      expect(svg).toContain(">b.ts</text>");
+      expect(unresolvedProblem(graph)).toBeUndefined();
+    },
+  );
 });

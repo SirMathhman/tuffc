@@ -97,16 +97,3 @@ export function unresolvedProblem(graph: Graph): string | undefined {
 
   return undefined;
 }
-
-/** Why the graph cannot be drawn, or undefined when it can. */
-export function problem(graph: Graph, rows: ReadonlyMap<string, number>): string | undefined {
-  const missing = unresolvedProblem(graph);
-  if (missing !== undefined) return missing;
-
-  const stuck = [...graph.keys()].filter((file) => !rows.has(file));
-  if (stuck.length > 0) {
-    return `diagram: import cycle among ${stuck.join(", ")}: modules that import each other cannot be put in rows. Run "bun run lint:circular" and break the cycle.`;
-  }
-
-  return undefined;
-}

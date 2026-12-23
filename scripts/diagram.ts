@@ -1,15 +1,16 @@
 // Writes diagrams/modules.svg: the module dependency graph, drawn as nested folders, top to bottom, with orthogonal edges.
+// An import cycle is still drawn, with the imports that close it pointing up. Only unresolved imports stop the drawing.
 // With --check it writes nothing: it reports every import cycle in index.ts, src/ and scripts/, and fails if there is one.
 import { findCycles } from "./diagram-cycles.ts";
-import { problem, readGraph, readTypeImports, unresolvedProblem } from "./diagram-graph.ts";
-import { rowsOf } from "./diagram-layout.ts";
+import { readGraph, readTypeImports, typeProblem, unresolvedProblem } from "./diagram-graph.ts";
 import { drawNested } from "./diagram-nest.ts";
 
 const OUTPUT = "diagrams/modules.svg";
 
 async function write(): Promise<void> {
   const graph = await readGraph();
-  const found = problem(graph, rowsOf(graph));
+  const types = await readTypeImports(graph);
+  const found = unresolvedProblem(graph) ?? typeProblem(graph, types);
   if (found !== undefined) {
     console.error(found);
     process.exitCode = 1;
@@ -17,7 +18,7 @@ async function write(): Promise<void> {
     return;
   }
 
-  await Bun.write(OUTPUT, drawNested(graph, await readTypeImports(graph)));
+  await Bun.write(OUTPUT, drawNested(graph, types));
   console.log(`wrote ${OUTPUT}`);
 }
 
