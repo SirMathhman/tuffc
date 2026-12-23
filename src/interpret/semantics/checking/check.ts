@@ -9,7 +9,7 @@ import {
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import { Operator } from "../../syntax/tokenize.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
-import { refinedFieldsProblem, refinementProblem } from "./refinement/problem.ts";
+import { hasRefinedParam, refinedFieldsProblem, refinedFnValue, refinementProblem } from "../calls/refinement/problem.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
 import { refinedKey } from "../calls/name-keys.ts";
 import { checkEquality } from "./check-equality.ts";
@@ -193,10 +193,13 @@ function checkStatement(
 
 /** The kind of a name used as a value. A declared fn used as a value has the kind of its signature. */
 function inferName(source: string, expr: IdentifierExpr, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
+  // A fn with a refined parameter is not a value: a call through the value would not check its argument.
+  const signature = kinds.get(signatureKey(expr.name));
+  if (isSignature(signature) && !kinds.has(expr.name) && hasRefinedParam(signature)) return err(refinedFnValue(source, expr.name));
+
   const declared = fnValueKind(kinds, expr.name);
   if (declared !== undefined) return ok(declared);
 
-  const signature = kinds.get(signatureKey(expr.name));
   if (isSignature(signature) && (signature.typeParams.length > 0 || signature.receiver)) return err(genericFnValue(source, expr.name));
 
   const found = resolveName(source, kinds, expr.name);

@@ -455,8 +455,8 @@ A method body is compiled where the fn that returns its struct is declared. The 
 #### Constructs
 
 - `check-for.ts`: the iterable and body of a `for` loop.
-- `checking/refinement/problem.ts`: the static check of the values of a refined let and of refined fields.
-- `checking/refinement/narrow.ts`: the refinements that the condition of an `if` gives a name in each branch.
+- `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters.
+- `calls/refinement/narrow.ts`: the refinements that the condition of an `if` gives a name in each branch.
 - `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `if`, union members and refinements, and assignment to narrowed names.

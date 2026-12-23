@@ -3,8 +3,8 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../../diagnostics/diagnostic.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type Pattern, type SizedType, type Statement, type StructExpr } from "../../../syntax/ast.ts";
 import { typeName } from "../../../syntax/types/type-name.ts";
-import { refinedKey } from "../../calls/name-keys.ts";
-import { isRefinedLet, type NameKinds } from "../../calls/signature.ts";
+import { refinedKey } from "../name-keys.ts";
+import { isRefinedLet, type FnSignature, type NameKinds } from "../signature.ts";
 import { inRange, literalKind } from "../../types/kinds.ts";
 import { impliesRefinement } from "../../types/refinement/implies.ts";
 import { boundProblem, refinementHolds } from "../../types/refinement/refinement.ts";
@@ -140,6 +140,23 @@ function identifierProblem(source: string, type: SizedType, name: string, kinds:
   );
 }
 
+
+/** Whether a fn has a refined parameter, whose argument each call checks against the refinement. */
+export function hasRefinedParam(signature: FnSignature): boolean {
+  return signature.params.some((param) => param.kind === TypeKind.Sized && param.refinement !== undefined);
+}
+
+/** The error for a fn with a refined parameter used as a value, since a call through the value would not check its argument. */
+export function refinedFnValue(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.TypeMismatch,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(name)}" has a refined parameter, so it cannot be used as a function value yet`,
+    "a function value is called without checking its arguments against the refinements, so a call through the value could break one.",
+    `call "${echoInput(name)}" by its name, or remove the refinement from its parameter.`,
+  );
+}
 
 /** The problem with a struct literal's refined fields: each value must satisfy the refinement of its field, as a refined let's value does. */
 export function refinedFieldsProblem(source: string, expr: StructExpr, kinds: NameKinds): InterpretTuffError | undefined {

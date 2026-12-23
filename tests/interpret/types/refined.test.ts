@@ -186,3 +186,36 @@ test.each<[string, unknown, number | string]>([
 
   expect(!outcome.ok && outcome.error.message.includes(expected)).toBe(true);
 });
+
+test.each<[string, number]>([
+  // A refined parameter takes an argument that satisfies its refinement, as a literal, a refined name, or a name that implies it.
+  ["fn f(x : I32 != 0) : I32 => x; f(4I32)", 4],
+  ["fn f(x : I32 != 0) : I32 => x; let y : I32 > 3 = 4I32; f(y)", 4],
+  ["fn f(x : I32 != 0) : I32 => x; let y : I32 > 3 = 4I32; f(if (true) y else 5I32)", 4],
+  // A plain name is passed when an if condition narrows it to the refinement.
+  ["fn f(x : I32 != 0) : I32 => x; fn g(z : I32) : I32 => if (z != 0I32) f(z) else 0I32; g(3I32)", 3],
+  // The body sees the refinement of its parameter.
+  ["fn f(x : I32 != 0) : I32 => { let y : I32 != 0 = x; y }; f(1I32)", 1],
+  // The refinement is checked for generic, method, and extern calls.
+  ["fn g<T>(t : T, x : I32 != 0) : I32 => x; g(1I32, 2I32)", 2],
+  ["struct S { v : I32 } fn m(&S.this, x : I32 != 0) : I32 => x; let s = S { v : 1I32 }; s.m(2I32)", 2],
+  ["fn f(x : I32 != 0, y : I32) : I32 => x + y; f(1I32, 2I32)", 3],
+])("%s gives %p", (source, value) => {
+  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+});
+
+test.each<[string, string]>([
+  ["fn f(x : I32 != 0) : I32 => x; f(0I32)", '0 is not allowed by I32 != 0 for argument 1 of "f"'],
+  ["fn f(x : I32 != 0) : I32 => x; let y = 4I32; f(y)", "is not refined"],
+  ["fn f(x : I32 != 0) : I32 => x; fn g(z : I32) : I32 => f(z); g(3I32)", "is not refined"],
+  ["fn f(x : I32 != 0) : I32 => { let y : I32 > 5 = x; y }; f(1I32)", "is refined by a different refinement"],
+  ["fn f(x : I32 != 0) : I32 => x; let g = f; 1I32", "has a refined parameter, so it cannot be used as a function value"],
+  ["fn g<T>(t : T, x : I32 != 0) : I32 => x; g(1I32, 0I32)", '0 is not allowed by I32 != 0 for argument 2 of "g"'],
+  ["struct S { v : I32 } fn m(&S.this, x : I32 != 0) : I32 => x; let s = S { v : 1I32 }; s.m(0I32)", '0 is not allowed by I32 != 0 for argument 2 of "m"'],
+  ["extern fn h(x : I32 != 0) : I32; h(0I32)", '0 is not allowed by I32 != 0 for argument 1 of "h"'],
+])("%s is refused: %p", (source, text) => {
+  const result = interpretAndCompileTuff(source);
+  expect(result.ok).toBe(false);
+  expect(!result.ok && result.error.message.includes(text)).toBe(true);
+});
+

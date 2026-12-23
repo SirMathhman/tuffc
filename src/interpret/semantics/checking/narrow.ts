@@ -5,7 +5,7 @@ import { variableKind } from "../calls/signature.ts";
 import { isSignature, signatureKey, type NameKinds } from "../calls/signature.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { isUnionKind, sameKind, type Kind } from "../types/kinds.ts";
-import { narrowRefined } from "./refinement/narrow.ts";
+import { narrowRefined } from "../calls/refinement/narrow.ts";
 
 /** The key that marks a name as narrowed in a branch. The space keeps it from being a name. */
 const NARROWED_PREFIX = " narrowed ";

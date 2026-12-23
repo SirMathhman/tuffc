@@ -168,6 +168,18 @@ function eqOfOwnedType(source: string, stmt: FnStatement): InterpretTuffError | 
   );
 }
 
+/** The names the parameters of a fn hold in its body. A refined parameter's name holds its refinement, as a refined let's name does. */
+function bindParams(kinds: NameKinds, params: readonly FnParam[]): Map<string, NameKind> {
+  let bound = new Map(kinds);
+  for (const param of params) {
+    bound = bindName(bound, param.name, kindOfType(param.type));
+    // Each call checks its argument against the refinement, so the body may rely on it.
+    if (param.type.kind === TypeKind.Sized && param.type.refinement !== undefined) bound.set(refinedKey(param.name), { refined: [param.type.refinement] });
+  }
+
+  return bound;
+}
+
 /**
  * Checks a declaration: the body is checked with the parameters in scope, and it must give
  * the return type. The result is the names that the statements after the declaration see.
@@ -200,8 +212,7 @@ export function checkFn(
     if (struct.methods?.some((method) => method.name === stmt.name) === true) return err(methodShadowed(source, stmt.name, struct.name));
   }
 
-  let inside = bindName(kinds, SCOPE_MARK, undefined);
-  for (const param of stmt.params) inside = bindName(inside, param.name, kindOfType(param.type));
+  const inside = bindParams(bindName(kinds, SCOPE_MARK, undefined), stmt.params);
 
   const declaredTypes: readonly TypeExpr[] = stmt.returnType.kind === TypeKind.Inferred ? [] : [stmt.returnType];
   const outer = [...declaredTypes, ...stmt.params.map((param) => param.type)]

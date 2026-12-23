@@ -4,8 +4,8 @@
 import { ExprKind, Relation, TypeKind, type Expr, type Refinement } from "../../../syntax/ast.ts";
 import { Operator } from "../../../syntax/tokenize.ts";
 import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
-import { mutableKey, refinedKey } from "../../calls/name-keys.ts";
-import { isRefinedLet, variableKind, type NameKinds } from "../../calls/signature.ts";
+import { mutableKey, refinedKey } from "../name-keys.ts";
+import { isRefinedLet, variableKind, type NameKinds } from "../signature.ts";
 import { isScalarKind, isSizedKind, suffixOf } from "../../types/kinds.ts";
 
 /** The relation with its sides swapped, as in 0 < x, which is x > 0. */

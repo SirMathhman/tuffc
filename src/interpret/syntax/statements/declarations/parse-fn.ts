@@ -5,6 +5,7 @@ import { Operator, TokenKind } from "../../tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../ast.ts";
 import type { Token } from "../../tokenize.ts";
 import { parseType } from "../../types/parse-type.ts";
+import { parseRefinement } from "../../types/parse-refinement.ts";
 import { receiverNameOf } from "../../forms/receiver-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../parse-expr.ts";
 import { expectSemicolon } from "../parse-assign.ts";
@@ -279,8 +280,15 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], 
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and a type are required after a parameter name`, "each parameter is written as its name, a colon, and its type.");
   }
 
-  const type = parseType(ctx, at + 2);
+  const written = parseType(ctx, at + 2);
+  if (!written.ok) return written;
+
+  // A refinement may end the type, as in x : I32 != 0. An out parameter is a field of its struct, and takes none yet.
+  const type = parseRefinement(ctx, written.value.next, written.value.node, '"," or ")"');
   if (!type.ok) return type;
+  if (marked && type.value.node.kind === TypeKind.Sized && type.value.node.refinement !== undefined) {
+    return problem(ctx, `the out parameter "${name.text}" has a refinement, which an out parameter cannot take yet`, "an out parameter is a public field of the struct its fn returns, and the refinement of such a field is not checked yet.");
+  }
 
   const params = [...before, marked ? { name: name.text, type: type.value.node, out: true } : { name: name.text, type: type.value.node }];
   const next = ctx.tokens[type.value.next];

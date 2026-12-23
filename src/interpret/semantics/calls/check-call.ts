@@ -18,6 +18,7 @@ import { unknownName } from "../scope.ts";
 import { aKind, type Kind } from "../types/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature.ts";
+import { refinementProblem } from "./refinement/problem.ts";
 
 /** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
 function localFunction(kinds: NameKinds, name: string): NameKind {
@@ -269,6 +270,10 @@ function checkSignedCall(
 
     const fits = checkLiteralFits(source, argument, type);
     if (!fits.ok) return fits;
+
+    // A refined parameter takes only the arguments that satisfy its refinement, which this call checks, as a refined let does.
+    const refined = type.kind === TypeKind.Sized ? refinementProblem(source, type, argument, kinds, `argument ${index + 1} of "${echoInput(expr.name)}"`) : undefined;
+    if (refined !== undefined) return err(refined);
   }
 
   if (signature.result.kind === TypeKind.Inferred) return ok(signature.inferred);
