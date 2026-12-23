@@ -89,6 +89,7 @@ test.each<[string, number | InterpretTuffReason]>([
   ["let k = 5I32; fn add<T : Int>(v : T) : I32 => k; fn both() => add(1U8) + add(2I64) + add(3U8); both()", 15],
   ["let mut arr = [1U8, 2U8]; let &[a, b] = arr; let t = *a + *b; arr[0] = 9U8; t", 3],
   ["let arr = [1U8, 2U8]; let t = match (arr) { case &[a, b] => *a + *b; }; arr[0] + t", 4],
+  ["fn sum<T : Int, L : USize>(&[T; L].this) : T => { let mut n = 0; for (e in [T; L].this) { n += e; } n }; let a = [1, 2, 3]; a.sum<U8, 3>()", 6],
   ["struct Box<T> { v : T } fn open<T : Int>(b : Box<T>) : T => b.v; let b = Box<I32> { v : 7I32 }; open(b)", 7],
   ["fn outer<T>(x : T) : U8 => { fn inner() : U8 => { let y : T = x; 1U8 }; inner() }; outer<U8>(1U8)", InterpretTuffReason.MalformedExpression],
 ])("%s gives %p", (source, wanted) => {
