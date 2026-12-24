@@ -412,7 +412,10 @@ function parseFnType(ctx: Context, pos: number, mode: FnMode): Step<TypeExpr> {
     return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required in a function type`, "a function type is its parameter types, then => and the result type, such as (I32, I32) => I32.");
   }
 
-  const result = parseType(ctx, params.value.next + 1);
+  // Void is a word of a return type, not a type name, so a function type takes it the same way.
+  const resultWord = ctx.tokens[params.value.next + 1];
+  const isVoid = resultWord?.kind === TokenKind.Identifier && resultWord.text === "Void";
+  const result = isVoid ? parsed<TypeExpr>({ kind: TypeKind.Void }, params.value.next + 2) : parseType(ctx, params.value.next + 1);
   if (!result.ok) return result;
 
   const fnType: FnType = { kind: TypeKind.Fn, mode, params: params.value.node, result: result.value.node };
