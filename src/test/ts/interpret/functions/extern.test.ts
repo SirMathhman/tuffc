@@ -140,3 +140,28 @@ test.each<[string]>([
 ])("interpretTuff(%p) is refused: text is returned only by an extern fn as &global Str", (input) => {
   expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
 });
+
+test.each<[string]>([
+  ["let x : &global Str = \"a\"; 1"],
+  ["extern fn f(s : &global Str) : I32;\n1"],
+  ["extern fn f() : &mut global Str;\n1"],
+  ["extern fn f() : &global Str[2];\n1"],
+  ["extern fn f() : &global [I32; 1];\n1"],
+])("interpretTuff(%p) says where global may be written", (input) => {
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("global is written only in the return type of an extern fn") } });
+});
+
+test.each<[string, HostFns, number]>([
+  ["extern fn name() : &global Str;\nlet t = name(); if (t.length == 5USize) 1 else 0", { name: () => "\u00e9\u4e2d" }, 1],
+  ['extern fn echo(s : &Str) : &global Str;\nextern fn count(s : &Str) : I32;\nlet t = { let a = "x"; echo(a) }; count(t)', { echo: (s) => `${String(s)}${String(s)}`, count: (s) => String(s).length }, 2],
+  ["extern fn name() : &global Str;\nextern fn count(s : &Str) : I32;\nfn f() : &Str => name(); count(f())", { name: () => "\ud800", count: (s) => (s === "\ufffd" ? 1 : 0) }, 1],
+])("interpretTuff(%p) holds a global result as its UTF-8 bytes", (input, hosts, expected) => {
+  expect(interpretAndCompileTuff(guarded(input), hosts)).toEqual(ok(expected));
+});
+
+test("an imported native function returns global text", () => {
+  const main = "let { extern greet } = extern lib; extern fn greet() : &global Str; let t = greet(); if (t.length == 3USize) 1 else 0";
+  const lib = 'export function greet() { return "hey"; }';
+
+  expect(interpretAndCompileTuffModules("Main", { Main: main }, { lib })).toEqual(ok(1));
+});

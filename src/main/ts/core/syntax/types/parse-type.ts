@@ -459,11 +459,32 @@ function sliceType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   return parsed({ kind: TypeKind.Array, element: element.value.node, length: 0n, slice: true }, element.value.next + 1);
 }
 
+/**
+ * The error for global written after a "&" where only an extern fn's return type may write it, such as in a let or a parameter.
+ * Undefined when the tokens at pos do not write it that way.
+ */
+function misplacedGlobal(ctx: Context, pos: number): InterpretTuffError | undefined {
+  const token = ctx.tokens[pos];
+  const next = ctx.tokens[pos + 1];
+  if (token?.kind !== TokenKind.Identifier || token.text !== "global" || ctx.types.has("global")) return undefined;
+  if (next?.kind !== TokenKind.Identifier && next?.kind !== TokenKind.OpenBracket) return undefined;
+
+  return malformed(
+    ctx.source,
+    `global is written only in the return type of an extern fn, as &global Str, but it is written at ${locate(ctx.source, token.index)}`,
+    "global marks text that a host returns for the whole run, and only the result of an extern fn can be that text.",
+    "write &Str here; a global result of an extern fn fits it.",
+  );
+}
+
 /** Parses "[mut] T" after the "&" of a reference type. */
 function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
   const word = ctx.tokens[pos];
   const writable = word?.kind === TokenKind.Identifier && word.text === "mut";
   const at = writable ? pos + 1 : pos;
+  const misplaced = misplacedGlobal(ctx, at);
+  if (misplaced !== undefined) return err(misplaced);
+
   const referent = sliceType(ctx, at) ?? textSliceType(ctx, at) ?? parseSingleType(ctx, at);
   if (!referent.ok) return referent;
 

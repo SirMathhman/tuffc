@@ -169,7 +169,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   const passed = [...params.value.node.map((param) => param.type).filter((type) => !hostText(type)), ...(globalResult === undefined ? [returned.value.node] : [])];
   const unsupported = passed.find((type) => !hostType(type));
   if (unsupported !== undefined) {
-    return err(malformed(ctx.source, `an extern fn of "${name.text}" takes or returns a type that a host cannot pass`, "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, and takes &Str as a parameter. This type, or a field of it, is none of these.", "use only those types in the parameters and the return type, and write &Str only as a parameter; a reference, a function type, or the struct of a fn cannot cross to the host."));
+    return err(malformed(ctx.source, `an extern fn of "${name.text}" takes or returns a type that a host cannot pass`, "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, takes &Str as a parameter, and returns text only as &global Str. This type, or a field of it, is none of these.", "use only those types in the parameters and the return type, write &Str only as a parameter, and write text results as &global Str; a reference, a function type, or the struct of a fn cannot cross to the host."));
   }
 
   const semi = ctx.tokens[returned.value.next];

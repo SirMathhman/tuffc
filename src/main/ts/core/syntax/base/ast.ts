@@ -431,7 +431,7 @@ export interface HostExpr {
   readonly kind: ExprKind.Host;
   readonly name: string;
   readonly params: readonly string[];
-  /** The parameters that are &Str. A host is given each as a JS string, the one conversion at the boundary. */
+  /** The parameters that are &Str. A host is given each as a JS string, one of the two conversions at the boundary, with &global Str results the other. */
   readonly texts: readonly string[];
   /** Whether the result is &global Str: a JS string the host returns, which is converted and kept for the whole run. */
   readonly global: boolean;
