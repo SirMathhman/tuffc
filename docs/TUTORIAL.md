@@ -929,6 +929,8 @@ A fn can be stored in a let and called through its name. A function type writes 
 
 A closure passed straight to a parameter of a function type may leave its own types out, since the parameter gives them: `(x) => x + 1`, or `x => x + 1` for one parameter. A call argument may also be written with `_` for each parameter, in order, so `_ + 1` is `x => x + 1` and `_ * _` takes two. With calls inside calls, the innermost argument that holds a `_` becomes the closure, so `f(o.map(_ + 1))` maps inside `f`. An argument that is only `_` passes to the call around it, so `map(twice(_))` is `map(x => twice(x))`. Anywhere else, such as `let f = x => x;`, the type must be written.
 
+A function type may give `Void`, as in `() => Void`. A braced closure body may end in no expression, as a `Void` fn's body may, so `let f : () => Void = () => { hi(); };` gives Void. A closure with a bare body, or a call that is Void, must still give a value. A statement cannot contain a block, so a closure with a block passed in a call is bound with a let first, as in `let g : () => Void = () => { hi(); }; run(g);`.
+
 <!-- expect: 12 -->
 ```tuff
 fn apply(f : (I32, I32) => I32) : I32 => f(2I32, 3I32);

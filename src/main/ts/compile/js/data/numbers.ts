@@ -2,7 +2,7 @@
 // checks that keep each inside its type.
 import { wrap } from "./unions.ts";
 import { sameChain, storedChain } from "../../../core/syntax/types/owned-chain.ts";
-import { isSizedKind, ValueKind, type Kind, isArrayKind, isRefKind, isUnionKind, ownedChainOf } from "../../../core/semantics/types/base/kinds.ts";
+import { isFnKind, isSizedKind, ValueKind, type Kind, isArrayKind, isRefKind, isUnionKind, ownedChainOf } from "../../../core/semantics/types/base/kinds.ts";
 import { ARITHMETIC, arithmeticKind } from "../../../core/semantics/types/base/operate.ts";
 import { Operator } from "../../../core/syntax/base/tokenize.ts";
 import { BIG, isViewKind, sameForm } from "../base/kinds.ts";
@@ -44,11 +44,31 @@ export function convert(writer: Writer, value: Emitted, wanted: Kind, consumed =
 
   const element = sizedElement(value.kind, wanted);
   if (element !== undefined) return hold(writer, `$.fitAll(${value.js}, "${element}")`, wanted);
+
+  const fitted = fittedFn(writer, value, wanted);
+  if (fitted !== undefined) return fitted;
   // A union that the check has narrowed to one member is that member's value.
   if (typeof value.kind !== "string" && isUnionKind(value.kind)) return value.kind.members.some((member) => sameForm(member, wanted)) ? { js: `${value.js}.v`, kind: wanted } : undefined;
   if (value.kind !== ValueKind.Number || typeof wanted !== "string" || !isSizedKind(wanted)) return undefined;
 
-  return hold(writer, BIG.has(wanted) ? `$.fitBig(BigInt(${value.js}), "${wanted}")` : `$.fit(${value.js}, "${wanted}")`, wanted);
+  return hold(writer, fitText(value.js, wanted), wanted);
+}
+
+/** The JavaScript that fits a plain number to a sized type, which the number must lie within. */
+function fitText(js: string, wanted: string): string {
+  return BIG.has(wanted) ? `$.fitBig(BigInt(${js}), "${wanted}")` : `$.fit(${js}, "${wanted}")`;
+}
+
+/**
+ * A function that gives a plain number, where one that gives a sized type is wanted: each call fits its result to that type, as a
+ * let of the type would. The parameters have the same kinds, so the arguments pass through unchanged.
+ */
+function fittedFn(writer: Writer, value: Emitted, wanted: Kind): Emitted | undefined {
+  if (!isFnKind(value.kind) || !isFnKind(wanted)) return undefined;
+  if (value.kind.result !== ValueKind.Number || typeof wanted.result !== "string" || !isSizedKind(wanted.result)) return undefined;
+  if (value.kind.params.length !== wanted.params.length || !value.kind.params.every((param, index) => sameForm(param, wanted.params[index] ?? param))) return undefined;
+
+  return hold(writer, `(...args) => ${fitText(`${value.js}(...args)`, wanted.result)}`, wanted);
 }
 
 /**

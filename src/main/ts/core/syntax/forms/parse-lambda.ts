@@ -59,7 +59,9 @@ export function parseLambda(ctx: Context, pos: number, parseExpression: Expressi
     return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of a closure`, "a closure is its parameters, then =>, then the value of its body.");
   }
 
-  const body = parseExpression(ctx, next + 1);
+  // As in a Void fn, a braced body may end in no expression: the closure then gives Void.
+  const braced = ctx.tokens[next + 1]?.kind === TokenKind.OpenBrace;
+  const body = parseExpression(braced ? { ...ctx, voidBody: next + 1 } : ctx, next + 1);
   if (!body.ok) return body;
 
   const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: params.value.node, result, body: body.value.node };
