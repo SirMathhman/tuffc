@@ -1,3 +1,4 @@
+import { locateToken } from "../../base/parse-base.ts";
 import { locate } from "../../../diagnostics/locate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err } from "../../../diagnostics/result.ts";
@@ -70,7 +71,7 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
 
   const library = ctx.tokens[at + 3];
   if (ctx.tokens[at]?.kind !== TokenKind.CloseBrace || ctx.tokens[at + 1]?.kind !== TokenKind.Equals || !isWord(ctx.tokens[at + 2], "extern") || library?.kind !== TokenKind.Identifier || ctx.tokens[at + 4]?.kind !== TokenKind.Semicolon) {
-    return badImport(ctx, `the import at ${locate(ctx.source, ctx.tokens[pos]?.index ?? 0)} does not end in "} = extern LIBRARY;"`, "an import names one native library after its list, and ends with a semicolon.");
+    return badImport(ctx, `the import at ${locateToken(ctx, pos)} does not end in "} = extern LIBRARY;"`, "an import names one native library after its list, and ends with a semicolon.");
   }
 
   const imports = new Map(ctx.imports);
@@ -117,7 +118,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   const declared = ctx.tokens[pos + 2];
   const library = declared?.kind === TokenKind.Identifier ? ctx.imports?.get(declared.text) : undefined;
   if (ctx.moduleBody === true && library === undefined && ctx.required === undefined) {
-    return err(malformed(ctx.source, `the extern fn at ${locate(ctx.source, ctx.tokens[pos]?.index ?? 0)} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and an extern fn is one only when it is imported from a native library.", "declare the extern fn outside the module, or import it with let { extern get } = extern nativeLib; before it."));
+    return err(malformed(ctx.source, `the extern fn at ${locateToken(ctx, pos)} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and an extern fn is one only when it is imported from a native library.", "declare the extern fn outside the module, or import it with let { extern get } = extern nativeLib; before it."));
   }
 
   const name = ctx.tokens[pos + 2];

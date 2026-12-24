@@ -1,3 +1,4 @@
+import { locateToken } from "../base/parse-base.ts";
 import { locate } from "../../diagnostics/locate.ts";
 import { typeReceiverOperand } from "../forms/receiver-name.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
@@ -384,7 +385,7 @@ function parseIndexStart(
     return err(
       malformed(
         ctx.source,
-        `found a compound assignment operator at ${locate(ctx.source, ctx.tokens[target.value.next]?.index ?? ctx.source.length)}, where "=" is required after ${target.value.node.kind === ExprKind.Field ? "a field" : "an array element"}`,
+        `found a compound assignment operator at ${locateToken(ctx, target.value.next)}, where "=" is required after ${target.value.node.kind === ExprKind.Field ? "a field" : "an array element"}`,
         "a compound operator reads its target and then writes it, and only a name is supported for that.",
         "compound assignment works on names only, so write the element as a plain assignment, such as a[0] = a[0] + 1;",
       ),

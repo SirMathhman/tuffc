@@ -103,6 +103,14 @@ export function malformed(
 }
 
 /** Describes the token at a position for a message. */
+/**
+ * Where the token at position pos starts, for a message. A token position is not a character index, so a message must place a token
+ * by this and not by its index. Past the last token, the place is the end of the input.
+ */
+export function locateToken(ctx: Context, pos: number): string {
+  return locate(ctx.source, ctx.tokens[pos]?.index ?? ctx.source.length);
+}
+
 export function describe(source: string, token: Token | undefined): string {
   if (token === undefined) return `input ends at ${locate(source, source.length)}`;
 

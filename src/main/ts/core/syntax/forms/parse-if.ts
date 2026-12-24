@@ -25,7 +25,7 @@ export function parseIf(ctx: Context, pos: number, parsers: IfOperands): Step<Ex
     return err(
       malformed(
         ctx.source,
-        thenBranch.error.cause,
+        `${thenBranch.error.cause}${thenBranch.error.snippet}`,
         "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
         `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
       ),

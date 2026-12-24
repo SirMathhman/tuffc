@@ -87,8 +87,8 @@ export function interpretAndCompileTuffModules(
 export function restated<T>(entry: string, result: Result<T, TuffError>): Result<T, TuffError> {
   if (result.ok) return result;
 
-  const { reason, file, cause, why, fix } = result.error;
-  return err(interpretError(reason, file, echoInput(entry), `${cause} (in the program linked from this entry)`, why, fix));
+  const { reason, file, cause, why, fix, snippet } = result.error;
+  return err(interpretError(reason, file, echoInput(entry), `${cause} (in the program linked from this entry)${snippet}`, why, fix));
 }
 
 /** Loads the libraries that a checked program imports from, and runs it with their functions as its hosts. */

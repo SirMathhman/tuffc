@@ -168,3 +168,11 @@ test("an unclosed block comment in a reached module is a diagnostic", () => {
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("is never closed") } });
 });
+
+test.each<[Record<string, string>, string]>([
+  [{ Main: "let a = lib::A.x;\nlet b = ;\nb", "lib::A": "out let x = 1;" }, "line 2, column 9 of module Main"],
+  [{ Main: "lib::A.y", "lib::A": "out let x = 1;\nout let y = ;" }, "line 2, column 13 of module lib::A"],
+  [{ Main: "lib::B.y", "lib::A": "out let x = 1;", "lib::B": "out let y = lib::A.x + ;" }, "line 1, column 24 of module lib::B"],
+])("a syntax error in the module set %p is placed at %p", (modules, position) => {
+  expect(interpretAndCompileTuffModules("Main", modules)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(position) } });
+});

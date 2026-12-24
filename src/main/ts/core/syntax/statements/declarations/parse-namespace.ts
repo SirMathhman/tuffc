@@ -1,3 +1,4 @@
+import { locateToken } from "../../base/parse-base.ts";
 import { locate } from "../../../diagnostics/locate.ts";
 import { PATH_SEPARATOR, memberPath } from "../../nodes/ast-kinds.ts";
 import { err } from "../../../diagnostics/result.ts";
@@ -183,7 +184,7 @@ function parseAliasMember(members: Members, pos: number, out: boolean): Step<Mem
 
   const { name, params, type, drop } = declared.value.node;
   if (drop !== undefined) {
-    return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at ${locate(ctx.source, ctx.tokens[pos]?.index ?? 0)} is declared in a namespace`, "a namespace declares types and fns that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the namespace.`));
+    return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at ${locateToken(ctx, pos)} is declared in a namespace`, "a namespace declares types and fns that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the namespace.`));
   }
 
   const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;

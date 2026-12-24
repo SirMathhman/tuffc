@@ -1,5 +1,6 @@
 // The declarations that a block reads, and the rest of the block after each one. Each takes parseBody, which parse-block.ts
 // passes in, so that this module does not import it.
+import { locateToken } from "../../base/parse-base.ts";
 import { locate } from "../../../diagnostics/locate.ts";
 import { TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement } from "../../base/ast.ts";
@@ -67,7 +68,7 @@ export function parseAfterFn(
   parseBody: BodyParser,
 ): Step<Body> {
   if (ctx.moduleBody === true) {
-    return err(malformed(ctx.source, `the fn at ${locate(ctx.source, ctx.tokens[pos]?.index ?? ctx.source.length)} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and a plain fn is not one of them.", "write the member as out fn, such as out fn name() => ...;"));
+    return err(malformed(ctx.source, `the fn at ${locateToken(ctx, pos)} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and a plain fn is not one of them.", "write the member as out fn, such as out fn name() => ...;"));
   }
 
   const declared = parseFn(ctx, pos);
@@ -120,7 +121,7 @@ export function parseAfterAlias(
   const { name, params, type, drop } = declared.value.node;
   // Inside a block or a fn, each run would declare the drop anew, over names that a value of an earlier run still needs.
   if (drop !== undefined && opener !== undefined) {
-    return err(malformed(ctx.source, `the owned type "${name}" at ${locate(ctx.source, ctx.tokens[pos]?.index ?? 0)} is declared inside a block`, "a value of an owned type can leave the block, and its drop must be one fn that means the same everywhere.", `declare type ${name} = ... drop ${drop.fn}; at the top level, outside every block and fn.`));
+    return err(malformed(ctx.source, `the owned type "${name}" at ${locateToken(ctx, pos)} is declared inside a block`, "a value of an owned type can leave the block, and its drop must be one fn that means the same everywhere.", `declare type ${name} = ... drop ${drop.fn}; at the top level, outside every block and fn.`));
   }
 
   const types = new Map(ctx.types).set(name, type);

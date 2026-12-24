@@ -20,6 +20,8 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Public entry:** the module that exports the public API and nothing else.
 - **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and tuffc throws nothing of its own. Only what a host throws, and exhaustion of the machine, reach the caller as throws. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
+- **Position:** where in a source a diagnostic arose, written `line L, column C`, both counted from 1.
+- **Snippet:** the line at a position, with carets under the token there.
 
 ### The command
 
@@ -134,6 +136,13 @@ Lint enforces the last three.
 - No source overflows the host stack while it is read, checked, or written as JavaScript.
 - A run has no limit on loop runs, statements, calls, or call depth, since a program such as a server runs forever. Running out of stack or memory depends on the machine, not on whether the program is correct, so it is not caught: the host's error reaches the caller.
 - `too-deep` is reported only for the depth of source. A fault inside tuffc is reported as one.
+
+### Positions
+
+- No message shows a character index. `locate`, in `core/diagnostics/locate.ts`, is the one place that turns an index into a position and a snippet. A token's place among the tokens is turned into its index by one helper of the parser, so the two numbers are never confused.
+- A cause holds its position within its sentence. The snippet is a field of the diagnostic, and ends the message, so no sentence is broken by it.
+- A position is one in the text the caller wrote. In a linked program the linker marks where each module's source starts, and the position is counted from that mark and names the module. Linking moves no character of a line.
+- A snippet shows at most 40 characters of its line on each side, and no control or format character.
 
 ### Checking
 
@@ -472,7 +481,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
 - `src/main/ts/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
 - `src/main/ts/interpret/native-libraries.ts`: runs the libraries that a checked program imports from, and gives their functions as hosts. It alone runs caller TypeScript. The imports are those the parser read.
-- `src/main/ts/core/`: the code that the interpreter and the compiler share. `core/syntax/` and `core/semantics/` never import either driver, and `core/diagnostics/` holds the diagnostic type, formatting, and input truncation.
+- `src/main/ts/core/`: the code that the interpreter and the compiler share. `core/syntax/` and `core/semantics/` never import either driver, and `core/diagnostics/` holds the diagnostic type, formatting, input truncation, and `locate.ts`, positions and snippets.
 - `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
 - `src/main/ts/compile/js/`: the compiler, which emits typed JavaScript from the tree and the recorded kinds. It imports `core/`, and the reasons from `core/diagnostics/`.
 - `src/main/ts/runtime/`: what a compiled program calls, and its run.
@@ -743,7 +752,8 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 ### Source modules
 
 - **Two meanings of module:** a source module is a named text, and a Tuff `module` is a singleton value. Messages and names must say which they mean.
-- **Linked positions:** a diagnostic from the linked program counts characters in that text, not in the source module where it arose.
+- **Unplaced errors:** only the tokenizer and parser give a position. A diagnostic of the checker, borrow checker, or evaluator does not say where it arose.
+- **Column units:** a column counts UTF-16 units, so after a character outside the basic plane it differs from what an editor shows.
 - **Shared limit:** the wrappers count toward the source limit, so a set can be too long although its sources are not.
 - **Folder order:** a namespace cannot be declared twice or refer forward, so folders that depend on each other in turns cannot be linked.
 - **Reach by token:** a module is found from its tokens, not from resolved names. A local name spelled like a top-level module reaches it, and a short name such as `B.b` does not reach a sibling.
@@ -916,7 +926,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a method that builds a struct name the type parameters of its struct-fn.
 - Let a contract method say that it takes `this` by value.
 - Accept a struct-fn's name as a type anywhere in its own body, as after `is` today.
-- Report the line and column of the failing character in every diagnostic.
+- Give every diagnostic of the checker, borrow checker, and evaluator a position and a snippet, which needs each syntax node to keep where it starts and ends.
 
 #### Text
 
@@ -1086,7 +1096,7 @@ The checker should report each of these, with the reason and message the run giv
 
 ##### Tuff source
 
-- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a native library's throw included.
+- **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a native library's throw included. A snippet is the one longer echo, of at most 80 characters of a line.
 - **Proofs as memory safety:** untrusted source can be compiled to a file that trusts the checker alone for bounds. The target is that every proof is tested adversarially, or that the writer offers a mode that keeps the checks for source from an untrusted origin. Neither exists.
 - **Run time:** a run has no limits by design, so tuffc never stops one. The target is that a caller who runs untrusted source can do so in a separate process or worker with a time and memory budget, without building that itself.
 - **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget.
@@ -1104,5 +1114,6 @@ The checker should report each of these, with the reason and message the run giv
 
 ##### Diagnostics and tests
 
-- **Data exposure:** diagnostics may be logged, and echoed fragments are raw user text. No redaction exists.
+- **Data exposure:** diagnostics may be logged, and echoed fragments and snippets are user text. The snippet is its own field, so a caller can leave it out of a log. No redaction exists.
+- **Terminal injection:** the command prints messages, so text from a source must not carry control, escape, or direction characters into them. A snippet replaces each with a visible one.
 - **Test coverage:** the generated programs cover only part of the language. Arbitrary input must evaluate, return a diagnostic, or exhaust the machine, and a generator should check that accepted programs never break a borrow invariant.

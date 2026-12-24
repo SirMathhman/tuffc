@@ -3,7 +3,8 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { MAX_SOURCE_LENGTH } from "./front-end.ts";
-import { TokenKind, tokenize, type Token } from "../core/syntax/base/tokenize.ts";
+import { MODULE_MARK } from "../core/diagnostics/locate.ts";
+import { TokenKind, tokenize, type PathToken, type Token } from "../core/syntax/base/tokenize.ts";
 
 /** The separator of the parts of a module name, as in lib::Main. */
 const SEPARATOR = "::";
@@ -17,6 +18,7 @@ enum MemberKind {
 /** A module in the linked program, which holds source text. */
 interface ModuleMember {
   readonly kind: MemberKind.Module;
+  readonly name: string;
   readonly source: string;
 }
 
@@ -155,7 +157,7 @@ function unknownEntryError(entry: string): InterpretTuffError {
 
 /** The same error, with the module that caused it as its input, so its context names that module and not the text linked around it. */
 function relabel(error: InterpretTuffError, name: string): InterpretTuffError {
-  return interpretError(error.reason, error.file, echoInput(name), error.cause, error.why, error.fix);
+  return interpretError(error.reason, error.file, echoInput(name), `${error.cause}${error.snippet}`, error.why, error.fix);
 }
 
 /** Finds the modules that the entry reaches, each after the modules it reaches. The entry itself is never in the order. */
@@ -219,9 +221,13 @@ function linkedSource(name: string, source: string, names: readonly string[]): R
 
   const edits = tokens.value.flatMap((token) => (token.kind === TokenKind.Path && namesReachedBy(token.text, names).length > 0 ? [token] : []));
 
-  return ok(
-    edits.reduceRight((text, token) => `${text.slice(0, token.index)}${relativePath(token.text, folders)}${text.slice(token.index + token.text.length)}`, source),
-  );
+  // A shorter path is padded with spaces, so each later column of the line stays where it was.
+  const shorter = (token: PathToken): string => {
+    const written = relativePath(token.text, folders);
+    return `${" ".repeat(token.text.length - written.length)}${written}`;
+  };
+
+  return ok(edits.reduceRight((text, token) => `${text.slice(0, token.index)}${shorter(token)}${text.slice(token.index + token.text.length)}`, source));
 }
 
 /** The linked source of each reached module, by name. */
@@ -261,7 +267,7 @@ function treeOf(order: readonly string[], modules: Readonly<Record<string, strin
 
     if (level.has(leaf)) return err(clashError(name, leaf));
 
-    level.set(leaf, { kind: MemberKind.Module, source: modules[name] ?? "" });
+    level.set(leaf, { kind: MemberKind.Module, name, source: modules[name] ?? "" });
   }
 
   return ok(root);
@@ -354,7 +360,9 @@ function render(members: ReadonlyMap<string, Member>, top: boolean): string {
 
   return [...members]
     .map(([name, member]) =>
-      member.kind === MemberKind.Module ? `${prefix}module ${name} {\n${member.source}\nthis\n}` : `${prefix}namespace ${name} {\n${render(member.members, false)}\n}`,
+      member.kind === MemberKind.Module
+        ? `${prefix}module ${name} {\n${MODULE_MARK}${member.name}\n${member.source}\nthis\n}`
+        : `${prefix}namespace ${name} {\n${render(member.members, false)}\n}`,
     )
     .join("\n");
 }
@@ -384,5 +392,5 @@ export function linkSourceModules(entry: string, modules: Readonly<Record<string
 
   const namespaces = render(ordered.value, true);
 
-  return ok(namespaces === "" ? entrySource : `${namespaces}\n${entrySource}`);
+  return ok(namespaces === "" ? entrySource : `${namespaces}\n${MODULE_MARK}${entry}\n${entrySource}`);
 }

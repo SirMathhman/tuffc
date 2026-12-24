@@ -1,4 +1,5 @@
 import { InterpretTuffReason } from "./reason.ts";
+import { detach } from "./locate.ts";
 
 export { InterpretTuffReason };
 
@@ -33,6 +34,8 @@ export interface InterpretTuffError {
   readonly cause: string;
   readonly why: string;
   readonly fix: string;
+  /** The source lines and carets that locate gave, written after the fix. Empty when the message has no position. */
+  readonly snippet: string;
   readonly message: string;
 }
 
@@ -51,7 +54,9 @@ export function interpretError(
 ): InterpretTuffError {
   // The parser reads each "_" value under a name no source can write, such as "_@5". A message writes it as it was written.
   const written = (text: string): string => text.replace(/_@\d+/g, "_");
-  cause = written(cause);
+  const found = detach(written(cause));
+  cause = found.text;
+  const snippet = found.snippet;
   why = written(why);
   fix = written(fix);
   return {
@@ -61,7 +66,8 @@ export function interpretError(
     cause,
     why,
     fix,
-    message: `interpretTuff failed in ${file} on input ${JSON.stringify(input)}. Cause: ${cause}. Why: ${why} Fix: ${fix}`,
+    snippet,
+    message: `interpretTuff failed in ${file} on input ${JSON.stringify(input)}. Cause: ${cause}. Why: ${why} Fix: ${fix}${snippet}`,
   };
 }
 
