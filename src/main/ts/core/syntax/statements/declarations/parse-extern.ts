@@ -86,31 +86,38 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
   return parseBody({ ...ctx, imports }, opener, at + 5, statements);
 }
 
-/**
- * Whether a host function can take or return a type: a number, a boolean, Void, or a struct or array of these, all by value.
- * The struct of a fn is not one, since only its fn can build its private state.
- */
-function hostType(type: TypeExpr): boolean {
-  if (type.kind === TypeKind.Sized || type.kind === TypeKind.Bool || type.kind === TypeKind.Void) return true;
-  if (type.kind === TypeKind.Struct) return type.satisfied === undefined && type.fields.every((field) => hostType(field.type));
+/** The part of a type that a host cannot pass, named as it is written. Each name is cut as every echoed name is. */
+function shown(type: TypeExpr): string {
+  return echoInput(typeName(type));
+}
 
-  return type.kind === TypeKind.Array && type.slice !== true && hostType(type.element);
+/**
+ * The part of a type that a host cannot pass, or undefined when a host can pass the whole type: a number, a boolean, Void, or a
+ * struct or array of these, all by value. The struct of a fn is not one, since only its fn can build its private state. A struct or
+ * array names the refused part inside it, down to the field or element that is refused.
+ */
+function refusedPart(type: TypeExpr): string | undefined {
+  if (type.kind === TypeKind.Sized || type.kind === TypeKind.Bool || type.kind === TypeKind.Void) return undefined;
+  if (type.kind === TypeKind.Struct) {
+    if (type.satisfied !== undefined) return `${shown(type)}, the struct of a fn`;
+
+    const refused = type.fields.flatMap((field) => {
+      const part = refusedPart(field.type);
+      return part === undefined ? [] : [`${shown(type)}, whose field "${echoInput(field.name)}" is ${part}`];
+    });
+    return refused[0];
+  }
+  if (type.kind === TypeKind.Array && type.slice !== true && type.text !== true) {
+    const part = refusedPart(type.element);
+    return part === undefined ? undefined : `${shown(type)}, whose elements are ${part}`;
+  }
+
+  return shown(type);
 }
 
 /** What an extern fn may pass to a host, for a refusal of a type it may not. */
 const PASSABLE_WHY = "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, takes &Str as a parameter, and returns text only as &global Str. This type, or a field of it, is none of these.";
 const PASSABLE_FIX = "use only those types in the parameters and the return type, write &Str only as a parameter, and write text results as &global Str; a reference, a function type, or the struct of a fn cannot cross to the host.";
-
-/**
- * The type a host cannot pass, named as it is written. A struct that holds such a field names the field, and so on down, so the
- * message points at the part that is refused.
- */
-function unsupportedIn(type: TypeExpr): string {
-  const field = type.kind === TypeKind.Struct && type.satisfied === undefined ? type.fields.find((found) => !hostType(found.type)) : undefined;
-  if (field === undefined) return typeName(type);
-
-  return `${typeName(type)}, whose field "${field.name}" is ${unsupportedIn(field.type)}`;
-}
 
 /** Whether a parameter type is &Str, which a host is given as a JS string. */
 function hostText(type: TypeExpr): boolean {
@@ -179,16 +186,20 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   if (!returned.ok) return returned;
 
   if (globalResult === undefined && hostText(returned.value.node)) {
-    return err(malformed(ctx.source, `an extern fn of "${name.text}" returns text, which a host can return only as &global Str`, "text that a host returns lives for the whole run, so its type says so with the keyword global, and a plain &Str would promise a lifetime that the host does not give.", `write the return type as &global Str, such as extern fn ${name.text}() : &global Str;.`));
+    return err(malformed(ctx.source, `an extern fn of "${echoInput(name.text)}" returns text, which a host can return only as &global Str, in the declaration at ${locate(ctx.source, name.index)}`, "text that a host returns lives for the whole run, so its type says so with the keyword global, and a plain &Str would promise a lifetime that the host does not give.", `write the return type as &global Str, such as extern fn ${echoInput(name.text)}() : &global Str;.`));
   }
 
-  const failing = params.value.node.find((param) => !hostText(param.type) && !hostType(param.type));
+  const failing = params.value.node.flatMap((param) => {
+    const part = hostText(param.type) ? undefined : refusedPart(param.type);
+    return part === undefined ? [] : [{ name: param.name, part }];
+  })[0];
   if (failing !== undefined) {
-    return err(malformed(ctx.source, `the parameter "${failing.name}" of the extern fn "${name.text}" has the type ${unsupportedIn(failing.type)}, which is a type that a host cannot pass`, PASSABLE_WHY, PASSABLE_FIX));
+    return err(malformed(ctx.source, `the parameter "${echoInput(failing.name)}" of the extern fn "${echoInput(name.text)}" has the type ${failing.part}, which is a type that a host cannot pass, in the declaration at ${locate(ctx.source, name.index)}`, PASSABLE_WHY, PASSABLE_FIX));
   }
 
-  if (globalResult === undefined && !hostType(returned.value.node)) {
-    return err(malformed(ctx.source, `the extern fn "${name.text}" returns ${unsupportedIn(returned.value.node)}, which is a type that a host cannot pass`, PASSABLE_WHY, PASSABLE_FIX));
+  const returnedPart = globalResult === undefined ? refusedPart(returned.value.node) : undefined;
+  if (returnedPart !== undefined) {
+    return err(malformed(ctx.source, `the extern fn "${echoInput(name.text)}" returns ${returnedPart}, which is a type that a host cannot pass, in the declaration at ${locate(ctx.source, name.index)}`, PASSABLE_WHY, PASSABLE_FIX));
   }
 
   const semi = ctx.tokens[returned.value.next];

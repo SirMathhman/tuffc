@@ -176,3 +176,27 @@ test.each<[string, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   if (!result.ok) expect(result.error.cause).toContain(named);
 });
+
+test.each<[string, string]>([
+  ["struct P { x : &I32 } extern fn f() : [P; 2]; 1", 'returns [P; 2], whose elements are P, whose field "x" is &I32'],
+  ["extern fn g() : [&Str; 1];\n1", "whose elements are &Str"],
+  ["fn P(x : I32) => { this } extern fn mk() : P; 1", "returns P, the struct of a fn"],
+])("interpretTuff(%p) names the refused part of the type: %p", (input, named) => {
+  const result = interpretAndCompileTuff(guarded(input));
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  if (!result.ok) expect(result.error.cause).toContain(named);
+});
+
+test("a refusal cuts a long name", () => {
+  const long = "a".repeat(3000);
+  const result = interpretAndCompileTuff(`struct ${long} { x : &I32 } extern fn mk() : ${long}; 1`);
+
+  expect(result).toMatchObject({ ok: false });
+  if (!result.ok) expect(result.error.cause.length).toBeLessThan(200);
+});
+
+test("a refusal of a type gives the line and column of the declaration", () => {
+  const result = interpretAndCompileTuff("let a = 1;\nextern fn get(x : &I32) : I32;\na");
+
+  expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("in the declaration at line 2, column 11") } });
+});
