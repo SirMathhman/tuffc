@@ -738,6 +738,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
 - **Stack depth:** the interpreter takes more stack for each call than compiled code does, so it runs out sooner.
+- **Comment openers:** `/*` and `//` open a comment wherever they stand outside quotes, so a division by a dereference needs a space, `a / *r`. Written `a /*r`, it starts a comment, which a later `*/` can close without any error.
 
 ### Source modules
 
@@ -908,7 +909,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Language
 
 - Let `return;` leave a `Void` fn without a value.
-- Accept the full Tuff grammar: decimals.
+- Accept decimal numbers, the part of the full Tuff grammar still missing.
 - Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
 - Let a loop stop early with `break` and `continue`, as further ways a statement completes.
 - Let a block end without a final value when every path yields, `{ yield 1; }`.

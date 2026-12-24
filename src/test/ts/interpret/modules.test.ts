@@ -158,3 +158,13 @@ test("an import inside a block does not serve an extern fn outside it", () => {
     error: { reason: InterpretTuffReason.HostFailure, cause: expect.stringContaining("has no import before it") },
   });
 });
+
+test("a module name inside a block comment reaches no module", () => {
+  expect(interpretAndCompileTuffModules("Main", { Main: "/* B.x */ 1", B: "@@@" })).toEqual(ok(1));
+});
+
+test("an unclosed block comment in a reached module is a diagnostic", () => {
+  const result = interpretAndCompileTuffModules("Main", { Main: "lib::A.x", "lib::A": "out let x = 1; /* open" });
+
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("is never closed") } });
+});
