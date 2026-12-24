@@ -200,3 +200,25 @@ test("a refusal of a type gives the line and column of the declaration", () => {
 
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("in the declaration at line 2, column 11") } });
 });
+
+test.each<[string, string[], string[]]>([
+  ["extern fn f(a : &[&Str]) : I32;\nf(args)", ["a", "\u00e9"], ["a", "\u00e9"]],
+  ["extern fn f(a : &[&Str]) : I32;\nf(args)", [], []],
+  ["extern fn f(a : &[&Str]) : I32;\nf(args)", ["\ufeffb"], ["\ufeffb"]],
+])("interpretTuff(%p) with arguments %p gives the host the JS array %p", (input, args, expected) => {
+  const seen: unknown[] = [];
+  const f = (a: unknown): number => {
+    seen.push(a);
+    return 1;
+  };
+
+  expect(interpretAndCompileTuff(guarded(input), { f }, args)).toEqual(ok(1));
+  expect(seen).toEqual([expected]);
+});
+
+test.each<[string]>([
+  ["extern fn f(a : &mut [&Str]) : I32;\n1"],
+  ["extern fn f() : &[&Str];\n1"],
+])("interpretTuff(%p) is refused: a host cannot write a slice of text, or return one", (input) => {
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});

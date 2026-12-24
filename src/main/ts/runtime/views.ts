@@ -38,6 +38,8 @@ export interface ViewOps {
   sameText(left: unknown, right: unknown): boolean;
   /** The JS string of a text, which is an array or a view of bytes, decoded as UTF-8 with U+FFFD for a byte that is not UTF-8. */
   text(text: unknown): string;
+  /** The JS array of the texts of a slice of texts, such as a &[&Str], each decoded as text decodes one. */
+  texts(list: unknown): string[];
   /** The view of the UTF-8 bytes of a JS string that a host returned, which is kept for the whole run. */
   hosted(returned: unknown): View;
 }
@@ -49,6 +51,9 @@ export const viewOps: ViewOps = {
   },
   text(text) {
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(bytesOf(text), Number));
+  },
+  texts(list) {
+    return bytesOf(list).map((text) => viewOps.text(text));
   },
   slice(view, start = 0, end = view.n) {
     return { "&": 1, o: view.o, s: view.s + start, n: end - start };

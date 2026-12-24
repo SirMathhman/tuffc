@@ -23,6 +23,14 @@ function textOf(value: Value): string {
   return new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(value.elements.map((element) => (isTyped(element) ? Number(element.value) : 0))));
 }
 
+/** The JS array of the texts of a &[&Str], each decoded as textOf decodes a &Str. */
+function listOf(value: Value): string[] {
+  if ("target" in value) return listOf(valueOf(value.target));
+  if (!("elements" in value)) return [];
+
+  return value.elements.map((element) => textOf(element));
+}
+
 /**
  * Runs an extern fn's body: each parameter is read from the scope and passed to the host function of the same name as a JS
  * value. The signature is trusted: what the host returns is taken as the declared type, and what it throws goes on.
@@ -42,7 +50,8 @@ export function evaluateHost(source: string, expr: HostExpr, scope: Scope): Resu
     if (binding === undefined) return err(hostFailure(source, `the parameter "${param}" of the extern fn "${name}" has no value`, "this is a bug in the interpreter: each parameter of an extern fn is bound when its call runs."));
 
     const value = valueOf(binding.cell);
-    args.push(expr.texts.includes(param) ? textOf(value) : toJs(value));
+    if (expr.texts.includes(param)) args.push(textOf(value));
+    else args.push(expr.lists.includes(param) ? listOf(value) : toJs(value));
   }
 
   const returned: unknown = Reflect.apply(host, undefined, args);

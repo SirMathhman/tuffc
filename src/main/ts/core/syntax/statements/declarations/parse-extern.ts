@@ -116,12 +116,17 @@ function refusedPart(type: TypeExpr): string | undefined {
 }
 
 /** What an extern fn may pass to a host, for a refusal of a type it may not. */
-const PASSABLE_WHY = "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, takes &Str as a parameter, and returns text only as &global Str. This type, or a field of it, is none of these.";
-const PASSABLE_FIX = "use only those types in the parameters and the return type, write &Str only as a parameter, and write text results as &global Str; a reference, a function type, or the struct of a fn cannot cross to the host.";
+const PASSABLE_WHY = "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, takes &Str and &[&Str] as parameters, and returns text only as &global Str. This type, or a field of it, is none of these.";
+const PASSABLE_FIX = "use only those types in the parameters and the return type, write &Str and &[&Str] only as parameters, and write text results as &global Str; a reference, a function type, or the struct of a fn cannot cross to the host.";
 
 /** Whether a parameter type is &Str, which a host is given as a JS string. */
 function hostText(type: TypeExpr): boolean {
   return type.kind === TypeKind.Ref && type.writable !== true && type.referent.kind === TypeKind.Array && type.referent.text === true && type.referent.slice === true;
+}
+
+/** Whether a type is &[&Str], a shared reference to a slice of &Str: a host is given it as a JS array of strings. */
+function hostTextList(type: TypeExpr): boolean {
+  return type.kind === TypeKind.Ref && type.writable !== true && type.referent.kind === TypeKind.Array && type.referent.slice === true && type.referent.text !== true && hostText(type.referent.element);
 }
 
 /** The error for an extern fn of a module set that no import gives a library. */
@@ -190,7 +195,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   }
 
   const failing = params.value.node.flatMap((param) => {
-    const part = hostText(param.type) ? undefined : refusedPart(param.type);
+    const part = hostText(param.type) || hostTextList(param.type) ? undefined : refusedPart(param.type);
     return part === undefined ? [] : [{ name: param.name, part }];
   })[0];
   if (failing !== undefined) {
@@ -208,7 +213,8 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   }
 
   const texts = params.value.node.filter((param) => hostText(param.type)).map((param) => param.name);
-  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), texts, global: globalResult !== undefined, returnType: returned.value.node };
+  const lists = params.value.node.filter((param) => hostTextList(param.type)).map((param) => param.name);
+  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), texts, lists, global: globalResult !== undefined, returnType: returned.value.node };
   const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams: [], params: params.value.node, returnType: returned.value.node, body };
 
   return parseBody(ctx, opener, returned.value.next + 1, [...statements, fn]);

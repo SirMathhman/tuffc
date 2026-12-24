@@ -433,6 +433,8 @@ export interface HostExpr {
   readonly params: readonly string[];
   /** The parameters that are &Str. A host is given each as a JS string, one of the two conversions at the boundary, with &global Str results the other. */
   readonly texts: readonly string[];
+  /** The parameters that are &[&Str], a slice of text. A host is given each as a JS array of strings, decoded as the texts are. */
+  readonly lists: readonly string[];
   /** Whether the result is &global Str: a JS string the host returns, which is converted and kept for the whole run. */
   readonly global: boolean;
   readonly returnType: TypeExpr;
