@@ -1,3 +1,4 @@
+import { locate } from "../../../diagnostics/locate.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
@@ -54,7 +55,7 @@ function moduleHeader(ctx: Context, pos: number): Step<ModuleHeader> {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "module"`, "a module is declared by a plain name, and the token after module is not one.");
   }
   if (ctx.types.has(name.text) || ctx.modules.has(name.text)) {
-    return problem(ctx, `the name "${echoInput(name.text)}" at index ${name.index} is already declared`, "a name names one module, struct, or type in scope, and this name already does.");
+    return problem(ctx, `the name "${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is already declared`, "a name names one module, struct, or type in scope, and this name already does.");
   }
 
   const open = ctx.tokens[pos + 2];

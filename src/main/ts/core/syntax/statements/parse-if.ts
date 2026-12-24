@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
@@ -238,7 +239,7 @@ function branchValue(ctx: Context, branch: Branch): Result<Expr, InterpretTuffEr
     return err(
       malformed(
         ctx.source,
-        `found an assignment at index ${branch.index}, where a value is required by the if-expression`,
+        `found an assignment at ${locate(ctx.source, branch.index)}, where a value is required by the if-expression`,
         "an if-expression takes its value from each branch, and an assignment yields none.",
         `use braces with a final expression in each branch, such as if (c) { 2 } else { 3 }`,
       ),
@@ -248,7 +249,7 @@ function branchValue(ctx: Context, branch: Branch): Result<Expr, InterpretTuffEr
     return err(
       malformed(
         ctx.source,
-        `block at index ${branch.index} has no final expression, where a value is required`,
+        `block at ${locate(ctx.source, branch.index)} has no final expression, where a value is required`,
         "a block yields a value only through its final expression, and this block has none.",
         `add a final expression to the block, such as { 2 }`,
       ),

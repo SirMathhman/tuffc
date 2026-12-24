@@ -88,9 +88,9 @@ test.each([""])(
   },
 );
 
-test("the not-a-digit diagnostic names the character, its index, the file, and the fix", () => {
+test("the not-a-digit diagnostic names the character, its line and column, the file, and the fix", () => {
   expect(expectInterpretError("#", InterpretTuffReason.UnknownCharacter).message).toMatch(
-    /src\/main\/ts\/core\/syntax\/base\/tokenize\.ts.*Cause: found "#" at index 0.*Fix:/,
+    /src\/main\/ts\/core\/syntax\/base\/tokenize\.ts[\s\S]*Cause: found "#" at line 1, column 1[\s\S]*Fix:/,
   );
 });
 
@@ -215,7 +215,7 @@ test("the error for empty input names the fix as a sample expression", () => {
 
 test("the error for an unknown character keeps its cause and its message", () => {
   const error = expectInterpretError("#", InterpretTuffReason.UnknownCharacter);
-  expect(error.cause).toContain('found "#" at index 0');
+  expect(error.cause).toContain('found "#" at line 1, column 1');
   expect(error.message).toContain(error.cause);
   expect(error.message).toContain(error.fix);
 });

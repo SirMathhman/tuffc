@@ -1,5 +1,6 @@
 // The nesting-depth limit. The parser, checker, interpreter, and compiler recurse once per level of nesting, so source nested
 // too deeply would overflow the stack. Brackets are counted before parsing and the levels of the tree after it.
+import { locate } from "../../diagnostics/locate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, type Token } from "./tokenize.ts";
 
@@ -44,7 +45,7 @@ export function bracketProblem(source: string, tokens: readonly Token[]): Interp
   for (const token of tokens) {
     if (OPENING.has(token.kind)) depth += 1;
     if (CLOSING.has(token.kind)) depth -= 1;
-    if (depth > MAX_NESTING) return tooDeep(source, `the bracket at index ${token.index} is nested more than ${MAX_NESTING} levels deep`);
+    if (depth > MAX_NESTING) return tooDeep(source, `the bracket at ${locate(source, token.index)} is nested more than ${MAX_NESTING} levels deep`);
   }
 
   return undefined;

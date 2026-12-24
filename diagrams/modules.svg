@@ -778,10 +778,11 @@
 <g transform="translate(20,84)"><rect width="131" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="65.5" y="17" fill="#c6c5fe">contract-ast.ts</text></g>
 <g transform="translate(167,84)"><rect width="101.4" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="50.7" y="17" fill="#c6c5fe">type-ast.ts</text></g>
 <g transform="translate(89.79999999999998,154)"><rect width="108.80000000000001" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="54.400000000000006" y="17" fill="#cfffac">ast-kinds.ts</text></g></g></g></g></g>
-<g transform="translate(694.1000000000001,6830)"><rect width="242.8" height="127" rx="4" fill="#111111" stroke="#cfffac"/><text x="121.4" y="17" fill="#cfffac">diagnostics/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" d="M58.1,24V40H109.4V63"/>
-<path fill="#8a8a8a" d="M105.9,56L109.4,63L112.9,56Z"/>
+<g transform="translate(642.8000000000001,6830)"><rect width="345.40000000000003" height="127" rx="4" fill="#111111" stroke="#cfffac"/><text x="172.70000000000002" y="17" fill="#cfffac">diagnostics/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" d="M58.1,24V40H160.70000000000002V63"/>
+<path fill="#8a8a8a" d="M157.20000000000002,56L160.70000000000002,63L164.20000000000002,56Z"/>
 <g transform="translate(0,0)"><rect width="116.2" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="58.1" y="17" fill="#c6c5fe">diagnostic.ts</text></g>
-<g transform="translate(132.2,0)"><rect width="86.60000000000001" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="43.300000000000004" y="17" fill="#cfffac">result.ts</text></g>
-<g transform="translate(66.1,63)"><rect width="86.60000000000001" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="43.300000000000004" y="17" fill="#cfffac">reason.ts</text></g></g></g></g></g></g></g></g></g></g></g></g>
+<g transform="translate(132.2,0)"><rect width="86.60000000000001" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="43.300000000000004" y="17" fill="#cfffac">locate.ts</text></g>
+<g transform="translate(234.8,0)"><rect width="86.60000000000001" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="43.300000000000004" y="17" fill="#cfffac">result.ts</text></g>
+<g transform="translate(117.4,63)"><rect width="86.60000000000001" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="43.300000000000004" y="17" fill="#cfffac">reason.ts</text></g></g></g></g></g></g></g></g></g></g></g></g>
 </g>
 </svg>

@@ -1,3 +1,4 @@
+import { locate } from "../../../diagnostics/locate.ts";
 import { PATH_SEPARATOR, memberPath } from "../../nodes/ast-kinds.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
@@ -51,7 +52,7 @@ export function parseNamespace(ctx: Context, pos: number): Step<Namespace> {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "namespace"`, "a namespace is declared by a plain name, and the token after namespace is not one.");
   }
   if (ctx.namespaces.has(name.text)) {
-    return problem(ctx, `the namespace "${echoInput(name.text)}" at index ${name.index} is already declared`, "a name names one namespace in scope, and this name already does.");
+    return problem(ctx, `the namespace "${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is already declared`, "a name names one namespace in scope, and this name already does.");
   }
 
   const open = ctx.tokens[pos + 2];
@@ -128,7 +129,7 @@ function parseExportedFn(members: Members, pos: number): Step<Members> {
   const node = declared.value.node;
   if (node.kind !== StatementKind.OutFn || node.receiver !== undefined) {
     const named = ctx.tokens[pos + 1];
-    return problem(ctx, `the out fn "${echoInput(named?.kind === TokenKind.Identifier ? named.text : "")}" at index ${named?.index ?? ctx.source.length} takes a receiver`, "a namespace is not a struct, so its out fn has no struct to receive.");
+    return problem(ctx, `the out fn "${echoInput(named?.kind === TokenKind.Identifier ? named.text : "")}" at ${locate(ctx.source, named?.index ?? ctx.source.length)} takes a receiver`, "a namespace is not a struct, so its out fn has no struct to receive.");
   }
 
   const statement: Statement = { kind: StatementKind.Fn, name: node.name, typeParams: [], params: node.params, returnType: node.returnType ?? { kind: TypeKind.Inferred }, body: node.body };
@@ -182,7 +183,7 @@ function parseAliasMember(members: Members, pos: number, out: boolean): Step<Mem
 
   const { name, params, type, drop } = declared.value.node;
   if (drop !== undefined) {
-    return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at index ${ctx.tokens[pos]?.index ?? 0} is declared in a namespace`, "a namespace declares types and fns that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the namespace.`));
+    return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at ${locate(ctx.source, ctx.tokens[pos]?.index ?? 0)} is declared in a namespace`, "a namespace declares types and fns that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the namespace.`));
   }
 
   const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
@@ -211,7 +212,7 @@ function parseModuleMember(members: Members, pos: number, out: boolean): Step<Me
     const text = named.text;
     const fnNamed = members.statements.some((stmt) => stmt.kind === StatementKind.Fn && stmt.name === text);
     if (fnNamed || members.functions.includes(text)) {
-      return err(moduleName(members.inside, `the module "${echoInput(text)}" at index ${named.index} is named as a fn of this namespace, so it cannot be declared`));
+      return err(moduleName(members.inside, `the module "${echoInput(text)}" at ${locate(members.inside.source, named.index)} is named as a fn of this namespace, so it cannot be declared`));
     }
   }
 

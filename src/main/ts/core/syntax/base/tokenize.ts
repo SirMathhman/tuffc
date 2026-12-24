@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import { PATH_SEPARATOR, Suffix } from "../nodes/ast-kinds.ts";
 import {
   FILES,
@@ -251,7 +252,7 @@ function commentError(source: string, start: number): InterpretTuffError {
     InterpretTuffReason.MalformedExpression,
     FILES.tokenize,
     echoInput(source),
-    `the block comment that opens at index ${start} is never closed`,
+    `the block comment that opens at ${locate(source, start)} is never closed`,
     "a block comment runs to the first */ after its /*, and there is none after this one.",
     "add */ after the comment, or remove the /* that opens it.",
   );
@@ -267,7 +268,7 @@ interface Quoted {
 }
 
 function quoteError(source: string, start: number, cause: string, why: string, fix: string): InterpretTuffError {
-  return interpretError(InterpretTuffReason.MalformedExpression, FILES.tokenize, echoInput(source), `${cause}, in the quotes at index ${start}`, why, fix);
+  return interpretError(InterpretTuffReason.MalformedExpression, FILES.tokenize, echoInput(source), `${cause}, in the quotes at ${locate(source, start)}`, why, fix);
 }
 
 /** Reads a quoted string or character whose opening quote is at start. A line may not end inside the quotes. */
@@ -389,7 +390,7 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
           InterpretTuffReason.UnknownCharacter,
           FILES.tokenize,
           echoInput(source),
-          `found ${JSON.stringify(c)} at index ${i}, which is not a digit, letter, operator, "!", "=", ":", ";", ",", "&", parenthesis, bracket, brace, or space`,
+          `found ${JSON.stringify(c)} at ${locate(source, i)}, which is not a digit, letter, operator, "!", "=", ":", ";", ",", "&", parenthesis, bracket, brace, or space`,
           "the tokenizer reads only the characters of the language, and this character is not one of them.",
           `use only digits 0-9, letters, the operators + - * / && || ! == != < > <= >=, "=", ";", ",", "&", parentheses, brackets, braces, and spaces.`,
         ),

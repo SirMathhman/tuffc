@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import type { Contract } from "./ast.ts";
 import {
   FILES,
@@ -103,9 +104,9 @@ export function malformed(
 
 /** Describes the token at a position for a message. */
 export function describe(source: string, token: Token | undefined): string {
-  if (token === undefined) return `input ends at index ${source.length}`;
+  if (token === undefined) return `input ends at ${locate(source, source.length)}`;
 
-  return `found ${JSON.stringify(source.charAt(token.index))} at index ${token.index}`;
+  return `found ${JSON.stringify(source.charAt(token.index))} at ${locate(source, token.index)}`;
 }
 
 export function parsed<T>(node: T, next: number): Step<T> {

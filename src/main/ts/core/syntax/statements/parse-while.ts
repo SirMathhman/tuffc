@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind } from "../base/tokenize.ts";
@@ -51,7 +52,7 @@ export function parseWhile(
     return err(
       malformed(
         ctx.source,
-        `the body of "while" at index ${opener.index} ends in a value, but a while loop has no value`,
+        `the body of "while" at ${locate(ctx.source, opener.index)} ends in a value, but a while loop has no value`,
         "a while loop is a statement and has no value, so a final value in its body has nowhere to go.",
         `end the last value with ";", such as 1; in while (x < 4) { 1; }`,
       ),

@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import { CHAR_SUFFIX } from "../nodes/ast-kinds.ts";
 import {
   FILES,
@@ -146,7 +147,7 @@ function parseNegation(ctx: Context, pos: number): Step<Expr> {
 function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> {
   const token = ctx.tokens[pos];
   if (token === undefined) {
-    return fail(ctx, `input ends at index ${ctx.source.length}, where a value is required`, "the expression is unfinished, so the input ends before any value is read.");
+    return fail(ctx, `input ends at ${locate(ctx.source, ctx.source.length)}, where a value is required`, "the expression is unfinished, so the input ends before any value is read.");
   }
   if (token.kind === TokenKind.Ampersand || (token.kind === TokenKind.Operator && token.op === Operator.And)) {
     return err(
@@ -218,7 +219,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
     if (RESERVED.has(word)) {
       return fail(
         ctx,
-        `found reserved word "${word}" at index ${token.index}, where a number or name is required`,
+        `found reserved word "${word}" at ${locate(ctx.source, token.index)}, where a number or name is required`,
         "a reserved word is a keyword, not a value, so it cannot be read as one.",
       );
     }
@@ -242,7 +243,7 @@ function parseLiteral(ctx: Context, token: Token, pos: number): Step<Expr> {
   if (token.kind !== TokenKind.Number) {
     return fail(
       ctx,
-      `found ${JSON.stringify(ctx.source.charAt(token.index))} at index ${token.index}, where a value is required`,
+      `found ${JSON.stringify(ctx.source.charAt(token.index))} at ${locate(ctx.source, token.index)}, where a value is required`,
       "only a number, a name, a boolean, a bracket, or a parenthesis can start a value.",
     );
   }
@@ -272,7 +273,7 @@ function parseParenthesized(
   if (ctx.tokens[start]?.kind === TokenKind.CloseParen) {
     return fail(
       ctx,
-      `empty parentheses starting at index ${opener.index}, where a value is required inside "()"`,
+      `empty parentheses starting at ${locate(ctx.source, opener.index)}, where a value is required inside "()"`,
       "a parenthesized expression holds a value, and nothing is between the parentheses.",
     );
   }

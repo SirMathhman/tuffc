@@ -1,3 +1,4 @@
+import { locate } from "../diagnostics/locate.ts";
 import type { InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
 import type { Token } from "./base/tokenize.ts";
@@ -71,7 +72,7 @@ export function parse(
     return err(
       malformed(
         source,
-        `input ends at index ${source.length} after a statement, where a final expression is required`,
+        `input ends at ${locate(source, source.length)} after a statement, where a final expression is required`,
         "a program ends with a value, and its last statement was not followed by one.",
         `end the block or program with a final expression, such as { 1; 2 }`,
       ),
@@ -84,7 +85,7 @@ export function parse(
     return err(
       malformed(
         source,
-        `found "_" at index ${tokens[placeholderPosition(free)]?.index ?? source.length}, outside a call argument`,
+        `found "_" at ${locate(source, tokens[placeholderPosition(free)]?.index ?? source.length)}, outside a call argument`,
         "a _ is a parameter of the closure that a call argument is, and no call argument holds this one.",
         "write it in a call argument, such as map(_ + 1), or name the parameter, such as x => x + 1.",
       ),

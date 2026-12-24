@@ -1,4 +1,5 @@
 // An out fn declaration: a method of the struct that the fn whose body holds it returns.
+import { locate } from "../../../diagnostics/locate.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { err, ok } from "../../../diagnostics/result.ts";
 import { TokenKind, type Token } from "../../base/tokenize.ts";
@@ -20,7 +21,7 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "out fn"`, "an out fn is declared by a plain name, and the token after fn is not one.");
   }
   if (ctx.modules.has(name.text)) {
-    return err(moduleName(ctx, `the out fn "${echoInput(name.text)}" at index ${name.index} is named as a module, so it cannot be declared`));
+    return err(moduleName(ctx, `the out fn "${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is named as a module, so it cannot be declared`));
   }
 
   const open = ctx.tokens[pos + 2];

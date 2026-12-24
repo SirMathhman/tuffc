@@ -45,7 +45,7 @@ test("an unclosed block comment is an error", () => {
   expect(result.ok).toBe(false);
   if (result.ok) throw new Error("expected an unclosed block comment to be an error");
 
-  expect(result.error.message).toContain("the block comment that opens at index 2 is never closed");
+  expect(result.error.message).toContain("the block comment that opens at line 1, column 3");
 });
 
 test.each<[string]>([["1 // /*\n2"], ["1 /* // */ 2"], ["1 //* note\n2"], ["1 /**/ 2"]])("%p holds one comment between two numbers", (source) => {

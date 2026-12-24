@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import { typeReceiverOperand } from "../forms/receiver-name.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
 import { moduleName } from "../base/parse-base.ts";
@@ -107,7 +108,7 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   }
 
   if (ctx.modules.has(nameTok.text)) {
-    return err(moduleName(ctx, `"${echoInput(nameTok.text)}" at index ${nameTok.index} is a module, so a let cannot declare its name again`));
+    return err(moduleName(ctx, `"${echoInput(nameTok.text)}" at ${locate(ctx.source, nameTok.index)} is a module, so a let cannot declare its name again`));
   }
 
   const annotated = ctx.tokens[p + 1]?.kind === TokenKind.Colon ? parseType(ctx, p + 2) : undefined;
@@ -151,7 +152,7 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
   if (opener === undefined) {
     return fail(
       ctx,
-      `input ends at index ${ctx.source.length}, where "{" is required`,
+      `input ends at ${locate(ctx.source, ctx.source.length)}, where "{" is required`,
       "a block or a body opens with a brace, and the input ends before one.",
     );
   }
@@ -164,7 +165,7 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
   if (result === undefined && ctx.voidBody !== pos) {
     return fail(
       ctx,
-      `block at index ${opener.index} has no final expression, where a value is required`,
+      `block at ${locate(ctx.source, opener.index)} has no final expression, where a value is required`,
       "a block yields a value only through its final expression, and this block ends in a statement.",
     );
   }
@@ -237,7 +238,7 @@ export function parseBody(
     if (statements.length === 0 && opener !== undefined && ctx.tokens[ctx.voidBody ?? -1] !== opener) {
       return fail(
         ctx,
-        `empty braces starting at index ${opener.index}, where an expression is required inside "{}"`,
+        `empty braces starting at ${locate(ctx.source, opener.index)}, where an expression is required inside "{}"`,
         "a braced expression yields a value, and nothing is between the braces.",
       );
     }
@@ -247,7 +248,7 @@ export function parseBody(
   if (token === undefined) {
     return fail(
       ctx,
-      `input ends at index ${ctx.source.length}, where "}" is required`,
+      `input ends at ${locate(ctx.source, ctx.source.length)}, where "}" is required`,
       "the block is opened but not closed before the input ends.",
     );
   }
@@ -383,7 +384,7 @@ function parseIndexStart(
     return err(
       malformed(
         ctx.source,
-        `found a compound assignment operator at index ${target.value.next}, where "=" is required after ${target.value.node.kind === ExprKind.Field ? "a field" : "an array element"}`,
+        `found a compound assignment operator at ${locate(ctx.source, ctx.tokens[target.value.next]?.index ?? ctx.source.length)}, where "=" is required after ${target.value.node.kind === ExprKind.Field ? "a field" : "an array element"}`,
         "a compound operator reads its target and then writes it, and only a name is supported for that.",
         "compound assignment works on names only, so write the element as a plain assignment, such as a[0] = a[0] + 1;",
       ),
@@ -425,7 +426,7 @@ function finishBody(
       return err(
         malformed(
           ctx.source,
-          `found ";" at index ${next.index}, but a statement cannot contain a block expression`,
+          `found ";" at ${locate(ctx.source, next.index)}, but a statement cannot contain a block expression`,
           "a block used as a statement is already complete, so a semicolon after it has nothing to end.",
           `remove the ";" after the block expression, or use the block as an operand, such as { 1 } * 1`,
         ),

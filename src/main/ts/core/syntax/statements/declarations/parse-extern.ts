@@ -1,3 +1,4 @@
+import { locate } from "../../../diagnostics/locate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { describe, malformed, moduleName, parsed, RESERVED, type Context, type Step } from "../../base/parse-base.ts";
@@ -69,13 +70,13 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
 
   const library = ctx.tokens[at + 3];
   if (ctx.tokens[at]?.kind !== TokenKind.CloseBrace || ctx.tokens[at + 1]?.kind !== TokenKind.Equals || !isWord(ctx.tokens[at + 2], "extern") || library?.kind !== TokenKind.Identifier || ctx.tokens[at + 4]?.kind !== TokenKind.Semicolon) {
-    return badImport(ctx, `the import at index ${ctx.tokens[pos]?.index ?? 0} does not end in "} = extern LIBRARY;"`, "an import names one native library after its list, and ends with a semicolon.");
+    return badImport(ctx, `the import at ${locate(ctx.source, ctx.tokens[pos]?.index ?? 0)} does not end in "} = extern LIBRARY;"`, "an import names one native library after its list, and ends with a semicolon.");
   }
 
   const imports = new Map(ctx.imports);
   for (const name of names) {
-    if (imports.has(name.text)) return badImport(ctx, `"${echoInput(name.text)}" at index ${name.index} is imported twice`, "a name stands for one function of one library.");
-    if (!declaredAfter(ctx, at + 5, name.text)) return badImport(ctx, `"${echoInput(name.text)}" at index ${name.index} is imported with no extern fn that gives its signature`, "a native function has no Tuff types, so its extern fn must follow the import in the same block.");
+    if (imports.has(name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported twice`, "a name stands for one function of one library.");
+    if (!declaredAfter(ctx, at + 5, name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported with no extern fn that gives its signature`, "a native function has no Tuff types, so its extern fn must follow the import in the same block.");
 
     imports.set(name.text, library.text);
   }
@@ -116,7 +117,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   const declared = ctx.tokens[pos + 2];
   const library = declared?.kind === TokenKind.Identifier ? ctx.imports?.get(declared.text) : undefined;
   if (ctx.moduleBody === true && library === undefined && ctx.required === undefined) {
-    return err(malformed(ctx.source, `the extern fn at index ${ctx.tokens[pos]?.index ?? 0} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and an extern fn is one only when it is imported from a native library.", "declare the extern fn outside the module, or import it with let { extern get } = extern nativeLib; before it."));
+    return err(malformed(ctx.source, `the extern fn at ${locate(ctx.source, ctx.tokens[pos]?.index ?? 0)} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and an extern fn is one only when it is imported from a native library.", "declare the extern fn outside the module, or import it with let { extern get } = extern nativeLib; before it."));
   }
 
   const name = ctx.tokens[pos + 2];
@@ -125,7 +126,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   }
 
   if (ctx.modules.has(name.text)) {
-    return err(moduleName(ctx, `the extern fn "${echoInput(name.text)}" at index ${name.index} is named as a module, so it cannot be declared`));
+    return err(moduleName(ctx, `the extern fn "${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is named as a module, so it cannot be declared`));
   }
 
   if (ctx.required !== undefined) {

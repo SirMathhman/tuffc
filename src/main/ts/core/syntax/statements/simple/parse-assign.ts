@@ -1,3 +1,4 @@
+import { locate } from "../../../diagnostics/locate.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { moduleName } from "../../base/parse-base.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
@@ -79,7 +80,7 @@ export function parseAssignDeref(
     return err(
       malformed(
         ctx.source,
-        `found a compound assignment operator at index ${operator.index}, where "=" is required after this target of "*"`,
+        `found a compound assignment operator at ${locate(ctx.source, operator.index)}, where "=" is required after this target of "*"`,
         "a compound operator reads its target before it writes it, and a target reached through * is not read that way.",
         "compound assignment through * works on a name only, so write a plain assignment, such as *p.r = *p.r + 1;",
       ),
@@ -118,7 +119,7 @@ export function parseAssign(
     );
   }
   if (ctx.modules.has(nameTok.text)) {
-    return err(moduleName(ctx, `"${echoInput(nameTok.text)}" at index ${nameTok.index} is a module, so it cannot be assigned`));
+    return err(moduleName(ctx, `"${echoInput(nameTok.text)}" at ${locate(ctx.source, nameTok.index)} is a module, so it cannot be assigned`));
   }
 
   const value = parseExpression(ctx, pos + 2);

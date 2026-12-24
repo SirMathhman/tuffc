@@ -29,7 +29,7 @@ test.each<[string, HostFns, InterpretTuffReason, string]>([
 test.each<[string, InterpretTuffReason, string]>([
   ["extern fn get(x : &I32) : I32;\n1", InterpretTuffReason.MalformedExpression, "a type that a host cannot pass"],
   ["extern fn get() : I32\n1", InterpretTuffReason.MalformedExpression, "where \";\" is required after an extern fn"],
-  ["extern get() : I32;\n1", InterpretTuffReason.MalformedExpression, "found \"g\" at index 7"],
+  ["extern get() : I32;\n1", InterpretTuffReason.MalformedExpression, "found \"g\" at line 1, column 8"],
   ["struct P { x : &I32 } extern fn mk() : P; 1", InterpretTuffReason.MalformedExpression, "a type that a host cannot pass"],
   ["struct P { x : () => I32 } extern fn f(p : [P; 1]) : I32; 1", InterpretTuffReason.MalformedExpression, "a type that a host cannot pass"],
   ["fn P(x : I32) => { this } extern fn mk() : P; 1", InterpretTuffReason.MalformedExpression, "a type that a host cannot pass"],

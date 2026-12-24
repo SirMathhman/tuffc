@@ -1,4 +1,5 @@
 // The receiver of an out fn: &NAME.this, &mut NAME.this, or NAME.this, where NAME. may be left out.
+import { locate } from "../../../diagnostics/locate.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { TypeKind, type FnParam, type TypeExpr } from "../../base/ast.ts";
 import { scanReceiver, type ReceiverScan } from "../../base/scan-receiver.ts";
@@ -32,7 +33,7 @@ export function parseOutReceiver(ctx: Context, pos: number): Step<FnParam> {
     if (enclosing === undefined) {
       return problem(
         ctx,
-        `the receiver "this" at index ${ctx.tokens[scan.at]?.index ?? ctx.source.length} has no enclosing struct`,
+        `the receiver "this" at ${locate(ctx.source, ctx.tokens[scan.at]?.index ?? ctx.source.length)} has no enclosing struct`,
         "this, &this, and &mut this name the struct of the nearest enclosing fn without a return type, and this out fn is in none.",
         "declare the out fn inside a fn that ends in this, such as fn Wrapper() => { out fn get(&this) => 100; this }, or remove the receiver.",
       );

@@ -1,3 +1,4 @@
+import { locate } from "../../../diagnostics/locate.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { blockNode, moduleName } from "../../base/parse-base.ts";
 import { err, ok } from "../../../diagnostics/result.ts";
@@ -37,7 +38,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "fn"`, "a function is declared by a plain name, and the token after fn is not one.");
   }
   if (ctx.modules.has(name.text)) {
-    return err(moduleName(ctx, `the fn "${echoInput(name.text)}" at index ${name.index} is named as a module, so it cannot be declared`));
+    return err(moduleName(ctx, `the fn "${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is named as a module, so it cannot be declared`));
   }
 
   const angle = ctx.tokens[pos + 2];
@@ -296,7 +297,7 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], 
     return problem(ctx, `${describe(ctx.source, name)}, where a parameter name is required`, "each parameter starts with its name, and the token here is not a name.");
   }
   if (before.some((param) => param.name === name.text)) {
-    return problem(ctx, `the parameter "${name.text}" at index ${name.index} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
+    return problem(ctx, `the parameter "${name.text}" at ${locate(ctx.source, name.index)} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
   }
 
   const colon = ctx.tokens[at + 1];

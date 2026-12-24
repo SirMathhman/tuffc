@@ -1,3 +1,4 @@
+import { locate } from "../../../../diagnostics/locate.ts";
 import { err } from "../../../../diagnostics/result.ts";
 import { COPY_BOUND, TYPE_BOUNDS } from "../../../nodes/ast-kinds.ts";
 import { TypeKind, type TypeBound, type TypeExpr } from "../../../base/ast.ts";
@@ -31,10 +32,10 @@ export function parseBoundedTypeParams(ctx: Context, pos: number, before: TypePa
     return problem(ctx, `${describe(ctx.source, name)}, where a type parameter name is required`, "a type parameter is named by a plain name, and the token here is not one.");
   }
   if (before.names.includes(name.text)) {
-    return problem(ctx, `the type parameter "${name.text}" at index ${name.index} is declared twice`, "type parameters have distinct names, and this one already has a parameter.");
+    return problem(ctx, `the type parameter "${name.text}" at ${locate(ctx.source, name.index)} is declared twice`, "type parameters have distinct names, and this one already has a parameter.");
   }
   if (ctx.types.has(name.text)) {
-    return problem(ctx, `the name "${name.text}" at index ${name.index} is already declared as a type`, "a type parameter stands for its argument inside the declaration, so it cannot have the name of a type in scope.");
+    return problem(ctx, `the name "${name.text}" at ${locate(ctx.source, name.index)} is already declared as a type`, "a type parameter stands for its argument inside the declaration, so it cannot have the name of a type in scope.");
   }
 
   const names = [...before.names, name.text];

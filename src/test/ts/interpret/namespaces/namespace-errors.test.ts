@@ -14,7 +14,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["namespace A { out struct P { x : I32 } } namespace B { out struct P { x : I32 } } let p : A::P = B::P { x : 1 }; p.x", InterpretTuffReason.TypeMismatch, "a struct B::P, but the annotation says a struct A::P"],
   ["namespace Foo { out fn get() => 1; } Foo", InterpretTuffReason.UnknownIdentifier, "no binding named \"Foo\""],
   ["let x = 1I32; namespace Foo { out fn r() => &x; } 1", InterpretTuffReason.TypeMismatch, "cannot return one either"],
-  ["struct P { x : I32 } namespace Foo { out fn f(&P.this) => 1; } 1", InterpretTuffReason.MalformedExpression, "the out fn \"f\" at index"],
+  ["struct P { x : I32 } namespace Foo { out fn f(&P.this) => 1; } 1", InterpretTuffReason.MalformedExpression, "the out fn \"f\" at line 1, column 45"],
   ["namespace Foo { out fn make() => { out let x = 1U8; out fn g() => x; this }; } 1", InterpretTuffReason.MalformedExpression, "in an exported fn of a namespace"],
   ["namespace A { out module M { out let x = 2; } } let y = A::M; 1", InterpretTuffReason.MalformedExpression, "is a module"],
   ["namespace A { out fn M() => 1; out module M { out let x = 2; } } A::M() + A::M.x", InterpretTuffReason.MalformedExpression, "is named as a fn of this namespace"],

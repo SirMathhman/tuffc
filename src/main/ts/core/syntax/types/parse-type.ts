@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { scanReceiver } from "../base/scan-receiver.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
@@ -36,7 +37,7 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
     return err(
       malformed(
         ctx.source,
-        `the union at index ${index} has a member that is ${KIND_WORDS.get(other.kind) ?? "another type"}, but a union member must be a sized type, Bool, or a struct`,
+        `the union at ${locate(ctx.source, index)} has a member that is ${KIND_WORDS.get(other.kind) ?? "another type"}, but a union member must be a sized type, Bool, or a struct`,
         "a union holds a number, a boolean, or a struct, and a reference or array cannot be told apart by its member type at run time.",
         `write the union from sized types, Bool, and structs only, such as U8 | Bool or Some<I32> | None<I32>.`,
       ),
@@ -52,7 +53,7 @@ export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
     return err(
       malformed(
         ctx.source,
-        `the union at index ${index} lists the same member twice`,
+        `the union at ${locate(ctx.source, index)} lists the same member twice`,
         "a union holds each of its members once, so a repeated member says nothing new.",
         `remove the repeated member, such as U8 | Bool instead of U8 | U8 | Bool.`,
       ),
@@ -431,7 +432,7 @@ export function receiverType(ctx: Context, pos: number): Step<TypeExpr> | undefi
   if (scan.form === undefined || name === undefined) return undefined;
 
   const struct = ctx.types.get(name.text);
-  if (struct?.kind !== TypeKind.Struct) return fail(ctx, `"${echoInput(name.text)}" at index ${name.index} is not a struct in scope, where a receiver type is required`, "a receiver type names a struct, which must be declared before the type that uses it.");
+  if (struct?.kind !== TypeKind.Struct) return fail(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is not a struct in scope, where a receiver type is required`, "a receiver type names a struct, which must be declared before the type that uses it.");
 
   return parsed(scan.reference ? { kind: TypeKind.Ref, referent: struct, writable: scan.writable } : struct, scan.form.next);
 }

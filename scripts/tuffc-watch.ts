@@ -10,7 +10,7 @@ function rebuild(): void {
   console.log(
     result.status === 0
       ? "bundle updated"
-      : `bundle failed with exit code ${result.status}`,
+      : `bundle failed with exit code ${result.status}; the error printed above says what failed`,
   );
 }
 

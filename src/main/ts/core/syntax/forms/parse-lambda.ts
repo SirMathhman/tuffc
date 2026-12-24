@@ -1,5 +1,6 @@
 // A closure, parsed where a value is expected: (x : T, ...) => body, the untyped (x, y) => body and x => body, and a call argument
 // written with "_", such as _ + 1, which is a closure with one parameter for each "_".
+import { locate } from "../../diagnostics/locate.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type LambdaExpr, type LambdaParam, type TypeExpr } from "../base/ast.ts";
 import { RESERVED, describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
@@ -76,7 +77,7 @@ function parseParams(ctx: Context, pos: number, before: readonly LambdaParam[]):
     return fail(ctx, `${describe(ctx.source, name)}, where a parameter name is required in a closure`, "each parameter of a closure is written NAME or NAME : TYPE, and this one is neither.");
   }
   if (before.some((param) => param.name === name.text)) {
-    return fail(ctx, `the parameter "${name.text}" at index ${name.index} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
+    return fail(ctx, `the parameter "${name.text}" at ${locate(ctx.source, name.index)} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
   }
 
   if (untyped) return afterParam(ctx, pos + 1, [...before, { name: name.text }]);

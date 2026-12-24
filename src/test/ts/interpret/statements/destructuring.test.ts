@@ -37,9 +37,9 @@ test.each<[string, InterpretTuffReason, string]>([
 });
 
 test.each<[string, InterpretTuffReason, string]>([
-  ["let arr = [1U8, 2U8]; let [a, 3] = arr; a", InterpretTuffReason.MalformedExpression, `found "3" at index 30, where a name is required in a pattern`],
+  ["let arr = [1U8, 2U8]; let [a, 3] = arr; a", InterpretTuffReason.MalformedExpression, `found "3" at line 1, column 31`],
   ["let arr = [1U8, 2U8]; let [a, ] = arr; a", InterpretTuffReason.MalformedExpression, `found "]"`],
-  ["let arr = [1U8, 2U8]; let [a, if] = arr; a", InterpretTuffReason.MalformedExpression, "at index 30, where a name is required in a pattern"],
+  ["let arr = [1U8, 2U8]; let [a, if] = arr; a", InterpretTuffReason.MalformedExpression, "found \"i\" at line 1, column 31"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
   const result = interpretAndCompileTuff(guarded(input));
 

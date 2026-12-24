@@ -1,4 +1,5 @@
 // Parses the array literals: [element, ...] and [value; length].
+import { locate } from "../../diagnostics/locate.ts";
 import { ExprKind, TypeKind, type Expr } from "../base/ast.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
@@ -10,7 +11,7 @@ export function parseArray(ctx: Context, opener: Token, pos: number, parseExpres
   if (ctx.tokens[pos + 1]?.kind === TokenKind.CloseBracket) {
     return fail(
       ctx,
-      `empty brackets starting at index ${opener.index}, where an array needs at least one element inside "[]"`,
+      `empty brackets starting at ${locate(ctx.source, opener.index)}, where an array needs at least one element inside "[]"`,
       "an array holds at least one element, and nothing is between the brackets.",
     );
   }

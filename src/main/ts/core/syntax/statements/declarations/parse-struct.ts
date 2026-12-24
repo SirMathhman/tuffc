@@ -1,3 +1,4 @@
+import { locate } from "../../../diagnostics/locate.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../base/tokenize.ts";
 import { TypeKind, type FieldDecl, type StructType } from "../../base/ast.ts";
@@ -27,8 +28,8 @@ export function parseStruct(ctx: Context, pos: number, copied = false): Step<Str
   const earlier = ctx.types.get(name.text);
   if (earlier !== undefined) {
     const cause = earlier.kind === TypeKind.Struct && earlier.name === name.text
-      ? `the struct "${name.text}" at index ${name.index} is already declared`
-      : `the name "${name.text}" at index ${name.index} is already declared as a type alias`;
+      ? `the struct "${name.text}" at ${locate(ctx.source, name.index)} is already declared`
+      : `the name "${name.text}" at ${locate(ctx.source, name.index)} is already declared as a type alias`;
     return problem(ctx, cause, "a name names one struct or alias in scope, and this name already does.");
   }
 
@@ -99,7 +100,7 @@ function parseFields(ctx: Context, pos: number, before: readonly FieldDecl[]): S
     return problem(ctx, `${describe(ctx.source, name)}, where a field name is required`, "each field starts with its name, and the token here is not a name.");
   }
   if (before.some((field) => field.name === name.text)) {
-    return problem(ctx, `the field "${name.text}" at index ${name.index} is declared twice`, "a field name can be used once in a struct, and this one already is.");
+    return problem(ctx, `the field "${name.text}" at ${locate(ctx.source, name.index)} is declared twice`, "a field name can be used once in a struct, and this one already is.");
   }
 
   const colon = ctx.tokens[at + 1];

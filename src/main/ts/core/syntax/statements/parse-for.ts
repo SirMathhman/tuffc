@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "../base/tokenize.ts";
 import { StatementKind, type ForStatement, type Statement } from "../base/ast.ts";
@@ -83,7 +84,7 @@ export function parseFor(ctx: Context, pos: number, parseBlockBody: BlockParser)
     return err(
       malformed(
         ctx.source,
-        `the body of "for" at index ${opener.index} ends in a value, but a for loop has no value`,
+        `the body of "for" at ${locate(ctx.source, opener.index)} ends in a value, but a for loop has no value`,
         "a for loop is a statement and has no value, so a final value in its body has nowhere to go.",
         `end the last value with ";", such as 1; in for (element in array) { 1; }`,
       ),

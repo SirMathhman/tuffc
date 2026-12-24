@@ -1,3 +1,4 @@
+import { locate } from "../../../diagnostics/locate.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../base/tokenize.ts";
 import { TypeKind, type TypeExpr } from "../../base/ast.ts";
@@ -45,7 +46,7 @@ export function parseAlias(ctx: Context, pos: number): Step<AliasDecl> {
     return err(
       malformed(
         ctx.source,
-        `the name "${name.text}" at index ${name.index} is already declared as a type`,
+        `the name "${name.text}" at ${locate(ctx.source, name.index)} is already declared as a type`,
         "a name can name only one type in a block and the blocks inside it, and this name already names one.",
         `choose a name that no struct or type alias already uses, or remove the earlier declaration.`,
       ),

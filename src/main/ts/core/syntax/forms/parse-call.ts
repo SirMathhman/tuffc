@@ -1,3 +1,4 @@
+import { locate } from "../../diagnostics/locate.ts";
 import { err } from "../../diagnostics/result.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
@@ -131,7 +132,7 @@ export function parsePathValue(ctx: Context, token: PathToken, pos: number, pars
     return err(
       malformed(
         ctx.source,
-        `"${echoInput(token.text)}" at index ${token.index} changes the struct it is called on, so it has no function value and no call by its path`,
+        `"${echoInput(token.text)}" at ${locate(ctx.source, token.index)} changes the struct it is called on, so it has no function value and no call by its path`,
         "a method that changes its struct needs a struct to change, and a path names no struct.",
         `call it on a value, such as p.${token.text.slice(token.text.lastIndexOf(PATH_SEPARATOR) + PATH_SEPARATOR.length)}(), where p holds the struct`,
       ),
@@ -142,13 +143,13 @@ export function parsePathValue(ctx: Context, token: PathToken, pos: number, pars
     return parseNamedCall(ctx, token.text, pos, parsers.elements) ?? parsed({ kind: ExprKind.Identifier, name: token.text, alias: false }, pos + 1);
   }
   // An out module read without a member is the same error as a module of the top level, which a path shares.
-  if (ctx.modules.has(token.text) && ctx.tokens[pos + 1]?.kind !== TokenKind.Dot) return err(moduleName(ctx, `"${echoInput(token.text)}" at index ${token.index} is a module, where a member or a reference is required`));
+  if (ctx.modules.has(token.text) && ctx.tokens[pos + 1]?.kind !== TokenKind.Dot) return err(moduleName(ctx, `"${echoInput(token.text)}" at ${locate(ctx.source, token.index)} is a module, where a member or a reference is required`));
 
   if (!ctx.paths.has(token.text)) {
     return err(
       malformed(
         ctx.source,
-        `"${echoInput(token.text)}" at index ${token.index} is not an out member of a namespace`,
+        `"${echoInput(token.text)}" at ${locate(ctx.source, token.index)} is not an out member of a namespace`,
         "a path reaches only the members marked out in a namespace declared before this point.",
         `declare the namespace before this point and mark the member out, such as namespace Foo { out fn get() => 100; } Foo::get()`,
       ),
@@ -166,7 +167,7 @@ export function parsePathValue(ctx: Context, token: PathToken, pos: number, pars
   return err(
     malformed(
       ctx.source,
-      `"${echoInput(token.text)}" at index ${token.index} is used as a value, where a call or a struct literal is required`,
+      `"${echoInput(token.text)}" at ${locate(ctx.source, token.index)} is used as a value, where a call or a struct literal is required`,
       "a namespace member is only called or built, so its path alone has no value.",
       `call it, such as ${echoInput(token.text)}(...), or build it, such as ${echoInput(token.text)} { ... }, when it is a struct.`,
     ),
@@ -180,7 +181,7 @@ export function parsePathValue(ctx: Context, token: PathToken, pos: number, pars
 export function bareModule(ctx: Context, token: IdentifierToken, pos: number): Step<Expr> | undefined {
   if (!ctx.modules.has(token.text) || ctx.tokens[pos + 1]?.kind === TokenKind.Dot) return undefined;
 
-  return err(moduleName(ctx, `"${echoInput(token.text)}" at index ${token.index} is a module, where a member or a reference is required`));
+  return err(moduleName(ctx, `"${echoInput(token.text)}" at ${locate(ctx.source, token.index)} is a module, where a member or a reference is required`));
 }
 
 /** Parses comma-separated items from pos, each read by one. */
