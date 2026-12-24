@@ -21,8 +21,10 @@ export function bindHost(writer: Writer, expr: HostExpr): string {
 /** The body of an extern fn that is written as a fn of its own, since it drops what it takes. */
 export function emitHost(writer: Writer, env: Env, expr: HostExpr): Emitted | undefined {
   const result = kindOfType(typeIn(writer, expr.returnType));
-  const args = expr.params.flatMap((name) => env.locals.get(name)?.name ?? []);
-  if (!isHeld(result) || args.length !== expr.params.length) return undefined;
+  const locals = expr.params.map((name) => env.locals.get(name)?.name);
+  if (!isHeld(result) || locals.some((local) => local === undefined)) return undefined;
 
+  // A &Str is given to the host as a JS string, the one conversion at the boundary.
+  const args = expr.params.map((name, index) => (expr.texts.includes(name) ? `$.text(${locals[index]})` : locals[index]));
   return hold(writer, `${bindHost(writer, expr)}(${args.join(", ")})`, result);
 }

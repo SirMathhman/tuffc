@@ -96,6 +96,11 @@ function hostType(type: TypeExpr): boolean {
   return type.kind === TypeKind.Array && type.slice !== true && hostType(type.element);
 }
 
+/** Whether a parameter type is &Str, which a host is given as a JS string. */
+function hostText(type: TypeExpr): boolean {
+  return type.kind === TypeKind.Ref && type.referent.kind === TypeKind.Array && type.referent.text === true && type.referent.slice === true;
+}
+
 /** The error for an extern fn of a module set that no import gives a library. */
 function unimported(ctx: Context, name: string): InterpretTuffError {
   const where = ctx.moduleBody === true && ctx.enclosing !== undefined ? ` of the module "${echoInput(ctx.enclosing.name)}"` : "";
@@ -156,9 +161,9 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   const returned = opensVoid(ctx, params.value.next + 1) ? parsed(VOID_TYPE, params.value.next + 2) : parseType(ctx, params.value.next + 1);
   if (!returned.ok) return returned;
 
-  const unsupported = [...params.value.node.map((param) => param.type), returned.value.node].find((type) => !hostType(type));
+  const unsupported = [...params.value.node.map((param) => param.type).filter((type) => !hostText(type)), returned.value.node].find((type) => !hostType(type));
   if (unsupported !== undefined) {
-    return err(malformed(ctx.source, `an extern fn of "${name.text}" takes or returns a type that a host cannot pass`, "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, and this type, or a field of it, is none of them.", "use only those types in the parameters and the return type; a reference, a function type, or the struct of a fn cannot cross to the host."));
+    return err(malformed(ctx.source, `an extern fn of "${name.text}" takes or returns a type that a host cannot pass`, "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, a &Str parameter, and this type, or a field of it, is none of them.", "use only those types in the parameters and the return type, and write &Str only as a parameter; a reference, a function type, or the struct of a fn cannot cross to the host."));
   }
 
   const semi = ctx.tokens[returned.value.next];
@@ -166,7 +171,8 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
     return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after an extern fn`, "an extern fn has no body, so its declaration ends with a semicolon.", `end the declaration with a semicolon, such as extern fn ${name.text}() : I32;.`));
   }
 
-  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), returnType: returned.value.node };
+  const texts = params.value.node.filter((param) => hostText(param.type)).map((param) => param.name);
+  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), texts, returnType: returned.value.node };
   const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams: [], params: params.value.node, returnType: returned.value.node, body };
 
   return parseBody(ctx, opener, returned.value.next + 1, [...statements, fn]);

@@ -3,12 +3,23 @@ import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { HostExpr } from "../../../syntax/base/ast.ts";
 import { lookup, valueOf, type Scope } from "../../state/scope.ts";
 import { kindOfType } from "../../types/type-test.ts";
-import type { Value } from "../../types/base/values.ts";
+import { isTyped, type Value } from "../../types/base/values.ts";
 import { fromJs, toJs } from "./convert.ts";
 
 /** The failure of a host call that has no host function to run. */
 function hostFailure(source: string, cause: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.HostFailure, FILES.host, echoInput(source), cause, "an extern fn runs a host function, and that call has none to run.", fix);
+}
+
+/**
+ * The text of a &Str value, which refers to its bytes, each a Char. The bytes are decoded as UTF-8, and a byte that is not UTF-8 is
+ * U+FFFD.
+ */
+function textOf(value: Value): string {
+  if ("target" in value) return textOf(valueOf(value.target));
+  if (!("elements" in value)) return "";
+
+  return new TextDecoder().decode(Uint8Array.from(value.elements.map((element) => (isTyped(element) ? Number(element.value) : 0))));
 }
 
 /**
@@ -29,7 +40,8 @@ export function evaluateHost(source: string, expr: HostExpr, scope: Scope): Resu
     const binding = lookup(scope, param);
     if (binding === undefined) return err(hostFailure(source, `the parameter "${param}" of the extern fn "${name}" has no value`, "this is a bug in the interpreter: each parameter of an extern fn is bound when its call runs."));
 
-    args.push(toJs(valueOf(binding.cell)));
+    const value = valueOf(binding.cell);
+    args.push(expr.texts.includes(param) ? textOf(value) : toJs(value));
   }
 
   return ok(fromJs(kindOfType(expr.returnType), Reflect.apply(host, undefined, args)));

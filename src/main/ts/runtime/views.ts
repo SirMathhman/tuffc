@@ -36,10 +36,15 @@ export interface ViewOps {
   slice(view: View, start: number | undefined, end: number | undefined): View;
   /** Whether two texts, each an array or a view of bytes, are the same. */
   sameText(left: unknown, right: unknown): boolean;
+  /** The JS string of a text, which is an array or a view of bytes, decoded as UTF-8 with U+FFFD for a byte that is not UTF-8. */
+  text(text: unknown): string;
 }
 
 export const viewOps: ViewOps = {
   view: viewOf,
+  text(text) {
+    return new TextDecoder().decode(Uint8Array.from(bytesOf(text), Number));
+  },
   slice(view, start = 0, end = view.n) {
     return { "&": 1, o: view.o, s: view.s + start, n: end - start };
   },

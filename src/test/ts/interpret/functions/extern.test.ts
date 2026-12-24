@@ -87,3 +87,18 @@ test("what a host throws reaches the caller", () => {
 
   expect(() => interpretAndCompileTuff("extern fn get() : I32; get()", { get: boom })).toThrow("boom");
 });
+
+test.each<[string, HostFns, number]>([
+  ['extern fn count(s : &Str) : I32;\ncount("hi")', { count: (s) => (s === "hi" ? 2 : 0) }, 2],
+  ['extern fn same(s : &Str) : I32;\nsame("\u00e9\u4e2d")', { same: (s) => (s === "\u00e9\u4e2d" ? 1 : 0) }, 1],
+  ['extern fn same(s : &Str) : I32;\nlet t = "ab"; same(t)', { same: (s) => (s === "ab" ? 1 : 0) }, 1],
+])("interpretTuff(%p) gives a &Str parameter to the host as a JS string", (input, hosts, expected) => {
+  expect(interpretAndCompileTuff(guarded(input), hosts)).toEqual(ok(expected));
+});
+
+test.each<[string]>([
+  ["extern fn text() : &Str;\n1"],
+  ["extern fn text(s : Str[2]) : I32;\n1"],
+])("interpretTuff(%p) is refused: a host cannot return text, or take it by value", (input) => {
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});
