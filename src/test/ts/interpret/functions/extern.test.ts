@@ -126,3 +126,17 @@ test("a module passes a &Str to an imported native function", () => {
 
   expect(interpretAndCompileTuffModules("Main", { Main: main }, { lib })).toEqual(ok(2));
 });
+
+test.each<[string, HostFns, number]>([
+  ["extern fn name() : &global Str;\nextern fn count(s : &Str) : I32;\ncount(name())", { name: () => "\u00e9\u4e2d", count: (s) => (s === "\u00e9\u4e2d" ? 1 : 0) }, 1],
+  ["extern fn name() : &global Str;\nextern fn count(s : &Str) : I32;\nlet t = name(); count(t)", { name: () => "\u00e9\u4e2d", count: (s) => (s === "\u00e9\u4e2d" ? 1 : 0) }, 1],
+])("interpretTuff(%p) gives back the text a host returns, exactly", (input, hosts, expected) => {
+  expect(interpretAndCompileTuff(guarded(input), hosts)).toEqual(ok(expected));
+});
+
+test.each<[string]>([
+  ["extern fn text() : &Str;\n1"],
+  ["fn text() : &global Str => \"a\";\n1"],
+])("interpretTuff(%p) is refused: text is returned only by an extern fn as &global Str", (input) => {
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});

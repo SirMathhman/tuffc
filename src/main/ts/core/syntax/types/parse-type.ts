@@ -280,6 +280,18 @@ function textSliceType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   return parsed({ kind: TypeKind.Array, element: { kind: TypeKind.Char }, length: 0n, slice: true, text: true }, pos + 1);
 }
 
+/**
+ * &global Str, the text a host returns for the whole run. Only an extern fn's return type may write it, so it is read here and
+ * nowhere else. Undefined when the tokens at pos are not &global Str.
+ */
+export function globalTextType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
+  const global = ctx.tokens[pos + 1];
+  if (ctx.tokens[pos]?.kind !== TokenKind.Ampersand || global?.kind !== TokenKind.Identifier || global.text !== "global") return undefined;
+
+  const text = textSliceType(ctx, pos + 2);
+  return text?.ok ? parsed({ kind: TypeKind.Ref, referent: text.value.node, writable: false }, text.value.next) : text;
+}
+
 /** A type named by a word of the language: a sized type, Bool, Char, or Str[L]. Undefined when the tokens at pos are none. */
 function builtInType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   const token = ctx.tokens[pos];

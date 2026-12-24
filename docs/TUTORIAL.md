@@ -1027,13 +1027,13 @@ add(2I32, 3I32)
 interpretTuff(source, { add: (a, b) => Number(a) + Number(b) }) // gives the value 5
 ```
 
-- Parameters and the return type are numbers, booleans, and structs and arrays of these, all passed by value. A parameter may also be `&Str`, which the host receives as a JS string. Any other reference, a function type, or the struct of a fn is an error, also as a field of a struct. Text cannot be returned.
+- Parameters and the return type are numbers, booleans, and structs and arrays of these, all passed by value. A parameter may also be `&Str`, which the host receives as a JS string. Any other reference, a function type, or the struct of a fn is an error, also as a field of a struct. Text is returned only as `&global Str`, which lives for the whole run: `extern fn name() : &global Str;`. Any other text result is an error.
 - `Void` is written only as the return type, such as `extern fn log() : Void;`. What the host returns is ignored.
 - A module cannot declare an extern fn. Declare it outside the module.
 
 ### The signature is trusted
 
-Nothing is checked, wrapped, or converted between a compiled file and a host function, with one exception: a `&Str` parameter is decoded as UTF-8, and a byte that is not UTF-8 becomes U+FFFD. The host is given and must return exactly these JS values:
+Nothing is checked, wrapped, or converted between a compiled file and a host function, with one exception for text: a `&Str` parameter is decoded as UTF-8, and a byte that is not UTF-8 becomes U+FFFD, and a `&global Str` result is the UTF-8 bytes of the JS string the host returns. The host is given and must return exactly these JS values:
 
 | Tuff type | JS value |
 | --- | --- |
@@ -1043,6 +1043,7 @@ Nothing is checked, wrapped, or converted between a compiled file and a host fun
 | an array | an array of the declared length |
 | a struct | a plain object with exactly its fields, each its own property |
 | a `&Str` parameter | a `string`, decoded from its bytes as UTF-8 |
+| a `&global Str` result | a `string`, converted to its UTF-8 bytes and kept for the whole run |
 
 - A host that returns anything else, such as a number out of range, a missing field, a value that breaks a field's refinement, or a `Promise`, leaves the program with no defined behavior. Nothing reports it.
 - A host that throws stops the program with its own error.

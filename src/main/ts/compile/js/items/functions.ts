@@ -56,7 +56,7 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
 
   // An extern fn is the host function itself, unless it has a value to drop after the call.
   // A &Str is converted to a JS string on the way, so an extern fn with one is a fn that makes the call.
-  if (stmt.body.kind === ExprKind.Host && stmt.body.texts.length === 0 && dropped === undefined && !params.some((param) => needsDrop(env.drops, param))) {
+  if (stmt.body.kind === ExprKind.Host && stmt.body.texts.length === 0 && !stmt.body.global && dropped === undefined && !params.some((param) => needsDrop(env.drops, param))) {
     return { ...env, fns: new Map(env.fns).set(stmt.name, { name: bindHost(writer, stmt.body), params, result }) };
   }
 

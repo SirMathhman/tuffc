@@ -38,10 +38,15 @@ export interface ViewOps {
   sameText(left: unknown, right: unknown): boolean;
   /** The JS string of a text, which is an array or a view of bytes, decoded as UTF-8 with U+FFFD for a byte that is not UTF-8. */
   text(text: unknown): string;
+  /** The view of the UTF-8 bytes of a JS string that a host returned, which is kept for the whole run. */
+  hosted(returned: unknown): View;
 }
 
 export const viewOps: ViewOps = {
   view: viewOf,
+  hosted(returned) {
+    return viewOf(Array.from(new TextEncoder().encode(String(returned))));
+  },
   text(text) {
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(bytesOf(text), Number));
   },

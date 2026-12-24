@@ -20,6 +20,11 @@ export function textValue(expr: TextExpr): Value {
   return built;
 }
 
+/** The text a host returns for the whole run: the UTF-8 bytes of its JS string, as a reference to them. */
+export function hostedText(returned: unknown): Value {
+  return buildText(Array.from(new TextEncoder().encode(String(returned)), (byte) => BigInt(byte)));
+}
+
 function buildText(bytes: readonly bigint[]): Value {
   const kind = textKind(bytes.length);
   const target = toCell({ kind: { element: ValueKind.Char, length: bytes.length, text: true }, elements: bytes.map((value) => ({ kind: ValueKind.Char, value })) });

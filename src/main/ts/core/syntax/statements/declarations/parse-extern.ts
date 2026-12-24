@@ -6,7 +6,7 @@ import { describe, malformed, moduleName, parsed, RESERVED, type Context, type S
 import { TokenKind, type IdentifierToken, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../../base/ast.ts";
 import { PATH_SEPARATOR } from "../../nodes/ast-kinds.ts";
-import { parseType } from "../../types/parse-type.ts";
+import { globalTextType, parseType } from "../../types/parse-type.ts";
 import { opensVoid, parseParams } from "./parse-fn.ts";
 
 /** The return type of a Void extern fn. */
@@ -158,10 +158,16 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   }
 
   // Void is a word in a return type, not a type name.
-  const returned = opensVoid(ctx, params.value.next + 1) ? parsed(VOID_TYPE, params.value.next + 2) : parseType(ctx, params.value.next + 1);
+  const globalResult = globalTextType(ctx, params.value.next + 1);
+  const returned = globalResult ?? (opensVoid(ctx, params.value.next + 1) ? parsed(VOID_TYPE, params.value.next + 2) : parseType(ctx, params.value.next + 1));
   if (!returned.ok) return returned;
 
-  const unsupported = [...params.value.node.map((param) => param.type).filter((type) => !hostText(type)), returned.value.node].find((type) => !hostType(type));
+  if (globalResult === undefined && hostText(returned.value.node)) {
+    return err(malformed(ctx.source, `an extern fn of "${name.text}" returns text, which a host can return only as &global Str`, "text that a host returns lives for the whole run, so its type says so with the keyword global, and a plain &Str would promise a lifetime that the host does not give.", `write the return type as &global Str, such as extern fn ${name.text}() : &global Str;.`));
+  }
+
+  const passed = [...params.value.node.map((param) => param.type).filter((type) => !hostText(type)), ...(globalResult === undefined ? [returned.value.node] : [])];
+  const unsupported = passed.find((type) => !hostType(type));
   if (unsupported !== undefined) {
     return err(malformed(ctx.source, `an extern fn of "${name.text}" takes or returns a type that a host cannot pass`, "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, and takes &Str as a parameter. This type, or a field of it, is none of these.", "use only those types in the parameters and the return type, and write &Str only as a parameter; a reference, a function type, or the struct of a fn cannot cross to the host."));
   }
@@ -172,7 +178,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   }
 
   const texts = params.value.node.filter((param) => hostText(param.type)).map((param) => param.name);
-  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), texts, returnType: returned.value.node };
+  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), texts, global: globalResult !== undefined, returnType: returned.value.node };
   const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams: [], params: params.value.node, returnType: returned.value.node, body };
 
   return parseBody(ctx, opener, returned.value.next + 1, [...statements, fn]);

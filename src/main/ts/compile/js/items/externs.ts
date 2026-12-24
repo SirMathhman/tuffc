@@ -26,5 +26,7 @@ export function emitHost(writer: Writer, env: Env, expr: HostExpr): Emitted | un
 
   // A &Str is given to the host as a JS string, the one conversion at the boundary.
   const args = expr.params.map((name, index) => (expr.texts.includes(name) ? `$.text(${locals[index]})` : locals[index]));
-  return hold(writer, `${bindHost(writer, expr)}(${args.join(", ")})`, result);
+  const call = `${bindHost(writer, expr)}(${args.join(", ")})`;
+  // A &global Str that the host returns is converted to its bytes, which are kept for the whole run.
+  return hold(writer, expr.global ? `$.hosted(${call})` : call, result);
 }

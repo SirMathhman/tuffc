@@ -1,6 +1,7 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { HostExpr } from "../../../syntax/base/ast.ts";
+import { hostedText } from "../../arrays/text.ts";
 import { lookup, valueOf, type Scope } from "../../state/scope.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { isTyped, type Value } from "../../types/base/values.ts";
@@ -44,5 +45,6 @@ export function evaluateHost(source: string, expr: HostExpr, scope: Scope): Resu
     args.push(expr.texts.includes(param) ? textOf(value) : toJs(value));
   }
 
-  return ok(fromJs(kindOfType(expr.returnType), Reflect.apply(host, undefined, args)));
+  const returned: unknown = Reflect.apply(host, undefined, args);
+  return ok(expr.global ? hostedText(returned) : fromJs(kindOfType(expr.returnType), returned));
 }
