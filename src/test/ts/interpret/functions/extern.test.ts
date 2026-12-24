@@ -165,3 +165,14 @@ test("an imported native function returns global text", () => {
 
   expect(interpretAndCompileTuffModules("Main", { Main: main }, { lib })).toEqual(ok(1));
 });
+
+test.each<[string, string]>([
+  ["extern fn get(x : &I32) : I32;\n1", 'the parameter "x" of the extern fn "get" has the type &I32'],
+  ["struct P { x : &I32 } extern fn mk() : P; 1", 'the extern fn "mk" returns P, whose field "x" is &I32'],
+  ["struct Q { y : &I32 } struct P { x : Q } extern fn f(p : P) : I32; 1", 'the parameter "p" of the extern fn "f" has the type P, whose field "x" is Q, whose field "y" is &I32'],
+  ["extern fn g() : [&Str; 1];\n1", 'the extern fn "g" returns [&Str; 1]'],
+])("interpretTuff(%p) names the type a host cannot pass: %p", (input, named) => {
+  const result = interpretAndCompileTuff(guarded(input));
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  if (!result.ok) expect(result.error.cause).toContain(named);
+});

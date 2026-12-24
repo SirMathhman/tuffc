@@ -7,6 +7,7 @@ import { TokenKind, type IdentifierToken, type Token } from "../../base/tokenize
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../../base/ast.ts";
 import { PATH_SEPARATOR } from "../../nodes/ast-kinds.ts";
 import { globalTextType, parseType } from "../../types/parse-type.ts";
+import { typeName } from "../../types/type-name.ts";
 import { opensVoid, parseParams } from "./parse-fn.ts";
 
 /** The return type of a Void extern fn. */
@@ -96,6 +97,21 @@ function hostType(type: TypeExpr): boolean {
   return type.kind === TypeKind.Array && type.slice !== true && hostType(type.element);
 }
 
+/** What an extern fn may pass to a host, for a refusal of a type it may not. */
+const PASSABLE_WHY = "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, takes &Str as a parameter, and returns text only as &global Str. This type, or a field of it, is none of these.";
+const PASSABLE_FIX = "use only those types in the parameters and the return type, write &Str only as a parameter, and write text results as &global Str; a reference, a function type, or the struct of a fn cannot cross to the host.";
+
+/**
+ * The type a host cannot pass, named as it is written. A struct that holds such a field names the field, and so on down, so the
+ * message points at the part that is refused.
+ */
+function unsupportedIn(type: TypeExpr): string {
+  const field = type.kind === TypeKind.Struct && type.satisfied === undefined ? type.fields.find((found) => !hostType(found.type)) : undefined;
+  if (field === undefined) return typeName(type);
+
+  return `${typeName(type)}, whose field "${field.name}" is ${unsupportedIn(field.type)}`;
+}
+
 /** Whether a parameter type is &Str, which a host is given as a JS string. */
 function hostText(type: TypeExpr): boolean {
   return type.kind === TypeKind.Ref && type.writable !== true && type.referent.kind === TypeKind.Array && type.referent.text === true && type.referent.slice === true;
@@ -166,10 +182,13 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
     return err(malformed(ctx.source, `an extern fn of "${name.text}" returns text, which a host can return only as &global Str`, "text that a host returns lives for the whole run, so its type says so with the keyword global, and a plain &Str would promise a lifetime that the host does not give.", `write the return type as &global Str, such as extern fn ${name.text}() : &global Str;.`));
   }
 
-  const passed = [...params.value.node.map((param) => param.type).filter((type) => !hostText(type)), ...(globalResult === undefined ? [returned.value.node] : [])];
-  const unsupported = passed.find((type) => !hostType(type));
-  if (unsupported !== undefined) {
-    return err(malformed(ctx.source, `an extern fn of "${name.text}" takes or returns a type that a host cannot pass`, "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, takes &Str as a parameter, and returns text only as &global Str. This type, or a field of it, is none of these.", "use only those types in the parameters and the return type, write &Str only as a parameter, and write text results as &global Str; a reference, a function type, or the struct of a fn cannot cross to the host."));
+  const failing = params.value.node.find((param) => !hostText(param.type) && !hostType(param.type));
+  if (failing !== undefined) {
+    return err(malformed(ctx.source, `the parameter "${failing.name}" of the extern fn "${name.text}" has the type ${unsupportedIn(failing.type)}, which is a type that a host cannot pass`, PASSABLE_WHY, PASSABLE_FIX));
+  }
+
+  if (globalResult === undefined && !hostType(returned.value.node)) {
+    return err(malformed(ctx.source, `the extern fn "${name.text}" returns ${unsupportedIn(returned.value.node)}, which is a type that a host cannot pass`, PASSABLE_WHY, PASSABLE_FIX));
   }
 
   const semi = ctx.tokens[returned.value.next];
