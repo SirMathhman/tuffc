@@ -245,6 +245,18 @@ function skipBlank(source: string, i: number): number {
   return end;
 }
 
+/** The error for a block comment that opens at start and is never closed. */
+function commentError(source: string, start: number): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MalformedExpression,
+    FILES.tokenize,
+    echoInput(source),
+    `the block comment that opens at index ${start} is never closed`,
+    "a block comment runs to the first */ after its /*, and there is none after this one.",
+    "add */ after the comment, or remove the /* that opens it.",
+  );
+}
+
 /** The characters that a "\\" escape in quotes stands for. */
 const ESCAPES: ReadonlyMap<string, string> = new Map([["n", "\n"], ["t", "\t"], ["r", "\r"], ["0", "\0"], ["\\", "\\"], ["'", "'"], ['"', '"']]);
 
@@ -319,7 +331,12 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     const op = operatorAt(source, i);
     const compound = compoundAt(source, i);
     const punctuation = PUNCTUATION.get(c);
-    if (c === " " || c === "\t" || c === "\n" || c === "\r" || source.startsWith("//", i)) {
+    if (source.startsWith("/*", i)) {
+      const end = source.indexOf("*/", i + 2);
+      if (end === -1) return err(commentError(source, i));
+
+      i = end + 2;
+    } else if (c === " " || c === "\t" || c === "\n" || c === "\r" || source.startsWith("//", i)) {
       i = skipBlank(source, i);
     } else if (c === '"' || c === "'") {
       const read = quotedToken(source, i);

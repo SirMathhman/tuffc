@@ -30,7 +30,7 @@ x + 4
 
 This program gives `7`. The result must be a number or a boolean; a program cannot end in an array, a struct, or a reference. A boolean result is reported as 1 for `true` and 0 for `false`.
 
-A `//` comments out the rest of its line, wherever it is, so `1 // note` evaluates to 1.
+A `//` comments out the rest of its line, wherever it is, so `1 // note` evaluates to 1. A `/* */` comments out the text between its markers, which may run over several lines, so `1 /* note */ + 2` evaluates to 3. A block comment does not nest: the first `*/` closes it. A `/*` that no `*/` closes is an error.
 
 A program can be at most 1024 characters long. While it runs, a 64-bit value is exact. The final result is returned as a number, so it must lie within ±9007199254740991, the safe integer range; a larger result is an error, even when the program is valid.
 

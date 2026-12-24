@@ -15,3 +15,35 @@ test.each<[string, TokenKind]>([
 
   expect(result.value.map((token) => token.kind)).toEqual([kind]);
 });
+
+/** The kinds of the tokens that source tokenizes to, which must succeed. */
+function kindsOf(source: string): TokenKind[] {
+  const result = tokenize(source);
+  if (!result.ok) throw new Error(`expected ${JSON.stringify(source)} to tokenize: ${result.error.message}`);
+
+  return result.value.map((token) => token.kind);
+}
+
+test("a block comment is dropped wherever it is", () => {
+  expect(kindsOf("1 /* note */ + 2")).toEqual([TokenKind.Number, TokenKind.Operator, TokenKind.Number]);
+});
+
+test("a block comment may run over several lines", () => {
+  expect(kindsOf("1 /* a\nb\n*/ 2")).toEqual([TokenKind.Number, TokenKind.Number]);
+});
+
+test("a block comment is not a comment inside text", () => {
+  expect(kindsOf('"/* a */"')).toEqual([TokenKind.Text]);
+});
+
+test("a block comment ends at the first */, and does not nest", () => {
+  expect(kindsOf("1 /* a /* b */ 2")).toEqual([TokenKind.Number, TokenKind.Number]);
+});
+
+test("an unclosed block comment is an error", () => {
+  const result = tokenize("1 /* never closed");
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error("expected an unclosed block comment to be an error");
+
+  expect(result.error.message).toContain("the block comment that opens at index 2 is never closed");
+});

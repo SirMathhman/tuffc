@@ -527,7 +527,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 ### Syntax: core
 
-- `tokenize.ts`: source text to tokens with positions, paths, quoted chars, and quoted strings included, with their escapes resolved to UTF-8 bytes. Knows characters, not grammar. A `//` comment is dropped here, and no later pass reads the raw source to decide what it means.
+- `tokenize.ts`: source text to tokens with positions, paths, quoted chars, and quoted strings included, with their escapes resolved to UTF-8 bytes. Knows characters, not grammar. A `//` or `/* */` comment is dropped here, and no later pass reads the raw source to decide what it means.
 - `ast.ts`: statement, expression, and type shapes. No logic.
 - `nodes/type-ast.ts`, `nodes/expr-ast.ts`: the type and expression nodes that refer to no other node, such as a sized type or a boolean, re-exported by `ast.ts`. The other nodes refer to each other, so they stay in `ast.ts`.
 - `nodes/contract-ast.ts`: contracts, their methods, type bounds, and the `satisfies` statement, generic over the type node.
@@ -908,7 +908,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Language
 
 - Let `return;` leave a `Void` fn without a value.
-- Accept the full Tuff grammar: decimals, and `/* */` comments.
+- Accept the full Tuff grammar: decimals.
 - Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
 - Let a loop stop early with `break` and `continue`, as further ways a statement completes.
 - Let a block end without a final value when every path yields, `{ yield 1; }`.
