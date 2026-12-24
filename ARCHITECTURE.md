@@ -420,12 +420,13 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 
 ### Extern fns
 
-- An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since only values cross.
-- Only numbers, booleans, Void, and structs and arrays of these by value cross. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build.
+- An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since a host gets values and copies, never a place.
+- Numbers, booleans, Void, and structs and arrays of these cross by value, and a parameter may also be `&Str`. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build. It also rejects `&mut Str`, `Str[L]` by value, and text as a result or a part of a struct or array.
 - A module takes only an imported extern fn, which its out fns call as a private method.
 - Host functions come from the map given to `interpretTuff`, or from the native libraries of a module set. The map travels in the run state, so every scope of a run reaches it, method bodies included.
-- The declared signature is trusted. Nothing checks or wraps a call, so compiled code holds each value as JS does: a number, a `bigint`, a boolean, an array, or an object of a struct's fields. A wrong result has no defined behavior.
-- A compiled file binds each host function once, by import, and an extern fn is that function itself. Only one that must drop an argument after the call is written as a fn around it.
+- The declared signature is trusted. Nothing checks a call, and the one conversion is of a `&Str` argument, so compiled code holds each value as JS does: a number, a `bigint`, a boolean, an array, or an object of a struct's fields. A wrong result has no defined behavior.
+- A compiled file binds each host function once, by import, and an extern fn is that function itself. Only one that must drop an argument after the call, or convert a `&Str`, is written as a fn around it.
+- A `&Str` argument reaches the host as a JS string, which both backends decode by one rule: UTF-8, with U+FFFD for a byte that is not UTF-8, and a leading byte order mark kept as a character.
 - What a host throws is not caught, by either backend.
 - The interpreter holds values of its own, so it converts them, and it reports a missing host function. Compiled code is not run for such a program.
 
@@ -518,7 +519,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `items/`: fns and closures, generic instances, methods and bare `this`, contract objects, extern fns, and module patterns.
 - `base/`: the writer's state, the kinds compiled code holds, the kinds inside a generic instance, drops, and union tags.
 
-`runtime/` holds `run.ts`, which gives the outcome of a run; `machine.ts`, the checks of a program's own values; `views.ts`, slices and text; `hosts.ts`, the types of host functions; and `trap.ts`, the one place that throws.
+`runtime/` holds `run.ts`, which gives the outcome of a run; `machine.ts`, the checks of a program's own values; `views.ts`, slices, text, and the JS string of a `&Str` argument; `hosts.ts`, the types of host functions; and `trap.ts`, the one place that throws.
 
 #### How compiled code holds values
 
@@ -811,6 +812,8 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 
 - **Synchronous hosts:** a host function runs to its end. A `Promise` is a wrong result, and a host that never returns hangs the run.
 - **Kept values:** a host that keeps a struct or array and changes it later shares it with a compiled run, but not with the interpreter, which holds a converted copy, so the two can disagree.
+- **Lossy text:** texts that differ only in bytes that are not UTF-8 can give one JS string, so a host cannot recover the bytes. Each call decodes the whole text again, so it costs its length.
+- **Two decoders:** the interpreter and the runtime each decode a `&Str`, so a change to the rule is made in both.
 - **Silent lies:** a host that breaks its signature can break what the checker proved, such as a divisor that is not zero, with no diagnostic.
 - **Host effects:** the host can have effects that no pass knows of, so a call can do more than its Tuff signature says.
 - **Unchecked names:** `interpretTuff` reports a missing host function only when its extern fn is called.
@@ -968,7 +971,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Extern fns
 
-- Pass chars, text, and unions to a host.
+- Pass chars and unions to a host.
+- Let a host return text, and take `Str[L]` by value, once there is an owned `String` to hold it.
 - Declare an extern fn in a namespace, so a host's functions can be grouped by path.
 - Report a missing host function before the program runs.
 - Let a host function be asynchronous.
@@ -1100,7 +1104,7 @@ The checker should report each of these, with the reason and message the run giv
 - **Proofs as memory safety:** untrusted source can be compiled to a file that trusts the checker alone for bounds. The target is that every proof is tested adversarially, or that the writer offers a mode that keeps the checks for source from an untrusted origin. Neither exists.
 - **Run time:** a run has no limits by design, so tuffc never stops one. The target is that a caller who runs untrusted source can do so in a separate process or worker with a time and memory budget, without building that itself.
 - **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget.
-- **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments. Nothing checks what they return.
+- **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments. Nothing checks what they return. A `&Str` is text that the source chooses, so a host must not use it as a path, command, query, or markup without checking it.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.
 - **Aliased `&mut`:** every `&mut` has one live holder, so a write through one name is never seen as a write through another. An array that holds a `&mut` is not copy, so reading it moves it and two names never reach the same `&mut`.
 - **Textual linking:** splicing source into source lets one module change how another is read. A check of each module's braces prevents it until modules are parsed apart.

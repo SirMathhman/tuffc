@@ -98,7 +98,7 @@ function hostType(type: TypeExpr): boolean {
 
 /** Whether a parameter type is &Str, which a host is given as a JS string. */
 function hostText(type: TypeExpr): boolean {
-  return type.kind === TypeKind.Ref && type.referent.kind === TypeKind.Array && type.referent.text === true && type.referent.slice === true;
+  return type.kind === TypeKind.Ref && type.writable !== true && type.referent.kind === TypeKind.Array && type.referent.text === true && type.referent.slice === true;
 }
 
 /** The error for an extern fn of a module set that no import gives a library. */
@@ -163,7 +163,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
 
   const unsupported = [...params.value.node.map((param) => param.type).filter((type) => !hostText(type)), returned.value.node].find((type) => !hostType(type));
   if (unsupported !== undefined) {
-    return err(malformed(ctx.source, `an extern fn of "${name.text}" takes or returns a type that a host cannot pass`, "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, a &Str parameter, and this type, or a field of it, is none of them.", "use only those types in the parameters and the return type, and write &Str only as a parameter; a reference, a function type, or the struct of a fn cannot cross to the host."));
+    return err(malformed(ctx.source, `an extern fn of "${name.text}" takes or returns a type that a host cannot pass`, "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, and takes &Str as a parameter. This type, or a field of it, is none of these.", "use only those types in the parameters and the return type, and write &Str only as a parameter; a reference, a function type, or the struct of a fn cannot cross to the host."));
   }
 
   const semi = ctx.tokens[returned.value.next];

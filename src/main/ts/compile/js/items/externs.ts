@@ -1,5 +1,5 @@
 // Writes extern fns. A host function is a name of the JavaScript, imported or bound once, and a call of an extern fn calls it by
-// that name, with the values compiled code holds.
+// that name, with the values compiled code holds, except that a &Str argument goes as a JS string.
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import type { HostExpr } from "../../../core/syntax/base/ast.ts";
 import { PATH_SEPARATOR } from "../../../core/syntax/nodes/ast-kinds.ts";
@@ -18,7 +18,7 @@ export function bindHost(writer: Writer, expr: HostExpr): string {
   return hostName(expr.name);
 }
 
-/** The body of an extern fn that is written as a fn of its own, since it drops what it takes. */
+/** The body of an extern fn that is written as a fn of its own, since it drops what it takes or takes a &Str, which goes as a JS string. */
 export function emitHost(writer: Writer, env: Env, expr: HostExpr): Emitted | undefined {
   const result = kindOfType(typeIn(writer, expr.returnType));
   const locals = expr.params.map((name) => env.locals.get(name)?.name);

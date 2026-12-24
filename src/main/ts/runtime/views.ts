@@ -43,7 +43,7 @@ export interface ViewOps {
 export const viewOps: ViewOps = {
   view: viewOf,
   text(text) {
-    return new TextDecoder().decode(Uint8Array.from(bytesOf(text), Number));
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(bytesOf(text), Number));
   },
   slice(view, start = 0, end = view.n) {
     return { "&": 1, o: view.o, s: view.s + start, n: end - start };

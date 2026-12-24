@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff, interpretAndCompileTuffModules } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import type { HostFns } from "../../../../main/ts/core/semantics/state/scope.ts";
@@ -99,6 +99,30 @@ test.each<[string, HostFns, number]>([
 test.each<[string]>([
   ["extern fn text() : &Str;\n1"],
   ["extern fn text(s : Str[2]) : I32;\n1"],
+  ["extern fn text(s : &mut Str) : I32;\n1"],
 ])("interpretTuff(%p) is refused: a host cannot return text, or take it by value", (input) => {
   expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});
+
+test.each<[string, string[], string]>([
+  ['extern fn f(s : &Str) : I32;\nf("\ufeffa")', [], "\ufeffa"],
+  ['extern fn f(s : &Str) : I32;\nlet a = "\u00e9"; f(&a[0..1])', [], "\ufffd"],
+  ["extern fn f(s : &Str) : I32;\nif (args.length > 0USize) f(args[0]) else 0", ["x\u00e9"], "x\u00e9"],
+  ['extern fn f(s : &Str) : I32;\nlet g = f; g("v")', [], "v"],
+])("interpretTuff(%p) with arguments %p gives the host %p", (input, args, expected) => {
+  const seen: unknown[] = [];
+  const f = (s: unknown): number => {
+    seen.push(s);
+    return 1;
+  };
+
+  expect(interpretAndCompileTuff(guarded(input), { f }, args)).toEqual(ok(1));
+  expect(seen).toEqual([expected]);
+});
+
+test("a module passes a &Str to an imported native function", () => {
+  const main = 'module M { let { extern f } = extern lib; extern fn f(s : &Str) : I32; out fn g() => f("in"); } M.g()';
+  const lib = "export function f(s: string) { return s.length; }";
+
+  expect(interpretAndCompileTuffModules("Main", { Main: main }, { lib })).toEqual(ok(2));
 });

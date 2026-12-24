@@ -19,7 +19,7 @@ function textOf(value: Value): string {
   if ("target" in value) return textOf(valueOf(value.target));
   if (!("elements" in value)) return "";
 
-  return new TextDecoder().decode(Uint8Array.from(value.elements.map((element) => (isTyped(element) ? Number(element.value) : 0))));
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(value.elements.map((element) => (isTyped(element) ? Number(element.value) : 0))));
 }
 
 /**
