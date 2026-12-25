@@ -52,12 +52,12 @@ export function checkStatementIf(
 }
 
 /**
- * The names that the statements after an if see. An if without an else whose then-branch ends in a return or a yield leaves
+ * The names that the statements after an if see. An if without an else whose then-branch ends in a return, a yield, or a break leaves
  * the block there, so the statements after it run only when the condition is false, and see the else-branch's narrowing.
  */
 export function kindsAfterIf(stmt: IfStatement, kinds: NameKinds): NameKinds {
   const last = stmt.thenBranch[stmt.thenBranch.length - 1];
-  const leaves = last?.kind === StatementKind.Return || last?.kind === StatementKind.Yield;
+  const leaves = last?.kind === StatementKind.Return || last?.kind === StatementKind.Yield || last?.kind === StatementKind.Break;
   if (stmt.elseBranch !== undefined || !leaves) return kinds;
 
   // A mut name is never narrowed, so the statements after the if see it as it was.

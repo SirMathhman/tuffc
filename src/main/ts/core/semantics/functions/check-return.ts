@@ -26,6 +26,46 @@ interface ReturnFrame {
 /** The fn bodies being checked, innermost last. */
 const frames: ReturnFrame[] = [];
 
+/** How many loop bodies hold the statement being checked, in the fn body being checked. */
+let loops = 0;
+
+/** Checks what a break inside sees as held by this many loops. */
+function holdingLoops<T>(count: number, run: () => T): T {
+  const outer = loops;
+  loops = count;
+  try {
+    return run();
+  } finally {
+    loops = outer;
+  }
+}
+
+/** Checks a loop body, which a break may leave. */
+export function inLoop<T>(run: () => T): T {
+  return holdingLoops(loops + 1, run);
+}
+
+/** Checks what is no part of the body of the loops around it: a loop's condition or iterable. */
+export function outsideLoop<T>(run: () => T): T {
+  return holdingLoops(0, run);
+}
+
+/** Checks a break: the body of a loop must hold it. */
+export function checkBreak(source: string, kinds: NameKinds): Result<NameKinds, InterpretTuffError> {
+  if (loops > 0) return ok(kinds);
+
+  return err(
+    interpretError(
+      InterpretTuffReason.MalformedExpression,
+      FILES.check,
+      echoInput(source),
+      `"break" is not inside the body of a loop`,
+      "a break leaves the loop whose body holds it. The condition or iterable of a loop is not its body, and the body of a fn or closure is apart from the loops around it.",
+      "move the break into the body of a while or for loop, such as while (true) { break; }, or remove it.",
+    ),
+  );
+}
+
 /** What a fn body gives its check: the value of the check, and the returns it holds. */
 export interface InFn<T> {
   readonly value: T;
@@ -37,7 +77,7 @@ export function inFnBody<T>(allowed: boolean, run: () => T): InFn<T> {
   const frame: ReturnFrame = { allowed, returns: [] };
   frames.push(frame);
   try {
-    return { value: run(), returns: frame.returns };
+    return { value: holdingLoops(0, run), returns: frame.returns };
   } finally {
     frames.pop();
   }

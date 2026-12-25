@@ -215,10 +215,11 @@ export function emitFor(writer: Writer, env: Env, stmt: ForStatement, expression
   const index = fresh(writer, "n");
   const { element } = array.kind;
   const view = isViewKind(array.kind);
-  writer.lines.push(`for (let ${index} = 0; ${index} < ${array.js}.${view ? "n" : "length"}; ${index} += 1) {`);
+  const label = fresh(writer, "w");
+  writer.lines.push(`${label}: for (let ${index} = 0; ${index} < ${array.js}.${view ? "n" : "length"}; ${index} += 1) {`);
   const next = view ? `${array.js}.o[${array.js}.s + ${index}]` : `${array.js}[${index}]`;
   const local = declare(writer, stmt.name, isCopied(element) ? `$.copy(${next})` : next, element, false);
-  const inner = statements(writer, { ...env, frames: [...env.frames, ending], locals: new Map(env.locals).set(stmt.name, local) }, stmt.body);
+  const inner = statements(writer, { ...env, frames: [...env.frames, ending], loop: { label, depth: env.frames.length + 1 }, locals: new Map(env.locals).set(stmt.name, local) }, stmt.body);
   if (inner === undefined) return undefined;
 
   emitLeaving(writer, inner, env.frames.length + 1);

@@ -95,6 +95,7 @@ export enum StatementKind {
   Namespace = "namespace",
   Yield = "yield",
   Return = "return",
+  Break = "break",
   Satisfies = "satisfies",
 }
 

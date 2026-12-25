@@ -1,5 +1,5 @@
 import { EventKind, type AccessEvent, type Borrower, type FlowEvent } from "./borrow-conflicts.ts";
-import type { NamespaceStatement, ReturnStatement, YieldStatement } from "../../../syntax/base/ast.ts";
+import type { BreakStatement, NamespaceStatement, ReturnStatement, YieldStatement } from "../../../syntax/base/ast.ts";
 import { FnMode } from "../../../syntax/nodes/ast-kinds.ts";
 import { exportedMembers } from "../../state/export-members.ts";
 import { mutOutKey, outKey } from "../../functions/functions.ts";
@@ -106,8 +106,8 @@ export interface Flow {
   readonly fnStart?: number;
   /** The flows of the paths that yields left their blocks by, from each yield on: the block's end joins them, so what they did reaches it. */
   readonly exits?: readonly Flow[];
-  /** Set on the flow of an exit: the yield or return statement that made it. A return leaves the fn body, not only the braced block. */
-  readonly origin?: YieldStatement | ReturnStatement;
+  /** Set on the flow of an exit: the statement that made it. A return leaves the fn body and a break its loop, not only the braced block. */
+  readonly origin?: YieldStatement | ReturnStatement | BreakStatement;
   /** What the drops of owned types do, by family. It outlives the block of the type, since a value of it can too. */
   readonly ownedDrops?: ReadonlyMap<string, Summary>;
   /** What the bodies of methods and closures do to values with drops, by the name of the method, or FN_VALUE for closures. */

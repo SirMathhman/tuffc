@@ -1,6 +1,7 @@
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { ForStatement, Statement } from "../../syntax/base/ast.ts";
+import { inLoop, outsideLoop } from "../functions/check-return.ts";
 import { bindName } from "../functions/functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
 import { arrayOf } from "../types/base/kinds.ts";
@@ -16,7 +17,7 @@ export function checkFor(
   inferKind: InferKind,
   checkStatements: (source: string, statements: readonly Statement[], kinds: NameKinds) => Result<NameKinds, InterpretTuffError>,
 ): Result<NameKinds, InterpretTuffError> {
-  return inferKind(source, stmt.iterable, kinds).andThen((iterable) => {
+  return outsideLoop(() => inferKind(source, stmt.iterable, kinds)).andThen((iterable) => {
     const array = arrayOf(iterable);
     if (array === undefined) {
       return err(
@@ -31,6 +32,6 @@ export function checkFor(
       );
     }
 
-    return checkStatements(source, stmt.body, bindName(new Map(kinds), stmt.name, array.element, false, false)).map(() => kinds);
+    return inLoop(() => checkStatements(source, stmt.body, bindName(new Map(kinds), stmt.name, array.element, false, false))).map(() => kinds);
   });
 }

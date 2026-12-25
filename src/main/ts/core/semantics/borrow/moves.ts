@@ -53,7 +53,7 @@ import { walkOutFn } from "./methods/walk-method.ts";
 import { isRefKind, type Kind } from "../types/base/kinds.ts";
 import { walkDiscarded, walkLetPattern } from "./walk-patterns.ts";
 import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
-import { walkYield } from "./state/walk-yield.ts";
+import { walkBreak, walkYield } from "./state/walk-yield.ts";
 import { endBlock, walkIf, walkIfStatement, walkMatch } from "./walk-branches.ts";
 import { declaredNames, lastUse } from "../drop/last-use.ts";
 import { accessChain, indexesOf, isFresh, isPlace } from "../../syntax/base/access.ts";
@@ -344,6 +344,7 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
   if (stmt.kind === StatementKind.Expression) return walkDiscarded(NESTED_WALK, source, stmt.value, flow);
   // A yielded value leaves its block, as the result of a block does.
   if (stmt.kind === StatementKind.Yield || stmt.kind === StatementKind.Return) return walkYield(source, stmt, flow, walkExpr);
+  if (stmt.kind === StatementKind.Break) return walkBreak(stmt, flow);
   if (stmt.kind === StatementKind.Fn) return walkFn(source, stmt, flow, walkExpr, replayParamDrops);
   if (stmt.kind === StatementKind.OutFn) return walkOutFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Satisfies) return ok(flow);

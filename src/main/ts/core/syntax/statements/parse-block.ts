@@ -43,6 +43,7 @@ import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
 import { parseFor } from "./parse-for.ts";
 import { parseYield } from "./simple/parse-yield.ts";
+import { parseBreak } from "./simple/parse-break.ts";
 import { parseReturn } from "./simple/parse-return.ts";
 import { parseAnyPattern } from "../forms/match/parse-pattern.ts";
 
@@ -186,6 +187,7 @@ function parseLeadingKeyword(ctx: Context, opener: Token | undefined, statements
   return (word?.kind === TokenKind.Identifier && word.text === "for" ? parseFor(ctx, pos, parseBody)
     : word?.kind === TokenKind.Identifier && word.text === "yield" ? parseYield(ctx, pos)
       : word?.kind === TokenKind.Identifier && word.text === "return" ? parseReturn(ctx, pos)
+      : word?.kind === TokenKind.Identifier && word.text === "break" ? parseBreak(ctx, pos)
         : parseWhile(ctx, pos, parseBody)).andThen((stmt) => parseBody(ctx, opener, stmt.next, [...statements, stmt.node]));
 }
 
@@ -286,7 +288,7 @@ export function parseBody(
   if (token.kind === TokenKind.Identifier && (token.text === "type" || (token.text === "contract" && ctx.tokens[pos + 1]?.kind === TokenKind.Identifier))) {
     return parseAfterAlias(ctx, opener, pos, statements, parseBody);
   }
-  if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield" || token.text === "return")) {
+  if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield" || token.text === "return" || token.text === "break")) {
     return parseLeadingKeyword(ctx, opener, statements, pos);
   }
   if (opensFnWord(ctx, pos)) return parseFnWord(ctx, opener, pos, statements, parseAfterFn, parseBody);

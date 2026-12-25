@@ -1,4 +1,4 @@
-import { RETURNING } from "../types/returning.ts";
+import { isLeaving } from "../types/returning.ts";
 import { movedReads } from "../types/move-reads.ts";
 import {
   FILES,
@@ -34,7 +34,7 @@ export type DropReplaced = (cell: MutableCell) => Result<undefined, InterpretTuf
  * built, so the values already taken for it are dropped, last taken first. Other errors pass on as they are.
  */
 export function abandon(failure: InterpretTuffError, taken: readonly Value[], drop: DropReplaced): Result<never, InterpretTuffError> {
-  if (failure !== RETURNING) return err(failure);
+  if (!isLeaving(failure)) return err(failure);
 
   return eachResult([...taken].reverse(), (value) => {
     return drop(toCell(value)).map(() => undefined);

@@ -44,6 +44,7 @@ import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
 import { carryOn, completionOf, type Completion } from "./drop/completion.ts";
 import { runYield } from "./control/run-yield.ts";
+import { BREAKING } from "./types/returning.ts";
 import { runReturn } from "./control/run-return.ts";
 import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./drop/run-control.ts";
 import { dropOwnerOf, dropCell } from "./drop/owner.ts";
@@ -63,6 +64,7 @@ import {
   type BlockStatement,
   type NamespaceStatement,
   type YieldStatement,
+  type BreakStatement,
   type ReturnStatement,
   type ForStatement,
   type IfStatement,
@@ -109,6 +111,7 @@ import { runStarting } from "./functions/recursion.ts";
 function runStatement(source: string, stmt: Statement, scope: Scope): Result<Completion, InterpretTuffError> {
   if (stmt.kind === StatementKind.Yield) return runYield(source, stmt, scope, evaluate);
   if (stmt.kind === StatementKind.Return) return runReturn(source, stmt, scope, evaluate);
+  if (stmt.kind === StatementKind.Break) return err(BREAKING);
   if (stmt.kind === StatementKind.Block) {
     return runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), BLOCK_RUNNER).map((inner) => completionOf(inner, scope));
   }
@@ -124,7 +127,7 @@ function runStatement(source: string, stmt: Statement, scope: Scope): Result<Com
 }
 
 /** The statements that always carry on in their scope: every statement but a yield and the ones that hold blocks. */
-type CarriedStatement = Exclude<Statement, BlockStatement | IfStatement | WhileStatement | ForStatement | NamespaceStatement | YieldStatement | ReturnStatement>;
+type CarriedStatement = Exclude<Statement, BlockStatement | IfStatement | WhileStatement | ForStatement | NamespaceStatement | YieldStatement | ReturnStatement | BreakStatement>;
 
 /** Runs a statement that always carries on in its scope. */
 function runCarried(

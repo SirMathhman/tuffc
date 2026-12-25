@@ -94,6 +94,13 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
     writer.lines.push("return " + value.js + ";");
     return env;
   }
+  if (stmt.kind === StatementKind.Break) {
+    if (env.loop === undefined) return undefined;
+
+    emitLeaving(writer, env, env.loop.depth);
+    writer.lines.push(`break ${env.loop.label};`);
+    return env;
+  }
   if (stmt.kind === StatementKind.Yield) {
     const target = env.yields;
     const value = target === undefined ? undefined : typed(writer, env, stmt.value, target.kind, expression);
@@ -245,12 +252,13 @@ function emitIf(writer: Writer, env: Env, stmt: IfStatement, expression: EmitExp
 }
 
 function emitWhile(writer: Writer, env: Env, stmt: WhileStatement, expression: EmitExpression): Env | undefined {
-  writer.lines.push("for (;;) {");
+  const label = fresh(writer, "w");
+  writer.lines.push(`${label}: for (;;) {`);
   const condition = expression(writer, env, stmt.condition);
   if (condition?.kind !== ValueKind.Boolean) return undefined;
 
   writer.lines.push(`if (!${condition.js}) break;`);
-  if (!emitScoped(writer, env, stmt.body, expression)) return undefined;
+  if (!emitScoped(writer, { ...env, loop: { label, depth: env.frames.length } }, stmt.body, expression)) return undefined;
 
   writer.lines.push("}");
   return env;

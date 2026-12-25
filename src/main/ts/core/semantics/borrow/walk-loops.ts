@@ -9,7 +9,7 @@ import { arrayOf, type Kind } from "../types/base/kinds.ts";
 import { EventKind, LOOP_BORROWER } from "./state/borrow-conflicts.ts";
 import { NO_LOANS, loansOfKind } from "./state/loans.ts";
 import { asViews, declare, leave, settled, withEvent, withHolder, withResult, type Flow } from "./state/flow.ts";
-import { joinPaths } from "./state/walk-yield.ts";
+import { joinPaths, withBreaks } from "./state/walk-yield.ts";
 import { walkRef, type Walk } from "./walk-borrows.ts";
 import { done, goOn, loopResults } from "../../diagnostics/result-loops.ts";
 
@@ -41,9 +41,9 @@ function untilSettled(enter: Flow, run: (entry: Flow) => Walked, mark: number): 
 
 /** Walks a while loop: the condition, then the body, on each run. */
 export function walkWhile(source: string, stmt: WhileStatement, flow: Flow, walk: LoopWalk): Walked {
-  return untilSettled(flow, (entry) => {
+  return withBreaks(flow, (start) => untilSettled(start, (entry) => {
     return walk.expr(source, stmt.condition, entry, false).andThen((condition) => walkBody(source, stmt.body, condition, walk));
-  }, flow.next);
+  }, start.next));
 }
 
 /** The name at the root of a place such as a in a.items[0], or undefined when the place does not start at a name. */
@@ -80,7 +80,7 @@ export function walkFor(source: string, stmt: ForStatement, flow: Flow, walk: Lo
         });
       };
 
-      return untilSettled(borrowing, run, borrowing.next).andThen((looped) => (temporary ? endValues(source, looped, reachableFamilies(walk.kindOf(source, stmt.iterable, flow))) : ok(looped)).andThen((ended) => walk.close(source, flow, withResult(ended, NO_LOANS))));
+      return withBreaks(borrowing, (start) => untilSettled(start, run, start.next)).andThen((looped) => (temporary ? endValues(source, looped, reachableFamilies(walk.kindOf(source, stmt.iterable, flow))) : ok(looped)).andThen((ended) => walk.close(source, flow, withResult(ended, NO_LOANS))));
     });
   });
 }

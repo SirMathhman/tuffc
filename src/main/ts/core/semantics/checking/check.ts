@@ -30,7 +30,7 @@ import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../state/adoption.ts";
 import { asQuery, recordKind, recordingInto, type TypeTable } from "../state/query.ts";
 import { blockKind, checkYield, inBlock } from "../control/check-yield.ts";
-import { checkReturn } from "../functions/check-return.ts";
+import { checkReturn, checkBreak, inLoop, outsideLoop } from "../functions/check-return.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../control/joined.ts";
 import { localKind, outProblem, thisKind } from "../functions/this-scope.ts";
@@ -114,6 +114,7 @@ function checkStatement(
 
   if (stmt.kind === StatementKind.Yield) return checkYield(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.Return) return checkReturn(source, stmt, kinds, inferKind);
+  if (stmt.kind === StatementKind.Break) return checkBreak(source, kinds);
 
   const written = writtenName(stmt);
   const unresolved = written === undefined ? undefined : resolveName(source, kinds, written).match(() => undefined, (error) => error);
@@ -124,7 +125,7 @@ function checkStatement(
   if (stmt.kind === StatementKind.Block || stmt.kind === StatementKind.Namespace) return checkScoped(source, stmt, kinds, checkStatements);
   if (stmt.kind === StatementKind.For) return checkFor(source, stmt, kinds, inferKind, checkStatements);
   if (stmt.kind === StatementKind.While) {
-    return checkCondition(source, stmt.condition, kinds, "while", inferKind).andThen(() => checkStatements(source, stmt.body, new Map(kinds)).map(() => kinds));
+    return outsideLoop(() => checkCondition(source, stmt.condition, kinds, "while", inferKind)).andThen(() => inLoop(() => checkStatements(source, stmt.body, new Map(kinds))).map(() => kinds));
   }
   if (stmt.kind === StatementKind.If) {
     return checkStatementIf(source, stmt, kinds, inferKind, checkStatements).map(() => kindsAfterIf(stmt, kinds));

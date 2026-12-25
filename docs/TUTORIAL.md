@@ -189,7 +189,17 @@ while (i < 5) {
 sum
 ```
 
-Conditions must be booleans. A loop may run forever, and calls may nest as deep as the machine holds. A program that runs out of stack or memory crashes its host. There is no `break` or `continue` yet.
+Conditions must be booleans. A loop may run forever, and calls may nest as deep as the machine holds. A program that runs out of stack or memory crashes its host. `break;` leaves the nearest `while` or `for` loop around it, and the statements after that loop run. It takes no value and no label, and it cannot be written outside a loop body. There is no `continue` yet.
+
+<!-- expect: 3 -->
+```tuff
+let mut i = 0;
+while (true) {
+  i += 1;
+  if (i == 3) break;
+}
+i
+```
 
 `for` runs its body once for each element of an array. The name in the parentheses is a read-only copy of the element, and the array is borrowed while the loop runs, so the body cannot move or write it:
 

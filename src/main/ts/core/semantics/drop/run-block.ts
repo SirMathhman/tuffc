@@ -10,7 +10,7 @@ import type { BlockEnd, Completion } from "./completion.ts";
 import type { Value } from "../types/base/operate.ts";
 import { declaredNames, lastUse } from "./last-use.ts";
 import { invokeDrop, type RunFunction } from "./owner.ts";
-import { RETURNING } from "../types/returning.ts";
+import { isLeaving } from "../types/returning.ts";
 import { type Turn, done, eachResult, goOn, loopResults } from "../../diagnostics/result-loops.ts";
 
 /** Runs one statement in a scope, which evaluate.ts gives: it carries on in a scope, or yields. */
@@ -80,7 +80,7 @@ function dropAll(source: string, pending: PendingDrop[], runner: BlockRunner): R
 
 /** Leaves a block with an error. A return leaves every block it is in, so each block drops what it owns on the way; other errors pass on as they are. */
 function leave(source: string, pending: PendingDrop[], failure: InterpretTuffError, runner: BlockRunner): Result<never, InterpretTuffError> {
-  if (failure !== RETURNING) return err(failure);
+  if (!isLeaving(failure)) return err(failure);
 
   return dropAll(source, pending, runner).andThen(() => err(failure));
 }

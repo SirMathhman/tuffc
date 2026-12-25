@@ -4,6 +4,8 @@ import type { LiteralExpr, ThisScopeExpr, BooleanExpr, TextExpr, VoidExpr, Ident
 import type { ContractMethodOf, ContractOf, ContractParamOf, SatisfiesStatementOf, TypeBoundOf } from "../nodes/contract-ast.ts";
 import type { SizedType, BoolType, CharType, VoidType, LengthType, InferredType } from "../nodes/type-ast.ts";
 import type { FnParamOf, FnStatementOf, MethodDeclOf, OutFnStatementOf } from "../nodes/fn-ast.ts";
+import type { BreakStatement, ReturnStatementOf, YieldStatementOf } from "../nodes/exit-ast.ts";
+export type { BreakStatement } from "../nodes/exit-ast.ts";
 export { StatementKind, ExprKind, TypeKind, PatternKind, type PatternPart } from "../nodes/ast-kinds.ts";
 
 export interface LetStatement {
@@ -148,23 +150,15 @@ export type Statement =
   | OutFnStatement
   | NamespaceStatement
   | YieldStatement
-  | ReturnStatement;
+  | ReturnStatement
+  | BreakStatement;
 
 /**
  * namespace NAME { declarations }. The statements are its fns and nested namespaces, and functions names the ones that
  * NAME::function reaches from outside.
  */
-/** "yield EXPR;": leaves the braced block that holds it with the value of EXPR. */
-export interface YieldStatement {
-  readonly kind: StatementKind.Yield;
-  readonly value: Expr;
-}
-
-/** "return EXPR;": leaves the fn that holds it with the value of EXPR, from inside any blocks and operands. */
-export interface ReturnStatement {
-  readonly kind: StatementKind.Return;
-  readonly value: Expr;
-}
+export type YieldStatement = YieldStatementOf<Expr>;
+export type ReturnStatement = ReturnStatementOf<Expr>;
 
 export interface NamespaceStatement {
   readonly kind: StatementKind.Namespace;

@@ -26,12 +26,12 @@ export function sibling(split: Flow, earlier: Flow | undefined): Flow {
 
 /**
  * Ends a block: the paths that yield out of it are merged in, then the block closes. Its statements have ended, so its flow is
- * reachable again after it. A path that returns leaves the whole fn body, so its exit passes on to the body's end.
+ * reachable again after it. A path that returns or breaks leaves more than the block, so its exit passes on to the end of the fn body or of the loop.
  */
 export function endBlock(walk: BranchWalk, source: string, outer: Flow, inner: Flow): Result<Flow, InterpretTuffError> {
-  const yields = (inner.exits ?? []).filter((exit) => exit.origin?.kind !== StatementKind.Return);
-  const returns = (inner.exits ?? []).filter((exit) => exit.origin?.kind === StatementKind.Return);
-  return walk.close(source, outer, joinExits(outer, inner, yields)).map((closed) => ({ ...closed, exits: returns, unreachable: false }));
+  const yields = (inner.exits ?? []).filter((exit) => exit.origin?.kind === StatementKind.Yield);
+  const passing = (inner.exits ?? []).filter((exit) => exit.origin?.kind !== StatementKind.Yield);
+  return walk.close(source, outer, joinExits(outer, inner, yields)).map((closed) => ({ ...closed, exits: passing, unreachable: false }));
 }
 
 /** Walks an if-expression: the condition, then both branches, whose effects join. */

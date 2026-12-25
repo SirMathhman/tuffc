@@ -170,10 +170,18 @@ export interface Target {
   readonly depth: number;
 }
 
+/** The loop a break leaves: its label, and how many frames are outside its body. */
+export interface Loop {
+  readonly label: string;
+  readonly depth: number;
+}
+
 export interface Env {
   readonly locals: ReadonlyMap<string, Local>;
   readonly fns: ReadonlyMap<string, Fn>;
   readonly yields?: Target;
+  /** Absent outside the body of any loop. */
+  readonly loop?: Loop;
   /** The type the fn being written returns. Absent outside any fn. */
   readonly returns?: Kind;
   readonly drops: Drops;

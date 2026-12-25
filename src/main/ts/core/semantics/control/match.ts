@@ -2,7 +2,7 @@ import { toCell } from "../state/scope.ts";
 import { isFresh } from "../../syntax/base/access.ts";
 import { dropCell, invokeDrop } from "../drop/owner.ts";
 import { runFn } from "../calls/evaluate-call.ts";
-import { RETURNING } from "../types/returning.ts";
+import { isLeaving } from "../types/returning.ts";
 import { dropRest } from "./patterns.ts";
 import {
   FILES,
@@ -384,7 +384,7 @@ export function evaluateMatch(
       return dropRest(source, shape, value, scope, evaluateExpr).andThen(() => {
         const inside = withBound(scope, bound, true);
         const result = evaluateExpr(source, arm.value, inside);
-        if (result.match(() => false, (error) => error !== RETURNING)) return result;
+        if (result.match(() => false, (error) => !isLeaving(error))) return result;
 
         // The names of the case end with it, last first, unless the case moved them out. A return out of the case ends them too.
         return eachResult([...bound].reverse(), (name) => {

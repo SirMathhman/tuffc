@@ -61,6 +61,7 @@ function exprChildren(expr: Expr): Children {
 function statementChildren(statement: Statement): Children {
   switch (statement.kind) {
     case StatementKind.Satisfies:
+    case StatementKind.Break:
       return NONE;
     case StatementKind.Let:
     case StatementKind.LetPattern:

@@ -2,7 +2,7 @@
 // completion. The evaluator and the block runner are passed in, so this module does not import the evaluator.
 import { isTemporary } from "../../syntax/base/access.ts";
 import { dropCell } from "./owner.ts";
-import { RETURNING } from "../types/returning.ts";
+import { BREAKING, isLeaving } from "../types/returning.ts";
 import type { Kind } from "../types/base/kinds.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
@@ -11,7 +11,7 @@ import { isElements, isRefValue, isTyped, type Value } from "../types/base/opera
 import { childScope, toCell, valueOf, type Binding, type Scope } from "../state/scope.ts";
 import { carryOn, completionOf, type Completion } from "./completion.ts";
 import { runBlock, type BlockRunner } from "./run-block.ts";
-import { ExprKind, type Expr, type ForStatement, type IfStatement, type WhileStatement } from "../../syntax/base/ast.ts";
+import { ExprKind, type Expr, type ForStatement, type IfStatement, type Statement, type WhileStatement } from "../../syntax/base/ast.ts";
 import { type Turn, done, goOn, loopResults } from "../../diagnostics/result-loops.ts";
 
 /** The walks a control statement needs: the evaluator of its conditions and iterables, and the runner of its bodies. */
@@ -50,8 +50,16 @@ export function runWhile(run: ControlRun, source: string, stmt: WhileStatement, 
     .andThen((truth): Result<Turn<undefined, Completion>, InterpretTuffError> => {
       if (!truth) return ok(done(carryOn(scope)));
 
-      return runBlock(source, stmt.body, VOID_RESULT, childScope(scope), run.blocks).map((ran) => (ran.yielded ? done(completionOf(ran, scope)) : goOn(undefined)));
+      return runTurn(run, source, stmt.body, childScope(scope), scope, undefined);
     }));
+}
+
+/** Runs the body of a loop once, in its own scope: a break or a yield ends the loop, and any other end goes on to next. */
+function runTurn<S>(run: ControlRun, source: string, body: readonly Statement[], inside: Scope, scope: Scope, next: S): Result<Turn<S, Completion>, InterpretTuffError> {
+  return runBlock(source, body, VOID_RESULT, inside, run.blocks).match<Result<Turn<S, Completion>, InterpretTuffError>>(
+    (ran) => ok(ran.yielded ? done(completionOf(ran, scope)) : goOn(next)),
+    (error) => (error === BREAKING ? ok(done(carryOn(scope))) : err(error)),
+  );
 }
 
 /** The error for a for loop whose value after "in" holds no elements. */
@@ -69,9 +77,9 @@ export function runFor(run: ControlRun, source: string, stmt: ForStatement, scop
     }
 
     const ran = runElements(run, source, stmt, scope, array.elements, array.kind.element);
-    if (!isTemporary(stmt.iterable) || ran.match(() => false, (error) => error !== RETURNING)) return ran;
+    if (!isTemporary(stmt.iterable) || ran.match(() => false, (error) => !isLeaving(error))) return ran;
 
-    // A temporary array ends with its loop, also when a return leaves it.
+    // A temporary array ends with its loop, also when a return or a break of an outer loop leaves it.
     const dropped = dropCell(source, toCell(array), scope, { evaluateExpr: run.blocks.evaluate, run: run.blocks.call });
     return dropped.andThen(() => ran);
   });
@@ -84,7 +92,7 @@ function runElements(run: ControlRun, source: string, stmt: ForStatement, scope:
     if (value === undefined) return ok(done(carryOn(scope)));
 
     const binding: Binding = { mutable: false, cell: toCell(value, element) };
-    return runBlock(source, stmt.body, VOID_RESULT, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, run.blocks).map((ran) => (ran.yielded ? done(completionOf(ran, scope)) : goOn(index + 1)));
+    return runTurn(run, source, stmt.body, { ...childScope(scope), bindings: new Map([[stmt.name, binding]]) }, scope, index + 1);
   });
 }
 
