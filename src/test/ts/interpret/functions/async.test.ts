@@ -86,3 +86,26 @@ test("a module of a module set calls its own async fn (reviewer-provided)", () =
   expect(interpretAndCompileTuffModules("Main", modules, {})).toEqual(ok(1));
 });
 
+
+test("a plain fn between two async fns calls the inner one and returns its result, so async does not spread", () => {
+  const program = `
+    async fn inner() : U8 => 5U8;
+
+    fn middle() : U8 => {
+      let mut received = 0U8;
+      inner(value => { received = value; });
+      received
+    }
+
+    async fn outer() : U8 => {
+      let a = middle();
+      a
+    }
+
+    let mut result = 0U8;
+    outer(value => { result = value; });
+    result
+  `;
+
+  expect(interpretAndCompileTuff(program)).toEqual(ok(5));
+});
