@@ -3,12 +3,12 @@
 import { intoProblem } from "../types/type-test.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type TypeExpr } from "../../syntax/base/ast.ts";
+import { StatementKind, TypeKind, type FnParam, type FnStatement, type MethodDecl, type OutFnStatement, type Statement, type TypeExpr } from "../../syntax/base/ast.ts";
 import { holdsSharedView, sharedKind } from "../types/shared-view.ts";
 import { isObjectType } from "../../syntax/types/object-type.ts";
 import { aKind, compatibleKinds, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { typeMismatch } from "../arrays/kind-lengths.ts";
-import { capturedKey, mutableKey, outFieldKey, MEMBER_KEY, MUTATING_KEY, PRIVATE_PREFIX } from "../calls/signature/name-keys.ts";
+import { capturedKey, mutableKey, outFieldKey, MEMBER_KEY, MUTATING_KEY, PRIVATE_PREFIX, recursionKey } from "../calls/signature/name-keys.ts";
 import { mutOutKey, bindName, bindParams, DECLARED_RETURN_KEY, ENCLOSING_KEY, FIRST_PASS_KEY, METHOD_KEY, outFnKey, OUT_FN_PREFIX, checkFn } from "../functions/functions.ts";
 import { SCOPE_MARK, signatureKey } from "../calls/signature/signature.ts";
 import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKind, type NameKinds } from "../calls/signature/signature.ts";
@@ -17,6 +17,7 @@ import { checkReturnsDeclared, inFnBody, joinReturns } from "../functions/check-
 import { recordSized } from "../control/joined.ts";
 import { typeOfKind } from "../types/kind-type.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
+import { methodRunStarting } from "../functions/recursion.ts";
 import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../calls/call-errors.ts";
 
 /**
@@ -32,7 +33,11 @@ export function checkOutFn(
   // The first check only finds the struct, which the out fns do not change, so their bodies wait for the second check.
   if (kinds.has(FIRST_PASS_KEY)) return ok(kinds);
 
-  const problem = outProblem(source, stmt.name, kinds, true);
+  // A method declared ahead is in the names already, which does not make it declared twice.
+  const declaredBefore = new Map(kinds);
+  if (kinds.has(aheadKey(stmt.name))) declaredBefore.delete(outFnKey(stmt.name));
+
+  const problem = outProblem(source, stmt.name, declaredBefore, true);
   if (problem !== undefined) return err(problem);
   if (kinds.has(DECLARED_RETURN_KEY)) return err(declaredOutFn(source, stmt.name));
 
@@ -53,6 +58,7 @@ export function checkOutFn(
   }
 
   inside = withSiblings(inside, kinds);
+  inside = new Map([...inside, ...[...kinds].filter(([key]) => key.startsWith(recursionKey("")))]);
   return bindParams(source, inside, stmt.params).andThen((paramKinds) => {
     inside = paramKinds;
     if (stmt.receiver !== undefined) inside = bindName(inside, stmt.receiver.name, receiverKind(stmt.receiver, kinds));
@@ -112,14 +118,35 @@ export function checkOutFn(
   });
 }
 
+/**
+ * The names at a statement of a list: when a run of out fns starts there, the methods that are called ahead of their place are
+ * declared already. The first check of a body skips out fns, so it declares none.
+ */
+export function declareMethodsAhead(statement: Statement, kinds: NameKinds): NameKinds {
+  const run = methodRunStarting(statement);
+  if (run === undefined || kinds.has(FIRST_PASS_KEY)) return kinds;
+
+  const keys = [...kinds.keys()];
+  const own = new Set(keys.slice(keys.lastIndexOf(SCOPE_MARK) + 1));
+  // A name this body has already is declared twice, which the check of the statement that does so reports.
+  const declared = run.ahead.reduce((next, stmt) => (stmt.returnType === undefined || own.has(outFnKey(stmt.name)) ? next : withMethod(next, stmt, stmt.returnType).set(aheadKey(stmt.name), undefined)), kinds);
+  return run.untyped.reduce((marked, name) => bindName(marked, recursionKey(name), undefined), declared);
+}
+
+/** The key that marks a method declared ahead of its statement. It has a space, so no name equals it. */
+function aheadKey(name: string): string {
+  return `ahead ${name}`;
+}
+
 /** The names after the method of an out fn, whose result is given, is added. */
-function withMethod(kinds: NameKinds, stmt: OutFnStatement, result: TypeExpr): NameKinds {
+function withMethod(kinds: NameKinds, stmt: OutFnStatement, result: TypeExpr): Map<string, NameKind> {
   const method: MethodDecl = { name: stmt.name, receiver: stmt.receiver, params: stmt.params, returnType: result, body: stmt.body, mutates: stmt.mutates, private: stmt.private, thisResult: stmt.thisResult };
   const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), receiver: false, result, assigns: new Set<string>(), method };
 
   // Deleted first, so an out fn of the same name in an outer body does not keep its place, which is before this body's mark.
   const next = new Map(kinds);
   next.delete(outFnKey(stmt.name));
+  next.delete(aheadKey(stmt.name));
   return next.set(outFnKey(stmt.name), signature);
 }
 

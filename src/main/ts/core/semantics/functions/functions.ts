@@ -18,7 +18,7 @@ import {
   argumentLengthMismatch,
   typeMismatch,
 } from "../arrays/kind-lengths.ts";
-import { findRun } from "./recursion.ts";
+import { findRun, runStarting } from "./recursion.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { parameterBoundProblem } from "../calls/refinement/problem.ts";
@@ -204,7 +204,9 @@ export function bindParams(source: string, kinds: NameKinds, params: readonly Fn
  * signatures already.
  */
 export function declareAhead(statements: readonly Statement[], index: number, kinds: NameKinds): NameKinds {
-  const run = findRun(statements, index);
+  findRun(statements, index);
+  const first = statements[index];
+  const run = first === undefined ? undefined : runStarting(first);
   if (run === undefined || (run.ahead.length === 0 && run.untyped.length === 0)) return kinds;
 
   let next: NameKinds = kinds;

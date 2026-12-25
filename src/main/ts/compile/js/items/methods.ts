@@ -1,5 +1,6 @@
 // Writes the methods of structs and bare this. A method sees only its struct's fields, its parameters, and the methods declared
 // before it, so each is one function (self, ...args) written ahead of the program, at the first call that needs it.
+import { collectCalled } from "../../../core/semantics/functions/recursion.ts";
 import { isArrayKind, isRefKind, isStructKind, ValueKind, ARGS, type Kind, type StructKind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnParam, type MethodDecl, type ThisScopeExpr } from "../../../core/syntax/base/ast.ts";
@@ -67,7 +68,7 @@ export function methodFn(writer: Writer, drops: Drops, struct: StructKind, metho
   return fn;
 }
 
-/** The function of a method, which is written the first time it is asked for. Its earlier siblings are written before it. */
+/** The function of a method, which is written the first time it is asked for. The siblings it may call are written before it. */
 function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression, takes: boolean): Fn | undefined {
   const owner = keyOf(writer, struct);
   if (owner === undefined) return undefined;
@@ -77,27 +78,36 @@ function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: M
   if (written !== undefined) return written;
   if (method.thisResult === true && method.returnType.kind !== TypeKind.Struct) return undefined;
 
-  const methods = struct.struct.methods ?? [];
-  const earlier: (readonly [string, Fn])[] = [];
-  for (const sibling of methods.slice(0, methods.indexOf(method))) {
-    const fn = methodFn(writer, drops, struct, sibling, expression);
-    if (fn === undefined) return undefined;
-
-    earlier.push([sibling.name, fn]);
-  }
-
   const result = method.returnType.kind === TypeKind.Void ? ValueKind.Void : resultKind(writer, method);
   const params = [...(method.receiver === undefined ? [] : [method.receiver]), ...method.params];
   const kinds = params.map((param) => annotated(typeIn(writer, param.type)));
   if (result === undefined || kinds.includes(undefined)) return undefined;
 
-  const start = writer.lines.length;
   const names = params.map(() => fresh(writer, "a"));
   const fn: Fn = { name: fresh(writer, "f"), params: method.params.flatMap((param) => annotated(typeIn(writer, param.type)) ?? []), result };
+  // Kept before the body is written, so that a method that calls itself, or one that calls back, finds it.
+  writer.methods.set(key, fn);
+
+  // The methods declared before this one are written, and those from this one on that its body calls.
+  const methods = struct.struct.methods ?? [];
+  const called = new Set<string>();
+  collectCalled(method.body, called);
+  const self = methods.indexOf(method);
+  const reached: (readonly [string, Fn])[] = [];
+  for (const [index, sibling] of methods.entries()) {
+    if (index >= self && !called.has(sibling.name)) continue;
+
+    const written = methodFn(writer, drops, struct, sibling, expression);
+    if (written === undefined) return undefined;
+
+    reached.push([sibling.name, written]);
+  }
+
+  const start = writer.lines.length;
   writer.lines.push(`const ${fn.name} = (${["self", ...names].join(", ")}) => {`);
   const locals = fieldLocals(struct, method);
   const siblings = new Map<string, Fn>();
-  for (const [name, sibling] of earlier) {
+  for (const [name, sibling] of reached) {
     const bound = fresh(writer, "f");
     // A sibling that names a receiver is given this struct as it, which its caller does not write.
     const receiver = methods.find((candidate) => candidate.name === name)?.receiver;
@@ -125,7 +135,6 @@ function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: M
   emitDue(writer, frame);
   writer.lines.push("return " + value.js + ";", "};");
   writer.prelude.push(...writer.lines.splice(start));
-  writer.methods.set(key, fn);
   return fn;
 }
 

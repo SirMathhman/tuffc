@@ -34,7 +34,7 @@ import { checkReturn } from "../functions/check-return.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../control/joined.ts";
 import { localKind, outProblem, thisKind } from "../functions/this-scope.ts";
-import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
+import { checkOutFn, declareMethodsAhead, fieldWriteProblem } from "./out-fn.ts";
 import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../control/patterns.ts";
 import { checkSatisfies } from "../structs/check-satisfies.ts";
@@ -94,6 +94,7 @@ function checkStatements(
   let current = kinds;
   return eachResult(statements.entries(), ([index, stmt]) => {
     current = declareAhead(statements, index, current);
+    current = declareMethodsAhead(stmt, current);
     return checkStatement(source, stmt, current).andThen((next) => {
       current = next;
       return ok(undefined);

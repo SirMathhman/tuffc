@@ -420,7 +420,7 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 
 ### Method values
 
-- A method sees its own parameters, the fields of its struct, and the methods declared before it.
+- A method sees its own parameters, the fields of its struct, the methods declared before it, and those of its own run of out fns that declare a return type.
 - The path of a method is a function value that takes the receiver first, by reference, or by value when the method takes its struct by value, whether or not the method writes its receiver out. It can be called directly, stored, or passed, wherever the struct-fn is declared, a namespace included.
 - A method value runs the method itself on the referenced struct. It copies and drops none of its fields, so calling by value or by name gives one result and one set of effects.
 - Its receiver is read only for the call. Its result keeps the loans of its arguments until its result type is known, see Borrow checker limits.
@@ -720,6 +720,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 ### Semantics: calls
 
 - `functions.ts`: static and run-time rules for declarations: a fn body, its return type, and the names it sees.
+- `recursion.ts`: the runs of adjacent fns or out fns that may call themselves and each other. The check finds each run, and the move check, interpreter and compiler look it up by its first statement.
 - `calls/signature/signature.ts`: the signature a declaration gives a fn, and the names bound for its body.
 - `calls/check-call.ts`: static rules for calls.
 - `calls/infer-type-args.ts`: the type arguments of a call, written or inferred, for every pass.

@@ -114,7 +114,7 @@ export function evaluateMethodCall(
       // A method of a generic struct sees the type arguments of its instance.
       const { template } = struct;
       const typeArgs = template === undefined ? scope.typeArgs : bindTypes(template.params, struct.args);
-      const methodScope: Scope = { parent: memberScope(struct.methods ?? [], method, fields, typeArgs, scope), bindings, functions: new Map(), typeArgs, run: scope.run, fnScope: true, returns: slot };
+      const methodScope: Scope = { parent: memberScope(struct.methods ?? [], fields, typeArgs, scope), bindings, functions: new Map(), typeArgs, run: scope.run, fnScope: true, returns: slot };
       return bodyValue(evaluateExpr(source, method.body, methodScope), slot).andThen((body) => dropTaken(source, owned, evaluateExpr, run).andThen(() => annotate(source, method.returnType, method.thisResult === true ? labelResult(body, method.returnType) : body)));
     });
   });
@@ -137,13 +137,13 @@ function dropsSeen(scope: Scope): Map<string, FunctionDef> {
   return drops;
 }
 
-/** The scope of the fields, with each method declared before method as a fn in it, so a body calls them by name. */
-function memberScope(methods: readonly MethodDecl[], method: MethodDecl, fields: ReadonlyMap<string, Binding>, typeArgs: Bindings, caller: Scope): Scope {
+/** The scope of the fields, with each method as a fn in it, so a body calls them by name. The check says which it may call. */
+function memberScope(methods: readonly MethodDecl[], fields: ReadonlyMap<string, Binding>, typeArgs: Bindings, caller: Scope): Scope {
   // A method body sees no fns from outside, but the values it owns take the drops of their structs.
-  let members: Scope = { parent: undefined, bindings: fields, functions: dropsSeen(caller), typeArgs, run: caller.run };
-  for (const earlier of methods.slice(0, methods.indexOf(method))) {
-    const definition = { typeParams: [], params: earlier.params, returnType: earlier.returnType, body: earlier.body, scope: members, thisResult: earlier.thisResult === true };
-    members = { ...members, functions: new Map(members.functions).set(earlier.name, definition) };
+  const functions = dropsSeen(caller);
+  const members: Scope = { parent: undefined, bindings: fields, functions, typeArgs, run: caller.run };
+  for (const method of methods) {
+    functions.set(method.name, { typeParams: [], params: method.params, returnType: method.returnType, body: method.body, scope: members, thisResult: method.thisResult === true });
   }
 
   return members;

@@ -43,9 +43,10 @@ import {
   walkIndexes,
   walkRef,
 } from "./walk-borrows.ts";
-import { runStarting } from "../functions/recursion.ts";
+import { methodRunStarting, runStarting } from "../functions/recursion.ts";
 import { declareEntry } from "./state/flow.ts";
 import { signatureKey } from "../calls/signature/signature.ts";
+import { methodEntryKey } from "./methods/walk-method.ts";
 import { walkLambda } from "./walk-lambda.ts";
 import { walkOutFn } from "./methods/walk-method.ts";
 import { isRefKind, type Kind } from "../types/base/kinds.ts";
@@ -256,26 +257,35 @@ const VOID_RESULT: Expr = { kind: ExprKind.Void };
  * on the side until what each of them does stops changing, since each may do what another does.
  */
 function walkAhead(source: string, first: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const run = runStarting(first);
+  const fns = runStarting(first);
+  const methods = methodRunStarting(first);
+  const run = fns ?? methods;
   if (run === undefined || run.ahead.length === 0) return ok(flow);
 
-  const keys = run.ahead.map((stmt) => signatureKey(stmt.name));
+  const members: readonly Statement[] = run.members;
+  const ahead: readonly Statement[] = run.ahead;
+  const keys = ahead.flatMap((stmt) => {
+    if (stmt.kind === StatementKind.OutFn) return [methodEntryKey(stmt.name)];
+
+    return stmt.kind === StatementKind.Fn ? [signatureKey(stmt.name)] : [];
+  });
   let seen = "";
   let passes = 0;
   return loopResults<Flow, Flow, InterpretTuffError>(flow, (seed) => {
-        let trial = seed;
-    return eachResult(run.members, (member) =>
+    let trial = seed;
+    return eachResult(members, (member) =>
       walkStatement(source, member, trial).map((next) => {
         trial = next;
       }),
     ).map(() => {
+      const start: Flow = { ...flow, effects: trial.effects };
       const next = keys.reduce((known, key) => {
         const entry = trial.scope.get(key);
         return entry === undefined ? known : declareEntry(known, key, { ...entry, id: known.next }, trial.holders.get(entry.id)?.loans ?? NO_LOANS);
-      }, flow);
+      }, start);
       const summaries = JSON.stringify(keys.map((key) => next.scope.get(key)?.summary), (_, value: unknown) => (value instanceof Map || value instanceof Set ? [...value] : value));
       passes += 1;
-      if (summaries === seen || passes > run.members.length + 1) return done(next);
+      if (summaries === seen || passes > members.length + 1) return done(next);
 
       seen = summaries;
       return goOn(next);

@@ -90,3 +90,14 @@ test.each<[string, InterpretTuffReason]>([
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
   expect(interpretAndCompileTuff(input).match(() => undefined, (error) => error.reason)).toBe(reason);
 });
+
+test.each<[string, number]>([
+  ["fn P() => { out let v = 3I32; out fn f(n : I32) : I32 => if (n > 0I32) f(n - 1I32) else v; this }; let p = P(); p.f(4I32)", 3],
+  ["fn P() => { out fn a(n : I32) : I32 => if (n > 0I32) b(n - 1I32) else 1I32; out fn b(n : I32) : I32 => if (n > 0I32) a(n - 1I32) else 2I32; this }; let p = P(); p.a(3I32)", 2],
+  ["fn P() => { fn a(n : I32) : I32 => if (n > 0I32) b(n - 1I32) else 1I32; fn b(n : I32) : I32 => if (n > 0I32) a(n - 1I32) else 2I32; out fn go() : I32 => a(3I32); this }; let p = P(); p.go()", 2],
+  ["fn P() => { out let mut v = 0I32; out fn a(n : I32) : Void => { if (n > 0I32) { b(n - 1I32); } }; out fn b(n : I32) : Void => { v = 9I32; a(n); }; this }; let mut p = P(); p.a(3I32); p.v", 9],
+  ["module M { out fn f(n : I32) : I32 => if (n > 0I32) f(n - 1I32) else 6I32; } let { f } = M; f(3I32)", 6],
+  ["namespace N { out fn f(n : I32) : I32 => if (n > 0I32) g(n - 1I32) else 5I32; out fn g(n : I32) : I32 => f(n); } N::f(3I32)", 5],
+])("interpretTuff(%p) of a recursive method or member returns %p", (input, expected) => {
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
+});

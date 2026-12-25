@@ -20,6 +20,11 @@ interface MovedField {
 /** The name under which the walk keeps what a method does to the fields, for the methods declared after it. */
 const METHOD_ENTRY = "method ";
 
+/** The key under which the walk keeps what a method does. */
+export function methodEntryKey(name: string): string {
+  return signatureKey(`${METHOD_ENTRY}${name}`);
+}
+
 /**
  * Walks the body of an out fn. The body runs on its own copies of the fields and params, which are declared here with no
  * loans, so its moves and borrows do not reach the names of the fn that declares it. What it does to the fields is kept, and

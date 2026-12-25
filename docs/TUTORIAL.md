@@ -215,8 +215,10 @@ add(2, 3)
 
 Functions obey these rules:
 
-- A function can be called only after its declaration.
-- Its body sees its parameters and the names declared before it, but not itself. There is no recursion.
+- A function can be called after its declaration. Functions declared one after another, with no other statement between them, can also call each other.
+- Its body sees its parameters, the names declared before it, itself, and the functions of its group. A group ends at any other statement and at a second function of one name.
+- A function that is called by itself or by an earlier function of its group needs a declared return type. A drop cannot recurse.
+- A recursion that never ends stops the run when the stack is full.
 - A later declaration with the same name replaces an earlier one.
 - Every name in the body must exist, even if you never call the function.
 - Function names and variable names are separate.
@@ -606,7 +608,7 @@ MySingleton
 
 - A module's members must be `out fn`. A plain `fn` in a module is rejected.
 - The module's name is the value itself. It cannot be called, copied, assigned, or declared again, so read it through its members, such as `MySingleton.amount` or `MySingleton.increment()`, or take a reference with `&MySingleton`.
-- A member sees only the module's fields, the members declared before it, and its own parameters. It cannot call an outer fn or another module, so a member that calls `A.bump()` from `B` fails with `no binding named "A"`.
+- A member sees only the module's fields, the members declared before it or next to it, and its own parameters. It cannot call an outer fn or another module, so a member that calls `A.bump()` from `B` fails with `no binding named "A"`.
 - A `let` may take the fields and methods of a module with a pattern, and the module itself is never moved. `let { amount } = MySingleton;` copies each field by name, so a field must be `copy`: a number, a boolean, or a `copy` struct. An array or other struct is an error, and a borrowing pattern takes it instead.
 - `let &{ amount } = MySingleton;` binds a reference to every field, and `let &mut { amount } = MySingleton;` binds a writable one. Both forms also bind methods, which are function values that run on the module. A method value keeps the module borrowed, so writing the module while the method value is used later is an error. Calling a method value writes the module, as calling the method by name does, so a `&` reference into the module cannot be used after it, while a `&mut` reference sees the change. The module may be named by a path, as in `let { amount } = Foo::MySingleton;`.
 - The pattern names fields and methods in braces, so `let [a] = MySingleton;` is an error, and `&mut` takes only a module, so `let &mut { x } = p;` on a struct is an error.
@@ -652,7 +654,7 @@ A source module, one file of a set, is read the same way. An owned type with a `
 
 ### Out functions
 
-An `out fn` inside such a function is a method. It sees the fields, the methods declared before it, and its own parameters:
+An `out fn` inside such a function is a method. It sees the fields, the methods declared before it or next to it, and its own parameters:
 
 <!-- expect: 7 -->
 ```tuff

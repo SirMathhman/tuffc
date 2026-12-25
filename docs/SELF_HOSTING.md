@@ -2,7 +2,7 @@
 
 As of 2026-12-25.
 
-Tuffc cannot self-host yet. Tuff has no recursion, no recursive data types, no growable collections or owned strings, and no calls from one module into another. A compiler needs all of these. Porting even one piece is also blocked, because TypeScript cannot call a compiled Tuff function.
+Tuffc cannot self-host yet. Tuff has no recursive data types, no growable collections or owned strings, and no calls from one module into another. A compiler needs all of these. Porting even one piece is also blocked, because TypeScript cannot call a compiled Tuff function.
 
 The code to port is about 27,000 lines (1.4 MB) of TypeScript in `src/main/ts`. A linked Tuff program may be at most 65,536 characters.
 
@@ -23,7 +23,6 @@ In order of how much they stop.
 
 | Blocker | Today | To remove it |
 | --- | --- | --- |
-| No recursion | A function cannot call itself or a later one. The tutorial states this as design. | Allow self and mutual recursion. This is a language decision. |
 | No recursive data | "The struct Node cannot hold itself", directly or through a union. | Allow indirection, such as an owned box, for syntax trees and types. |
 | Modules are isolated | A module member cannot call another module, even by an imported name. Only the entry program can. | Let modules import each other's functions. |
 | Source limit | 65,536 characters for the whole linked program. | Raise it, or compile modules one at a time. |
@@ -47,20 +46,19 @@ This order is a recommendation. Each step lets more real code move to Tuff.
 
 1. **Export Tuff functions to TypeScript.** After this, a small leaf function can be ported and tested in place.
 2. **Module imports.** Ported pieces can then use each other.
-3. **Recursion, then recursive data.** The parser, checker and code writer all walk trees.
+3. **Recursive data.** The parser, checker and code writer all walk trees.
 4. **Owned strings and growable collections.** Needed for the tokenizer, symbol tables and output.
 5. **Source limit and check time.** These bite as ported code grows.
 6. **Boundary types and method interfaces**, as each ported piece needs them.
 
 A good first target after step 1 is a leaf that uses only numbers and structs. The tokenizer comes later, after step 4.
 
-**Open question:** is recursion to be allowed, or must the compiler use explicit stacks? Steps 3 onward depend on the answer.
 
 ## Basis
 
 Checked against commit `1356b64`:
 
-- Small programs were run for recursion, recursive structs, cross-module calls, array lengths, text concatenation, host arguments and host handles.
+- Small programs were run for recursive structs, cross-module calls, array lengths, text concatenation, host arguments and host handles.
 - `bun run tuffc` was run on the repo itself.
 - Limits and design statements come from `ARCHITECTURE.md`, `docs/TUTORIAL.md` and `src/main/ts`.
 
