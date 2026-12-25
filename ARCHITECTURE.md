@@ -262,7 +262,8 @@ Lint enforces the last three.
 
 - A refinement is part of a written type, never of a kind. A refined value has the kind of its base type, so it fits wherever that type does.
 - Only a parameter, or a let or struct field that is not `mut`, takes a refinement, on an integer type. Nothing assigns it again, so checking the value once is enough. An `out` parameter takes none yet.
-- The literal of a refinement is in the range of its base type, wherever it is written, checked even where no value ever reaches it.
+- The bound of a refinement is a constant: plain numbers and the base type's own `MAX` and `MIN`, joined by `+` and `-`. The parser folds it, in exact integers, to one number, so no later pass sees the expression. Any other operator is refused by a message that names the two it takes.
+- The folded bound is in the range of its base type, wherever it is written, checked even where no value ever reaches it. A term or a partial sum may leave the range.
 - An `is` test with a refinement is true only when the value has the type and satisfies the comparison.
 - A refinement written where none is allowed gets a diagnostic that says so.
 - The run checks the value again wherever it annotates it: at a let, at a parameter, and at a field of a struct literal. A host's result is not checked. Compiled code checks at the same places, and neither side reads what the checker tracked.
@@ -289,7 +290,7 @@ Lint enforces the last three.
 #### Narrowing
 
 - The condition of an `if` refines a name of a sized integer type that is not `mut`, since nothing assigns it again. The `if` may be a statement or an expression, the value of a refined let included.
-- The then-branch takes what the condition says: a comparison of the name with a literal of its type, on either side, or an `is` test with a refinement of its type.
+- The then-branch takes what the condition says: a comparison of the name with a constant of its type, on either side, or an `is` test with a refinement of its type.
 - The else-branch takes the complement of a comparison. A failed `is` test says nothing about the value.
 - `&&` gives the then-branch both sides, `||` gives the else-branch both complements, and `!` swaps the branches.
 - A union name is narrowed to a member first, and then refined. An `is` test with a refinement narrows only the then-branch, since a failed test may still leave that member.
@@ -305,7 +306,7 @@ Lint enforces the last three.
 - Every `+`, `-`, and `*` of a sized integer type, compound forms included, must be proven to stay between the type's `MIN` and `MAX` before the run. A `/` must be proven not to overflow, which only `MIN / -1` can do. An unproven one is a static `overflow`. Plain numbers take no proof.
 - Unary `-` takes one operand, so it binds tighter than `*`: `-a * b` is `(0 - a) * b`, and `-(a * b)` is written with parentheses. It is `0 - x` in the checker, and a literal such as `-3` is folded into the literal. `-I32::MIN` is refused. On an unsigned type the proof passes only for a value known to be 0, so `-1U8` is refused.
 - The ranges of the operands may prove it: a literal, a name's refinements, a nested operation, and a let that is not `mut`, which keeps the range of its initializer. That range is read by this proof only, and satisfies no written refinement. A plain number's range proves a sized operation only when it lies within that type.
-- A condition on two names that are not `mut` may prove a sum or difference: `a <= T::MAX - b` bounds a sum above, and `a >= T::MIN + b` bounds a difference below. A product needs bounds on both names. The right operand of `&&` is checked under the narrowing of its left operand, and the right operand of `||` under the complement of it. A bound written as a constant expression, such as `I32::MAX - 42I32`, does not prove anything yet, while the literal `2147483605I32` does.
+- A condition on two names that are not `mut` may prove a sum or difference: `a <= T::MAX - b` bounds a sum above, and `a >= T::MIN + b` bounds a difference below. A product needs bounds on both names. The right operand of `&&` is checked under the narrowing of its left operand, and the right operand of `||` under the complement of it. A constant expression, such as `I32::MAX - 42I32`, proves what the literal `2147483605I32` does: one function gives the value of a constant to every narrowing, so a condition and a written refinement take the same bounds. Unlike a written bound, a condition runs, so no partial sum of it may overflow.
 - A new binding of either name drops what a condition told of the pair.
 - The first bullet applies to every sized type, so arithmetic on values of a type parameter, `T : Int`, is the one exception still open. It has no `MAX` to compare with, and the run checks it until the Future Work item for it is done.
 
@@ -986,7 +987,6 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Arithmetic proof gaps
 
 - Prove each `+`, `-`, `*`, and `/` of values of a type parameter bounded by `Int` before the run, so that a generic `a + b` is no longer checked only by the run. The bound must name the range the proof needs.
-- Fold a constant bound such as `I32::MAX - 42I32` in a condition, so that it proves an operation as a literal bound does. Today the bound must be a literal.
 
 #### Refinement types
 
@@ -998,6 +998,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Combine the refinements of one name, so `>= 5` and `<= 5` give `== 5`.
 - Allow a refinement on a `mut` let or field, checking every write of it.
 - Refine a Char.
+- Take `*`, `/`, and parentheses in a bound, and the bounds of a type parameter.
 
 #### Async functions
 

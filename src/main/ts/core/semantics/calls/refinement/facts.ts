@@ -1,12 +1,13 @@
 // The facts that a condition tells about two names, recorded for the arithmetic proofs in bounds.ts. An if whose condition compares a
-// name with L + other or L - other, for a literal L, tells how the sum or the difference of the two names compares with L. The
-// literal is in the range of its type, so a fact is never weaker than the bound it proves.
+// name with L + other or L - other, for a constant L, tells how the sum or the difference of the two names compares with L. The
+// constant is in the range of its type, so a fact is never weaker than the bound it proves.
 import { ExprKind, Relation, type BinaryExpr, type Expr } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
 import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../signature/name-keys.ts";
 import { isNameFacts, variableKind, type NameKinds, type NameFacts } from "../signature/signature.ts";
-import { isScalarKind, isSizedKind, ValueKind, type Kind } from "../../types/base/kinds.ts";
+import { inRange, isScalarKind, isSizedKind, suffixOf, ValueKind, type Kind } from "../../types/base/kinds.ts";
+import { constantOf, type Constant } from "./constant.ts";
 
 /** The sized integer type that an operation of the two operands has, where one has it and the other has it too or is a plain number. */
 export function operandKind(left: Kind | undefined, right: Kind | undefined): ValueKind | undefined {
@@ -32,12 +33,13 @@ const FLIPPED: ReadonlyMap<Relation, Relation> = new Map([
   [Relation.GreaterEqual, Relation.LessEqual],
 ]);
 
-/** A comparison of a name with L + other or L - other, for a literal L. difference is set for L + other, which bounds name - other. */
+/** A comparison of a name with L + other or L - other, for a constant L. difference is set for L + other, which bounds name - other. */
 interface Comparison {
   readonly name: string;
   readonly other: string;
   readonly relation: Relation;
   readonly difference: boolean;
+  readonly constant: Constant;
 }
 
 /** The comparison that a condition writes, with the name on either side. */
@@ -47,10 +49,12 @@ function comparisonOf(condition: BinaryExpr): Comparison | undefined {
 
   const read = (name: Expr, bound: Expr, held: Relation | undefined): Comparison | undefined => {
     if (name.kind !== ExprKind.Identifier || held === undefined || bound.kind !== ExprKind.Binary) return undefined;
-    if (bound.left.kind !== ExprKind.Literal || bound.right.kind !== ExprKind.Identifier) return undefined;
+
+    const constant = constantOf(bound.left);
+    if (constant === undefined || bound.right.kind !== ExprKind.Identifier) return undefined;
     if (bound.op !== Operator.Minus && bound.op !== Operator.Plus) return undefined;
 
-    return { name: name.name, other: bound.right.name, relation: held, difference: bound.op === Operator.Plus };
+    return { name: name.name, other: bound.right.name, relation: held, difference: bound.op === Operator.Plus, constant };
   };
 
   return read(condition.left, condition.right, relation) ?? read(condition.right, condition.left, FLIPPED.get(relation));
@@ -71,6 +75,10 @@ export function narrowSum(kinds: NameKinds, condition: Expr, isThen: boolean, or
   const { name, other } = found;
   const type = operandKind(variableKind(kinds, name), variableKind(kinds, other));
   if (type === undefined || [name, other].some((each) => variableKind(kinds, each) !== type || original.has(mutableKey(each)))) return kinds;
+
+  // A constant of plain numbers may leave the range of the type, where the comparison bounds nothing.
+  const { suffix, value } = found.constant;
+  if ((suffix !== "" && suffix !== suffixOf(type)) || !inRange(type, value)) return kinds;
 
   const atMost = relation === Relation.Less || relation === Relation.LessEqual || relation === Relation.Equal;
   const atLeast = relation === Relation.Greater || relation === Relation.GreaterEqual || relation === Relation.Equal;

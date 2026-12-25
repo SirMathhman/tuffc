@@ -291,3 +291,24 @@ test.each<[string, string]>([
 ])("interpretTuff(%p) is refused", (input, cause) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
 });
+
+const BOUNDED = "fn f(x : U8 < U8::MAX - 1) : U8 => x + 1; let y = 3U8; ";
+
+test.each<[string, number]>([
+  [BOUNDED + "if (y < U8::MAX - 1U8) { f(y) } else { 0U8 }", 4],
+  [BOUNDED + "if (U8::MAX - 1U8 > y) { f(y) } else { 0U8 }", 4],
+  [BOUNDED + "if (y >= U8::MAX - 1U8) { 0U8 } else { f(y) }", 4],
+  ["let x : U8 < U8::MAX + 1 - 2 = 3; x", 3],
+  ["let x : U64 < U64::MAX - 1 = 5; 1", 1],
+])("a constant in a bound or a condition: %p returns %p", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, string]>([
+  [BOUNDED + "if (y < U8::MAX + 1U8 - 2U8) { f(y) } else { 0U8 }", "not proven to stay within U8::MAX"],
+  ["let x : U8 < U8::MAX * 1 = 0; x", "+ and -"],
+  ["fn f(x : U8 < U8::MAX + 1) : U8 => x; 1", "outside the range"],
+  ["let x : I8 > -I8::MIN = 0; x", "outside the range"],
+])("a constant out of reach: %p is refused", (input, cause) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+});

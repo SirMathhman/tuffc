@@ -134,8 +134,9 @@ test.each<[string, number]>([
   ["let x : U8 = 0U8; -x", 0],
   // The right operand of && is checked under the narrowing of its left operand.
   ["fn f(a : I32) : I32 => { if (a >= 1I32 && a - 1I32 >= 0I32) { a - 1I32 } else 0I32 } f(5I32)", 4],
-  // A literal bound proves an operation, as the constant form of the same bound does not.
+  // A literal bound proves an operation, and so does the constant form of the same bound.
   ["fn f(a : I32) : I32 => { if (a >= 0I32 && a <= 2147483605I32) { a + 42I32 } else 0I32 } f(1I32)", 43],
+  ["fn f(a : I32) : I32 => { if (a >= 0I32 && a <= I32::MAX - 42I32) { a + 42I32 } else 0I32 } f(1I32)", 43],
 ])("unary minus and the && narrowing, so %s gives %p", (source, value) => {
   expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
 });
@@ -150,8 +151,6 @@ test.each<string>([
   // The right operand of && needs the left operand's narrowing, and so does a right operand of ||.
   "fn f(a : I32) : I32 => { if (a - 1I32 >= 0I32) { a - 1I32 } else 0I32 } f(5I32)",
   "fn f(a : I32) : I32 => { if (a >= 1I32 || a - 1I32 >= 0I32) { a - 1I32 } else 0I32 } f(5I32)",
-  // The constant form of a bound is not folded, so the sum is refused.
-  "fn f(a : I32) : I32 => { if (a >= 0I32 && a <= I32::MAX - 42I32) { a + 42I32 } else 0I32 } f(1I32)",
 ])("the operator is not proven, so %s is refused", (source) => {
   expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });

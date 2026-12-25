@@ -47,6 +47,11 @@ export function parseRefinement(ctx: Context, pos: number, type: TypeExpr, expec
     next = term.value.next;
   }
 
+  const after = ctx.tokens[next];
+  if (!lenient && after?.kind === TokenKind.Operator && (after.op === Operator.Times || after.op === Operator.Divide)) {
+    return err(malformed(ctx.source, `${describe(ctx.source, after)}, where a bound joins its terms with + and - only`, "a refinement takes a constant that is a sum or difference.", `write the product or quotient as one number, or as ${type.suffix}::MAX or ${type.suffix}::MIN plus or minus a number.`));
+  }
+
   return parsed({ ...type, refinement: { relation, value } }, next);
 }
 
