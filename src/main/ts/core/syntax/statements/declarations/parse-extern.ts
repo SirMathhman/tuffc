@@ -6,7 +6,7 @@ import { describe, malformed, moduleName, parsed, RESERVED, voidResult, type Con
 import { Operator, TokenKind, type IdentifierToken, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType, type TypeExpr } from "../../base/ast.ts";
 import { PATH_SEPARATOR } from "../../nodes/ast-kinds.ts";
-import { globalTextType, parseType } from "../../types/parse-type.ts";
+import { globalTextType, parseType } from "../../types/parsing/parse-type.ts";
 import { PASSABLE_WHY, hostText, hostTextList, refusedPart } from "../../types/host-types.ts";
 import { parseBoundedTypeParams, parseTypeParams, withTypeParams } from "./generics/parse-type-params.ts";
 import { parseParams } from "./fns/parse-fn.ts";

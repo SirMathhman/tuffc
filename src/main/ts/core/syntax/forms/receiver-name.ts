@@ -3,7 +3,7 @@
 import { TokenKind } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type TypeExpr } from "../base/ast.ts";
 import { RESERVED, parsed, type Context, type Step } from "../base/parse-base.ts";
-import { parseType } from "../types/parse-type.ts";
+import { parseType } from "../types/parsing/parse-type.ts";
 import { typeName } from "../types/type-name.ts";
 
 /**

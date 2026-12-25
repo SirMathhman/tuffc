@@ -1,10 +1,10 @@
 // Parses the refinement that a let annotation may end with, such as != 0 in I32 != 0. Only a sized type takes one, and only a
 // constant may follow the comparison: plain numbers and the type's MAX and MIN, joined by + and -, such as U8 < U8::MAX - 1.
-import { TokenKind, Operator, NUMBER_SUFFIXES } from "../base/tokenize.ts";
-import { Relation, TypeKind, type TypeExpr } from "../base/ast.ts";
-import { sizedBound } from "../nodes/ast-kinds.ts";
-import { describe, fail, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
-import { err } from "../../diagnostics/result.ts";
+import { TokenKind, Operator, NUMBER_SUFFIXES } from "../../base/tokenize.ts";
+import { Relation, TypeKind, type TypeExpr } from "../../base/ast.ts";
+import { sizedBound } from "../../nodes/ast-kinds.ts";
+import { describe, fail, malformed, parsed, type Context, type Step } from "../../base/parse-base.ts";
+import { err } from "../../../diagnostics/result.ts";
 
 export const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
   [Operator.Equal, Relation.Equal],

@@ -2,7 +2,7 @@ import { locate } from "../../../../diagnostics/locate.ts";
 import { err } from "../../../../diagnostics/result.ts";
 import { COPY_BOUND, TYPE_BOUNDS } from "../../../nodes/ast-kinds.ts";
 import { TypeKind, type TypeBound, type TypeExpr } from "../../../base/ast.ts";
-import { parseContractRef } from "../../../types/parse-type.ts";
+import { parseContractRef } from "../../../types/parsing/parse-type.ts";
 import { Operator, TokenKind } from "../../../base/tokenize.ts";
 import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../../forms/parse-expr.ts";
 

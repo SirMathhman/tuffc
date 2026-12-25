@@ -3,7 +3,7 @@
 // mut takes a refinement, since nothing assigns it again.
 import { ExprKind, Relation, TypeKind, type BinaryExpr, type Expr, type Refinement } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
-import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
+import { RELATIONS } from "../../../syntax/types/parsing/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../signature/name-keys.ts";
 import { isNameFacts, variableKind, type NameKinds } from "../signature/signature.ts";
 import { isScalarKind, isSizedKind, suffixOf } from "../../types/base/kinds.ts";

@@ -54,6 +54,8 @@ export interface Context {
   readonly contracts?: ReadonlyMap<string, Contract>;
   /** The token index of the body's "{" of a fn that returns Void, whose block may end in no expression. */
   readonly voidBody?: number;
+  /** The name of the struct whose fields are being read, which none of them can name. */
+  readonly declaringStruct?: string;
   /** The position of the "{" of the body of the fn being read, whose final statement may be a return. */
   readonly returnBody?: number;
   /** The token position of each "{" that opens the whole body of a closure, which the parser adds to as it reads closures. */
@@ -137,7 +139,10 @@ export function locateToken(ctx: Context, pos: number): string {
 export function describe(source: string, token: Token | undefined): string {
   if (token === undefined) return `input ends at ${locate(source, source.length)}`;
 
-  return `found ${JSON.stringify(source.charAt(token.index))} at ${locate(source, token.index)}`;
+  // A name or a number is shown whole. Any other token is shown by the character it starts with.
+  const found = token.kind === TokenKind.Identifier || token.kind === TokenKind.Path || token.kind === TokenKind.Number ? echoInput(token.text) : source.charAt(token.index);
+
+  return `found ${JSON.stringify(found)} at ${locate(source, token.index)}`;
 }
 
 export function parsed<T>(node: T, next: number): Step<T> {

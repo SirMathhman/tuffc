@@ -72,3 +72,24 @@ test.each<[string, string]>([
 ])("interpretTuff(%p) names the undeclared type %p", (input, name) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(`no type named "${name}" is declared`) } });
 });
+
+test.each<[string, string]>([
+  ["let x : I32 = 1 foo", 'found "foo"'],
+  ["fn f(x : I32) foo => x; 1", 'found "foo"'],
+  ["let x : I32 = 1 234", 'found "234"'],
+])("interpretTuff(%p) names the whole token it found (reviewer-provided)", (input, found) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(found) } });
+});
+
+test.each<[string, string]>([
+  ["let x : Void = 1; 1", "only as a result"],
+  ["let x : if = 1; 1", 'found "if"'],
+  ["struct S { a : S } 1", "cannot hold itself"],
+])("interpretTuff(%p) explains why the name is no type (reviewer-provided)", (input, cause) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+});
+
+test("an undeclared path gets no declaration hint that does not parse (reviewer-provided)", () => {
+  const result = interpretAndCompileTuff("let x : N::Q = 1; 1");
+  expect(!result.ok && result.error.message).not.toContain("struct N::Q");
+});

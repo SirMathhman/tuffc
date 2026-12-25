@@ -1,7 +1,7 @@
 import { err } from "../../../diagnostics/result.ts";
 import { TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, PatternKind, StatementKind, TypeKind, type Expr, type Pattern, type PatternPart, type Statement } from "../../base/ast.ts";
-import { parseType } from "../../types/parse-type.ts";
+import { parseType } from "../../types/parsing/parse-type.ts";
 import { RESERVED, describe, isNameToken, malformed, parsed, type Context, type Step } from "../../base/parse-base.ts";
 
 /** The fix for a pattern that is not written in full. */

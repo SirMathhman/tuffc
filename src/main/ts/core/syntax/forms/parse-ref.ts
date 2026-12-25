@@ -1,7 +1,7 @@
 import { TokenKind } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type SliceRange } from "../base/ast.ts";
 import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
-import { parseType } from "../types/parse-type.ts";
+import { parseType } from "../types/parsing/parse-type.ts";
 import { receiverNameOf } from "./receiver-name.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */

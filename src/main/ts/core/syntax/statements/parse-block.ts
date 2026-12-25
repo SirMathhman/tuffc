@@ -7,10 +7,10 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../base/ast.ts";
-import { parseDeclaredType, parseType } from "../types/parse-type.ts";
+import { parseDeclaredType, parseType } from "../types/parsing/parse-type.ts";
 import { awaitDot, awaitStatement, opensFnWord, parseFnWord } from "./declarations/fns/parse-async.ts";
 import { finishBody } from "./finish-body.ts";
-import { parseRefinement } from "../types/parse-refinement.ts";
+import { parseRefinement } from "../types/parsing/parse-refinement.ts";
 import {
   RESERVED,
   blockNode,

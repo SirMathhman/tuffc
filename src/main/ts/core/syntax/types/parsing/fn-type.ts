@@ -1,8 +1,8 @@
 // Function types: a list of parameter types, then => and the result type, or the shorter T => R of one parameter.
-import { FnMode } from "../nodes/ast-kinds.ts";
-import { TypeKind, type FnType, type TypeExpr } from "../base/ast.ts";
-import { TokenKind } from "../base/tokenize.ts";
-import { describe, fail, parsed, type Context, type Step, voidResult } from "../base/parse-base.ts";
+import { FnMode } from "../../nodes/ast-kinds.ts";
+import { TypeKind, type FnType, type TypeExpr } from "../../base/ast.ts";
+import { TokenKind } from "../../base/tokenize.ts";
+import { describe, fail, parsed, type Context, type Step, voidResult } from "../../base/parse-base.ts";
 
 type TypeParser = (ctx: Context, pos: number) => Step<TypeExpr>;
 

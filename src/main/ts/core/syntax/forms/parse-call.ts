@@ -5,7 +5,7 @@ import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStru
 import { RESERVED, fail, malformed, moduleName, parsed, describe, type Context, type Step } from "../base/parse-base.ts";
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, type Expr, type Statement, type TypeExpr, type LambdaExpr } from "../base/ast.ts";
-import { parseTypeArguments } from "../types/parse-type.ts";
+import { parseTypeArguments } from "../types/parsing/parse-type.ts";
 import { PATH_SEPARATOR, isPlaceholder, sizedBound } from "../nodes/ast-kinds.ts";
 import { freePlaceholders } from "../base/names.ts";
 

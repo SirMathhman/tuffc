@@ -2,8 +2,8 @@
 import { Operator, TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, type Expr } from "../../base/ast.ts";
 import { parsed, type Context, type Parsed, type Step } from "../../base/parse-base.ts";
-import { parseType, receiverType } from "../../types/parse-type.ts";
-import { parseRefinement } from "../../types/parse-refinement.ts";
+import { parseType, receiverType } from "../../types/parsing/parse-type.ts";
+import { parseRefinement } from "../../types/parsing/parse-refinement.ts";
 import { opensPattern, parseIsPattern } from "../match/parse-pattern.ts";
 import { continueLevel, continueOrdering, parseOrdering, type OperandParser } from "./arithmetic.ts";
 

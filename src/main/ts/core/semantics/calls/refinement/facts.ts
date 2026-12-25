@@ -3,7 +3,7 @@
 // constant is in the range of its type, so a fact is never weaker than the bound it proves.
 import { ExprKind, Relation, type BinaryExpr, type Expr } from "../../../syntax/base/ast.ts";
 import { Operator } from "../../../syntax/base/tokenize.ts";
-import { RELATIONS } from "../../../syntax/types/parse-refinement.ts";
+import { RELATIONS } from "../../../syntax/types/parsing/parse-refinement.ts";
 import { mutableKey, refinedKey } from "../signature/name-keys.ts";
 import { isNameFacts, variableKind, type NameKinds, type NameFacts } from "../signature/signature.ts";
 import { inRange, isScalarKind, isSizedKind, suffixOf, ValueKind, type Kind } from "../../types/base/kinds.ts";

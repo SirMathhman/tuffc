@@ -2,7 +2,7 @@
 import { err } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../../base/tokenize.ts";
 import { StatementKind, TypeKind, type Contract, type ContractMethod, type ContractParam, type Statement, type TypeExpr } from "../../../base/ast.ts";
-import { parseContractRef, parseType } from "../../../types/parse-type.ts";
+import { parseContractRef, parseType } from "../../../types/parsing/parse-type.ts";
 import { bindTypes, substitute, type Bindings } from "../../../types/instantiate.ts";
 import { sameType } from "../../../types/same-type.ts";
 import { RESERVED, describe, malformed, memberNameProblem, parsed, voidResult, type Context, type Step } from "../../../base/parse-base.ts";

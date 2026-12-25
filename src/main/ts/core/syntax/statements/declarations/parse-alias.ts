@@ -2,7 +2,7 @@ import { locate } from "../../../diagnostics/locate.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../base/tokenize.ts";
 import { TypeKind, type TypeExpr } from "../../base/ast.ts";
-import { parseDeclaredType } from "../../types/parse-type.ts";
+import { parseDeclaredType } from "../../types/parsing/parse-type.ts";
 import { ownedEntry } from "../../types/owned-chain.ts";
 import { paramNames } from "../../types/same-type.ts";
 import { typeName } from "../../types/type-name.ts";

@@ -1,15 +1,16 @@
-import { locate } from "../../diagnostics/locate.ts";
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { scanReceiver } from "../base/scan-receiver.ts";
-import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../base/tokenize.ts";
-import { FnMode, TEXT_NAME } from "../nodes/ast-kinds.ts";
-import { TypeKind, type Contract, type LengthType, type StructType, type TypeExpr } from "../base/ast.ts";
-import { describe, fail, isNameToken, locateToken, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
-import { echoInput } from "../../diagnostics/diagnostic.ts";
+import { locate } from "../../../diagnostics/locate.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { scanReceiver } from "../../base/scan-receiver.ts";
+import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../../base/tokenize.ts";
+import { FnMode, TEXT_NAME } from "../../nodes/ast-kinds.ts";
+import { TypeKind, type Contract, type LengthType, type StructType, type TypeExpr } from "../../base/ast.ts";
+import { describe, fail, isNameToken, malformed, parsed, RESERVED, type Context, type Step } from "../../base/parse-base.ts";
+import { echoInput } from "../../../diagnostics/diagnostic.ts";
+import { lengthAsTypeProblem, lengthBoundProblem, undeclaredType } from "./type-errors.ts";
 import { declaredType, groupedArrow, parseFnType, type FnParts } from "./fn-type.ts";
-import { bindTypes, instantiate, substitute } from "./instantiate.ts";
-import { isObjectType, objectType } from "./object-type.ts";
+import { bindTypes, instantiate, substitute } from "../instantiate.ts";
+import { isObjectType, objectType } from "../object-type.ts";
 
 /** The fix for a malformed array type: the length goes after the element type. */
 const LENGTH_FIX = `write the length as a plain number after the element type, such as [I32; 2].`;
@@ -161,30 +162,6 @@ export function parseTypeArguments(ctx: Context, pos: number): Step<readonly Typ
   return parseArguments(ctx, pos + 1, []);
 }
 
-/** The error for a length parameter that is used where a type is required, or undefined when the name is not one. */
-function lengthAsTypeProblem(ctx: Context, word: string | undefined, named: TypeExpr | undefined): InterpretTuffError | undefined {
-  if (word === undefined || named?.kind !== TypeKind.Param || named.bound !== "USize") return undefined;
-
-  return malformed(
-    ctx.source,
-    `${word} is a length parameter, where a type is required`,
-    "a parameter with the bound USize stands for a length, such as the 3 in [I32; 3], and a length is not a type.",
-    `use ${word} as a length, such as [I32; ${word}], or declare it with the bound Int to make it a type.`,
-  );
-}
-
-/** The error for a type parameter that is the length of an array type without the bound USize, or undefined when it is not one. */
-function lengthBoundProblem(ctx: Context, word: string | undefined, entry: TypeExpr | undefined): InterpretTuffError | undefined {
-  if (word === undefined || entry?.kind !== TypeKind.Param || entry.bound === "USize") return undefined;
-
-  return malformed(
-    ctx.source,
-    `${word} is a type parameter ${entry.bound === undefined ? "with no bound" : `with the bound ${entry.bound}`}, where the length of an array type must be a plain number or a length parameter with the bound USize`,
-    "a length parameter stands for a length that a call gives, so it must be declared with the bound USize, and a struct or alias takes none.",
-    `declare ${word} with the bound USize in a fn, such as fn g<${word} : USize>(...), or write the length as a plain number.`,
-  );
-}
-
 /** Parses one type argument, or a length, which is a plain number such as 3 in computeSum<I32, 3>(). */
 function parseArgument(ctx: Context, pos: number): Step<TypeExpr> {
   const number = ctx.tokens[pos];
@@ -307,18 +284,6 @@ function builtInType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   return token.text === TEXT_NAME ? parseTextType(ctx, pos + 1) : undefined;
 }
 
-/** The error for a name at pos that is read as a type and that no type declaration in scope gives. */
-function undeclaredType(ctx: Context, word: string, pos: number): InterpretTuffError {
-  const name = echoInput(word);
-
-  return malformed(
-    ctx.source,
-    `no type named "${name}" is declared before its use at ${locateToken(ctx, pos)}, where a type is required`,
-    "a type name must be declared by struct, type, or extern type, or be a type parameter, before the place that uses it. A type that another module declares cannot be used yet.",
-    `declare "${name}" above this use, such as struct ${name} { ... } or type ${name} = ...;, or correct the spelling.`,
-  );
-}
-
 /** Parses one type that is not a union: a sized type, Bool, a reference, an array, an alias, or a struct. */
 function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   const token = ctx.tokens[pos];
@@ -354,7 +319,8 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   if (asType !== undefined) return err(asType);
   if (named !== undefined) return parsed(named, pos + 1);
   if (word !== undefined && ctx.contracts?.has(word) === true) return parseObjectType(ctx, pos, false);
-  if (word !== undefined) return err(undeclaredType(ctx, word, pos));
+  // A keyword is no name of a type that could be declared, so it is reported as the word it is. Void has its own error.
+  if (word !== undefined && (word === "Void" || !RESERVED.has(word))) return err(undeclaredType(ctx, word, pos));
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(
       malformed(

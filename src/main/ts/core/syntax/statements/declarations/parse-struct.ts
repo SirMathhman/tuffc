@@ -4,8 +4,8 @@ import { err } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../base/tokenize.ts";
 import { TypeKind, type FieldDecl, type StructType } from "../../base/ast.ts";
 import { typeName } from "../../types/type-name.ts";
-import { parseType } from "../../types/parse-type.ts";
-import { parseRefinement } from "../../types/parse-refinement.ts";
+import { parseType } from "../../types/parsing/parse-type.ts";
+import { parseRefinement } from "../../types/parsing/parse-refinement.ts";
 import { parseTypeParams } from "./generics/parse-type-params.ts";
 import { RESERVED, describe, isFieldName, malformed, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
 
@@ -47,7 +47,7 @@ export function parseStruct(ctx: Context, pos: number, copied = false): Step<Str
   const types = new Map(ctx.types);
   for (const param of params.value.node) types.set(param, { kind: TypeKind.Param, name: param });
 
-  const fields = parseFields({ ...ctx, types }, params.value.next + 1, []);
+  const fields = parseFields({ ...ctx, types, declaringStruct: name.text }, params.value.next + 1, []);
   if (!fields.ok) return fields;
 
   const struct: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: params.value.node, args: [], fields: fields.value.node };

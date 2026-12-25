@@ -30,7 +30,7 @@ import {
   type Parsed,
   type Step,
 } from "../base/parse-base.ts";
-import { parseType, receiverType } from "../types/parse-type.ts";
+import { parseType, receiverType } from "../types/parsing/parse-type.ts";
 import { parseRef } from "./parse-ref.ts";
 import { placeholderName } from "../nodes/ast-kinds.ts";
 import { opensLambda, opensNamedLambda, parseLambda, parseNamedLambda } from "./parse-lambda.ts";
@@ -50,7 +50,7 @@ function parseCallElements(ctx: Context, pos: number): Step<readonly Expr[]> {
 /** Words that cannot be used as names. */
 export { RESERVED, blockNode, isFieldName } from "../base/parse-base.ts";
 import { blockNode, countStars } from "../base/parse-base.ts";
-import { parseRefinement } from "../types/parse-refinement.ts";
+import { parseRefinement } from "../types/parsing/parse-refinement.ts";
 
 /**
  * Parses one operand: a primary value followed by any number of [index] and .field

@@ -4,7 +4,7 @@ import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "../base/tokenize.ts";
 import { ExprKind, TypeKind, type Expr, type FieldValue, type StructType, type TypeExpr } from "../base/ast.ts";
 import { describe, isAlias, isNameToken, malformed, parsed, plainType, type Context, type Step } from "../base/parse-base.ts";
-import { parseInstance, parseTypeArguments } from "../types/parse-type.ts";
+import { parseInstance, parseTypeArguments } from "../types/parsing/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
 type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;

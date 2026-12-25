@@ -4,7 +4,7 @@ import { echoInput } from "../../../../diagnostics/diagnostic.ts";
 import { err, ok } from "../../../../diagnostics/result.ts";
 import { TokenKind, type Token } from "../../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type TypeExpr } from "../../../base/ast.ts";
-import { parseType } from "../../../types/parse-type.ts";
+import { parseType } from "../../../types/parsing/parse-type.ts";
 import { isObjectType } from "../../../types/object-type.ts";
 import { closingBrace, memberNameProblem, moduleName, voidResult } from "../../../base/parse-base.ts";
 import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../../forms/parse-expr.ts";

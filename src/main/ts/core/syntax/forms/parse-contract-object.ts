@@ -2,7 +2,7 @@
 import { ExprKind, type Expr } from "../base/ast.ts";
 import { TokenKind, Operator } from "../base/tokenize.ts";
 import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
-import { parseContractRef } from "../types/parse-type.ts";
+import { parseContractRef } from "../types/parsing/parse-type.ts";
 import type { ExpressionParser } from "./match/parse-match.ts";
 
 /** The contract object written at pos, or undefined when the name there is not a contract that is called. */

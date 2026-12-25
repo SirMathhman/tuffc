@@ -78,7 +78,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 
 - Dependencies run one way: command and public entry, interpreter, diagnostics. No layer imports from one above it.
 - Tuff source text is parsed, never executed as code. The only JavaScript run is what the compiler emits and the [native libraries](#native-libraries) the caller gives.
-- Every diagnostic carries all four parts.
+- Every diagnostic carries all four parts. It names what it found as the source writes it, a whole word or number and never its first character, and source its fix suggests parses and would remove the error.
 - The grammar consumes every token. Input with leftover tokens is rejected whole, never partly evaluated.
 - `src/main/ts/` has no classes and no thrown exceptions.
 - Types are declared, never asserted: object type literals, `as` and angle-bracket assertions, `x!`, `any`, `@ts-ignore`, `@ts-expect-error`, and string literal types are banned.
@@ -622,13 +622,12 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
 - `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.
 - `statements/declarations/fns/parse-out-receiver.ts`: the receiver of an `out fn`.
-- `types/parse-type.ts`: every type form. `types/fn-type.ts`: function types.
+- `types/parsing/`: `parse-type.ts`, every type form; `fn-type.ts`, function types; `parse-refinement.ts`; and `type-errors.ts`, the errors for a name that is no type, which say what it is instead.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/object-type.ts`: the type of a contract object.
 - `types/array-type.ts`: builds one array type from another, keeping the marks such as text.
 - `types/host-types.ts`: which types cross to a host.
 - `types/owned-chain.ts`: the owned chain of a type, and which chain a stored value takes.
-- `types/parse-refinement.ts`: the refinement that may follow the type of a let, field, parameter, or `is` test.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
 
 ### Semantics: core
@@ -1108,6 +1107,7 @@ The checker should report each of these, with the reason and message the run giv
 - Let a native library import other libraries the caller gives.
 - Name the source module in every diagnostic that arises in one.
 - Decide whether one namespace can span several source modules.
+- Let a source module name a type that another one declares.
 
 #### Modules
 
