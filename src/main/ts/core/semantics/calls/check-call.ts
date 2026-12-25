@@ -52,28 +52,30 @@ export function checkCall(
       return checkCall(source, plain, kinds, inferKind);
     }
 
-    const method = receiverMethod(source, expr.receiver, expr.name, kinds, expr);
-    if (!method.ok) return method;
-    if (method.value === undefined) return ok(undefined);
+    const owner = expr.receiver;
+    const method = receiverMethod(source, owner, expr.name, kinds, expr);
+    return method.andThen((methodValue) => {
+      if (methodValue === undefined) return ok(undefined);
 
-    const held = variableKind(kinds, expr.receiver);
-    const through = held === undefined ? undefined : reachedKind(held);
-    const writable = through === undefined ? kinds.has(mutableKey(expr.receiver)) : through.writable;
-    if (method.value.method?.mutates === true && !writable && through?.referent !== undefined && isParamKind(through.referent) && through.referent.object === true) {
-      return err(sharedObject(source, expr.receiver, expr.name, through.referent.param));
-    }
+      const held = variableKind(kinds, owner);
+      const through = held === undefined ? undefined : reachedKind(held);
+      const writable = through === undefined ? kinds.has(mutableKey(owner)) : through.writable;
+      if (methodValue.method?.mutates === true && !writable && through?.referent !== undefined && isParamKind(through.referent) && through.referent.object === true) {
+        return err(sharedObject(source, owner, expr.name, through.referent.param));
+      }
 
-    const reached = through === undefined ? held : through.referent;
-    if (method.value.method?.mutates === true && reached !== undefined && isStructKind(reached) && reached.struct.shared === true) {
-      return err(sharedCopy(source, expr.receiver, expr.name));
-    }
-    if (reached !== undefined && isStructKind(reached) && handsOutWritable(reached.struct, expr.name)) return err(writableResult(source, expr.receiver, expr.name));
-    if (method.value.method?.mutates === true && !writable) {
-      const { receiver } = method.value.method;
-      return err(mutatingWithoutMut(FILES.check, source, expr.receiver, expr.name, receiver?.type.kind === TypeKind.Ref && receiver.type.writable));
-    }
+      const reached = through === undefined ? held : through.referent;
+      if (methodValue.method?.mutates === true && reached !== undefined && isStructKind(reached) && reached.struct.shared === true) {
+        return err(sharedCopy(source, owner, expr.name));
+      }
+      if (reached !== undefined && isStructKind(reached) && handsOutWritable(reached.struct, expr.name)) return err(writableResult(source, owner, expr.name));
+      if (methodValue.method?.mutates === true && !writable) {
+        const { receiver } = methodValue.method;
+        return err(mutatingWithoutMut(FILES.check, source, owner, expr.name, receiver?.type.kind === TypeKind.Ref && receiver.type.writable));
+      }
 
-    return checkSignedCall(source, expr, method.value, kinds, inferKind);
+      return checkSignedCall(source, expr, methodValue, kinds, inferKind);
+    });
   }
 
   const signature = expr.local === true ? localFunction(kinds, expr.name) : kinds.get(signatureKey(expr.name));
@@ -280,11 +282,11 @@ function checkSignedCall(
       if (given === undefined) return undefined;
 
       return typeMismatch(
-          source,
-          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(given)}, but the parameter is ${aKind(wanted)}`,
-          "an argument goes to a parameter of a fixed type, and this argument has another type.",
-          `pass ${aKind(wanted)} as argument ${index + 1}, or change the parameter's type.`,
-        );
+        source,
+        `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(given)}, but the parameter is ${aKind(wanted)}`,
+        "an argument goes to a parameter of a fixed type, and this argument has another type.",
+        `pass ${aKind(wanted)} as argument ${index + 1}, or change the parameter's type.`,
+      );
     });
     if (taken !== undefined) return err(taken);
 
@@ -341,11 +343,11 @@ function checkFnValueCall(
       wanted === undefined || kind.value === undefined
         ? undefined
         : typeMismatch(
-            source,
-            `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
-            "an argument goes to a parameter of a fixed type, and this argument has another type.",
-            `pass ${aKind(wanted)} as argument ${index + 1}, or change the function's type.`,
-          ),
+          source,
+          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
+          "an argument goes to a parameter of a fixed type, and this argument has another type.",
+          `pass ${aKind(wanted)} as argument ${index + 1}, or change the function's type.`,
+        ),
     );
     if (taken !== undefined) return err(taken);
   }

@@ -89,17 +89,15 @@ function sliceOf(source: string, place: Place, range: SliceRange, scope: Scope, 
   }
 
   const length = BigInt(cell.elements.length);
-  const start = rangeEnd(source, range.start, 0n, scope, evaluateExpr);
-  if (!start.ok) return start;
+  const kind = sliceKind(cell.kind);
+  return rangeEnd(source, range.start, 0n, scope, evaluateExpr).andThen((start) => rangeEnd(source, range.end, length, scope, evaluateExpr).andThen((end) => {
+    if (start < 0n || start > end || end > length) {
+      return err(rangeOutside(source, start, end, length));
+    }
 
-  const end = rangeEnd(source, range.end, length, scope, evaluateExpr);
-  if (!end.ok) return end;
-  if (start.value < 0n || start.value > end.value || end.value > length) {
-    return err(rangeOutside(source, start.value, end.value, length));
-  }
-
-  const elements = cell.elements.slice(Number(start.value), Number(end.value));
-  return ok({ cell: { kind: sliceKind(cell.kind), elements }, writable });
+    const elements = cell.elements.slice(Number(start), Number(end));
+    return ok({ cell: { kind, elements }, writable });
+  }));
 }
 
 /** The position an end of a range gives, or the default when it is not written. */
@@ -107,7 +105,7 @@ function rangeEnd(source: string, end: Expr | undefined, missing: bigint, scope:
   if (end === undefined) return ok(missing);
 
   const value = evaluateExpr(source, end, scope);
-  return value.ok ? indexValue(source, value.value) : value;
+  return value.andThen((valueValue) => indexValue(source, valueValue));
 }
 
 /** Evaluates &[mut] NAME[index]... to a reference to that place. */
@@ -124,18 +122,13 @@ export function evaluateRef(
     if (isRefValue(held)) return ok(held);
   }
 
-  const place = placeOf(source, expr, scope, evaluateExpr);
-  if (!place.ok) return place;
+  return placeOf(source, expr, scope, evaluateExpr).andThen((place) => (expr.range === undefined ? ok(place) : sliceOf(source, place, expr.range, scope, evaluateExpr)).andThen(({ cell, writable }) => {
+    if (expr.writable && !writable) {
+      return err(writeFault(source, expr.name, "is not mut and does not reach this place through a &mut reference, so it cannot be borrowed with &mut"));
+    }
 
-  const sliced = expr.range === undefined ? ok(place.value) : sliceOf(source, place.value, expr.range, scope, evaluateExpr);
-  if (!sliced.ok) return sliced;
-
-  const { cell, writable } = sliced.value;
-  if (expr.writable && !writable) {
-    return err(writeFault(source, expr.name, "is not mut and does not reach this place through a &mut reference, so it cannot be borrowed with &mut"));
-  }
-
-  return ok({ kind: { referent: cell.kind, writable: expr.writable }, target: cell });
+    return ok({ kind: { referent: cell.kind, writable: expr.writable }, target: cell });
+  }));
 }
 
 /**
@@ -162,21 +155,21 @@ function follow(
   evaluateExpr: EvaluateExpr,
 ): Result<Place, InterpretTuffError> {
   const value = evaluateExpr(source, operand, scope);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const notReference = derefFault(source, placeText(operand), "reaches a value that is not a reference, so it cannot be dereferenced");
+    if (!isRefValue(valueValue)) return err(notReference);
 
-  const notReference = derefFault(source, placeText(operand), "reaches a value that is not a reference, so it cannot be dereferenced");
-  if (!isRefValue(value.value)) return err(notReference);
+    let cell = valueValue.target;
+    let writable = valueValue.kind.writable;
+    for (let level = 1; level < levels; level++) {
+      if (!isRefCell(cell)) return err(notReference);
 
-  let cell = value.value.target;
-  let writable = value.value.kind.writable;
-  for (let level = 1; level < levels; level++) {
-    if (!isRefCell(cell)) return err(notReference);
+      writable = cell.kind.writable;
+      cell = cell.target;
+    }
 
-    writable = cell.kind.writable;
-    cell = cell.target;
-  }
-
-  return ok({ cell, writable });
+    return ok({ cell, writable });
+  });
 }
 
 /** Reads the number that a * chain reaches. The chain must end at a number, not a reference, an array, or a struct. */
@@ -186,16 +179,14 @@ export function evaluateDeref(
   scope: Scope,
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
-  const found = follow(source, expr.operand, expr.levels, scope, evaluateExpr);
-  if (!found.ok) return found;
+  return follow(source, expr.operand, expr.levels, scope, evaluateExpr).andThen(({ cell }) => {
+    // The check before the run refuses a value that moves, so this copies the value that is read.
+    if (movesOnRead(cell.kind) || (isRefCell(cell) && cell.kind.writable === true)) {
+      return err(derefFault(source, placeText(expr.operand), `reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, so it would move out of a reference`));
+    }
 
-  const { cell } = found.value;
-  // The check before the run refuses a value that moves, so this copies the value that is read.
-  if (movesOnRead(cell.kind) || (isRefCell(cell) && cell.kind.writable === true)) {
-    return err(derefFault(source, placeText(expr.operand), `reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, so it would move out of a reference`));
-  }
-
-  return ok(valueOf(cell));
+    return ok(valueOf(cell));
+  });
 }
 
 /**
@@ -210,49 +201,47 @@ export function runAssignDeref(
   evaluateExpr: EvaluateExpr,
   dropReplaced: DropReplaced,
 ): Result<Scope, InterpretTuffError> {
-  const found = follow(source, stmt.target, stmt.levels, scope, evaluateExpr);
-  if (!found.ok) return found;
+  return follow(source, stmt.target, stmt.levels, scope, evaluateExpr).andThen(({ cell, writable }) => {
+    const name = echoInput(placeText(stmt.target));
+    const stars = echoInput("*".repeat(stmt.levels));
+    if (!writable) return err(derefFault(source, placeText(stmt.target), "reaches a shared reference, which cannot be written through"));
+    // A copy array or struct is written whole, as in Rust; one that is not copy would drop the value it replaces, which is refused before the run.
+    if (movesOnRead(cell.kind) && !isRefCell(cell)) {
+      return err(derefFault(source, placeText(stmt.target), `reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, which cannot be written through *`));
+    }
 
-  const { cell, writable } = found.value;
-  const name = echoInput(placeText(stmt.target));
-  const stars = echoInput("*".repeat(stmt.levels));
-  if (!writable) return err(derefFault(source, placeText(stmt.target), "reaches a shared reference, which cannot be written through"));
-  // A copy array or struct is written whole, as in Rust; one that is not copy would drop the value it replaces, which is refused before the run.
-  if (movesOnRead(cell.kind) && !isRefCell(cell)) {
-    return err(derefFault(source, placeText(stmt.target), `reaches ${isStructKind(cell.kind) ? "a struct" : "an array"} that is not copy, which cannot be written through *`));
-  }
+    const value = evaluateExpr(source, stmt.value, scope);
+    return value.andThen((valueValue) => {
+      if (isRefCell(cell) && !isRefValue(valueValue)) {
+        return err(derefFault(source, placeText(stmt.target), "ends at a reference, so a number cannot be written into it"));
+      }
 
-  const value = evaluateExpr(source, stmt.value, scope);
-  if (!value.ok) return value;
-  if (isRefCell(cell) && !isRefValue(value.value)) {
-    return err(derefFault(source, placeText(stmt.target), "ends at a reference, so a number cannot be written into it"));
-  }
+      const mismatch = mismatchInto(
+        FILES.evaluate,
+        source,
+        `the value reached through ${stars}${name}`,
+        cell,
+        valueValue,
+        "the name holds one type, and the new value has another.",
+        `assign a value of type ${kindName(cell.kind)}, or declare a new name with let.`,
+      );
+      if (mismatch !== undefined) return err(mismatch);
 
-  const mismatch = mismatchInto(
-    FILES.evaluate,
-    source,
-    `the value reached through ${stars}${name}`,
-    cell,
-    value.value,
-    "the name holds one type, and the new value has another.",
-    `assign a value of type ${kindName(cell.kind)}, or declare a new name with let.`,
-  );
-  if (mismatch !== undefined) return err(mismatch);
+      const lengths = lengthMismatchInto(
+        FILES.evaluate,
+        source,
+        `the value reached through ${stars}${name}`,
+        cell,
+        valueValue,
+        "an array's length is part of its type, so a value with another length cannot be stored there.",
+        "assign a reference to an array with the same number of elements, or declare a new name with let.",
+      );
+      if (lengths !== undefined) return err(lengths);
 
-  const lengths = lengthMismatchInto(
-    FILES.evaluate,
-    source,
-    `the value reached through ${stars}${name}`,
-    cell,
-    value.value,
-    "an array's length is part of its type, so a value with another length cannot be stored there.",
-    "assign a reference to an array with the same number of elements, or declare a new name with let.",
-  );
-  if (lengths !== undefined) return err(lengths);
-
-  const dropped = dropReplaced(cell);
-  if (!dropped.ok) return dropped;
-
-  storeInto(cell, value.value);
-  return ok(scope);
+      return dropReplaced(cell).andThen(() => {
+        storeInto(cell, valueValue);
+        return ok(scope);
+      });
+    });
+  });
 }

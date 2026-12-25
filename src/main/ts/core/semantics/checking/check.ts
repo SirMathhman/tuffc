@@ -114,37 +114,25 @@ function checkStatement(
   if (stmt.kind === StatementKind.Return) return checkReturn(source, stmt, kinds, inferKind);
 
   const written = writtenName(stmt);
-  const found = written === undefined ? undefined : resolveName(source, kinds, written);
-  if (found !== undefined && !found.ok) return found;
+  const unresolved = written === undefined ? undefined : resolveName(source, kinds, written).match(() => undefined, (error) => error);
+  if (unresolved !== undefined) return err(unresolved);
   if (stmt.kind === StatementKind.Fn) return checkFn(source, stmt, kinds, inferKind, recordSized);
   if (stmt.kind === StatementKind.OutFn) return checkOutFn(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.Satisfies) return checkSatisfies(source, stmt, kinds);
   if (stmt.kind === StatementKind.Block || stmt.kind === StatementKind.Namespace) return checkScoped(source, stmt, kinds, checkStatements);
   if (stmt.kind === StatementKind.For) return checkFor(source, stmt, kinds, inferKind, checkStatements);
   if (stmt.kind === StatementKind.While) {
-    const condition = checkCondition(source, stmt.condition, kinds, "while", inferKind);
-    if (!condition.ok) return condition;
-
-    const body = checkStatements(source, stmt.body, new Map(kinds));
-    if (!body.ok) return body;
-
-    return ok(kinds);
+    return checkCondition(source, stmt.condition, kinds, "while", inferKind).andThen(() => checkStatements(source, stmt.body, new Map(kinds)).map(() => kinds));
   }
   if (stmt.kind === StatementKind.If) {
-    const branches = checkStatementIf(source, stmt, kinds, inferKind, checkStatements);
-    if (!branches.ok) return branches;
-
-    return ok(kindsAfterIf(stmt, kinds));
+    return checkStatementIf(source, stmt, kinds, inferKind, checkStatements).map(() => kindsAfterIf(stmt, kinds));
   }
 
   const fieldProblem = stmt.kind === StatementKind.Assign || stmt.kind === StatementKind.AssignElement ? fieldWriteProblem(source, stmt.name, kinds) : undefined;
   if (fieldProblem !== undefined) return err(fieldProblem);
 
   if (stmt.kind === StatementKind.AssignElement) {
-    const checked = checkAssignElement(source, stmt, kinds, inferKind);
-    if (!checked.ok) return checked;
-
-    return ok(kinds);
+    return checkAssignElement(source, stmt, kinds, inferKind).map(() => kinds);
   }
 
   if (stmt.kind === StatementKind.Assign) {
@@ -155,47 +143,44 @@ function checkStatement(
     if (unmut !== undefined) return err(unmut);
 
     const value = inferKind(source, stmt.value, kinds);
-    if (!value.ok) return value;
+    return value.andThen((valueValue) => {
+      const target = variableKind(kinds, stmt.name);
+      return adoptAssigned(source, stmt.name, kinds, valueValue).andThen((adopted) => {
+        if (adopted !== undefined) return ok(new Map(kinds).set(stmt.name, adopted));
+        if (target !== undefined && isRefKind(target) && valueValue !== undefined && !isRefKind(valueValue)) {
+          return err(
+            misuse(
+              FILES.check,
+              source,
+              `"${echoInput(stmt.name)}" is a reference, so only another reference can be assigned to it`,
+              "a reference is a place of its own, and a value assigned to the name would replace the reference, not the value it points to.",
+              `write through it with *${echoInput(stmt.name)} = ...; instead, or assign a reference such as &x.`,
+            ),
+          );
+        }
 
-    const target = variableKind(kinds, stmt.name);
-    const adopted = adoptAssigned(source, stmt.name, kinds, value.value);
-    if (!adopted.ok) return adopted;
-    if (adopted.value !== undefined) return ok(new Map(kinds).set(stmt.name, adopted.value));
-    if (target !== undefined && isRefKind(target) && value.value !== undefined && !isRefKind(value.value)) {
-      return err(
-        misuse(
-          FILES.check,
-          source,
-          `"${echoInput(stmt.name)}" is a reference, so only another reference can be assigned to it`,
-          "a reference is a place of its own, and a value assigned to the name would replace the reference, not the value it points to.",
-          `write through it with *${echoInput(stmt.name)} = ...; instead, or assign a reference such as &x.`,
-        ),
-      );
-    }
+        const taken = intoProblem(source, stmt.value, target, valueValue, assignableKinds, () =>
+          target === undefined || valueValue === undefined
+            ? undefined
+            : typeMismatch(source, `${stmt.name} holds ${aKind(target)}, but the new value is ${aKind(valueValue)}`, "the name holds one type, and the new value has another.", assignFix(stmt.name, target, valueValue)),
+        );
+        if (taken !== undefined) return err(taken);
 
-    const taken = intoProblem(source, stmt.value, target, value.value, assignableKinds, () =>
-      target === undefined || value.value === undefined
-        ? undefined
-        : typeMismatch(source, `${stmt.name} holds ${aKind(target)}, but the new value is ${aKind(value.value)}`, "the name holds one type, and the new value has another.", assignFix(stmt.name, target, value.value)),
-    );
-    if (taken !== undefined) return err(taken);
+        const problem = lengthMismatch(source, stmt.name, target, valueValue);
+        if (problem !== undefined) return err(problem);
 
-    const problem = lengthMismatch(source, stmt.name, target, value.value);
-    if (problem !== undefined) return err(problem);
-
-    return ok(kinds);
+        return ok(kinds);
+      });
+    });
   }
 
   if (stmt.kind === StatementKind.AssignDeref) {
-    const checked = checkAssignDeref(source, stmt, kinds, inferKind);
-    if (!checked.ok) return checked;
-
-    return ok(kinds);
+    return checkAssignDeref(source, stmt, kinds, inferKind).map(() => kinds);
   }
 
   const value = checkValueStatement(source, stmt.value, kinds);
 
-  return value.ok ? ok(kinds) : value;
+  return value.map(() => kinds);
 }
 
 /** Checks the value of an expression statement, which may be a call of a fn with no value. */
@@ -203,7 +188,9 @@ function checkValueStatement(source: string, expr: Expr, kinds: Kinds): Result<K
   if (expr.kind !== ExprKind.Call) return inferKind(source, expr, kinds);
 
   const call = checkCallExpr(source, expr, kinds, inferKind);
-  if (call.ok) recordKind(expr, call.value);
+  call.ifPresent((callValue) => {
+    recordKind(expr, callValue);
+  });
 
   return call;
 }
@@ -249,7 +236,7 @@ function literalExprKind(source: string, expr: LiteralExpr): Result<Kind, Interp
   if (!isSizedKind(kind)) return ok(kind);
 
   const fit = fitKind(kind, expr.value, source);
-  return fit.ok ? ok(kind) : fit;
+  return fit.map(() => kind);
 }
 
 /** The kind of the value an expression gives, or undefined when it is not known before running. Each kind found is recorded. */
@@ -259,10 +246,10 @@ function inferKind(
   kinds: Kinds,
 ): Result<Kind | undefined, InterpretTuffError> {
   const kind = inferExpr(source, expr, kinds);
-  if (kind.ok) {
-    recordKind(expr, kind.value);
-    recordPlain(expr, kind.value, kinds);
-  }
+  kind.ifPresent((kindValue) => {
+    recordKind(expr, kindValue);
+    recordPlain(expr, kindValue, kinds);
+  });
 
   return kind;
 }
@@ -283,71 +270,62 @@ function inferExpr(
   if (expr.kind === ExprKind.Ref) return inferRef(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.ContractObject) return inferContractObject(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Not) {
-    const operand = inferKind(source, expr.operand, kinds);
-    if (!operand.ok) return operand;
-
-    const problem = notProblem(source, operand.value);
-    return problem === undefined ? ok(ValueKind.Boolean) : err(problem);
+    return inferKind(source, expr.operand, kinds).andThen((operand) => {
+      const problem = notProblem(source, operand);
+      return problem === undefined ? ok(ValueKind.Boolean) : err(problem);
+    });
   }
   if (expr.kind === ExprKind.Binary) {
-    const left = inferKind(source, expr.left, kinds);
-    if (!left.ok) return left;
+    return inferKind(source, expr.left, kinds).andThen((left) => {
+      return provenRightKind(source, expr, left, kinds, inferKind).andThen((right) => {
+        if ((expr.op === Operator.Equal || expr.op === Operator.NotEqual) && isText(left) && isText(right)) return ok(ValueKind.Boolean);
 
-    const right = provenRightKind(source, expr, left.value, kinds, inferKind);
-    if (!right.ok) return right;
+        const compared = checkEquality(source, expr, left, right, kinds, inferKind);
 
-    if ((expr.op === Operator.Equal || expr.op === Operator.NotEqual) && isText(left.value) && isText(right.value)) return ok(ValueKind.Boolean);
+        if (compared !== undefined) return compared;
 
-    const compared = checkEquality(source, expr, left.value, right.value, kinds, inferKind);
+        // In arithmetic a plain number takes the sized type of the other operand, as the run gives it too.
+        const adopted = arithmeticKind(expr.op, left, right);
+        if (adopted !== undefined) return ok(adopted);
 
-    if (compared !== undefined) return compared;
+        const parameter = intParamArithmetic(expr.op, left, right);
+        if (parameter !== undefined) return ok(parameter);
 
-    // In arithmetic a plain number takes the sized type of the other operand, as the run gives it too.
-    const adopted = arithmeticKind(expr.op, left.value, right.value);
-    if (adopted !== undefined) return ok(adopted);
+        if (left !== undefined && right !== undefined) {
+          const problem = operandProblem(expr.op, left, right);
+          if (problem !== undefined) {
+            return err(interpretError(problem.reason, FILES.check, echoInput(source), problem.cause, problem.why, problem.fix));
+          }
+        }
 
-    const parameter = intParamArithmetic(expr.op, left.value, right.value);
-    if (parameter !== undefined) return ok(parameter);
+        if (!ARITHMETIC.has(expr.op)) return ok(ValueKind.Boolean);
 
-    if (left.value !== undefined && right.value !== undefined) {
-      const problem = operandProblem(expr.op, left.value, right.value);
-      if (problem !== undefined) {
-        return err(interpretError(problem.reason, FILES.check, echoInput(source), problem.cause, problem.why, problem.fix));
-      }
-    }
-
-    if (!ARITHMETIC.has(expr.op)) return ok(ValueKind.Boolean);
-
-    // Both operands have one type when the operation is allowed, so either one gives the result's type.
-    return ok(left.value ?? right.value);
+        // Both operands have one type when the operation is allowed, so either one gives the result's type.
+        return ok(left ?? right);
+      });
+    });
   }
   if (expr.kind === ExprKind.Block) {
     const body = inBlock(() => checkStatements(source, expr.statements, new Map(kinds)));
-    if (!body.value.ok) return body.value;
-
-    const result = inferKind(source, expr.result, body.value.value);
-    if (!result.ok) return result;
-
-    return blockKind(source, expr, body.yields, result.value);
+    return body.value.andThen((valueValue) => inferKind(source, expr.result, valueValue).andThen((result) => blockKind(source, expr, body.yields, result)));
   }
 
   if (expr.kind === ExprKind.Array) return expr.repeat === undefined ? inferArray(source, expr.elements, kinds, inferKind) : inferRepeat(source, expr, expr.repeat, kinds, inferKind);
   if (expr.kind === ExprKind.Index) return inferIndex(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Is) {
-    const operand = inferKind(source, expr.operand, kinds);
-    if (!operand.ok) return operand;
+    return inferKind(source, expr.operand, kinds).andThen(() => {
+      const bound = expr.type.kind === TypeKind.Sized ? boundProblem(source, expr.type) : undefined;
+      if (bound !== undefined) return err(bound);
 
-    const bound = expr.type.kind === TypeKind.Sized ? boundProblem(source, expr.type) : undefined;
-    if (bound !== undefined) return err(bound);
-
-    return ok(ValueKind.Boolean);
+      return ok(ValueKind.Boolean);
+    });
   }
 
   if (expr.kind === ExprKind.Struct) return checkStructExpr(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Field) {
     const target = expr.target.kind === ExprKind.Deref ? inferReached(source, expr.target, kinds, inferKind) : inferKind(source, expr.target, kinds);
 
-    return target.ok ? fieldKind(source, referentOf(target.value), expr.name, kinds) : target;
+    return target.andThen((targetValue) => fieldKind(source, referentOf(targetValue), expr.name, kinds));
   }
   if (expr.kind === ExprKind.Call) return checkValueCall(source, expr, kinds, inferKind);
   if (expr.kind === ExprKind.Match) return checkMatch(source, expr, kinds);
@@ -361,10 +339,10 @@ function inferExpr(
 /** Checks a struct literal: its fields have their declared kinds, and each refined field takes a value that satisfies it. */
 function checkStructExpr(source: string, expr: StructExpr, kinds: Kinds, inferKind: InferKind): Result<Kind, InterpretTuffError> {
   const literal = checkStructLiteral(source, expr, kinds, inferKind);
-  if (!literal.ok) return literal;
-
-  const refined = refinedFieldsProblem(source, expr, kinds);
-  return refined === undefined ? literal : err(refined);
+  return literal.andThen(() => {
+    const refined = refinedFieldsProblem(source, expr, kinds);
+    return refined === undefined ? literal : err(refined);
+  });
 }
 
 /** Checks a let: its value must have the annotated type, and the name takes that type. */
@@ -376,28 +354,28 @@ function checkLet(source: string, stmt: LetStatement, kinds: Kinds): Result<Kind
   const outer = stmt.annotation === undefined ? undefined : paramNames(stmt.annotation).find((name) => kinds.has(outerTypeKey(name)));
   if (outer !== undefined) return err(outerTypeLet(source, stmt.name, outer));
 
-  const kind = letValueKind(source, stmt.value, stmt.annotation, kinds, inferKind);
-  if (!kind.ok) return kind;
-  if (kind.value === ValueKind.Void) return err(voidValue(source, "the value of this let"));
-  if (stmt.annotation === undefined) return ok(knownLength(knownValue(bindInferred(kinds, stmt, kind.value), stmt, kind.value, kinds), stmt, kind.value, kinds));
+  const { annotation } = stmt;
+  const kind = letValueKind(source, stmt.value, annotation, kinds, inferKind);
+  return kind.andThen((kindValue) => {
+    if (kindValue === ValueKind.Void) return err(voidValue(source, "the value of this let"));
+    if (annotation === undefined) return ok(knownLength(knownValue(bindInferred(kinds, stmt, kindValue), stmt, kindValue, kinds), stmt, kindValue, kinds));
 
-  const declared = kindOfType(stmt.annotation);
-  const problem = intoProblem(source, stmt.value, declared, kind.value, compatibleKinds, () => annotationMismatch(source, declared, kind.value));
-  if (problem !== undefined) return err(problem);
-  if (kind.value !== undefined && unseenLength(declared, kind.value)) return err(unseenLengthError(source, `the let "${echoInput(stmt.name)}"`, declared));
+    const declared = kindOfType(annotation);
+    const problem = intoProblem(source, stmt.value, declared, kindValue, compatibleKinds, () => annotationMismatch(source, declared, kindValue));
+    if (problem !== undefined) return err(problem);
+    if (kindValue !== undefined && unseenLength(declared, kindValue)) return err(unseenLengthError(source, `the let "${echoInput(stmt.name)}"`, declared));
 
-  const fits = checkLiteralFits(source, stmt.value, stmt.annotation);
-  if (!fits.ok) return fits;
+    return checkLiteralFits(source, stmt.value, annotation).andThen(() => {
+      const refined = annotation.kind === TypeKind.Sized ? refinementProblem(source, annotation, stmt.value, kinds, "the let") : undefined;
+      if (refined !== undefined) return err(refined);
 
-  const refined = stmt.annotation.kind === TypeKind.Sized ? refinementProblem(source, stmt.annotation, stmt.value, kinds, "the let") : undefined;
-  if (refined !== undefined) return err(refined);
-
-  const bound = bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable);
-  const withCapture = stmt.captured === true ? bound.set(capturedKey(stmt.name), undefined) : bound;
-  // A refined let records its refinement, which a later let may rely on. bindName has cleared any earlier one of the name.
-  const annotation = stmt.annotation;
-  const recorded = annotation.kind === TypeKind.Sized && annotation.refinement !== undefined ? withCapture.set(refinedKey(stmt.name), { refined: [annotation.refinement] }) : withCapture;
-  return ok(knownLength(knownValue(recorded, stmt, declared, kinds), stmt, kind.value, kinds));
+      const bound = bindName(kinds, stmt.name, declared, stmt.out === true, stmt.mutable);
+      const withCapture = stmt.captured === true ? bound.set(capturedKey(stmt.name), undefined) : bound;
+      // A refined let records its refinement, which a later let may rely on. bindName has cleared any earlier one of the name.
+      const recorded = annotation.kind === TypeKind.Sized && annotation.refinement !== undefined ? withCapture.set(refinedKey(stmt.name), { refined: [annotation.refinement] }) : withCapture;
+      return ok(knownLength(knownValue(recorded, stmt, declared, kinds), stmt, kindValue, kinds));
+    });
+  });
 }
 
 /**
@@ -410,17 +388,16 @@ function checkMatch(
   expr: MatchExpr,
   kinds: Kinds,
 ): Result<Kind | undefined, InterpretTuffError> {
-  const scrutinee = inferKind(source, expr.scrutinee, kinds);
-  if (!scrutinee.ok) return scrutinee;
+  return inferKind(source, expr.scrutinee, kinds).andThen((scrutinee) => {
+    const problem = matchProblem(source, scrutinee, expr.arms);
+    if (problem !== undefined) return err(problem);
 
-  const problem = matchProblem(source, scrutinee.value, expr.arms);
-  if (problem !== undefined) return err(problem);
-
-  const result = checkArms(source, expr.arms, scrutinee.value, kinds, inferKind);
-  if (!result.ok) return result;
-
-  const sizedProblem = recordSized(expr, result.value, expr.arms.map((arm) => arm.value), source);
-  return sizedProblem === undefined ? result : err(sizedProblem);
+    const result = checkArms(source, expr.arms, scrutinee, kinds, inferKind);
+    return result.andThen((resultValue) => {
+      const sizedProblem = recordSized(expr, resultValue, expr.arms.map((arm) => arm.value), source);
+      return sizedProblem === undefined ? result : err(sizedProblem);
+    });
+  });
 }
 
 /** The kind of an expression, or undefined when it is not known before running. The move check uses it. */
@@ -430,7 +407,7 @@ export function kindOf(
   kinds: NameKinds,
 ): Kind | undefined {
   const kind = asQuery(() => inferKind(source, expr, kinds));
-  return kind.ok ? kind.value : undefined;
+  return kind.orElse(undefined);
 }
 
 /**
@@ -440,13 +417,14 @@ export function kindOf(
 function checkProgram(source: string, expr: Expr, kinds: Kinds): Result<Kind | undefined, InterpretTuffError> {
   if (expr.kind !== ExprKind.Block) return inferKind(source, expr, kinds);
 
-  const statements = checkStatements(source, expr.statements, new Map(kinds));
-  if (!statements.ok) return statements;
+  return checkStatements(source, expr.statements, new Map(kinds)).andThen((statements) => {
+    const result = inferKind(source, expr.result, statements);
+    result.ifPresent((resultValue) => {
+      recordKind(expr, resultValue);
+    });
 
-  const result = inferKind(source, expr.result, statements.value);
-  if (result.ok) recordKind(expr, result.value);
-
-  return result;
+    return result;
+  });
 }
 
 /** Checks a whole program before it runs: operand, condition, and assignment kinds in every branch. */
@@ -471,7 +449,7 @@ function checkPasses(source: string, expr: Expr, initial: NameKinds): Result<Kin
     seen = adoptionCount();
     const conflictsBefore = adoptionConflicts();
     last = checkProgram(source, expr, initial);
-    if (!last.ok && (seen === adoptionCount() || adoptionConflicts() !== conflictsBefore)) return last;
+    if (last.isErr() && (seen === adoptionCount() || adoptionConflicts() !== conflictsBefore)) return last;
   }
 
   return last;

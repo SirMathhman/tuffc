@@ -77,14 +77,14 @@ function parseArgs(
   }
 
   const args = elements(ctx, open + 1);
-  if (!args.ok) return args;
+  return args.andThen((argsValue) => {
+    const close = ctx.tokens[argsValue.next];
+    if (close?.kind !== TokenKind.CloseParen) {
+      return fail(ctx, `${describe(ctx.source, close)}, where "," or ")" is required after an argument`, "the argument list has no comma or closing parenthesis after this argument.");
+    }
 
-  const close = ctx.tokens[args.value.next];
-  if (close?.kind !== TokenKind.CloseParen) {
-    return fail(ctx, `${describe(ctx.source, close)}, where "," or ")" is required after an argument`, "the argument list has no comma or closing parenthesis after this argument.");
-  }
-
-  return parsed({ kind: ExprKind.Call, name, typeArgs, args: args.value.node }, args.value.next + 1);
+    return parsed({ kind: ExprKind.Call, name, typeArgs, args: argsValue.node }, argsValue.next + 1);
+  });
 }
 
 /** A call on a value that is not a name, split into the mut temporary that holds the value and the call on it. */
@@ -108,12 +108,18 @@ export function callOnValue(
   if (method?.kind !== TokenKind.Identifier || RESERVED.has(method.text) || ctx.tokens[pos + 2]?.kind !== TokenKind.OpenParen) return undefined;
 
   const call = parseNamedCall(ctx, method.text, pos + 1, elements);
-  if (call === undefined || !call.ok) return call;
-  if (call.value.node.kind !== ExprKind.Call) return undefined;
+  if (call === undefined) return undefined;
 
-  const temp = ` receiver ${pos}`;
-  const hold: Statement = { kind: StatementKind.Let, name: temp, mutable: true, value: target };
-  return parsed({ hold, call: { ...call.value.node, receiver: temp } }, call.value.next);
+  return call.match<Step<CalledOnValue> | undefined>(
+    ({ node, next }) => {
+      if (node.kind !== ExprKind.Call) return undefined;
+
+      const temp = ` receiver ${pos}`;
+      const hold: Statement = { kind: StatementKind.Let, name: temp, mutable: true, value: target };
+      return parsed({ hold, call: { ...node, receiver: temp } }, next);
+    },
+    (error) => err(error),
+  );
 }
 
 /** The parsers a path value is read with. Passed in so the two modules do not import each other. */
@@ -186,15 +192,11 @@ export function bareModule(ctx: Context, token: IdentifierToken, pos: number): S
 
 /** Parses comma-separated items from pos, each read by one. */
 export function parseList(ctx: Context, pos: number, one: (ctx: Context, pos: number) => Step<Expr>): Step<readonly Expr[]> {
-  const first = one(ctx, pos);
-  if (!first.ok) return first;
+  return one(ctx, pos).andThen((first) => {
+    if (ctx.tokens[first.next]?.kind !== TokenKind.Comma) return parsed([first.node], first.next);
 
-  if (ctx.tokens[first.value.next]?.kind !== TokenKind.Comma) return parsed([first.value.node], first.value.next);
-
-  const rest = parseList(ctx, first.value.next + 1, one);
-  if (!rest.ok) return rest;
-
-  return parsed([first.value.node, ...rest.value.node], rest.value.next);
+    return parseList(ctx, first.next + 1, one).andThen((rest) => parsed([first.node, ...rest.node], rest.next));
+  });
 }
 
 /** Parses one expression. Passed in so the two modules do not import each other. */
@@ -207,14 +209,14 @@ type ArgumentParser = (ctx: Context, pos: number) => Step<Expr>;
  */
 export function parseCallArgument(ctx: Context, pos: number, parseExpression: ArgumentParser): Step<Expr> {
   const argument = parseExpression({ ...ctx, inArgument: true }, pos);
-  if (!argument.ok) return argument;
+  return argument.andThen((argumentValue) => {
+    const node = argumentValue.node;
+    const free = freePlaceholders(node);
+    if (free.length === 0 || (ctx.inArgument === true && node.kind === ExprKind.Identifier && isPlaceholder(node.name))) return argument;
 
-  const node = argument.value.node;
-  const free = freePlaceholders(node);
-  if (free.length === 0 || (ctx.inArgument === true && node.kind === ExprKind.Identifier && isPlaceholder(node.name))) return argument;
-
-  const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: free.map((name) => ({ name })), body: node };
-  return parsed(lambda, argument.value.next);
+    const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: free.map((name) => ({ name })), body: node };
+    return parsed(lambda, argumentValue.next);
+  });
 }
 
 /** The start of the name of a temporary that holds a called result, which no source can write. */
@@ -227,8 +229,8 @@ export const CALLED_PREFIX = " called ";
 export function callOnResult(ctx: Context, target: Expr, pos: number, elements: ElementsParser): Step<CalledOnValue> {
   const temp = `${CALLED_PREFIX}${pos}`;
   const call = parseArgs(ctx, temp, [], pos, elements);
-  if (!call.ok) return call;
-
-  const hold: Statement = { kind: StatementKind.Let, name: temp, mutable: true, value: target };
-  return parsed({ hold, call: call.value.node }, call.value.next);
+  return call.andThen((callValue) => {
+    const hold: Statement = { kind: StatementKind.Let, name: temp, mutable: true, value: target };
+    return parsed({ hold, call: callValue.node }, callValue.next);
+  });
 }

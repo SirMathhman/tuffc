@@ -38,38 +38,37 @@ export function importedTypes(natives: Natives, typesOf: TypesOf): ImportedTypes
 
   return {
     of(library, names) {
-      const types = libraryTypes(library);
-      if (!types.ok) return types;
+      return libraryTypes(library).andThen((types) => {
+        const structs = new Map<string, StructType>();
+        const open = new Set<string>();
+        const build = (name: string, type: NativeType): InterpretTuffError | undefined => {
+          if (structs.has(name)) return undefined;
+          if (open.has(name)) return type.refused(`it and the interfaces that its fields name hold each other, so no value of them could be built`);
 
-      const structs = new Map<string, StructType>();
-      const open = new Set<string>();
-      const build = (name: string, type: NativeType): InterpretTuffError | undefined => {
-        if (structs.has(name)) return undefined;
-        if (open.has(name)) return type.refused(`it and the interfaces that its fields name hold each other, so no value of them could be built`);
+          open.add(name);
+          for (const used of type.uses) {
+            if (!names.includes(used)) return type.refused(`a field of it names "${used}", so add extern ${used} to the import list`);
 
-        open.add(name);
-        for (const used of type.uses) {
-          if (!names.includes(used)) return type.refused(`a field of it names "${used}", so add extern ${used} to the import list`);
+            const other = types.get(used);
+            const failed = other === undefined ? undefined : other.match((otherValue) => build(used, otherValue), (error) => error);
+            if (failed !== undefined) return failed;
+          }
 
-          const other = types.value.get(used);
-          const failed = other === undefined ? undefined : other.ok ? build(used, other.value) : other.error;
-          if (failed !== undefined) return failed;
+          const key = `${library} ${name}`;
+          const struct = built.get(key) ?? { kind: TypeKind.Struct, name, id: --lastId, params: type.params, args: [], fields: type.fields(structs) };
+          built.set(key, struct);
+          structs.set(name, struct);
+          return undefined;
+        };
+
+        for (const name of names) {
+          const type = types.get(name);
+          const failed = type === undefined ? undefined : type.match((typeValue) => build(name, typeValue), (error) => error);
+          if (failed !== undefined) return err(failed);
         }
 
-        const key = `${library} ${name}`;
-        const struct = built.get(key) ?? { kind: TypeKind.Struct, name, id: --lastId, params: type.params, args: [], fields: type.fields(structs) };
-        built.set(key, struct);
-        structs.set(name, struct);
-        return undefined;
-      };
-
-      for (const name of names) {
-        const type = types.value.get(name);
-        const failed = type === undefined ? undefined : type.ok ? build(name, type.value) : type.error;
-        if (failed !== undefined) return err(failed);
-      }
-
-      return ok(structs);
+        return ok(structs);
+      });
     },
   };
 }

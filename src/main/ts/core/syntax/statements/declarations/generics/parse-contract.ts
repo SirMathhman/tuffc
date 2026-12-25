@@ -43,14 +43,14 @@ function parseMethodParams(ctx: Context, pos: number, before: readonly ContractP
   }
 
   const type = parseType(ctx, pos + 2);
-  if (!type.ok) return type;
+  return type.andThen((typeValue) => {
+    const params = [...before, { name, type: typeValue.node }];
+    const next = ctx.tokens[typeValue.next];
+    if (next?.kind === TokenKind.Comma) return parseMethodParams(ctx, typeValue.next + 1, params);
+    if (next?.kind === TokenKind.CloseParen) return parsed(params, typeValue.next + 1);
 
-  const params = [...before, { name, type: type.value.node }];
-  const next = ctx.tokens[type.value.next];
-  if (next?.kind === TokenKind.Comma) return parseMethodParams(ctx, type.value.next + 1, params);
-  if (next?.kind === TokenKind.CloseParen) return parsed(params, type.value.next + 1);
-
-  return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter`, "the parameter list has no comma or closing parenthesis after this parameter.");
+    return problem(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter`, "the parameter list has no comma or closing parenthesis after this parameter.");
+  });
 }
 
 /** Parses "fn NAME ( [receiver,] params ) : TYPE ;" at pos. */
@@ -67,28 +67,29 @@ function parseMethod(ctx: Context, pos: number): Step<ContractMethod> {
   const after = receiver === undefined ? pos + 3 : receiver.next;
   const start = receiver !== undefined && ctx.tokens[after]?.kind === TokenKind.Comma ? after + 1 : after;
   const params = parseMethodParams(ctx, start, []);
-  if (!params.ok) return params;
-  if (ctx.tokens[params.value.next]?.kind !== TokenKind.Colon) {
-    return problem(ctx, `${describe(ctx.source, ctx.tokens[params.value.next])}, where ":" and a return type are required`, "a contract method has no body to take a type from, so it writes its return type.");
-  }
+  return params.andThen((paramsValue) => {
+    if (ctx.tokens[paramsValue.next]?.kind !== TokenKind.Colon) {
+      return problem(ctx, `${describe(ctx.source, ctx.tokens[paramsValue.next])}, where ":" and a return type are required`, "a contract method has no body to take a type from, so it writes its return type.");
+    }
 
-  const result = voidResult(ctx, params.value.next + 1) ?? parseType(ctx, params.value.next + 1);
-  if (!result.ok) return result;
-  if (ctx.tokens[result.value.next]?.kind !== TokenKind.Semicolon) {
-    return problem(ctx, `${describe(ctx.source, ctx.tokens[result.value.next])}, where ";" is required after a contract method`, "a contract method is only a signature, which a semicolon ends.");
-  }
+    return (voidResult(ctx, paramsValue.next + 1) ?? parseType(ctx, paramsValue.next + 1)).andThen((result) => {
+      if (ctx.tokens[result.next]?.kind !== TokenKind.Semicolon) {
+        return problem(ctx, `${describe(ctx.source, ctx.tokens[result.next])}, where ";" is required after a contract method`, "a contract method is only a signature, which a semicolon ends.");
+      }
 
-  return parsed({ name, mutates: receiver?.mutates === true, params: params.value.node, returnType: result.value.node }, result.value.next + 1);
+      return parsed({ name, mutates: receiver?.mutates === true, params: paramsValue.node, returnType: result.node }, result.next + 1);
+    });
+  });
 }
 
 function parseMethods(ctx: Context, pos: number, before: readonly ContractMethod[]): Step<readonly ContractMethod[]> {
   if (ctx.tokens[pos]?.kind === TokenKind.CloseBrace) return parsed(before, pos + 1);
 
-  const method = parseMethod(ctx, pos);
-  if (!method.ok) return method;
-  if (before.some((each) => each.name === method.value.node.name)) return problem(ctx, `the contract method "${method.value.node.name}" is declared twice`, "a contract names each method once.");
+  return parseMethod(ctx, pos).andThen((method) => {
+    if (before.some((each) => each.name === method.node.name)) return problem(ctx, `the contract method "${method.node.name}" is declared twice`, "a contract names each method once.");
 
-  return parseMethods(ctx, method.value.next, [...before, method.value.node]);
+    return parseMethods(ctx, method.next, [...before, method.node]);
+  });
 }
 
 /** Parses the contract declaration at pos. */
@@ -100,14 +101,15 @@ export function parseContract(ctx: Context, pos: number): Step<Contract> {
 
   const angle = ctx.tokens[pos + 2];
   const typeParams = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeParams(ctx, pos + 3, []) : parsed<readonly string[]>([], pos + 2);
-  if (!typeParams.ok) return typeParams;
-  if (ctx.tokens[typeParams.value.next]?.kind !== TokenKind.OpenBrace) return problem(ctx, `${describe(ctx.source, ctx.tokens[typeParams.value.next])}, where "{" is required after the name of a contract`, "the methods of a contract are listed in braces.");
+  return typeParams.andThen((typeParamsValue) => {
+    if (ctx.tokens[typeParamsValue.next]?.kind !== TokenKind.OpenBrace) return problem(ctx, `${describe(ctx.source, ctx.tokens[typeParamsValue.next])}, where "{" is required after the name of a contract`, "the methods of a contract are listed in braces.");
 
-  const types = new Map(ctx.types);
-  for (const param of typeParams.value.node) types.set(param, { kind: TypeKind.Param, name: param });
+    const types = new Map(ctx.types);
+    for (const param of typeParamsValue.node) types.set(param, { kind: TypeKind.Param, name: param });
 
-  const methods = parseMethods({ ...ctx, types }, typeParams.value.next + 1, []);
-  return methods.ok ? parsed({ id: ctx.tokens[pos + 1]?.index ?? 0, name, typeParams: typeParams.value.node, args: [], methods: methods.value.node }, methods.value.next) : methods;
+    const methods = parseMethods({ ...ctx, types }, typeParamsValue.next + 1, []);
+    return methods.andThen((methodsValue) => parsed({ id: ctx.tokens[pos + 1]?.index ?? 0, name, typeParams: typeParamsValue.node, args: [], methods: methodsValue.node }, methodsValue.next));
+  });
 }
 
 /** Whether the "type" at pos opens type NAME [<...>] satisfies CONTRACT; rather than an alias. */
@@ -129,40 +131,42 @@ export function parseSatisfies(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, ctx.tokens[pos + 1])}, where the name of a struct-fn is required before "satisfies"`, "only a fn that ends in this builds a struct with methods, which a contract asks for.");
   }
 
+  const { satisfied } = struct;
+
   // The names written after NAME stand for the parameters of the struct-fn, in order. They may be its own names, so those are
   // not taken as types in scope here.
   const outer = new Map(ctx.types);
   for (const param of struct.params) outer.delete(param);
 
   const angle = ctx.tokens[pos + 2];
-  const list = angle?.kind === TokenKind.Operator && angle.op === Operator.Less
+  return (angle?.kind === TokenKind.Operator && angle.op === Operator.Less
     ? parseBoundedTypeParams({ ...ctx, types: outer }, pos + 3, { names: [], bounds: [] })
-    : parsed({ names: [], bounds: [] }, pos + 2);
-  if (!list.ok) return list;
+    : parsed({ names: [], bounds: [] }, pos + 2)).andThen((list) => {
+      const { names, bounds } = list.node;
+      const at = list.next;
+      if (wordAt(ctx, at) !== "satisfies") return problem(ctx, `${describe(ctx.source, ctx.tokens[at])}, where "satisfies" is required`, "satisfies follows the name of the struct-fn and its type parameters.");
+      if (names.length !== struct.params.length) return problem(ctx, `"${struct.name}" has ${struct.params.length} type parameters, but ${names.length} are named before "satisfies"`, "each parameter of the struct-fn is named once, in order.");
 
-  const { names, bounds } = list.value.node;
-  const at = list.value.next;
-  if (wordAt(ctx, at) !== "satisfies") return problem(ctx, `${describe(ctx.source, ctx.tokens[at])}, where "satisfies" is required`, "satisfies follows the name of the struct-fn and its type parameters.");
-  if (names.length !== struct.params.length) return problem(ctx, `"${struct.name}" has ${struct.params.length} type parameters, but ${names.length} are named before "satisfies"`, "each parameter of the struct-fn is named once, in order.");
+      const own = bindTypes(names, struct.params.map((param): TypeExpr => ({ kind: TypeKind.Param, name: param })));
+      const differs = struct.params.find((param, index) => {
+        const bound = bounds.find((each) => each.name === names[index]);
+        const declared = struct.declared?.[index];
+        return declared?.kind !== TypeKind.Param || declared.bound !== bound?.bound || !sameContract(declared.contract, bound?.contract, own);
+      });
+      if (differs !== undefined) return problem(ctx, `the bound of "${differs}" before "satisfies" is not the one "${struct.name}" declares`, "the type parameters are written again with the bounds that the struct-fn gives them.");
 
-  const own = bindTypes(names, struct.params.map((param): TypeExpr => ({ kind: TypeKind.Param, name: param })));
-  const differs = struct.params.find((param, index) => {
-    const bound = bounds.find((each) => each.name === names[index]);
-    const declared = struct.declared?.[index];
-    return declared?.kind !== TypeKind.Param || declared.bound !== bound?.bound || !sameContract(declared.contract, bound?.contract, own);
-  });
-  if (differs !== undefined) return problem(ctx, `the bound of "${differs}" before "satisfies" is not the one "${struct.name}" declares`, "the type parameters are written again with the bounds that the struct-fn gives them.");
+      const types = new Map(ctx.types);
+      for (const each of names) types.set(each, { kind: TypeKind.Param, name: each });
 
-  const types = new Map(ctx.types);
-  for (const each of names) types.set(each, { kind: TypeKind.Param, name: each });
+      const contract = parseContractRef({ ...ctx, types }, at + 1);
+      return contract.andThen((contractValue) => {
+        if (ctx.tokens[contractValue.next]?.kind !== TokenKind.Semicolon) return problem(ctx, `${describe(ctx.source, ctx.tokens[contractValue.next])}, where ";" is required after "satisfies"`, "the declaration ends with a semicolon.");
 
-  const contract = parseContractRef({ ...ctx, types }, at + 1);
-  if (!contract.ok) return contract;
-  if (ctx.tokens[contract.value.next]?.kind !== TokenKind.Semicolon) return problem(ctx, `${describe(ctx.source, ctx.tokens[contract.value.next])}, where ";" is required after "satisfies"`, "the declaration ends with a semicolon.");
-
-  const ref = { ...contract.value.node, args: contract.value.node.args.map((arg) => substitute(arg, own)) };
-  struct.satisfied.push(ref);
-  return parsed({ kind: StatementKind.Satisfies, struct, contract: ref }, contract.value.next + 1);
+        const ref = { ...contractValue.node, args: contractValue.node.args.map((arg) => substitute(arg, own)) };
+        satisfied.push(ref);
+        return parsed({ kind: StatementKind.Satisfies, struct, contract: ref }, contractValue.next + 1);
+      });
+    });
 }
 
 /** Whether a struct-fn's contract bound is the one written before "satisfies", whose names own renames to the struct-fn's. */

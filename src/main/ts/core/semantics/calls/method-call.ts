@@ -108,13 +108,7 @@ export function evaluateMethodCall(
   const template = held.kind.struct.template;
   const typeArgs = template === undefined ? scope.typeArgs : bindTypes(template.params, held.kind.struct.args);
   const methodScope: Scope = { parent: memberScope(held.kind.struct.methods ?? [], method, fields, typeArgs, scope), bindings, functions: new Map(), typeArgs, run: scope.run, fnScope: true, returns: slot };
-  const body = bodyValue(evaluateExpr(source, method.body, methodScope), slot);
-  if (!body.ok) return body;
-
-  const dropped = dropTaken(source, owned, evaluateExpr, run);
-  if (!dropped.ok) return dropped;
-
-  return annotate(source, method.returnType, method.thisResult === true ? labelResult(body.value, method.returnType) : body.value);
+  return bodyValue(evaluateExpr(source, method.body, methodScope), slot).andThen((body) => dropTaken(source, owned, evaluateExpr, run).andThen(() => annotate(source, method.returnType, method.thisResult === true ? labelResult(body, method.returnType) : body)));
 }
 
 /** A method owns what it takes by value, so it drops it when the body ends, last first, unless the body moved it out. */

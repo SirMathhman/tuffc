@@ -34,37 +34,37 @@ export function parseNamedLambda(ctx: Context, pos: number, parseExpression: Exp
   if (name?.kind !== TokenKind.Identifier) return fail(ctx, `${describe(ctx.source, name)}, where a parameter name is required in a closure`, "a closure is its parameter, then =>, then the value of its body.");
 
   const body = parseClosureBody(ctx, pos + 2, parseExpression);
-  if (!body.ok) return body;
-
-  const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: [{ name: name.text }], body: body.value.node };
-  return parsed(lambda, body.value.next);
+  return body.andThen((bodyValue) => {
+    const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: [{ name: name.text }], body: bodyValue.node };
+    return parsed(lambda, bodyValue.next);
+  });
 }
 
 /** Parses "(NAME : TYPE, ...) [: TYPE] => body". The "(" is at pos. */
 export function parseLambda(ctx: Context, pos: number, parseExpression: ExpressionParser): Step<Expr> {
   const params = parseParams(ctx, pos + 1, []);
-  if (!params.ok) return params;
+  return params.andThen((paramsValue) => {
+    let next = paramsValue.next;
+    let result: TypeExpr | undefined;
+    if (ctx.tokens[next]?.kind === TokenKind.Colon) {
+      const written = voidResult(ctx, next + 1) ?? parseType(ctx, next + 1);
+      if (!written.ok) return written;
 
-  let next = params.value.next;
-  let result: TypeExpr | undefined;
-  if (ctx.tokens[next]?.kind === TokenKind.Colon) {
-    const written = voidResult(ctx, next + 1) ?? parseType(ctx, next + 1);
-    if (!written.ok) return written;
+      result = written.value.node;
+      next = written.value.next;
+    }
 
-    result = written.value.node;
-    next = written.value.next;
-  }
+    const arrow = ctx.tokens[next];
+    if (arrow?.kind !== TokenKind.FatArrow) {
+      return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of a closure`, "a closure is its parameters, then =>, then the value of its body.");
+    }
 
-  const arrow = ctx.tokens[next];
-  if (arrow?.kind !== TokenKind.FatArrow) {
-    return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of a closure`, "a closure is its parameters, then =>, then the value of its body.");
-  }
-
-  const body = parseClosureBody(ctx, next + 1, parseExpression);
-  if (!body.ok) return body;
-
-  const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: params.value.node, result, body: body.value.node };
-  return parsed(lambda, body.value.next);
+    const body = parseClosureBody(ctx, next + 1, parseExpression);
+    return body.andThen((bodyValue) => {
+      const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: paramsValue.node, result, body: bodyValue.node };
+      return parsed(lambda, bodyValue.next);
+    });
+  });
 }
 
 /** Parses the body of a closure at pos. As in a Void fn, a braced body may end in no expression: the closure then gives Void. */
@@ -97,9 +97,7 @@ function parseParams(ctx: Context, pos: number, before: readonly LambdaParam[]):
   if (untyped) return afterParam(ctx, pos + 1, [...before, { name: name.text }]);
 
   const type = parseDeclaredType(ctx, pos + 2);
-  if (!type.ok) return type;
-
-  return afterParam(ctx, type.value.next, [...before, { name: name.text, type: type.value.node }]);
+  return type.andThen((typeValue) => afterParam(ctx, typeValue.next, [...before, { name: name.text, type: typeValue.node }]));
 }
 
 /** Reads what follows a parameter at pos: "," and the rest of the list, or the ")" that ends it. */

@@ -90,14 +90,14 @@ export function evaluateRepeat(source: string, expr: ArrayExpr, repeat: RepeatCo
   }
 
   const value = evaluateExpr(source, element, scope);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const elements: Value[] = [];
+    for (let index = 0n; index < count; index++) {
+      elements.push(valueValue);
+    }
 
-  const elements: Value[] = [];
-  for (let index = 0n; index < count; index++) {
-    elements.push(value.value);
-  }
-
-  return ok({ kind: { element: value.value.kind, length: elements.length }, elements });
+    return ok({ kind: { element: valueValue.kind, length: elements.length }, elements });
+  });
 }
 
 /** Evaluates an array literal. Every element must have the type of the first element. */
@@ -174,9 +174,7 @@ function rootCell(
   }
 
   const value = evaluateExpr(source, root, scope);
-  if (!value.ok) return value;
-
-  return ok(toCell(value.value));
+  return value.map((valueValue) => toCell(valueValue));
 }
 
 /** Reads the part that a chain of [index] and .field selects. Only that part is copied, not the whole value. */
@@ -189,19 +187,22 @@ export function evaluateAccess(
 ): Result<Value, InterpretTuffError> {
   const chain = accessChain(expr);
   const root = rootCell(source, chain.root, scope, evaluateExpr);
-  if (!root.ok) return root;
+  return root.andThen((rootValue) => {
+    const element = elementCell(source, rootValue, chain.path, scope, evaluateExpr);
+    // A return in an index leaves the expression, and a temporary root ends with it.
+    return element.match<Result<Value, InterpretTuffError>>(
+      (elementValue) => {
+        // A part that a move takes is marked, so the array or struct that held it does not drop it too.
+        if (movedReads.has(expr) && isAggregateCell(elementValue)) elementValue.gone = true;
 
-  const element = elementCell(source, root.value, chain.path, scope, evaluateExpr);
-  // A return in an index leaves the expression, and a temporary root ends with it.
-  if (!element.ok) return isFresh(chain.root) ? abandon(element.error, [valueOf(root.value)], dropTemporary) : element;
-
-  // A part that a move takes is marked, so the array or struct that held it does not drop it too.
-  if (movedReads.has(expr) && isAggregateCell(element.value)) element.value.gone = true;
-
-  const value = valueOf(element.value);
-  // A temporary ends once the part is read from it.
-  const dropped = isFresh(chain.root) ? dropTemporary(root.value) : ok(undefined);
-  return dropped.ok ? ok(value) : dropped;
+        const value = valueOf(elementValue);
+        // A temporary ends once the part is read from it.
+        const dropped = isFresh(chain.root) ? dropTemporary(rootValue) : ok(undefined);
+        return dropped.map(() => value);
+      },
+      (error) => isFresh(chain.root) ? abandon(error, [valueOf(rootValue)], dropTemporary) : element,
+    );
+  });
 }
 
 /**
@@ -222,7 +223,7 @@ export function elementCell(
   if (!("index" in step)) {
     const found = fieldCell(source, cell, step.field);
 
-    return found.ok ? elementCell(source, found.value.cell, rest, scope, evaluateExpr) : found;
+    return found.andThen((foundValue) => elementCell(source, foundValue.cell, rest, scope, evaluateExpr));
   }
   if (!isAggregateCell(cell) || !isArrayKind(cell.kind)) {
     return err(
@@ -235,16 +236,12 @@ export function elementCell(
     );
   }
 
-  const evaluated = evaluateExpr(source, step.index, scope);
-  if (!evaluated.ok) return evaluated;
+  return evaluateExpr(source, step.index, scope).andThen((evaluated) => indexValue(source, evaluated).andThen((position) => {
+    const element = cell.elements[Number(position)];
+    if (element === undefined) return err(outOfRange(source, position, cell.elements.length));
 
-  const position = indexValue(source, evaluated.value);
-  if (!position.ok) return position;
-
-  const element = cell.elements[Number(position.value)];
-  if (element === undefined) return err(outOfRange(source, position.value, cell.elements.length));
-
-  return elementCell(source, element, rest, scope, evaluateExpr);
+    return elementCell(source, element, rest, scope, evaluateExpr);
+  }));
 }
 
 /** The position an index value selects. The index must be a number. */

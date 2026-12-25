@@ -36,39 +36,39 @@ export function parseStruct(ctx: Context, pos: number, copied = false): Step<Str
 
   const generic = ctx.tokens[pos + 2];
   const params = generic?.kind === TokenKind.Operator && generic.op === Operator.Less ? parseTypeParams(ctx, pos + 3, []) : parsed([], pos + 2);
-  if (!params.ok) return params;
-
-  const open = ctx.tokens[params.value.next];
-  if (open?.kind !== TokenKind.OpenBrace) {
-    return problem(ctx, `${describe(ctx.source, open)}, where "{" is required after the name of a struct`, "a struct's fields are in braces, and the token after the name is not an opening brace.");
-  }
-
-  // Inside the fields, each parameter names a type parameter, which every use replaces with its argument.
-  const types = new Map(ctx.types);
-  for (const param of params.value.node) types.set(param, { kind: TypeKind.Param, name: param });
-
-  const fields = parseFields({ ...ctx, types, declaringStruct: name.text }, params.value.next + 1, []);
-  if (!fields.ok) return fields;
-
-  const struct: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: params.value.node, args: [], fields: fields.value.node };
-  if (!copied) return parsed(struct, fields.value.next);
-
-  // A copy struct is copied on every read, so each field must be copied with it: a number, a boolean, or a copy struct.
-  for (const field of fields.value.node) {
-    const copyable = field.type.kind === TypeKind.Sized || field.type.kind === TypeKind.Bool || field.type.kind === TypeKind.Char || (field.type.kind === TypeKind.Struct && field.type.copy === true);
-    if (!copyable) {
-      return err(
-        malformed(
-          ctx.source,
-          `the field "${field.name}" of the copy struct "${name.text}" has type ${typeName(field.type)}, which is not copied`,
-          "a copy struct is copied instead of moved, so each of its fields must be copied too: a number, a boolean, or another copy struct.",
-          `make the field "${field.name}" a number, a boolean, or a copy struct, or remove copy from struct "${name.text}".`,
-        ),
-      );
+  return params.andThen((paramsValue) => {
+    const open = ctx.tokens[paramsValue.next];
+    if (open?.kind !== TokenKind.OpenBrace) {
+      return problem(ctx, `${describe(ctx.source, open)}, where "{" is required after the name of a struct`, "a struct's fields are in braces, and the token after the name is not an opening brace.");
     }
-  }
 
-  return parsed({ ...struct, copy: true }, fields.value.next);
+    // Inside the fields, each parameter names a type parameter, which every use replaces with its argument.
+    const types = new Map(ctx.types);
+    for (const param of paramsValue.node) types.set(param, { kind: TypeKind.Param, name: param });
+
+    const fields = parseFields({ ...ctx, types, declaringStruct: name.text }, paramsValue.next + 1, []);
+    return fields.andThen((fieldsValue) => {
+      const struct: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: paramsValue.node, args: [], fields: fieldsValue.node };
+      if (!copied) return parsed(struct, fieldsValue.next);
+
+      // A copy struct is copied on every read, so each field must be copied with it: a number, a boolean, or a copy struct.
+      for (const field of fieldsValue.node) {
+        const copyable = field.type.kind === TypeKind.Sized || field.type.kind === TypeKind.Bool || field.type.kind === TypeKind.Char || (field.type.kind === TypeKind.Struct && field.type.copy === true);
+        if (!copyable) {
+          return err(
+            malformed(
+              ctx.source,
+              `the field "${field.name}" of the copy struct "${name.text}" has type ${typeName(field.type)}, which is not copied`,
+              "a copy struct is copied instead of moved, so each of its fields must be copied too: a number, a boolean, or another copy struct.",
+              `make the field "${field.name}" a number, a boolean, or a copy struct, or remove copy from struct "${name.text}".`,
+            ),
+          );
+        }
+      }
+
+      return parsed({ ...struct, copy: true }, fieldsValue.next);
+    });
+  });
 }
 
 /** Whether a struct declaration starts at pos: the word struct, or copy just before it. */
@@ -112,19 +112,19 @@ function parseFields(ctx: Context, pos: number, before: readonly FieldDecl[]): S
   }
 
   const type = parseType(ctx, at + 2);
-  if (!type.ok) return type;
+  return type.andThen((typeValue) => {
+    // A field may end with a refinement, such as != 0 in I32 != 0. A mut field takes none, since an assignment to it is not checked.
+    return parseRefinement(ctx, typeValue.next, typeValue.node, '"," or "}"').andThen((refined) => {
+      if (mutable && refined.node.kind === TypeKind.Sized && refined.node.refinement !== undefined) {
+        return problem(ctx, `the field "${name.text}" is mut with a refinement, which a mut field cannot take yet`, "a mut field is assigned again later, and an assignment is not checked against a refinement.");
+      }
 
-  // A field may end with a refinement, such as != 0 in I32 != 0. A mut field takes none, since an assignment to it is not checked.
-  const refined = parseRefinement(ctx, type.value.next, type.value.node, '"," or "}"');
-  if (!refined.ok) return refined;
-  if (mutable && refined.value.node.kind === TypeKind.Sized && refined.value.node.refinement !== undefined) {
-    return problem(ctx, `the field "${name.text}" is mut with a refinement, which a mut field cannot take yet`, "a mut field is assigned again later, and an assignment is not checked against a refinement.");
-  }
+      const fields = [...before, { name: name.text, type: refined.node, mutable }];
+      const next = ctx.tokens[refined.next];
+      if (next?.kind === TokenKind.Comma) return parseFields(ctx, refined.next + 1, fields);
+      if (next?.kind === TokenKind.CloseBrace) return parsed(fields, refined.next + 1);
 
-  const fields = [...before, { name: name.text, type: refined.value.node, mutable }];
-  const next = ctx.tokens[refined.value.next];
-  if (next?.kind === TokenKind.Comma) return parseFields(ctx, refined.value.next + 1, fields);
-  if (next?.kind === TokenKind.CloseBrace) return parsed(fields, refined.value.next + 1);
-
-  return problem(ctx, `${describe(ctx.source, next)}, where "," or "}" is required after a field`, "the struct has no comma or closing brace after this field.");
+      return problem(ctx, `${describe(ctx.source, next)}, where "," or "}" is required after a field`, "the struct has no comma or closing brace after this field.");
+    });
+  });
 }

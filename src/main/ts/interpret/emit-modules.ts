@@ -33,7 +33,7 @@ ${body}
 function bodyOf(source: string, tree: Expr, types: TypeTable): Result<string, InterpretTuffError> {
   try {
     const body = emitProgram(tree, types, true);
-    return body.ok ? body : err(refused(source, body.error));
+    return body.mapErr((error) => refused(source, error));
   } catch (thrown) {
     // The compiler walks the tree by calling itself, so a deep tree can overflow the stack while it is written.
     return err(thrown instanceof RangeError ? thrownError(source, thrown) : mismatch(source, `the compiler threw: ${thrown instanceof Error ? thrown.message : String(thrown)}`));
@@ -48,18 +48,19 @@ export type Libraries = Readonly<Record<string, string>>;
  * libraries, which is read for the types that the program imports. No native library is run.
  */
 export function emitTuffModules(entry: string, modules: Readonly<Record<string, string>>, libraries: Libraries, runtime: string, natives: Natives = {}): Result<string, InterpretTuffError> {
-  const linked = linkSourceModules(entry, modules);
-  if (!linked.ok) return linked;
+  return linkSourceModules(entry, modules).andThen((source) => {
+    const imports: NativeImport[] = [];
+    const types: TypeTable = new Map();
+    const tree = frontEnd(source, [], imports, types, importedTypes(natives, interfacesOf));
+    return tree.match<Result<string, InterpretTuffError>>(
+      (treeValue) => {
+        const missing = imports.find(({ library }) => !Object.hasOwn(libraries, library));
+        if (missing !== undefined) return err(noLibrary(missing.library));
 
-  const source = linked.value;
-  const imports: NativeImport[] = [];
-  const types: TypeTable = new Map();
-  const tree = frontEnd(source, [], imports, types, importedTypes(natives, interfacesOf));
-  if (!tree.ok) return restated(entry, tree);
-
-  const missing = imports.find(({ library }) => !Object.hasOwn(libraries, library));
-  if (missing !== undefined) return err(noLibrary(missing.library));
-
-  const body = bodyOf(source, tree.value, types);
-  return body.ok ? ok(fileOf(entry, body.value, runtime, imports, libraries)) : restated(entry, body);
+        const body = bodyOf(source, treeValue, types);
+        return body.match((bodyValue) => ok(fileOf(entry, bodyValue, runtime, imports, libraries)), (error) => restated<string>(entry, err(error)));
+      },
+      (error) => restated<string>(entry, err(error)),
+    );
+  });
 }

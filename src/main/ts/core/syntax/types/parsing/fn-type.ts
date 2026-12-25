@@ -26,10 +26,10 @@ export function declaredType(ctx: Context, pos: number, parseType: TypeParser): 
 /** Parses the result type of T => R from pos, after the "=>". */
 function arrowResult(ctx: Context, param: TypeExpr, pos: number, parseType: TypeParser): Step<TypeExpr> {
   const result = voidResult(ctx, pos) ?? declaredType(ctx, pos, parseType);
-  if (!result.ok) return result;
-
-  const fnType: FnType = { kind: TypeKind.Fn, mode: FnMode.FnOnce, params: [param], result: result.value.node };
-  return parsed(fnType, result.value.next);
+  return result.andThen((resultValue) => {
+    const fnType: FnType = { kind: TypeKind.Fn, mode: FnMode.FnOnce, params: [param], result: resultValue.node };
+    return parsed(fnType, resultValue.next);
+  });
 }
 
 /** Parses "(T => R)" from pos, after its "(". Undefined when the tokens are not that, but a list of parameter types. */
@@ -37,43 +37,42 @@ export function groupedArrow(ctx: Context, pos: number, parseType: TypeParser): 
   const param = ctx.tokens[pos]?.kind === TokenKind.CloseParen ? undefined : parseType(ctx, pos);
   if (param === undefined || !param.ok || ctx.tokens[param.value.next]?.kind !== TokenKind.FatArrow) return undefined;
 
-  const arrow = arrowResult(ctx, param.value.node, param.value.next + 1, parseType);
-  if (!arrow.ok) return arrow;
-  if (ctx.tokens[arrow.value.next]?.kind !== TokenKind.CloseParen) {
-    return fail(ctx, `${describe(ctx.source, ctx.tokens[arrow.value.next])}, where ")" is required after a function type in parentheses`, "parentheses around T => R group it as one type, and they are not closed after its result.");
-  }
+  return arrowResult(ctx, param.value.node, param.value.next + 1, parseType).andThen((arrow) => {
+    if (ctx.tokens[arrow.next]?.kind !== TokenKind.CloseParen) {
+      return fail(ctx, `${describe(ctx.source, ctx.tokens[arrow.next])}, where ")" is required after a function type in parentheses`, "parentheses around T => R group it as one type, and they are not closed after its result.");
+    }
 
-  return parsed(arrow.value.node, arrow.value.next + 1);
+    return parsed(arrow.node, arrow.next + 1);
+  });
 }
 
 /** Parses the parameter types of a function type from pos, after its "(", then => and the result type. */
 export function parseFnType(ctx: Context, pos: number, mode: FnMode, parts: FnParts): Step<TypeExpr> {
   const params = parseFnParams(ctx, pos, [], parts);
-  if (!params.ok) return params;
+  return params.andThen((paramsValue) => {
+    const arrow = ctx.tokens[paramsValue.next];
+    if (arrow?.kind !== TokenKind.FatArrow) {
+      return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required in a function type`, "a function type is its parameter types, then => and the result type, such as (I32, I32) => I32.");
+    }
 
-  const arrow = ctx.tokens[params.value.next];
-  if (arrow?.kind !== TokenKind.FatArrow) {
-    return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required in a function type`, "a function type is its parameter types, then => and the result type, such as (I32, I32) => I32.");
-  }
-
-  const result = voidResult(ctx, params.value.next + 1) ?? parts.type(ctx, params.value.next + 1);
-  if (!result.ok) return result;
-
-  const fnType: FnType = { kind: TypeKind.Fn, mode, params: params.value.node, result: result.value.node };
-  return parsed(fnType, result.value.next);
+    const result = voidResult(ctx, paramsValue.next + 1) ?? parts.type(ctx, paramsValue.next + 1);
+    return result.andThen((resultValue) => {
+      const fnType: FnType = { kind: TypeKind.Fn, mode, params: paramsValue.node, result: resultValue.node };
+      return parsed(fnType, resultValue.next);
+    });
+  });
 }
 
 /** Parses the parameter types from pos through the ")" that closes them. */
 function parseFnParams(ctx: Context, pos: number, before: readonly TypeExpr[], parts: FnParts): Step<readonly TypeExpr[]> {
   if (ctx.tokens[pos]?.kind === TokenKind.CloseParen) return parsed(before, pos + 1);
 
-  const param = parts.receiver(ctx, pos) ?? parts.type(ctx, pos);
-  if (!param.ok) return param;
+  return (parts.receiver(ctx, pos) ?? parts.type(ctx, pos)).andThen((param) => {
+    const params = [...before, param.node];
+    const next = ctx.tokens[param.next];
+    if (next?.kind === TokenKind.Comma) return parseFnParams(ctx, param.next + 1, params, parts);
+    if (next?.kind === TokenKind.CloseParen) return parsed(params, param.next + 1);
 
-  const params = [...before, param.value.node];
-  const next = ctx.tokens[param.value.next];
-  if (next?.kind === TokenKind.Comma) return parseFnParams(ctx, param.value.next + 1, params, parts);
-  if (next?.kind === TokenKind.CloseParen) return parsed(params, param.value.next + 1);
-
-  return fail(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter type`, "the parameter types of a function type are separated by commas and end at a closing parenthesis.");
+    return fail(ctx, `${describe(ctx.source, next)}, where "," or ")" is required after a parameter type`, "the parameter types of a function type are separated by commas and end at a closing parenthesis.");
+  });
 }

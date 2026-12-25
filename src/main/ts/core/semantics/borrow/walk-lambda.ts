@@ -63,28 +63,27 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, parts: 
     loans.push(new Map([[entry.id, writable]]));
   }
 
-  const checked = walkClosureBody(source, expr, current, parts.walk);
-  if (!checked.ok) return checked;
+  return walkClosureBody(source, expr, current, parts.walk).andThen((checked) => {
+    current = checked;
+    for (const name of taken) {
+      const moved = parts.walk(source, { kind: ExprKind.Identifier, name, alias: false }, current, true);
+      if (!moved.ok) return moved;
 
-  current = checked.value;
-  for (const name of taken) {
-    const moved = parts.walk(source, { kind: ExprKind.Identifier, name, alias: false }, current, true);
-    if (!moved.ok) return moved;
+      current = holdKind(moved.value, current.scope.get(name)?.kind);
+      loans.push(moved.value.result);
+    }
 
-    current = holdKind(moved.value, current.scope.get(name)?.kind);
-    loans.push(moved.value.result);
-  }
+    // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
+    for (const family of (lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type)))) {
+      const dropped = endValue(source, current, family);
+      if (!dropped.ok) return dropped;
 
-  // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
-  for (const family of (lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type)))) {
-    const dropped = endValue(source, current, family);
-    if (!dropped.ok) return dropped;
+      current = dropped.value;
+      loans.push(current.result);
+    }
 
-    current = dropped.value;
-    loans.push(current.result);
-  }
-
-  return ok(withResult(current, unionLoans(loans)));
+    return ok(withResult(current, unionLoans(loans)));
+  });
 }
 
 /**
@@ -97,19 +96,18 @@ function walkClosureBody(source: string, expr: LambdaExpr, flow: Flow, walk: Wal
   let inside = asViews(flow, [...flow.scope.keys()]);
   for (const param of lambdaParams(expr) ?? []) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
 
-  const body = walkBody(source, expr.body, { ...inside, fnStart: mark }, walk);
-  if (!body.ok) return body;
+  return walkBody(source, expr.body, { ...inside, fnStart: mark }, walk).andThen((body) => {
+    const families = (kind: EventKind): readonly string[] =>
+      body.events.slice(flow.events.length).flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : []));
+    // A closure may run any number of times, so what it takes from outside gets a second owner.
+    const taken = takenBefore(body.events.slice(flow.events.length), mark);
+    const name = takenWithDrop(flow, taken);
+    if (name !== undefined) return err(takesOutside(source, "a closure", name));
 
-  const families = (kind: EventKind): readonly string[] =>
-    body.value.events.slice(flow.events.length).flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : []));
-  // A closure may run any number of times, so what it takes from outside gets a second owner.
-  const taken = takenBefore(body.value.events.slice(flow.events.length), mark);
-  const name = takenWithDrop(flow, taken);
-  if (name !== undefined) return err(takesOutside(source, "a closure", name));
+    const effects = { drops: families(EventKind.Ends), copies: [...families(EventKind.Copies), ...takenFamilies(flow, taken)], parts: families(EventKind.Parts) };
 
-  const effects = { drops: families(EventKind.Ends), copies: [...families(EventKind.Copies), ...takenFamilies(flow, taken)], parts: families(EventKind.Parts) };
-
-  return ok(withEffects(flow, FN_VALUE, effects));
+    return ok(withEffects(flow, FN_VALUE, effects));
+  });
 }
 
 /** The error for a returned closure that uses a name whose value has a drop, which it cannot own yet. */

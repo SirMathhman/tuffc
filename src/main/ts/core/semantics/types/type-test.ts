@@ -189,7 +189,7 @@ export function annotate(source: string, written: TypeExpr, value: Value, holder
 
   // An array of the right length reports its first element that does not fit.
   if (isElements(value) && isArrayKind(value.kind) && type.kind === TypeKind.Array && BigInt(value.elements.length) === type.length) {
-    const failure = value.elements.map((element) => annotate(source, type.element, element)).find((part) => !part.ok);
+    const failure = value.elements.map((element) => annotate(source, type.element, element)).find((part) => part.isErr());
     if (failure !== undefined) return failure;
   }
 
@@ -248,11 +248,10 @@ export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Re
     if (expr.suffix !== "" || type.kind !== TypeKind.Sized) return ok(undefined);
 
     const kind = literalKind(type.suffix);
-    const fit = fitKind(kind, expr.value, source);
-    if (!fit.ok) return fit;
-
-    typedLiterals.set(expr, kind);
-    return ok(undefined);
+    return fitKind(kind, expr.value, source).andThen(() => {
+      typedLiterals.set(expr, kind);
+      return ok(undefined);
+    });
   }
   if (expr.kind === ExprKind.Array && type.kind === TypeKind.Array) {
     for (const element of expr.elements) {
@@ -263,10 +262,7 @@ export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Re
     return ok(undefined);
   }
   if (expr.kind === ExprKind.If) {
-    const then = checkLiteralFits(source, expr.thenBranch, type);
-    if (!then.ok) return then;
-
-    return checkLiteralFits(source, expr.elseBranch, type);
+    return checkLiteralFits(source, expr.thenBranch, type).andThen(() => checkLiteralFits(source, expr.elseBranch, type));
   }
   if (expr.kind === ExprKind.Block) return checkLiteralFits(source, expr.result, type);
   if (expr.kind === ExprKind.Match) {

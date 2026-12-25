@@ -79,16 +79,15 @@ export function walkRef(source: string, expr: RefExpr, flow: Flow, walk: Walk): 
   if (problem !== undefined) return err(problem);
 
   const ends = [expr.range?.start, expr.range?.end].filter((end) => end !== undefined);
-  const indexed = walkIndexes(source, [...expr.indexes, ...ends], flow, walk);
-  if (!indexed.ok) return indexed;
+  return walkIndexes(source, [...expr.indexes, ...ends], flow, walk).andThen((indexed) => {
+    const current = withEvent(indexed, { kind: EventKind.Use, id: entry.id });
+    const seen = withEvent(current, accessAt(current, expr.name, entry.id, false, false, expr.writable));
+    const held = loansOf(seen, entry.id);
+    // A slice borrows the whole array, so two ranges of one array are not told apart.
+    const through = (expr.indexes.length > 0 || expr.range !== undefined) && entry.kind !== undefined && isRefKind(entry.kind);
 
-  const current = withEvent(indexed.value, { kind: EventKind.Use, id: entry.id });
-  const seen = withEvent(current, accessAt(current, expr.name, entry.id, false, false, expr.writable));
-  const held = loansOf(seen, entry.id);
-  // A slice borrows the whole array, so two ranges of one array are not told apart.
-  const through = (expr.indexes.length > 0 || expr.range !== undefined) && entry.kind !== undefined && isRefKind(entry.kind);
-
-  return ok(withResult(seen, through ? held : unionLoans([new Map([[entry.id, expr.writable]]), held])));
+    return ok(withResult(seen, through ? held : unionLoans([new Map([[entry.id, expr.writable]]), held])));
+  });
 }
 
 /**
@@ -152,10 +151,7 @@ function walkParts(source: string, parts: readonly Expr[], flow: Flow, walk: Wal
 
 /** Walks the elements of an array or the fields of a struct. The value borrows what any of them does. */
 export function walkElements(source: string, elements: readonly Expr[], flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
-  const parts = walkParts(source, elements, flow, walk);
-  if (!parts.ok) return parts;
-
-  return ok(withResult(parts.value.flow, unionLoans(parts.value.loans)));
+  return walkParts(source, elements, flow, walk).map((parts) => withResult(parts.flow, unionLoans(parts.loans)));
 }
 
 /**
@@ -180,66 +176,59 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
   if (moves) movedReads.add(expr);
 
   const receiver = expr.receiver === undefined ? ok(flow) : walk(source, { kind: ExprKind.Identifier, name: expr.receiver, alias: false }, writtenReceiver(expr, flow), moves);
-  if (!receiver.ok) return receiver;
+  return receiver.andThen((receiverValue) => {
+    return walkParts(source, expr.args, receiverValue, walk).andThen((parts) => {
+      let current = writtenByMethodValues(expr, storedByMethod(expr, parts.flow, unionLoans(parts.loans)));
+      const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
+      if (declared?.signature === undefined && expr.receiver === undefined) {
+        // Calling a function value reads it, which keeps its loans alive, and a FnOnce one is moved by the call.
+        const value = current.scope.get(expr.name);
+        if (isFnKind(value?.kind)) {
+          const used = walk(source, { kind: ExprKind.Identifier, name: expr.name, alias: false }, current, value.kind.mode === FnMode.FnOnce);
+          if (!used.ok) return used;
 
-  const parts = walkParts(source, expr.args, receiver.value, walk);
-  if (!parts.ok) return parts;
+          current = used.value;
+        }
+      }
+      if (declared?.signature !== undefined && declared.summary?.holds !== undefined) {
+        const held = holdAtCall(source, current, expr, declared.signature.typeParams, declared.summary.holds);
+        if (!held.ok) return held;
 
-  let current = writtenByMethodValues(expr, storedByMethod(expr, parts.value.flow, unionLoans(parts.value.loans)));
-  const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
-  if (declared?.signature === undefined && expr.receiver === undefined) {
-    // Calling a function value reads it, which keeps its loans alive, and a FnOnce one is moved by the call.
-    const value = current.scope.get(expr.name);
-    if (isFnKind(value?.kind)) {
-      const used = walk(source, { kind: ExprKind.Identifier, name: expr.name, alias: false }, current, value.kind.mode === FnMode.FnOnce);
-      if (!used.ok) return used;
+        current = held.value;
+      }
+      if (declared?.signature === undefined || declared.summary === undefined) {
+        // A function value keeps the loans of the names its body captured, so a reference it returns keeps them too.
+        const callee = expr.receiver === undefined ? current.scope.get(expr.name) : undefined;
+        const calleeLoans = callee === undefined || !isFnKind(callee.kind) ? NO_LOANS : loansOfKind(callee.kind.result, loansOf(current, callee.id));
+        return replayValues(source, current, effectsOfCall(expr, current)).map((ended) => withResult(ended, unionLoans([...parts.loans, calleeLoans, methodResultLoans(expr, ended)])));
+      }
 
-      current = used.value;
-    }
-  }
-  if (declared?.signature !== undefined && declared.summary?.holds !== undefined) {
-    const held = holdAtCall(source, current, expr, declared.signature.typeParams, declared.summary.holds);
-    if (!held.ok) return held;
+      const { summary, signature } = declared;
+      const given = forCall(summary, bindTypes(signature.typeParams, typeArgsOf(expr)));
+      return replayValues(source, replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary), given).andThen((replayed) => {
+        // A generic parameter hides what its value is from the body, so what the value holds may end in the call.
+        const generic = genericFamilies(signature, expr);
+        return endValues(source, replayed, generic).andThen((ended) => {
+          return takeOuter(source, ended, summary.takes ?? []).andThen((taken) => {
+            current = taken;
+            const captured = loansOf(current, declared.id);
+            const reached = [...captured.keys(), ...summary.uses].map((id) => loansOf(current, id));
+            const all = unionLoans([...parts.loans, captured, ...reached]);
+            // The parameters and the result are seen with the call's type arguments in place of the type parameters.
+            const typeArgs = bindTypes(signature.typeParams, typeArgsOf(expr));
+            for (const [index, type] of signature.params.entries()) {
+              const owners = writableOwners(parts.loans[index] ?? NO_LOANS);
+              current = storedIn(current, owners, summary.params[index] ?? NO_LOANS);
+              if (holdsMutRef(kindOfType(substitute(type, typeArgs)))) current = storedIn(current, owners.filter((owner) => mayHoldRef(current, owner)), all);
+            }
 
-    current = held.value;
-  }
-  if (declared?.signature === undefined || declared.summary === undefined) {
-    // A function value keeps the loans of the names its body captured, so a reference it returns keeps them too.
-    const callee = expr.receiver === undefined ? current.scope.get(expr.name) : undefined;
-    const calleeLoans = callee === undefined || !isFnKind(callee.kind) ? NO_LOANS : loansOfKind(callee.kind.result, loansOf(current, callee.id));
-    const ended = replayValues(source, current, effectsOfCall(expr, current));
-    if (!ended.ok) return ended;
-
-    return ok(withResult(ended.value, unionLoans([...parts.value.loans, calleeLoans, methodResultLoans(expr, ended.value)])));
-  }
-
-  const { summary } = declared;
-  const given = forCall(summary, bindTypes(declared.signature.typeParams, typeArgsOf(expr)));
-  const replayed = replayValues(source, replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary), given);
-  if (!replayed.ok) return replayed;
-
-  // A generic parameter hides what its value is from the body, so what the value holds may end in the call.
-  const generic = genericFamilies(declared.signature, expr);
-  const ended = endValues(source, replayed.value, generic);
-  if (!ended.ok) return ended;
-
-  const taken = takeOuter(source, ended.value, summary.takes ?? []);
-  if (!taken.ok) return taken;
-
-  current = taken.value;
-  const captured = loansOf(current, declared.id);
-  const reached = [...captured.keys(), ...summary.uses].map((id) => loansOf(current, id));
-  const all = unionLoans([...parts.value.loans, captured, ...reached]);
-  // The parameters and the result are seen with the call's type arguments in place of the type parameters.
-  const typeArgs = bindTypes(declared.signature.typeParams, typeArgsOf(expr));
-  for (const [index, type] of declared.signature.params.entries()) {
-    const owners = writableOwners(parts.value.loans[index] ?? NO_LOANS);
-    current = storedIn(current, owners, summary.params[index] ?? NO_LOANS);
-    if (holdsMutRef(kindOfType(substitute(type, typeArgs)))) current = storedIn(current, owners.filter((owner) => mayHoldRef(current, owner)), all);
-  }
-
-  const returned = declared.signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(substitute(declared.signature.result, typeArgs));
-  return ok(withResult(current, loansOfKind(returned, all)));
+            const returned = signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(substitute(signature.result, typeArgs));
+            return ok(withResult(current, loansOfKind(returned, all)));
+          });
+        });
+      });
+    });
+  });
 }
 
 /** The flow inside a function, and the holder that each parameter's references point to, if it has any. */
@@ -318,43 +307,41 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   // The receiver of a drop is ending, so the drop cannot give it a new owner.
   const receiver = stmt.drops === undefined && droppedBy(stmt) !== undefined ? stmt.params[0]?.name : undefined;
   const entered = receiver === undefined ? inside.flow : asEnding(inside.flow, receiver);
-  const walked = walkBody(source, stmt.body, { ...entered, fnStart: mark }, walk);
-  if (!walked.ok) return walked;
+  return walkBody(source, stmt.body, { ...entered, fnStart: mark }, walk).andThen((walked) => {
+    // A parameter that owns its struct value drops it as the body ends, so what that drop does is part of what a call does.
+    return dropParams(source, stmt, inside.flow, walked).andThen((body) => {
+      const conflict = borrowConflicts(source, body.events.slice(flow.events.length));
+      if (conflict !== undefined) return err(conflict);
 
-  // A parameter that owns its struct value drops it as the body ends, so what that drop does is part of what a call does.
-  const body = dropParams(source, stmt, inside.flow, walked.value);
-  if (!body.ok) return body;
+      // A method without a return type returns a value, since a reference result is refused when it is checked.
+      const returned = stmt.returnType.kind === TypeKind.Inferred ? undefined : kindOfType(stmt.returnType);
+      const result = withResult(body, loansOfKind(returned, body.result));
+      const escape = bodyEscape(source, result, mark);
+      if (escape !== undefined) return err(escape);
 
-  const conflict = borrowConflicts(source, body.value.events.slice(flow.events.length));
-  if (conflict !== undefined) return err(conflict);
-
-  // A method without a return type returns a value, since a reference result is refused when it is checked.
-  const returned = stmt.returnType.kind === TypeKind.Inferred ? undefined : kindOfType(stmt.returnType);
-  const result = withResult(body.value, loansOfKind(returned, body.value.result));
-  const escape = bodyEscape(source, result, mark);
-  if (escape !== undefined) return err(escape);
-
-  const summary = summarize(flow, result, inside.externals, mark);
-  const family = familyOfDrop(stmt);
-  if (family !== undefined && summary.parts?.includes(family) === true) return err(partTaken(source));
+      const summary = summarize(flow, result, inside.externals, mark);
+      const family = familyOfDrop(stmt);
+      if (family !== undefined && summary.parts?.includes(family) === true) return err(partTaken(source));
 
 
-  const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
-  const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next, ownedDrops: result.ownedDrops, effects: result.effects };
-  const signature = signatureOf(stmt, kindsOf(flow));
-  const holds = heldParams(body.value.events.slice(flow.events.length), stmt.typeParams);
-  const entry: Entry = { id: outer.next, kind: undefined, signature, summary: { ...summary, holds } };
-  const declared = declareEntry(outer, signatureKey(stmt.name), entry, captured);
-  const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
-  const withEq = struct === undefined ? declared : declareEntry(declared, signatureKey(structEqKey(struct)), entry, captured);
-  const dropped = droppedBy(stmt);
+      const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
+      const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next, ownedDrops: result.ownedDrops, effects: result.effects };
+      const signature = signatureOf(stmt, kindsOf(flow));
+      const holds = heldParams(body.events.slice(flow.events.length), stmt.typeParams);
+      const entry: Entry = { id: outer.next, kind: undefined, signature, summary: { ...summary, holds } };
+      const declared = declareEntry(outer, signatureKey(stmt.name), entry, captured);
+      const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+      const withEq = struct === undefined ? declared : declareEntry(declared, signatureKey(structEqKey(struct)), entry, captured);
+      const dropped = droppedBy(stmt);
 
-  if (dropped === undefined) return ok(withEq);
+      if (dropped === undefined) return ok(withEq);
 
-  const dropping = declareDrop(declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured), stmt, entry, captured);
-  // A drop runs once for each value of its struct, so it cannot take a value with a drop, its own included.
-  const given = takenWithDrop(dropping, summary.takes ?? []);
-  return given === undefined ? ok(dropping) : err(takesOutside(source, `the drop "${echoInput(stmt.name)}"`, given));
+      const dropping = declareDrop(declareEntry(withEq, signatureKey(structDropKey(dropped)), entry, captured), stmt, entry, captured);
+      // A drop runs once for each value of its struct, so it cannot take a value with a drop, its own included.
+      const given = takenWithDrop(dropping, summary.takes ?? []);
+      return given === undefined ? ok(dropping) : err(takesOutside(source, `the drop "${echoInput(stmt.name)}"`, given));
+    });
+  });
 }
 
 /** The families of the values that may end in a call through a type parameter of the fn. */

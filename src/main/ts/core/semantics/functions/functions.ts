@@ -230,64 +230,61 @@ export function checkFn(
     if (struct.methods?.some((method) => method.name === stmt.name) === true) return err(methodShadowed(source, stmt.name, struct.name));
   }
 
-  const paramKinds = bindParams(source, bindName(kinds, SCOPE_MARK, undefined), stmt.params);
-  if (!paramKinds.ok) return err(paramKinds.error);
+  return bindParams(source, bindName(kinds, SCOPE_MARK, undefined), stmt.params).andThen((paramKinds) => {
+    const inside = withTypeParams(paramKinds, kinds, stmt.typeParams);
 
-  const inside = withTypeParams(paramKinds.value, kinds, stmt.typeParams);
+    const declaredTypes: readonly TypeExpr[] = stmt.returnType.kind === TypeKind.Inferred ? [] : [stmt.returnType];
+    const outer = [...declaredTypes, ...stmt.params.map((param) => param.type)]
+      .flatMap(paramNames)
+      .find((name) => !stmt.typeParams.includes(name));
+    if (outer !== undefined) return err(nestedParamMismatch(source, stmt.name, outer));
 
-  const declaredTypes: readonly TypeExpr[] = stmt.returnType.kind === TypeKind.Inferred ? [] : [stmt.returnType];
-  const outer = [...declaredTypes, ...stmt.params.map((param) => param.type)]
-    .flatMap(paramNames)
-    .find((name) => !stmt.typeParams.includes(name));
-  if (outer !== undefined) return err(nestedParamMismatch(source, stmt.name, outer));
+    if (stmt.thisResult === true) inside.delete(DECLARED_RETURN_KEY);
+    else inside.set(DECLARED_RETURN_KEY, undefined);
 
-  if (stmt.thisResult === true) inside.delete(DECLARED_RETURN_KEY);
-  else inside.set(DECLARED_RETURN_KEY, undefined);
+    // A fn without a return type is checked twice: the first check finds the struct it returns, so the second can give its out
+    // fns' receivers the fields of every out let, including those declared after them.
+    const second = stmt.thisResult === true ? inferKind(source, stmt.body, bindName(inside, FIRST_PASS_KEY, undefined)).map((first) => enclosed(inside, stmt, first)) : ok(inside);
 
-  // A fn without a return type is checked twice: the first check finds the struct it returns, so the second can give its out
-  // fns' receivers the fields of every out let, including those declared after them.
-  const first = stmt.thisResult === true ? inferKind(source, stmt.body, bindName(inside, FIRST_PASS_KEY, undefined)) : undefined;
-  if (first !== undefined && !first.ok) return first;
+    const checked = inFnBody(stmt.thisResult !== true, () => second.andThen((scope) => inferKind(source, stmt.body, scope)));
+    const body = checked.value;
+    return body.andThen((bodyValue) => {
+      if (stmt.thisResult === true) {
+        const problem = setThisResult(source, stmt, bodyValue);
+        if (problem !== undefined) return err(problem);
+      }
 
-  const checked = inFnBody(stmt.thisResult !== true, () => inferKind(source, stmt.body, first === undefined ? inside : enclosed(inside, stmt, first.value)));
-  const body = checked.value;
-  if (!body.ok) return body;
+      // A method without a return type has the type of its body, so only a declared return type is checked against the body.
+      const declared = stmt.returnType.kind !== TypeKind.Inferred;
+      // A return gives the result too: a declared result checks each return against it, and an inferred one joins them with the body.
+      return (declared ? checkReturnsDeclared(source, checked.returns, kindOfType(stmt.returnType), recordSized) : joinReturns(source, stmt.body, bodyValue, checked.returns, recordSized)).andThen((returnKinds) => {
+        const bodyKind = declared ? bodyValue : returnKinds;
+        if (!declared && bodyKind !== undefined && isRefKind(bodyKind)) return err(referenceMethod(source, stmt.name));
 
-  if (stmt.thisResult === true) {
-    const problem = setThisResult(source, stmt, body.value);
-    if (problem !== undefined) return err(problem);
-  }
+        const wanted = declared ? kindOfType(stmt.returnType) : undefined;
+        const dropError = dropProblem(source, stmt, declared ? wanted : bodyKind);
+        if (dropError !== undefined) return err(dropError);
 
-  // A method without a return type has the type of its body, so only a declared return type is checked against the body.
-  const declared = stmt.returnType.kind !== TypeKind.Inferred;
-  // A return gives the result too: a declared result checks each return against it, and an inferred one joins them with the body.
-  const returnKinds = declared ? checkReturnsDeclared(source, checked.returns, kindOfType(stmt.returnType), recordSized) : joinReturns(source, stmt.body, body.value, checked.returns, recordSized);
-  if (!returnKinds.ok) return returnKinds;
+        // A fn whose body ends in this returns the struct built from that body, so the return type matches by construction.
+        const taken = declared && stmt.thisResult !== true ? intoProblem(source, stmt.body, wanted, bodyKind, compatibleKinds, () => returnMismatch(source, stmt, wanted, bodyKind)) : undefined;
+        if (taken !== undefined) return err(taken);
 
-  const bodyKind = declared ? body.value : returnKinds.value;
-  if (!declared && bodyKind !== undefined && isRefKind(bodyKind)) return err(referenceMethod(source, stmt.name));
+        if (declared) {
+          const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
+          if (!fits.ok) return fits;
+        }
 
-  const wanted = declared ? kindOfType(stmt.returnType) : undefined;
-  const dropError = dropProblem(source, stmt, declared ? wanted : bodyKind);
-  if (dropError !== undefined) return err(dropError);
-
-  // A fn whose body ends in this returns the struct built from that body, so the return type matches by construction.
-  const taken = declared && stmt.thisResult !== true ? intoProblem(source, stmt.body, wanted, bodyKind, compatibleKinds, () => returnMismatch(source, stmt, wanted, bodyKind)) : undefined;
-  if (taken !== undefined) return err(taken);
-
-  if (declared) {
-    const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
-    if (!fits.ok) return fits;
-  }
-
-  // A generic body may have the kind of a type parameter, which is not a kind a call can have, so its result stays unknown.
-  const inferred = declared || stmt.typeParams.length > 0 ? undefined : bodyKind;
-  const signature = signatureOf(stmt, kinds, inferred);
-  const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
-  const dropped = droppedBy(stmt);
-  const bound = bindName(kinds, signatureKey(stmt.name), signature);
-  const withEq = struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature);
-  return ok(dropped === undefined ? withEq : bindDrop(withEq, stmt, dropped, signature));
+        // A generic body may have the kind of a type parameter, which is not a kind a call can have, so its result stays unknown.
+        const inferred = declared || stmt.typeParams.length > 0 ? undefined : bodyKind;
+        const signature = signatureOf(stmt, kinds, inferred);
+        const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+        const dropped = droppedBy(stmt);
+        const bound = bindName(kinds, signatureKey(stmt.name), signature);
+        const withEq = struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature);
+        return ok(dropped === undefined ? withEq : bindDrop(withEq, stmt, dropped, signature));
+      });
+    });
+  });
 }
 
 /** The names with a drop declared: under its own name, and in what the drops of its family write. */

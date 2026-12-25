@@ -199,13 +199,11 @@ function bindBorrowed(part: PatternPart, element: MutableCell | undefined): read
 function subjectCell(source: string, subject: Expr, scope: Scope, evaluate: EvaluateExpr): Result<MutableCell, InterpretTuffError> {
   if (subject.kind === ExprKind.Identifier) {
     const place = evaluateRef(source, borrowedSubject(subject.name), scope, evaluate);
-    return place.ok ? ok(place.value.target) : place;
+    return place.map((placeValue) => placeValue.target);
   }
 
   const value = evaluate(source, subject, scope);
-  if (!value.ok) return value;
-
-  return ok(toCell(value.value));
+  return value.map((valueValue) => toCell(valueValue));
 }
 
 /** The reference expression that borrows a name whole, with no indexes, for the place of the name. */
@@ -334,10 +332,7 @@ function argumentNamed(bindings: Map<string, Binding>, index: number, value: Val
 
 /** The names a borrowing pattern binds from the subject, bound in the scope they are used in. */
 export function borrowBound(source: string, pattern: Pattern, subject: Expr, scope: Scope, evaluate: EvaluateExpr): Result<readonly BoundValue[], InterpretTuffError> {
-  const cell = subjectCell(source, subject, scope, evaluate);
-  if (!cell.ok) return cell;
-
-  return borrowValues(source, pattern, cell.value);
+  return subjectCell(source, subject, scope, evaluate).andThen((cell) => borrowValues(source, pattern, cell));
 }
 
 /** The name a part binds to its value, or nothing when the part is skipped with _. */
@@ -348,42 +343,33 @@ function bindPart(part: PatternPart, value: Value | undefined): readonly BoundVa
 /** Checks a let of a pattern: the value is inferred, then each name it binds gets its kind. */
 export function checkLetPattern(source: string, stmt: LetPatternStatement, kinds: NameKinds, inferKind: InferKind, file: string): Result<NameKinds, InterpretTuffError> {
   const value = inferKind(source, stmt.value, kinds);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => boundNames(file, source, stmt.pattern, valueValue, stmt.lenient === true).andThen((bound) => {
+    let next: NameKinds = kinds;
+    for (const name of bound) next = bindName(next, name.name, name.kind, false, name.mutable);
 
-  const bound = boundNames(file, source, stmt.pattern, value.value, stmt.lenient === true);
-  if (!bound.ok) return bound;
-
-  let next: NameKinds = kinds;
-  for (const name of bound.value) next = bindName(next, name.name, name.kind, false, name.mutable);
-
-  return ok(next);
+    return ok(next);
+  }));
 }
 
 /** Runs a let of a pattern: the value is evaluated once, and each name it binds takes its part. */
 export function runLetPattern(source: string, stmt: LetPatternStatement, scope: Scope, evaluate: EvaluateExpr): Result<Scope, InterpretTuffError> {
   if (stmt.pattern.module === true && stmt.value.kind === ExprKind.Identifier) {
-    const bound = runModuleLet(source, stmt.pattern, stmt.value.name, scope, evaluate);
-    if (!bound.ok) return bound;
-
-    return ok(withBound(scope, bound.value));
+    return runModuleLet(source, stmt.pattern, stmt.value.name, scope, evaluate).map((bound) => withBound(scope, bound));
   }
   if (stmt.pattern.borrowed === true) {
-    const borrowed = borrowBound(source, stmt.pattern, stmt.value, scope, evaluate);
-    if (!borrowed.ok) return borrowed;
-
-    return ok(withBound(scope, borrowed.value));
+    return borrowBound(source, stmt.pattern, stmt.value, scope, evaluate).map((borrowed) => withBound(scope, borrowed));
   }
 
   const value = evaluate(source, stmt.value, scope);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    return boundValues(source, stmt.pattern, valueValue).andThen((bound) => {
+      // A pattern test only reads its subject, which still owns every part.
+      if (stmt.test === true) return ok(withBound(scope, bound));
 
-  const bound = boundValues(source, stmt.pattern, value.value);
-  if (!bound.ok) return bound;
-  // A pattern test only reads its subject, which still owns every part.
-  if (stmt.test === true) return ok(withBound(scope, bound.value));
-
-  const dropped = dropRest(source, stmt.pattern, value.value, scope, evaluate);
-  return dropped.ok ? ok(withBound(scope, bound.value, true)) : dropped;
+      const dropped = dropRest(source, stmt.pattern, valueValue, scope, evaluate);
+      return dropped.map(() => withBound(scope, bound, true));
+    });
+  });
 }
 
 /** Drops what a pattern leaves of the value it takes apart: its own drop, and each part that no name takes. */
@@ -427,19 +413,10 @@ export function matchesPattern(pattern: Pattern, value: Value, typeArgs: Binding
 
 /** Checks a pattern test, name is PATTERN, which is a Bool. A shape that cannot match is false, not an error. */
 export function checkIsPattern(source: string, expr: IsPatternExpr, kinds: NameKinds, inferKind: InferKind, file: string): Result<Kind | undefined, InterpretTuffError> {
-  const operand = inferKind(source, expr.operand, kinds);
-  if (!operand.ok) return operand;
-
-  const bound = boundNames(file, source, expr.pattern, operand.value, true);
-  if (!bound.ok) return bound;
-
-  return ok(ValueKind.Boolean);
+  return inferKind(source, expr.operand, kinds).andThen((operand) => boundNames(file, source, expr.pattern, operand, true).map(() => ValueKind.Boolean));
 }
 
 /** Runs a pattern test, name is PATTERN, which gives true when the value has the pattern's shape. */
 export function runIsPattern(source: string, expr: IsPatternExpr, scope: Scope, evaluate: EvaluateExpr): Result<Value, InterpretTuffError> {
-  const operand = evaluate(source, expr.operand, scope);
-  if (!operand.ok) return operand;
-
-  return ok(booleanValue(matchesPattern(expr.pattern, operand.value, scope.typeArgs)));
+  return evaluate(source, expr.operand, scope).map((operand) => booleanValue(matchesPattern(expr.pattern, operand, scope.typeArgs)));
 }

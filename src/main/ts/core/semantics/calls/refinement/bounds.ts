@@ -134,8 +134,8 @@ function arithmeticProblem(source: string, expr: BinaryExpr, left: Kind | undefi
 /** The kind of the right operand of a binary operator, after the proofs that / and the arithmetic operators need. */
 export function provenRightKind(source: string, expr: BinaryExpr, left: Kind | undefined, kinds: NameKinds, inferKind: InferKind): Result<Kind | undefined, InterpretTuffError> {
   const right = divisorKind(source, expr, kinds, inferKind);
-  if (!right.ok) return right;
-
-  const unproven = arithmeticProblem(source, expr, left, right.value, kinds);
-  return unproven === undefined ? right : err(unproven);
+  return right.andThen((rightValue) => {
+    const unproven = arithmeticProblem(source, expr, left, rightValue, kinds);
+    return unproven === undefined ? right : err(unproven);
+  });
 }

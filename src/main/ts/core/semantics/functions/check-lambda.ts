@@ -37,26 +37,26 @@ export function checkLambda(source: string, expr: LambdaExpr, kinds: NameKinds, 
   // A return may not leave a closure, so its body is checked in a frame that refuses one.
   const checked = inFnBody(false, () => inferKind(source, expr.body, inner));
   const body = checked.value;
-  if (!body.ok) return body;
-
-  const declared = expr.result === undefined ? undefined : kindOfType(expr.result);
-  const taken = intoProblem(source, expr.body, declared, body.value, compatibleKinds, () =>
-    declared === undefined || body.value === undefined
-      ? undefined
-      : typeMismatch(
+  return body.andThen((bodyValue) => {
+    const declared = expr.result === undefined ? undefined : kindOfType(expr.result);
+    const taken = intoProblem(source, expr.body, declared, bodyValue, compatibleKinds, () =>
+      declared === undefined || bodyValue === undefined
+        ? undefined
+        : typeMismatch(
           source,
-          `the body of a closure is ${aKind(body.value)}, but its result type is ${aKind(declared)}`,
+          `the body of a closure is ${aKind(bodyValue)}, but its result type is ${aKind(declared)}`,
           "a closure gives the type it declares, and its body has another.",
           `give the body ${aKind(declared)}, or change the result type written after the parameters.`,
         ),
-  );
-  if (taken !== undefined) return err(taken);
+    );
+    if (taken !== undefined) return err(taken);
 
-  const names = expr.params.map((param) => param.name);
-  const writes = writesThrough(expr.body, (callee) => {
-    const entry = kinds.get(signatureKey(callee));
-    return isSignature(entry) ? entry.assigns : undefined;
+    const names = expr.params.map((param) => param.name);
+    const writes = writesThrough(expr.body, (callee) => {
+      const entry = kinds.get(signatureKey(callee));
+      return isSignature(entry) ? entry.assigns : undefined;
+    });
+    const mode = modeOfWrites(writes, names, (name) => kinds.has(name) && isKindEntry(kinds.get(name)));
+    return ok({ params, result: declared ?? bodyValue, mode });
   });
-  const mode = modeOfWrites(writes, names, (name) => kinds.has(name) && isKindEntry(kinds.get(name)));
-  return ok({ params, result: declared ?? body.value, mode });
 }

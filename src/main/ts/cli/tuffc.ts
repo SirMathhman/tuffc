@@ -67,14 +67,11 @@ function writeCompiled(root: string, entry: string, modules: Natives, natives: N
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
   const libraries = Object.fromEntries(Object.keys(natives).map((name) => [name, specifierFrom(dirname(file), join(root, NATIVE_FOLDER, `${name.split(PATH_SEPARATOR).join("/")}${NATIVE_EXTENSION}`))]));
-  const code = emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives);
-  if (!code.ok) return code;
-
-  return onFiles(path, () => {
+  return emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives).andThen((code) => onFiles(path, () => {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, code.value);
+    writeFileSync(file, code);
     return path;
-  });
+  }));
 }
 
 function failed(error: InterpretTuffError, lines: readonly string[] = []): CommandResult {
@@ -140,5 +137,5 @@ export async function tuffc(root: string, args: readonly string[]): Promise<Comm
   }
 
   const result = interpretAndCompileTuffModules(entry, modules.value, natives.value);
-  return result.ok ? { exitCode: 0, lines: [...lines, `${result.value}`] } : failed(result.error, lines);
+  return result.match((resultValue) => ({ exitCode: 0, lines: [...lines, `${resultValue}`] }), (error) => failed(error, lines));
 }

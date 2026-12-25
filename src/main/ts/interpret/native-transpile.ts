@@ -166,9 +166,10 @@ function typeOf(library: string, node: ts.InterfaceDeclaration, declarations: nu
   const params = node.typeParameters?.map((param) => param.name.text) ?? [];
   const scope: TypeScope = { params: new Set(params), arities, uses: new Set(), tooDeep: false };
   const fields = fieldsOf(node, scope);
-  if (!fields.ok) return err(refused(fields.error));
-
-  return ok({ params, uses: [...scope.uses], refused, fields: (structs) => fields.value.map((field) => ({ name: field.name, type: field.type(structs), mutable: false, must: field.must })) });
+  return fields.match<Result<NativeType, InterpretTuffError>>(
+    (fieldsValue) => ok({ params, uses: [...scope.uses], refused, fields: (structs) => fieldsValue.map((field) => ({ name: field.name, type: field.type(structs), mutable: false, must: field.must })) }),
+    (error) => err(refused(error)),
+  );
 }
 
 /**

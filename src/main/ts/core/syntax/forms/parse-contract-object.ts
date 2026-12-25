@@ -22,18 +22,19 @@ function opensContractObject(ctx: Context, pos: number): boolean {
 /** Parses "NAME [<T, ...>] ( value )", with the name at pos. */
 function parseContractObject(ctx: Context, pos: number, parseExpression: ExpressionParser): Step<Expr> {
   const contract = parseContractRef(ctx, pos);
-  if (!contract.ok) return contract;
+  return contract.andThen((contractValue) => {
+    const open = contractValue.next;
+    if (ctx.tokens[open]?.kind !== TokenKind.OpenParen) {
+      return fail(ctx, `${describe(ctx.source, ctx.tokens[open])}, where "(" is required after the contract`, "a contract is called with the reference that its object holds, such as List<I32>(&mut x).");
+    }
 
-  const open = contract.value.next;
-  if (ctx.tokens[open]?.kind !== TokenKind.OpenParen) {
-    return fail(ctx, `${describe(ctx.source, ctx.tokens[open])}, where "(" is required after the contract`, "a contract is called with the reference that its object holds, such as List<I32>(&mut x).");
-  }
+    const value = parseExpression(ctx, open + 1);
+    return value.andThen((valueValue) => {
+      if (ctx.tokens[valueValue.next]?.kind !== TokenKind.CloseParen) {
+        return fail(ctx, `${describe(ctx.source, ctx.tokens[valueValue.next])}, where ")" is required after the value of a contract object`, "a contract object is made from exactly one reference.");
+      }
 
-  const value = parseExpression(ctx, open + 1);
-  if (!value.ok) return value;
-  if (ctx.tokens[value.value.next]?.kind !== TokenKind.CloseParen) {
-    return fail(ctx, `${describe(ctx.source, ctx.tokens[value.value.next])}, where ")" is required after the value of a contract object`, "a contract object is made from exactly one reference.");
-  }
-
-  return parsed({ kind: ExprKind.ContractObject, contract: contract.value.node, value: value.value.node }, value.value.next + 1);
+      return parsed({ kind: ExprKind.ContractObject, contract: contractValue.node, value: valueValue.node }, valueValue.next + 1);
+    });
+  });
 }

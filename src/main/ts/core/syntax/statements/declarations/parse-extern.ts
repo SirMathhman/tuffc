@@ -163,61 +163,60 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
     ctx.required.push({ name: name.text, library });
   }
 
-  const generic = opensTypeParams(ctx, pos + 3) ? parseBoundedTypeParams(ctx, pos + 4, { names: [], bounds: [] }) : parsed({ names: [], bounds: [] }, pos + 3);
-  if (!generic.ok) return generic;
+  return (opensTypeParams(ctx, pos + 3) ? parseBoundedTypeParams(ctx, pos + 4, { names: [], bounds: [] }) : parsed({ names: [], bounds: [] }, pos + 3)).andThen((generic) => {
+    const { names: typeParams, bounds: typeBounds } = generic.node;
+    const signature = withTypeParams(ctx, typeParams, typeBounds);
+    const openAt = generic.next;
 
-  const { names: typeParams, bounds: typeBounds } = generic.value.node;
-  const signature = withTypeParams(ctx, typeParams, typeBounds);
-  const openAt = generic.value.next;
+    const open = ctx.tokens[openAt];
+    if (open?.kind !== TokenKind.OpenParen) {
+      return err(malformed(ctx.source, `${describe(ctx.source, open)}, where "(" is required after the name of an extern fn`, "an extern fn's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.", `write the parameters in parentheses, such as extern fn ${name.text}() : I32;.`));
+    }
 
-  const open = ctx.tokens[openAt];
-  if (open?.kind !== TokenKind.OpenParen) {
-    return err(malformed(ctx.source, `${describe(ctx.source, open)}, where "(" is required after the name of an extern fn`, "an extern fn's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.", `write the parameters in parentheses, such as extern fn ${name.text}() : I32;.`));
-  }
+    const params = parseParams(signature, openAt + 1, false);
+    return params.andThen((paramsValue) => {
+      if (paramsValue.node.some((param) => param.out === true)) {
+        return err(malformed(ctx.source, `"out" is written before a parameter of the extern fn "${name.text}"`, "out makes a parameter a field of the struct its fn returns, and an extern fn returns what its host gives.", `remove "out", such as extern fn ${name.text}(x : I32) : I32;.`));
+      }
 
-  const params = parseParams(signature, openAt + 1, false);
-  if (!params.ok) return params;
-  if (params.value.node.some((param) => param.out === true)) {
-    return err(malformed(ctx.source, `"out" is written before a parameter of the extern fn "${name.text}"`, "out makes a parameter a field of the struct its fn returns, and an extern fn returns what its host gives.", `remove "out", such as extern fn ${name.text}(x : I32) : I32;.`));
-  }
+      const colon = ctx.tokens[paramsValue.next];
+      if (colon?.kind !== TokenKind.Colon) {
+        return err(malformed(ctx.source, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters of an extern fn`, "an extern fn states its return type after its parameters, and the colon is missing.", `write the return type after a colon, such as extern fn ${name.text}() : I32;.`));
+      }
 
-  const colon = ctx.tokens[params.value.next];
-  if (colon?.kind !== TokenKind.Colon) {
-    return err(malformed(ctx.source, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters of an extern fn`, "an extern fn states its return type after its parameters, and the colon is missing.", `write the return type after a colon, such as extern fn ${name.text}() : I32;.`));
-  }
+      const globalResult = globalTextType(signature, paramsValue.next + 1);
+      return (globalResult ?? voidResult(signature, paramsValue.next + 1) ?? parseType(signature, paramsValue.next + 1)).andThen((returned) => {
+        if (globalResult === undefined && hostText(returned.node)) {
+          return err(malformed(ctx.source, `an extern fn of "${echoInput(name.text)}" returns text, which a host can return only as &global Str, in the declaration at ${locate(ctx.source, name.index)}`, "text that a host returns lives for the whole run, so its type says so with the keyword global, and a plain &Str would promise a lifetime that the host does not give.", `write the return type as &global Str, such as extern fn ${echoInput(name.text)}() : &global Str;.`));
+        }
 
-  const globalResult = globalTextType(signature, params.value.next + 1);
-  const returned = globalResult ?? voidResult(signature, params.value.next + 1) ?? parseType(signature, params.value.next + 1);
-  if (!returned.ok) return returned;
+        const failing = paramsValue.node.flatMap((param) => {
+          const part = hostText(param.type) || hostTextList(param.type) ? undefined : refusedPart(param.type, true);
+          return part === undefined ? [] : [{ name: param.name, part }];
+        })[0];
+        if (failing !== undefined) {
+          return err(malformed(ctx.source, `the parameter "${echoInput(failing.name)}" of the extern fn "${echoInput(name.text)}" has the type ${failing.part}, which is a type that a host cannot pass, in the declaration at ${locate(ctx.source, name.index)}`, PASSABLE_WHY, PASSABLE_FIX));
+        }
 
-  if (globalResult === undefined && hostText(returned.value.node)) {
-    return err(malformed(ctx.source, `an extern fn of "${echoInput(name.text)}" returns text, which a host can return only as &global Str, in the declaration at ${locate(ctx.source, name.index)}`, "text that a host returns lives for the whole run, so its type says so with the keyword global, and a plain &Str would promise a lifetime that the host does not give.", `write the return type as &global Str, such as extern fn ${echoInput(name.text)}() : &global Str;.`));
-  }
+        const returnedPart = globalResult === undefined ? refusedPart(returned.node, true) : undefined;
+        if (returnedPart !== undefined) {
+          return err(malformed(ctx.source, `the extern fn "${echoInput(name.text)}" returns ${returnedPart}, which is a type that a host cannot pass, in the declaration at ${locate(ctx.source, name.index)}`, PASSABLE_WHY, PASSABLE_FIX));
+        }
 
-  const failing = params.value.node.flatMap((param) => {
-    const part = hostText(param.type) || hostTextList(param.type) ? undefined : refusedPart(param.type, true);
-    return part === undefined ? [] : [{ name: param.name, part }];
-  })[0];
-  if (failing !== undefined) {
-    return err(malformed(ctx.source, `the parameter "${echoInput(failing.name)}" of the extern fn "${echoInput(name.text)}" has the type ${failing.part}, which is a type that a host cannot pass, in the declaration at ${locate(ctx.source, name.index)}`, PASSABLE_WHY, PASSABLE_FIX));
-  }
+        const semi = ctx.tokens[returned.next];
+        if (semi?.kind !== TokenKind.Semicolon) {
+          return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after an extern fn`, "an extern fn has no body, so its declaration ends with a semicolon.", `end the declaration with a semicolon, such as extern fn ${name.text}() : I32;.`));
+        }
 
-  const returnedPart = globalResult === undefined ? refusedPart(returned.value.node, true) : undefined;
-  if (returnedPart !== undefined) {
-    return err(malformed(ctx.source, `the extern fn "${echoInput(name.text)}" returns ${returnedPart}, which is a type that a host cannot pass, in the declaration at ${locate(ctx.source, name.index)}`, PASSABLE_WHY, PASSABLE_FIX));
-  }
+        const texts = paramsValue.node.filter((param) => hostText(param.type)).map((param) => param.name);
+        const lists = paramsValue.node.filter((param) => hostTextList(param.type)).map((param) => param.name);
+        const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: paramsValue.node.map((param) => param.name), paramTypes: paramsValue.node.map((param) => param.type), texts, lists, global: globalResult !== undefined, returnType: returned.node };
+        const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams, typeBounds, params: paramsValue.node, returnType: returned.node, body };
 
-  const semi = ctx.tokens[returned.value.next];
-  if (semi?.kind !== TokenKind.Semicolon) {
-    return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after an extern fn`, "an extern fn has no body, so its declaration ends with a semicolon.", `end the declaration with a semicolon, such as extern fn ${name.text}() : I32;.`));
-  }
-
-  const texts = params.value.node.filter((param) => hostText(param.type)).map((param) => param.name);
-  const lists = params.value.node.filter((param) => hostTextList(param.type)).map((param) => param.name);
-  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), paramTypes: params.value.node.map((param) => param.type), texts, lists, global: globalResult !== undefined, returnType: returned.value.node };
-  const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams, typeBounds, params: params.value.node, returnType: returned.value.node, body };
-
-  return parseBody(ctx, opener, returned.value.next + 1, [...statements, fn]);
+        return parseBody(ctx, opener, returned.next + 1, [...statements, fn]);
+      });
+    });
+  });
 }
 
 /** Whether the "<" of a type parameter list is at pos. */
@@ -241,13 +240,13 @@ function parseExternType(ctx: Context, opener: Token | undefined, pos: number, s
   }
 
   const params = opensTypeParams(ctx, pos + 3) ? parseTypeParams(ctx, pos + 4, []) : parsed<readonly string[]>([], pos + 3);
-  if (!params.ok) return params;
+  return params.andThen((paramsValue) => {
+    const semi = ctx.tokens[paramsValue.next];
+    if (semi?.kind !== TokenKind.Semicolon) {
+      return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after an extern type`, "an extern type has no fields, so its declaration ends with a semicolon.", fix));
+    }
 
-  const semi = ctx.tokens[params.value.next];
-  if (semi?.kind !== TokenKind.Semicolon) {
-    return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after an extern type`, "an extern type has no fields, so its declaration ends with a semicolon.", fix));
-  }
-
-  const type: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: params.value.node, args: [], fields: [], opaque: true };
-  return parseBody({ ...ctx, types: new Map(ctx.types).set(name.text, type) }, opener, params.value.next + 1, statements);
+    const type: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: paramsValue.node, args: [], fields: [], opaque: true };
+    return parseBody({ ...ctx, types: new Map(ctx.types).set(name.text, type) }, opener, paramsValue.next + 1, statements);
+  });
 }

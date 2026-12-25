@@ -43,24 +43,24 @@ export function checkYield(
   inferKind: InferKind,
 ): Result<NameKinds, InterpretTuffError> {
   const value = inferKind(source, stmt.value, kinds);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const frame = frames[frames.length - 1];
+    if (frame === undefined) {
+      return err(
+        interpretError(
+          InterpretTuffReason.MalformedExpression,
+          FILES.check,
+          echoInput(source),
+          `"yield" is not inside a braced block`,
+          "a yield leaves the braced block that holds it, and this yield is in no block.",
+          `put the yield inside braces that end in a value, such as let x = { yield 1; 0 };.`,
+        ),
+      );
+    }
 
-  const frame = frames[frames.length - 1];
-  if (frame === undefined) {
-    return err(
-      interpretError(
-        InterpretTuffReason.MalformedExpression,
-        FILES.check,
-        echoInput(source),
-        `"yield" is not inside a braced block`,
-        "a yield leaves the braced block that holds it, and this yield is in no block.",
-        `put the yield inside braces that end in a value, such as let x = { yield 1; 0 };.`,
-      ),
-    );
-  }
-
-  frame.push({ expr: stmt.value, kind: value.value });
-  return ok(kinds);
+    frame.push({ expr: stmt.value, kind: valueValue });
+    return ok(kinds);
+  });
 }
 
 /**

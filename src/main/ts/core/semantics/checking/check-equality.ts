@@ -157,23 +157,24 @@ export function checkEquality(
     return err(uncompared(source, expr.op, struct, built.reason ?? "its fields cannot be compared", `make the fields of ${struct} comparable, or write fn eq(&${struct}.this, other : &${struct}).`));
   }
 
-  const compared = inferKind(source, built.expr, kinds);
-  if (!compared.ok) return compared;
-  if (compared.value !== undefined && compared.value !== ValueKind.Boolean) {
-    return err(
-      interpretError(
-        InterpretTuffReason.TypeMismatch,
-        FILES.check,
-        echoInput(source),
-        `${expr.op} calls eq, which gives ${aKind(compared.value)}, where a boolean is required`,
-        "a comparison is true or false, so the fn that makes it has to return a Bool.",
-        "make the body of eq a comparison, such as Point.this.x == other.x.",
-      ),
-    );
-  }
+  const comparison = built.expr;
+  return inferKind(source, comparison, kinds).andThen((compared) => {
+    if (compared !== undefined && compared !== ValueKind.Boolean) {
+      return err(
+        interpretError(
+          InterpretTuffReason.TypeMismatch,
+          FILES.check,
+          echoInput(source),
+          `${expr.op} calls eq, which gives ${aKind(compared)}, where a boolean is required`,
+          "a comparison is true or false, so the fn that makes it has to return a Bool.",
+          "make the body of eq a comparison, such as Point.this.x == other.x.",
+        ),
+      );
+    }
 
-  const expansion: Expr = expr.op === Operator.NotEqual ? { kind: ExprKind.Not, operand: built.expr } : built.expr;
-  recordOperatorExpansion(expr, expansion);
+    const expansion: Expr = expr.op === Operator.NotEqual ? { kind: ExprKind.Not, operand: comparison } : comparison;
+    recordOperatorExpansion(expr, expansion);
 
-  return ok(ValueKind.Boolean);
+    return ok(ValueKind.Boolean);
+  });
 }

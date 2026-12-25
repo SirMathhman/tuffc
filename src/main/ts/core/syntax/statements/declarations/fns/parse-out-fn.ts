@@ -33,38 +33,37 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
   }
 
   const params = parseParams(ctx, pos + 3, true);
-  if (!params.ok) return params;
+  return params.andThen((paramsValue) => {
+    const listed = withModuleReceiver(ctx, paramsValue.node);
 
-  const listed = withModuleReceiver(ctx, params.value.node);
+    if (ctx.tokens[paramsValue.next]?.kind === TokenKind.FatArrow && endsInThis(ctx, paramsValue.next + 1)) return parseStructOutFn(ctx, name, listed, paramsValue.next);
 
-  if (ctx.tokens[params.value.next]?.kind === TokenKind.FatArrow && endsInThis(ctx, params.value.next + 1)) return parseStructOutFn(ctx, name, listed, params.value.next);
+    if (ctx.tokens[paramsValue.next]?.kind === TokenKind.Colon) return parseVoidOutFn(ctx, name.text, listed, paramsValue.next + 1);
 
-  if (ctx.tokens[params.value.next]?.kind === TokenKind.Colon) return parseVoidOutFn(ctx, name.text, listed, params.value.next + 1);
+    const arrow = ctx.tokens[paramsValue.next];
+    if (arrow?.kind !== TokenKind.FatArrow) {
+      return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
+    }
 
-  const arrow = ctx.tokens[params.value.next];
-  if (arrow?.kind !== TokenKind.FatArrow) {
-    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of an out fn`, "an out fn has no return type, since its type is the type of its body, so the arrow follows the parameters directly.");
-  }
+    const opened = ctx.tokens[paramsValue.next + 1]?.kind === TokenKind.OpenBrace;
+    const body = parseExpression(opened ? { ...ctx, voidBody: paramsValue.next + 1 } : ctx, paramsValue.next + 1);
+    return body.andThen((bodyValue) => {
+      // A braced body that ends in no value is a Void method, and it needs no ";", as in a module.
+      const empty = bodyValue.node.kind === ExprKind.Block && bodyValue.node.result.kind === ExprKind.Void;
+      const braced = opened && (ctx.moduleBody === true || empty);
+      return (braced && ctx.tokens[bodyValue.next]?.kind !== TokenKind.Semicolon ? ok(bodyValue.next) : expectSemicolon(ctx, bodyValue.next)).andThen((end): Step<Statement> => {
+        const receiver = isReceiver(listed) ? listed[0] : undefined;
+        const rest = receiver === undefined ? listed : listed.slice(1);
+        const returned = moduleReturn(ctx, bodyValue.node);
+        if (returned !== undefined) {
+          return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: bodyValue.node, mutates: true, returnType: returned }, end);
+        }
 
-  const opened = ctx.tokens[params.value.next + 1]?.kind === TokenKind.OpenBrace;
-  const body = parseExpression(opened ? { ...ctx, voidBody: params.value.next + 1 } : ctx, params.value.next + 1);
-  if (!body.ok) return body;
-
-  // A braced body that ends in no value is a Void method, and it needs no ";", as in a module.
-  const empty = body.value.node.kind === ExprKind.Block && body.value.node.result.kind === ExprKind.Void;
-  const braced = opened && (ctx.moduleBody === true || empty);
-  const end = braced && ctx.tokens[body.value.next]?.kind !== TokenKind.Semicolon ? ok(body.value.next) : expectSemicolon(ctx, body.value.next);
-  if (!end.ok) return end;
-
-  const receiver = isReceiver(listed) ? listed[0] : undefined;
-  const rest = receiver === undefined ? listed : listed.slice(1);
-  const returned = moduleReturn(ctx, body.value.node);
-  if (returned !== undefined) {
-    return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: true, returnType: returned }, end.value);
-  }
-
-  const returnType: TypeExpr | undefined = empty ? { kind: TypeKind.Void } : undefined;
-  return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: body.value.node, mutates: changesStruct(receiver, returnType), returnType }, end.value);
+        const returnType: TypeExpr | undefined = empty ? { kind: TypeKind.Void } : undefined;
+        return parsed({ kind: StatementKind.OutFn, name: name.text, receiver, params: rest, body: bodyValue.node, mutates: changesStruct(receiver, returnType), returnType }, end);
+      });
+    });
+  });
 }
 
 /**
@@ -86,37 +85,36 @@ function moduleReturn(ctx: Context, body: Expr): TypeExpr | undefined {
  * the token after the colon, which must be Void.
  */
 function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], pos: number): Step<Statement> {
-  const returned = outReturn(ctx, pos);
-  if (!returned.ok) return returned;
+  return outReturn(ctx, pos).andThen((returned) => {
+    const receiver = isReceiver(params) ? params[0] : undefined;
+    if (returned.node.kind === TypeKind.Ref && !isObjectType(returned.node) && !(receiver?.type.kind === TypeKind.Ref && receiver.type.writable)) {
+      return problem(ctx, `the out fn "${name}" returns &mut ${ctx.enclosing?.name ?? ""}.this, so its receiver must be &mut ${ctx.enclosing?.name ?? ""}.this`, "a reference to the struct can be returned only from a receiver that is itself a mutable reference to it.");
+    }
 
-  const receiver = isReceiver(params) ? params[0] : undefined;
-  if (returned.value.node.kind === TypeKind.Ref && !isObjectType(returned.value.node) && !(receiver?.type.kind === TypeKind.Ref && receiver.type.writable)) {
-    return problem(ctx, `the out fn "${name}" returns &mut ${ctx.enclosing?.name ?? ""}.this, so its receiver must be &mut ${ctx.enclosing?.name ?? ""}.this`, "a reference to the struct can be returned only from a receiver that is itself a mutable reference to it.");
-  }
+    const arrow = ctx.tokens[returned.next];
+    if (arrow?.kind !== TokenKind.FatArrow) {
+      return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
+    }
 
-  const arrow = ctx.tokens[returned.value.next];
-  if (arrow?.kind !== TokenKind.FatArrow) {
-    return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
-  }
+    const opener = ctx.tokens[returned.next + 1];
+    const inside: Context = opener?.kind === TokenKind.OpenBrace ? { ...ctx, voidBody: returned.next + 1 } : ctx;
+    const body = parseExpression(inside, returned.next + 1);
+    return body.andThen((bodyValue) => {
+      // A braced body ends the fn without a semicolon, as a block ends an if.
+      let next = bodyValue.next;
+      if (bodyValue.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
+        const semi = expectSemicolon(ctx, next);
+        if (!semi.ok) return semi;
 
-  const opener = ctx.tokens[returned.value.next + 1];
-  const inside: Context = opener?.kind === TokenKind.OpenBrace ? { ...ctx, voidBody: returned.value.next + 1 } : ctx;
-  const body = parseExpression(inside, returned.value.next + 1);
-  if (!body.ok) return body;
+        next = semi.value;
+      }
 
-  // A braced body ends the fn without a semicolon, as a block ends an if.
-  let next = body.value.next;
-  if (body.value.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
-    const semi = expectSemicolon(ctx, next);
-    if (!semi.ok) return semi;
-
-    next = semi.value;
-  }
-
-  const rest = receiver === undefined ? params : params.slice(1);
-  // A Void or chaining method changes the struct, and so does one that takes it by &mut.
-  const type = returned.value.node;
-  return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: body.value.node, mutates: changesStruct(receiver, type), returnType: returned.value.node }, next);
+      const rest = receiver === undefined ? params : params.slice(1);
+      // A Void or chaining method changes the struct, and so does one that takes it by &mut.
+      const type = returned.node;
+      return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: bodyValue.node, mutates: changesStruct(receiver, type), returnType: returned.node }, next);
+    });
+  });
 }
 
 /**

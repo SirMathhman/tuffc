@@ -1,7 +1,7 @@
 // A ternary on .ok, an if that only has effects, and a lone boolean read, each as a method call.
 import ts from "typescript";
 import { isResult, textWith, type Change, type Project } from "./project.ts";
-import { freshName, indented, leaves, readsOf, replaceReads } from "./reads.ts";
+import { freshName, indented, leaves, readsOf, redeclares, replaceReads } from "./reads.ts";
 
 interface Test {
   readonly target: string;
@@ -40,7 +40,7 @@ function replace(node: ts.Node, text: string): Change {
 
 function ternary(project: Project, node: ts.ConditionalExpression): Change | undefined {
   const test = testOf(project, node.condition);
-  if (test === undefined) return undefined;
+  if (test === undefined || redeclares([node], test.target)) return undefined;
 
   const good = test.negated ? node.whenFalse : node.whenTrue;
   const bad = test.negated ? node.whenTrue : node.whenFalse;
@@ -60,7 +60,7 @@ function ternary(project: Project, node: ts.ConditionalExpression): Change | und
 
 function effect(project: Project, node: ts.IfStatement, skip: (node: ts.Node, why: string) => void): Change | undefined {
   const test = testOf(project, node.expression);
-  if (test === undefined) return undefined;
+  if (test === undefined || redeclares([node], test.target)) return undefined;
 
   const branches = [node.thenStatement, node.elseStatement].filter((branch) => branch !== undefined);
   if (branches.some((branch) => leaves(branch, true))) return undefined;
@@ -94,6 +94,9 @@ function boolean(project: Project, node: ts.PropertyAccessExpression): Change | 
   if (ts.isIfStatement(above) && testOf(project, above.expression) !== undefined) return undefined;
 
   const negated = ts.isPrefixUnaryExpression(node.parent) && node.parent.operator === ts.SyntaxKind.ExclamationToken;
+  const read = negated ? node.parent : node;
+  // A ternary is rewritten whole.
+  if (ts.isConditionalExpression(read.parent) && read.parent.condition === read) return undefined;
 
   return replace(negated ? node.parent : node, `${target}.${negated ? "isErr" : "isOk"}()`);
 }

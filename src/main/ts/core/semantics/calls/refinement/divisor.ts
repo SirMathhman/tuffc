@@ -48,8 +48,10 @@ export function divisorProblem(source: string, divisor: Expr, kind: Kind | undef
  */
 export function divisorKind(source: string, expr: BinaryExpr, kinds: NameKinds, inferKind: InferKind): Result<Kind | undefined, InterpretTuffError> {
   const right = inferKind(source, expr.right, rightScope(kinds, expr));
-  if (!right.ok || expr.op !== Operator.Divide) return right;
+  if (expr.op !== Operator.Divide) return right;
 
-  const unproven = divisorProblem(source, expr.right, right.value, kinds);
-  return unproven === undefined ? right : err(unproven);
+  return right.andThen((kind) => {
+    const unproven = divisorProblem(source, expr.right, kind, kinds);
+    return unproven === undefined ? right : err(unproven);
+  });
 }

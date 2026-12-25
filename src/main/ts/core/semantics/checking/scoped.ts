@@ -22,16 +22,16 @@ export function checkScoped(
   kinds: NameKinds,
   checkStatements: CheckStatements,
 ): Result<NameKinds, InterpretTuffError> {
-  const inner = checkStatements(source, stmt.statements, new Map(kinds));
-  if (!inner.ok) return inner;
-  if (stmt.kind === StatementKind.Block) return ok(kinds);
+  return checkStatements(source, stmt.statements, new Map(kinds)).andThen((inner) => {
+    if (stmt.kind === StatementKind.Block) return ok(kinds);
 
-  // An out module keeps its kind and its mut, so a method that changes it is checked as it is for the module of the top level.
-  const exported = exportedMembers(stmt).reduce((outer, member) => {
-    if (member.isFn) return bindName(outer, signatureKey(member.path), inner.value.get(signatureKey(member.name)));
+    // An out module keeps its kind and its mut, so a method that changes it is checked as it is for the module of the top level.
+    const exported = exportedMembers(stmt).reduce((outer, member) => {
+      if (member.isFn) return bindName(outer, signatureKey(member.path), inner.get(signatureKey(member.name)));
 
-    const bound = bindName(outer, member.path, inner.value.get(member.name));
-    return inner.value.has(mutableKey(member.name)) ? new Map(bound).set(mutableKey(member.path), undefined) : bound;
-  }, kinds);
-  return ok(exported);
+      const bound = bindName(outer, member.path, inner.get(member.name));
+      return inner.has(mutableKey(member.name)) ? new Map(bound).set(mutableKey(member.path), undefined) : bound;
+    }, kinds);
+    return ok(exported);
+  });
 }

@@ -98,10 +98,7 @@ function adoptLet(source: string, stmt: LetStatement, value: Value, scope: Scope
   const sized = sizedLet(stmt, scope);
   if (sized === undefined || !isTyped(value) || value.kind !== ValueKind.Number) return ok(value);
 
-  const fit = fitKind(sized, value.value, source);
-  if (!fit.ok) return fit;
-
-  return ok({ kind: sized, value: fit.value });
+  return fitKind(sized, value.value, source).map((fit) => ({ kind: sized, value: fit }));
 }
 
 /** Runs one statement and gives how it completed: carried on in a scope, or yielded, which leaves the block that holds it. */
@@ -109,10 +106,7 @@ function runStatement(source: string, stmt: Statement, scope: Scope): Result<Com
   if (stmt.kind === StatementKind.Yield) return runYield(source, stmt, scope, evaluate);
   if (stmt.kind === StatementKind.Return) return runReturn(source, stmt, scope, evaluate);
   if (stmt.kind === StatementKind.Block) {
-    const inner = runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), BLOCK_RUNNER);
-    if (!inner.ok) return inner;
-
-    return ok(completionOf(inner.value, scope));
+    return runBlock(source, stmt.statements, VOID_RESULT, childScope(scope), BLOCK_RUNNER).map((inner) => completionOf(inner, scope));
   }
   if (stmt.kind === StatementKind.If) return runIfStatement(CONTROL, source, stmt, scope);
   if (stmt.kind === StatementKind.While) return runWhile(CONTROL, source, stmt, scope);
@@ -124,10 +118,7 @@ function runStatement(source: string, stmt: Statement, scope: Scope): Result<Com
     return ok(carryOn(exportMembers(stmt, scope, inner.value.scope)));
   }
 
-  const carried = runCarried(source, stmt, scope);
-  if (!carried.ok) return carried;
-
-  return ok(carryOn(carried.value));
+  return runCarried(source, stmt, scope).map((carried) => carryOn(carried));
 }
 
 /** The statements that always carry on in their scope: every statement but a yield and the ones that hold blocks. */
@@ -141,11 +132,11 @@ function runCarried(
 ): Result<Scope, InterpretTuffError> {
   if (stmt.kind === StatementKind.Expression) {
     const value = evaluate(source, stmt.value, scope);
-    if (!value.ok) return value;
-
-    // A value that no name takes ends with its statement.
-    const dropped = isPlace(stmt.value) ? ok(undefined) : dropsReplaced(source, scope)(toCell(value.value));
-    return dropped.ok ? ok(scope) : dropped;
+    return value.andThen((valueValue) => {
+      // A value that no name takes ends with its statement.
+      const dropped = isPlace(stmt.value) ? ok(undefined) : dropsReplaced(source, scope)(toCell(valueValue));
+      return dropped.map(() => scope);
+    });
   }
   if (stmt.kind === StatementKind.Let) {
     // The annotation names the type arguments of the scope it runs in, so they are put in place first.
@@ -153,20 +144,17 @@ function runCarried(
     const value = annotation?.kind === TypeKind.Array && stmt.value.kind === ExprKind.Array && stmt.value.repeat === undefined
       ? evaluateAnnotatedArray(source, stmt.value.elements, annotation, scope, evaluate, dropsReplaced(source, scope))
       : evaluate(source, stmt.value, scope);
-    if (!value.ok) return value;
-
-    const given = annotation === undefined ? adoptLet(source, stmt, value.value, scope) : annotate(source, annotation, value.value);
-    if (!given.ok) return given;
-
-    const bindings = new Map(scope.bindings);
-    bindings.set(stmt.name, {
-      mutable: stmt.mutable,
-      out: stmt.out === true,
-      hidden: stmt.captured === true,
-      cell: toCell(given.value, annotation === undefined ? undefined : kindOfType(annotation)),
-      owner: dropOwnerOf(scope, given.value),
-    });
-    return ok({ ...scope, bindings });
+    return value.andThen((valueValue) => (annotation === undefined ? adoptLet(source, stmt, valueValue, scope) : annotate(source, annotation, valueValue)).andThen((given) => {
+      const bindings = new Map(scope.bindings);
+      bindings.set(stmt.name, {
+        mutable: stmt.mutable,
+        out: stmt.out === true,
+        hidden: stmt.captured === true,
+        cell: toCell(given, annotation === undefined ? undefined : kindOfType(annotation)),
+        owner: dropOwnerOf(scope, given),
+      });
+      return ok({ ...scope, bindings });
+    }));
   }
   if (stmt.kind === StatementKind.LetPattern) return runLetPattern(source, stmt, scope, evaluate);
   if (stmt.kind === StatementKind.Fn) return ok(declareFunction(stmt, scope));
@@ -185,44 +173,45 @@ function runCarried(
 /** Runs NAME = expression ; where NAME holds a reference, which only another reference can replace. */
 function runAssignRef(source: string, stmt: AssignStatement, binding: Binding, scope: Scope, evaluateExpr: EvaluateExpr): Result<Scope, InterpretTuffError> {
   const value = evaluateExpr(source, stmt.value, scope);
-  if (!value.ok) return value;
-  if (!isRefValue(value.value)) {
-    return err(
-      misuse(
-        FILES.evaluate,
-        source,
-        `"${echoInput(stmt.name)}" is a reference, so only another reference can be assigned to it`,
-        "a reference is a place of its own, and a value assigned to the name would replace the reference, not the value it points to.",
-        `write through it with *${echoInput(stmt.name)} = ...; instead, or assign a reference such as &x.`,
-      ),
+  return value.andThen((valueValue) => {
+    if (!isRefValue(valueValue)) {
+      return err(
+        misuse(
+          FILES.evaluate,
+          source,
+          `"${echoInput(stmt.name)}" is a reference, so only another reference can be assigned to it`,
+          "a reference is a place of its own, and a value assigned to the name would replace the reference, not the value it points to.",
+          `write through it with *${echoInput(stmt.name)} = ...; instead, or assign a reference such as &x.`,
+        ),
+      );
+    }
+    if (!binding.mutable) return err(immutableName(FILES.evaluate, source, stmt.name));
+
+    const mismatch = mismatchInto(
+      FILES.evaluate,
+      source,
+      echoInput(stmt.name),
+      binding.cell,
+      valueValue,
+      "the name holds one type, and the new value has another.",
+      `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
     );
-  }
-  if (!binding.mutable) return err(immutableName(FILES.evaluate, source, stmt.name));
+    if (mismatch !== undefined) return err(mismatch);
 
-  const mismatch = mismatchInto(
-    FILES.evaluate,
-    source,
-    echoInput(stmt.name),
-    binding.cell,
-    value.value,
-    "the name holds one type, and the new value has another.",
-    `assign a value of type ${kindName(binding.cell.kind)}, or declare a new name with let.`,
-  );
-  if (mismatch !== undefined) return err(mismatch);
+    const lengths = lengthMismatchInto(
+      FILES.evaluate,
+      source,
+      echoInput(stmt.name),
+      binding.cell,
+      valueValue,
+      "an array's length is part of its type, so a value with another length cannot be stored in the name.",
+      "assign a reference to an array with the same number of elements, or declare a new name with let.",
+    );
+    if (lengths !== undefined) return err(lengths);
 
-  const lengths = lengthMismatchInto(
-    FILES.evaluate,
-    source,
-    echoInput(stmt.name),
-    binding.cell,
-    value.value,
-    "an array's length is part of its type, so a value with another length cannot be stored in the name.",
-    "assign a reference to an array with the same number of elements, or declare a new name with let.",
-  );
-  if (lengths !== undefined) return err(lengths);
-
-  storeInto(binding.cell, value.value);
-  return ok(scope);
+    storeInto(binding.cell, valueValue);
+    return ok(scope);
+  });
 }
 
 /** Drops the value that an assignment through a reference, or to a part, is about to replace. */
@@ -277,20 +266,19 @@ function runAssign(
   if (isRefCell(binding.cell)) return runAssignRef(source, stmt, binding, scope, evaluateExpr);
 
   const value = evaluateExpr(source, stmt.value, scope);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const problem = assignmentProblem(source, stmt.name, binding.cell, valueValue);
+    if (problem !== undefined) return err(problem);
 
-  const problem = assignmentProblem(source, stmt.name, binding.cell, value.value);
-  if (problem !== undefined) return err(problem);
+    // The old value is dropped before the new one is stored, unless a move has taken it out of the name.
+    return (binding.owner?.moved === true ? ok(undefined) : dropCell(source, binding.cell, binding.owner?.scope ?? scope, { evaluateExpr: evaluate, run: runFn })).andThen(() => {
+      storeInto(binding.cell, valueValue);
+      // The new value is owned by the name too, since the name's kind has a drop, so the name holds it again.
+      if (binding.owner !== undefined) binding.owner.moved = false;
 
-  // The old value is dropped before the new one is stored, unless a move has taken it out of the name.
-  const dropped = binding.owner?.moved === true ? ok(undefined) : dropCell(source, binding.cell, binding.owner?.scope ?? scope, { evaluateExpr: evaluate, run: runFn });
-  if (!dropped.ok) return dropped;
-
-  storeInto(binding.cell, value.value);
-  // The new value is owned by the name too, since the name's kind has a drop, so the name holds it again.
-  if (binding.owner !== undefined) binding.owner.moved = false;
-
-  return ok(scope);
+      return ok(scope);
+    });
+  });
 }
 
 /** Runs statements in order, threading the scope through each one. */
@@ -314,10 +302,7 @@ function runStatements(
 /** The value of a number or char literal. */
 function evaluateLiteral(source: string, expr: LiteralExpr): Result<Value, InterpretTuffError> {
   const kind = typedLiteralKind(expr) ?? literalKind(expr.suffix);
-  const number = fitKind(kind, expr.value, source);
-  if (!number.ok) return number;
-
-  return ok({ kind, value: number.value });
+  return fitKind(kind, expr.value, source).map((number) => ({ kind, value: number }));
 }
 
 /**
@@ -339,7 +324,7 @@ export function evaluate(
   if (expr.kind === ExprKind.ThisScope) return thisValue(source, scope, expr.out === true);
   if (expr.kind === ExprKind.Identifier && expr.local === true) {
     const local = lookupLocal(source, scope, expr.name);
-    return local.ok ? ok(valueOf(local.value.cell)) : local;
+    return local.map((localValue) => valueOf(localValue.cell));
   }
   if (expr.kind === ExprKind.Identifier) {
     const binding = lookup(scope, expr.name);
@@ -362,21 +347,14 @@ export function evaluate(
   if (expr.kind === ExprKind.ContractObject) return evaluate(source, expr.value, scope);
   if (expr.kind === ExprKind.Ref) return evaluateRef(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Block) {
-    const ran = runBlock(source, expr.statements, expr.result, childScope(scope), BLOCK_RUNNER);
-    if (!ran.ok) return ran;
-
-    return sizedValue(source, expr, ok(ran.value.value));
+    return runBlock(source, expr.statements, expr.result, childScope(scope), BLOCK_RUNNER).andThen((ran) => sizedValue(source, expr, ok(ran.value)));
   }
 
   if (expr.kind === ExprKind.If) {
-    const condition = evaluate(source, expr.condition, scope);
-    if (!condition.ok) return condition;
-
-    const truth = conditionTruth(source, "if", condition.value);
-    if (!truth.ok) return truth;
-
-    const branch = truth.value ? expr.thenBranch : expr.elseBranch;
-    return sizedValue(source, expr, evaluate(source, branch, scope));
+    return evaluate(source, expr.condition, scope).andThen((condition) => conditionTruth(source, "if", condition).andThen((truth) => {
+      const branch = truth ? expr.thenBranch : expr.elseBranch;
+      return sizedValue(source, expr, evaluate(source, branch, scope));
+    }));
   }
 
   if (expr.kind === ExprKind.Call) return evaluateCall(source, expr, scope, evaluate);
@@ -387,36 +365,30 @@ export function evaluate(
   if (expr.kind === ExprKind.IsPattern) return runIsPattern(source, expr, scope, evaluate);
   if (expr.kind === ExprKind.Is) {
     const operand = evaluate(source, expr.operand, scope);
-    if (!operand.ok) return operand;
-
-    const matched = booleanValue(matchesType(operand.value, substitute(expr.type, scope.typeArgs)));
-    // An operand that no place holds ends once it has been tested.
-    const dropped = isFresh(expr.operand) ? dropsReplaced(source, scope)(toCell(operand.value)) : ok(undefined);
-    return dropped.ok ? ok(matched) : dropped;
+    return operand.andThen((operandValue) => {
+      const matched = booleanValue(matchesType(operandValue, substitute(expr.type, scope.typeArgs)));
+      // An operand that no place holds ends once it has been tested.
+      const dropped = isFresh(expr.operand) ? dropsReplaced(source, scope)(toCell(operandValue)) : ok(undefined);
+      return dropped.map(() => matched);
+    });
   }
 
   if (expr.kind === ExprKind.Not) {
-    const operand = evaluate(source, expr.operand, scope);
-    if (!operand.ok) return operand;
-
-    return applyNot(source, operand.value);
+    return evaluate(source, expr.operand, scope).andThen((operand) => applyNot(source, operand));
   }
 
   const expansion = operatorExpansion(expr);
   if (expansion !== undefined) return evaluate(source, expansion, scope);
 
   const left = evaluate(source, expr.left, scope);
-  if (!left.ok) return left;
-  if (shortCircuits(expr.op, left.value)) return left;
+  return left.andThen((leftValue) => {
+    if (shortCircuits(expr.op, leftValue)) return left;
 
-  const right = evaluate(source, expr.right, scope);
-  if (!right.ok) return right;
+    return evaluate(source, expr.right, scope).andThen((right) => {
+      const same = compareText(source, expr.op, leftValue, right);
+      if (same !== undefined) return same;
 
-  const same = compareText(source, expr.op, left.value, right.value);
-  if (same !== undefined) return same;
-
-  const operands = scalarOperands(source, expr.op, left.value, right.value);
-  if (!operands.ok) return operands;
-
-  return applyBinary(source, expr.op, operands.value[0], operands.value[1]);
+      return scalarOperands(source, expr.op, leftValue, right).andThen((operands) => applyBinary(source, expr.op, operands[0], operands[1]));
+    });
+  });
 }

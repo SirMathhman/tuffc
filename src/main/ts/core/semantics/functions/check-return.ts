@@ -46,25 +46,25 @@ export function inFnBody<T>(allowed: boolean, run: () => T): InFn<T> {
 /** Checks a return: its value is checked, and it is added to the fn body that it leaves. */
 export function checkReturn(source: string, stmt: ReturnStatement, kinds: NameKinds, inferKind: InferKind): Result<NameKinds, InterpretTuffError> {
   const value = inferKind(source, stmt.value, kinds);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const frame = frames[frames.length - 1];
+    if (frame === undefined || !frame.allowed) {
+      const cause = frame === undefined ? `"return" is not inside a function body` : `"return" is inside a closure or a function that ends in this`;
+      return err(
+        interpretError(
+          InterpretTuffReason.MalformedExpression,
+          FILES.check,
+          echoInput(source),
+          cause,
+          "a return leaves the function whose body holds it, and only a named function with a body of values or statements has one that it can leave.",
+          "move the return into a named function, such as fn get() => { if (true) return 1; 0 }, or give the closure a value instead.",
+        ),
+      );
+    }
 
-  const frame = frames[frames.length - 1];
-  if (frame === undefined || !frame.allowed) {
-    const cause = frame === undefined ? `"return" is not inside a function body` : `"return" is inside a closure or a function that ends in this`;
-    return err(
-      interpretError(
-        InterpretTuffReason.MalformedExpression,
-        FILES.check,
-        echoInput(source),
-        cause,
-        "a return leaves the function whose body holds it, and only a named function with a body of values or statements has one that it can leave.",
-        "move the return into a named function, such as fn get() => { if (true) return 1; 0 }, or give the closure a value instead.",
-      ),
-    );
-  }
-
-  frame.returns.push({ expr: stmt.value, kind: value.value });
-  return ok(kinds);
+    frame.returns.push({ expr: stmt.value, kind: valueValue });
+    return ok(kinds);
+  });
 }
 
 /** Each return of a declared result must have that type, and a plain number takes the sized type it gives. */
@@ -74,11 +74,11 @@ export function checkReturnsDeclared(source: string, returns: readonly Returned[
       item.kind === undefined
         ? undefined
         : typeMismatch(
-            source,
-            `a return gives ${aKind(item.kind)}, but the return type is ${aKind(wanted)}`,
-            "a return leaves the function with its value, so the value must have the return type the function declares.",
-            `make the returned value ${aKind(wanted)}, or change the return type.`,
-          ),
+          source,
+          `a return gives ${aKind(item.kind)}, but the return type is ${aKind(wanted)}`,
+          "a return leaves the function with its value, so the value must have the return type the function declares.",
+          `make the returned value ${aKind(wanted)}, or change the return type.`,
+        ),
     );
     const problem = taken ?? record(item.expr, wanted, [item.expr], source);
     if (problem !== undefined) return err(problem);

@@ -20,20 +20,20 @@ export function checkCondition(
   keyword: string,
   inferKind: InferKind,
 ): Result<undefined, InterpretTuffError> {
-  const kind = inferKind(source, condition, kinds);
-  if (!kind.ok) return kind;
-  if (kind.value !== undefined && kind.value !== ValueKind.Boolean) {
-    return err(
-      typeMismatch(
-        source,
-        `the condition of "${keyword}" is ${aKind(kind.value)}, but a boolean is required`,
-        "if and while branch on a boolean, and this condition is not one.",
-        `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
-      ),
-    );
-  }
+  return inferKind(source, condition, kinds).andThen((kind) => {
+    if (kind !== undefined && kind !== ValueKind.Boolean) {
+      return err(
+        typeMismatch(
+          source,
+          `the condition of "${keyword}" is ${aKind(kind)}, but a boolean is required`,
+          "if and while branch on a boolean, and this condition is not one.",
+          `make the condition a boolean, such as a comparison like 1 < 2, or true or false.`,
+        ),
+      );
+    }
 
-  return ok(undefined);
+    return ok(undefined);
+  });
 }
 
 /** Checks the statement form of if. Both branches are checked, since only one runs. */
@@ -45,17 +45,14 @@ export function checkStatementIf(
   checkStatements: CheckStatements,
 ): Result<undefined, InterpretTuffError> {
   const condition = checkCondition(source, stmt.condition, kinds, "if", inferKind);
-  if (!condition.ok) return condition;
+  return condition.andThen(() => checkStatements(source, stmt.thenBranch, narrowBranch(kinds, stmt.condition, true)).andThen(() => {
+    if (stmt.elseBranch !== undefined) {
+      const elsePart = checkStatements(source, stmt.elseBranch, narrowBranch(kinds, stmt.condition, false));
+      if (!elsePart.ok) return elsePart;
+    }
 
-  const thenPart = checkStatements(source, stmt.thenBranch, narrowBranch(kinds, stmt.condition, true));
-  if (!thenPart.ok) return thenPart;
-
-  if (stmt.elseBranch !== undefined) {
-    const elsePart = checkStatements(source, stmt.elseBranch, narrowBranch(kinds, stmt.condition, false));
-    if (!elsePart.ok) return elsePart;
-  }
-
-  return ok(undefined);
+    return ok(undefined);
+  }));
 }
 
 /**
@@ -85,28 +82,22 @@ export function checkIf(
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
   const condition = checkCondition(source, expr.condition, kinds, "if", inferKind);
-  if (!condition.ok) return condition;
+  return condition.andThen(() => inferKind(source, expr.thenBranch, narrowBranch(kinds, expr.condition, true)).andThen((thenKind) => inferKind(source, expr.elseBranch, narrowBranch(kinds, expr.condition, false)).andThen((elseKind) => {
+    const thenType = thenKind;
+    const elseType = elseKind;
+    if (thenType !== undefined && elseType !== undefined && (joinKind(thenType, elseType) ?? structUnion(thenType, elseType)) === undefined) {
+      return err(
+        typeMismatch(
+          source,
+          `the branches of "if" must have the same type, but the then branch is ${aKind(thenType)} and the else branch is ${aKind(elseType)}`,
+          "an if yields one value, so both of its branches must have one type.",
+          `make both branches the same type, such as 2 and 3, or true and false.`,
+        ),
+      );
+    }
 
-  const thenKind = inferKind(source, expr.thenBranch, narrowBranch(kinds, expr.condition, true));
-  if (!thenKind.ok) return thenKind;
-
-  const elseKind = inferKind(source, expr.elseBranch, narrowBranch(kinds, expr.condition, false));
-  if (!elseKind.ok) return elseKind;
-
-  const thenType = thenKind.value;
-  const elseType = elseKind.value;
-  if (thenType !== undefined && elseType !== undefined && (joinKind(thenType, elseType) ?? structUnion(thenType, elseType)) === undefined) {
-    return err(
-      typeMismatch(
-        source,
-        `the branches of "if" must have the same type, but the then branch is ${aKind(thenType)} and the else branch is ${aKind(elseType)}`,
-        "an if yields one value, so both of its branches must have one type.",
-        `make both branches the same type, such as 2 and 3, or true and false.`,
-      ),
-    );
-  }
-
-  const joined = joinKinds(thenType, elseType);
-  const problem = recordSized(expr, joined, [expr.thenBranch, expr.elseBranch], source);
-  return problem === undefined ? ok(joined) : err(problem);
+    const joined = joinKinds(thenType, elseType);
+    const problem = recordSized(expr, joined, [expr.thenBranch, expr.elseBranch], source);
+    return problem === undefined ? ok(joined) : err(problem);
+  })));
 }

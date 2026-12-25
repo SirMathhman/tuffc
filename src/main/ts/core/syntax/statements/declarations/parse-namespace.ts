@@ -71,22 +71,21 @@ export function parseNamespace(ctx: Context, pos: number): Step<Namespace> {
     aliasParams: new Map(),
     paths: new Set(),
   };
-  const members = parseMembers(start, pos + 3);
-  if (!members.ok) return members;
+  return parseMembers(start, pos + 3).andThen((members) => {
+    const found = members.node;
+    const path = (member: string): string => memberPath(name.text, member);
+    const outer: Context = {
+      ...ctx,
+      types: new Map([...ctx.types, ...[...found.types].map(([member, type]): [string, TypeExpr] => [path(member), qualified(type, path(member))])]),
+      aliasParams: new Map([...ctx.aliasParams, ...[...found.aliasParams].map(([member, params]): [string, readonly string[]] => [path(member), params])]),
+      paths: new Set([...ctx.paths, ...[...found.paths].map(path)]),
+      modules: new Set([...ctx.modules, ...found.modules.map(path)]),
+      namespaces: new Set([...ctx.namespaces, name.text]),
+    };
+    const statement: NamespaceStatement = { kind: StatementKind.Namespace, name: name.text, statements: found.statements, functions: found.functions, modules: found.modules };
 
-  const found = members.value.node;
-  const path = (member: string): string => memberPath(name.text, member);
-  const outer: Context = {
-    ...ctx,
-    types: new Map([...ctx.types, ...[...found.types].map(([member, type]): [string, TypeExpr] => [path(member), qualified(type, path(member))])]),
-    aliasParams: new Map([...ctx.aliasParams, ...[...found.aliasParams].map(([member, params]): [string, readonly string[]] => [path(member), params])]),
-    paths: new Set([...ctx.paths, ...[...found.paths].map(path)]),
-    modules: new Set([...ctx.modules, ...found.modules.map(path)]),
-    namespaces: new Set([...ctx.namespaces, name.text]),
-  };
-  const statement: NamespaceStatement = { kind: StatementKind.Namespace, name: name.text, statements: found.statements, functions: found.functions, modules: found.modules };
-
-  return parsed({ statement, outer }, members.value.next);
+    return parsed({ statement, outer }, members.next);
+  });
 }
 
 /** Parses declarations from pos through the "}". */
@@ -97,10 +96,7 @@ function parseMembers(members: Members, pos: number): Step<Members> {
 
   const out = token?.kind === TokenKind.Identifier && token.text === "out";
   const at = out ? pos + 1 : pos;
-  const member = parseMember(members, at, out);
-  if (!member.ok) return member;
-
-  return parseMembers(member.value.node, member.value.next);
+  return parseMember(members, at, out).andThen((member) => parseMembers(member.node, member.next));
 }
 
 /** Parses the one declaration at pos, which is after its out word when it has one. */
@@ -120,83 +116,79 @@ function parseMember(members: Members, pos: number, out: boolean): Step<Members>
 /** Parses "fn ..." after "out": a function of no struct, whose type is the type of its body, reached by its path. */
 function parseExportedFn(members: Members, pos: number): Step<Members> {
   const ctx = members.inside;
-  const declared = parseOutFn(ctx, pos);
-  if (!declared.ok) return declared;
+  return parseOutFn(ctx, pos).andThen((declared) => {
+    const node = declared.node;
+    if (node.kind !== StatementKind.OutFn || node.receiver !== undefined) {
+      const named = ctx.tokens[pos + 1];
+      return problem(ctx, `the out fn "${echoInput(named?.kind === TokenKind.Identifier ? named.text : "")}" at ${locate(ctx.source, named?.index ?? ctx.source.length)} takes a receiver`, "a namespace is not a struct, so its out fn has no struct to receive.");
+    }
 
-  const node = declared.value.node;
-  if (node.kind !== StatementKind.OutFn || node.receiver !== undefined) {
-    const named = ctx.tokens[pos + 1];
-    return problem(ctx, `the out fn "${echoInput(named?.kind === TokenKind.Identifier ? named.text : "")}" at ${locate(ctx.source, named?.index ?? ctx.source.length)} takes a receiver`, "a namespace is not a struct, so its out fn has no struct to receive.");
-  }
-
-  const statement: Statement = { kind: StatementKind.Fn, name: node.name, typeParams: [], params: node.params, returnType: node.returnType ?? { kind: TypeKind.Inferred }, body: node.body };
-  return parsed(
-    {
-      ...members,
-      statements: [...members.statements, statement],
-      functions: [...members.functions, node.name],
-      paths: new Set([...members.paths, node.name]),
-    },
-    declared.value.next,
-  );
+    const statement: Statement = { kind: StatementKind.Fn, name: node.name, typeParams: [], params: node.params, returnType: node.returnType ?? { kind: TypeKind.Inferred }, body: node.body };
+    return parsed(
+      {
+        ...members,
+        statements: [...members.statements, statement],
+        functions: [...members.functions, node.name],
+        paths: new Set([...members.paths, node.name]),
+      },
+      declared.next,
+    );
+  });
 }
 
 /** Parses a fn without out, which only the namespace sees. A fn without a return type also names its struct. */
 function parsePrivateFn(members: Members, pos: number): Step<Members> {
   const ctx = members.inside;
-  const declared = parseFn(ctx, pos);
-  if (!declared.ok) return declared;
+  return parseFn(ctx, pos).andThen((declared) => {
+    const node = declared.node;
+    const named = node.kind === StatementKind.Fn && node.thisResult === true && node.returnType.kind === TypeKind.Struct;
+    const typed = named ? { ...ctx, types: new Map(ctx.types).set(node.returnType.name, node.returnType) } : ctx;
+    // The receiver-less out fns of a struct-fn are read as function values by path, as they are in a block.
+    const withMethods = declareMethods(typed, node);
 
-  const node = declared.value.node;
-  const named = node.kind === StatementKind.Fn && node.thisResult === true && node.returnType.kind === TypeKind.Struct;
-  const typed = named ? { ...ctx, types: new Map(ctx.types).set(node.returnType.name, node.returnType) } : ctx;
-  // The receiver-less out fns of a struct-fn are read as function values by path, as they are in a block.
-  const withMethods = declareMethods(typed, node);
-
-  return parsed({ ...members, inside: withMethods.ctx, statements: [...members.statements, ...withMethods.statements] }, declared.value.next);
+    return parsed({ ...members, inside: withMethods.ctx, statements: [...members.statements, ...withMethods.statements] }, declared.next);
+  });
 }
 
 /** Parses a struct, which may be a copy struct and leaves no statement behind. An out struct is also a type of the outer scope. */
 function parseStructMember(members: Members, pos: number, out: boolean): Step<Members> {
   const ctx = members.inside;
-  const declared = parseStructDeclaration(ctx, pos);
-  if (!declared.ok) return declared;
+  return parseStructDeclaration(ctx, pos).andThen((declared) => {
+    const struct = declared.node;
+    const inside = { ...ctx, types: new Map(ctx.types).set(struct.name, struct) };
+    if (!out) return parsed({ ...members, inside }, declared.next);
 
-  const struct = declared.value.node;
-  const inside = { ...ctx, types: new Map(ctx.types).set(struct.name, struct) };
-  if (!out) return parsed({ ...members, inside }, declared.value.next);
-
-  return parsed(
-    { ...members, inside, types: new Map(members.types).set(struct.name, struct), paths: new Set([...members.paths, struct.name]) },
-    declared.value.next,
-  );
+    return parsed(
+      { ...members, inside, types: new Map(members.types).set(struct.name, struct), paths: new Set([...members.paths, struct.name]) },
+      declared.next,
+    );
+  });
 }
 
 /** Parses a type alias, which leaves no statement behind. An out type is also a type of the outer scope. */
 function parseAliasMember(members: Members, pos: number, out: boolean): Step<Members> {
   const ctx = members.inside;
-  const declared = parseAlias(ctx, pos);
-  if (!declared.ok) return declared;
+  return parseAlias(ctx, pos).andThen((declared) => {
+    const { name, params, type, drop } = declared.node;
+    if (drop !== undefined) {
+      return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at ${locateToken(ctx, pos)} is declared in a namespace`, "a namespace declares types and fns that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the namespace.`));
+    }
 
-  const { name, params, type, drop } = declared.value.node;
-  if (drop !== undefined) {
-    return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at ${locateToken(ctx, pos)} is declared in a namespace`, "a namespace declares types and fns that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the namespace.`));
-  }
+    const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
+    const inside = { ...ctx, types: new Map(ctx.types).set(name, type), aliasParams };
+    if (!out) return parsed({ ...members, inside }, declared.next);
 
-  const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
-  const inside = { ...ctx, types: new Map(ctx.types).set(name, type), aliasParams };
-  if (!out) return parsed({ ...members, inside }, declared.value.next);
-
-  return parsed(
-    {
-      ...members,
-      inside,
-      types: new Map(members.types).set(name, type),
-      aliasParams: params.length > 0 ? new Map(members.aliasParams).set(name, params) : members.aliasParams,
-      paths: new Set([...members.paths, name]),
-    },
-    declared.value.next,
-  );
+    return parsed(
+      {
+        ...members,
+        inside,
+        types: new Map(members.types).set(name, type),
+        aliasParams: params.length > 0 ? new Map(members.aliasParams).set(name, params) : members.aliasParams,
+        paths: new Set([...members.paths, name]),
+      },
+      declared.next,
+    );
+  });
 }
 
 /**
@@ -213,43 +205,41 @@ function parseModuleMember(members: Members, pos: number, out: boolean): Step<Me
     }
   }
 
-  const declared = parseModuleDeclaration(members.inside, pos);
-  if (!declared.ok) return declared;
+  return parseModuleDeclaration(members.inside, pos).andThen((declared) => {
+    const { name, struct, statements, exports } = declared.node;
+    const holding: Context = { ...members.inside, types: new Map(members.inside.types).set(name, struct), modules: new Set(members.inside.modules).add(name) };
+    const inside = publishTypes(holding, name, exports);
+    const next: Members = { ...members, inside, statements: [...members.statements, ...statements] };
+    if (!out) return parsed(next, declared.next);
 
-  const { name, struct, statements, exports } = declared.value.node;
-  const holding: Context = { ...members.inside, types: new Map(members.inside.types).set(name, struct), modules: new Set(members.inside.modules).add(name) };
-  const inside = publishTypes(holding, name, exports);
-  const next: Members = { ...members, inside, statements: [...members.statements, ...statements] };
-  if (!out) return parsed(next, declared.value.next);
+    // The module's types are reached through it, so the namespace exports them with the module.
+    const tables: TypeTables = { types: new Map(members.types), aliasParams: new Map(members.aliasParams), paths: new Set([...members.paths, name]) };
+    // The namespace gives each its full path as it publishes the module.
+    addExports(tables, name, exports, (type) => type);
 
-  // The module's types are reached through it, so the namespace exports them with the module.
-  const tables: TypeTables = { types: new Map(members.types), aliasParams: new Map(members.aliasParams), paths: new Set([...members.paths, name]) };
-  // The namespace gives each its full path as it publishes the module.
-  addExports(tables, name, exports, (type) => type);
-
-  return parsed({ ...next, modules: [...members.modules, name], ...tables }, declared.value.next);
+    return parsed({ ...next, modules: [...members.modules, name], ...tables }, declared.next);
+  });
 }
 
 /** Parses a namespace inside a namespace. Its out members are reached from outside only when it is marked out. */
 function parseNestedMember(members: Members, pos: number, out: boolean): Step<Members> {
-  const declared = parseNamespace(members.inside, pos);
-  if (!declared.ok) return declared;
+  return parseNamespace(members.inside, pos).andThen((declared) => {
+    const { statement, outer } = declared.node;
+    const next: Members = { ...members, inside: outer, statements: [...members.statements, statement] };
+    if (!out) return parsed(next, declared.next);
 
-  const { statement, outer } = declared.value.node;
-  const next: Members = { ...members, inside: outer, statements: [...members.statements, statement] };
-  if (!out) return parsed(next, declared.value.next);
-
-  const prefix = `${statement.name}${PATH_SEPARATOR}`;
-  const own = <T>(entries: ReadonlyMap<string, T>): [string, T][] => [...entries].filter(([name]) => name.startsWith(prefix));
-  return parsed(
-    {
-      ...next,
-      functions: [...members.functions, ...statement.functions.map((name) => `${prefix}${name}`)],
-      modules: [...members.modules, ...statement.modules.map((name) => `${prefix}${name}`)],
-      types: new Map([...members.types, ...own(outer.types)]),
-      aliasParams: new Map([...members.aliasParams, ...own(outer.aliasParams)]),
-      paths: new Set([...members.paths, ...[...outer.paths].filter((name) => name.startsWith(prefix))]),
-    },
-    declared.value.next,
-  );
+    const prefix = `${statement.name}${PATH_SEPARATOR}`;
+    const own = <T>(entries: ReadonlyMap<string, T>): [string, T][] => [...entries].filter(([name]) => name.startsWith(prefix));
+    return parsed(
+      {
+        ...next,
+        functions: [...members.functions, ...statement.functions.map((name) => `${prefix}${name}`)],
+        modules: [...members.modules, ...statement.modules.map((name) => `${prefix}${name}`)],
+        types: new Map([...members.types, ...own(outer.types)]),
+        aliasParams: new Map([...members.aliasParams, ...own(outer.aliasParams)]),
+        paths: new Set([...members.paths, ...[...outer.paths].filter((name) => name.startsWith(prefix))]),
+      },
+      declared.next,
+    );
+  });
 }

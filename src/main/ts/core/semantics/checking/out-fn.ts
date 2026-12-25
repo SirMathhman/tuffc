@@ -53,67 +53,64 @@ export function checkOutFn(
   }
 
   inside = withSiblings(inside, kinds);
-  const paramKinds = bindParams(source, inside, stmt.params);
-  if (!paramKinds.ok) return err(paramKinds.error);
+  return bindParams(source, inside, stmt.params).andThen((paramKinds) => {
+    inside = paramKinds;
+    if (stmt.receiver !== undefined) inside = bindName(inside, stmt.receiver.name, receiverKind(stmt.receiver, kinds));
 
-  inside = paramKinds.value;
-  if (stmt.receiver !== undefined) inside = bindName(inside, stmt.receiver.name, receiverKind(stmt.receiver, kinds));
+    if (stmt.thisResult === true) return checkStructOutFn(source, stmt, kinds, inside, inferKind);
 
-  if (stmt.thisResult === true) return checkStructOutFn(source, stmt, kinds, inside, inferKind);
+    const checked = inFnBody(true, () => inferKind(source, stmt.body, inside));
+    return checked.value.andThen((final) => {
+      // A return gives the result too: a declared result checks each return, and an inferred one is the join of them all.
+      const declared = stmt.returnType;
+      const self = declared?.kind === TypeKind.Ref && declared.writable && declared.referent.kind === TypeKind.Struct;
+      // A contract object is a value, though it is written as a reference: the borrow checker keeps what it borrows.
+      if (declared?.kind === TypeKind.Ref && !self && !isObjectType(declared)) return err(referenceResult(source, stmt.name));
 
-  const checked = inFnBody(true, () => inferKind(source, stmt.body, inside));
-  const final = checked.value;
-  if (!final.ok) return final;
+      const wanted = declared === undefined ? undefined : self ? receiverKind({ name: stmt.name, type: declared }, kinds) : kindOfType(declared);
+      return (declared === undefined
+        ? joinReturns(source, stmt.body, final, checked.returns, recordSized)
+        : wanted === undefined ? ok(undefined) : checkReturnsDeclared(source, checked.returns, wanted, recordSized)).andThen((returns) => {
+          const body = declared === undefined ? returns : final;
+          if (stmt.mutates !== true && body !== undefined && holdsSharedView(body)) return err(sharedResult(source, stmt.name));
 
-  // A return gives the result too: a declared result checks each return, and an inferred one is the join of them all.
-  const declared = stmt.returnType;
-  const self = declared?.kind === TypeKind.Ref && declared.writable && declared.referent.kind === TypeKind.Struct;
-  // A contract object is a value, though it is written as a reference: the borrow checker keeps what it borrows.
-  if (declared?.kind === TypeKind.Ref && !self && !isObjectType(declared)) return err(referenceResult(source, stmt.name));
+          // A Void out fn changes the out lets of its struct and gives no value, so its body must give none either.
+          if (declared?.kind === TypeKind.Void && body !== undefined && body !== ValueKind.Void) {
+            return err(typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is Void`, "a Void out fn's body gives no value, and this body gives one.", "end the body with a statement, or remove the Void return type."));
+          }
 
-  const wanted = declared === undefined ? undefined : self ? receiverKind({ name: stmt.name, type: declared }, kinds) : kindOfType(declared);
-  const returns = declared === undefined
-    ? joinReturns(source, stmt.body, final.value, checked.returns, recordSized)
-    : wanted === undefined ? ok(undefined) : checkReturnsDeclared(source, checked.returns, wanted, recordSized);
-  if (!returns.ok) return returns;
+          // A declared reference to the receiver's struct has the kind that the receiver has, so the body is compared with that.
+          const taken = intoProblem(source, stmt.body, wanted, body, compatibleKinds, () =>
+            wanted === undefined || body === undefined
+              ? undefined
+              : typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is ${aKind(wanted)}`, "a method returns the type it declares, and the body has another.", self ? "end the body with a reference to the receiver, such as Counter.this, or change the return type." : "change the body or the return type, so they have one type."),
+          );
+          if (taken !== undefined) return err(taken);
+          if (declared !== undefined && !self && declared.kind !== TypeKind.Void) {
+            const fits = checkLiteralFits(source, stmt.body, declared);
+            if (!fits.ok) return fits;
+          }
 
-  const body = declared === undefined ? returns.value : final.value;
-  if (stmt.mutates !== true && body !== undefined && holdsSharedView(body)) return err(sharedResult(source, stmt.name));
+          const result: TypeExpr | undefined = declared ?? typeOfKind(body);
+          if (result === undefined) {
+            return err(
+              interpretError(
+                InterpretTuffReason.TypeMismatch,
+                FILES.check,
+                echoInput(source),
+                `the body of the out fn "${echoInput(stmt.name)}" has a type that is not known before running`,
+                "an out fn has no return type, so its type is the type of its body, and that type must be known before running.",
+                `give the body a type that is known before running, such as 100U8 instead of 100, or declare a type for the value it uses.`,
+              ),
+            );
+          }
 
-  // A Void out fn changes the out lets of its struct and gives no value, so its body must give none either.
-  if (declared?.kind === TypeKind.Void && body !== undefined && body !== ValueKind.Void) {
-    return err(typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is Void`, "a Void out fn's body gives no value, and this body gives one.", "end the body with a statement, or remove the Void return type."));
-  }
+          if (result.kind === TypeKind.Ref && declared === undefined) return err(referenceResult(source, stmt.name));
 
-  // A declared reference to the receiver's struct has the kind that the receiver has, so the body is compared with that.
-  const taken = intoProblem(source, stmt.body, wanted, body, compatibleKinds, () =>
-    wanted === undefined || body === undefined
-      ? undefined
-      : typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is ${aKind(wanted)}`, "a method returns the type it declares, and the body has another.", self ? "end the body with a reference to the receiver, such as Counter.this, or change the return type." : "change the body or the return type, so they have one type."),
-  );
-  if (taken !== undefined) return err(taken);
-  if (declared !== undefined && !self && declared.kind !== TypeKind.Void) {
-    const fits = checkLiteralFits(source, stmt.body, declared);
-    if (!fits.ok) return fits;
-  }
-
-  const result: TypeExpr | undefined = declared ?? typeOfKind(body);
-  if (result === undefined) {
-    return err(
-      interpretError(
-        InterpretTuffReason.TypeMismatch,
-        FILES.check,
-        echoInput(source),
-        `the body of the out fn "${echoInput(stmt.name)}" has a type that is not known before running`,
-        "an out fn has no return type, so its type is the type of its body, and that type must be known before running.",
-        `give the body a type that is known before running, such as 100U8 instead of 100, or declare a type for the value it uses.`,
-      ),
-    );
-  }
-
-  if (result.kind === TypeKind.Ref && declared === undefined) return err(referenceResult(source, stmt.name));
-
-  return ok(withMethod(kinds, stmt, result));
+          return ok(withMethod(kinds, stmt, result));
+        });
+    });
+  });
 }
 
 /** The names after the method of an out fn, whose result is given, is added. */
@@ -134,7 +131,7 @@ function checkStructOutFn(source: string, stmt: OutFnStatement, kinds: NameKinds
 
   const built: FnStatement = { kind: StatementKind.Fn, name: stmt.name, typeParams: [], params: stmt.params, returnType: result, body: stmt.body, thisResult: true };
   const checked = checkFn(source, built, inside, inferKind, recordSized);
-  return checked.ok ? ok(withMethod(kinds, stmt, result)) : checked;
+  return checked.map(() => withMethod(kinds, stmt, result));
 }
 
 /** The names with a call signature for each method declared before this one, which its body calls by name. */

@@ -81,17 +81,14 @@ function targetOf(
   if ("index" in step) {
     const element = elementCell(source, cell, [step], scope, evaluateExpr);
 
-    return element.ok
-      ? targetOf(source, { ...target, cell: element.value, field: undefined }, rest, scope, evaluateExpr)
-      : element;
+    return element.andThen((elementValue) => targetOf(source, { ...target, cell: elementValue, field: undefined }, rest, scope, evaluateExpr));
   }
 
-  const found = fieldCell(source, cell, step.field);
-  if (!found.ok) return found;
+  return fieldCell(source, cell, step.field).andThen((found) => {
+    const frozen = target.frozen ?? (found.field.mutable ? undefined : step.field);
 
-  const frozen = target.frozen ?? (found.value.field.mutable ? undefined : step.field);
-
-  return targetOf(source, { ...target, ...found.value, frozen }, rest, scope, evaluateExpr);
+    return targetOf(source, { ...target, ...found, frozen }, rest, scope, evaluateExpr);
+  });
 }
 
 /** Stores a value into a field, where a plain number takes a sized field's type. */
@@ -102,14 +99,10 @@ function storeField(
   value: Value,
   dropReplaced: DropReplaced,
 ): Result<undefined, InterpretTuffError> {
-  const given = annotate(source, field.type, value);
-  if (!given.ok) return given;
-
-  const dropped = dropReplaced(cell);
-  if (!dropped.ok) return dropped;
-
-  storeInto(cell, given.value);
-  return ok(undefined);
+  return annotate(source, field.type, value).andThen((given) => dropReplaced(cell).andThen(() => {
+    storeInto(cell, given);
+    return ok(undefined);
+  }));
 }
 
 /**
@@ -138,46 +131,45 @@ export function runAssignElement(
   }
 
   const start = { cell: binding.cell, writable: binding.mutable, shared: false };
-  const element = targetOf(source, start, stmt.path, scope, evaluateExpr);
-  if (!element.ok) return element;
-  if (!element.value.writable) return err(writeFault(source, stmt.name, "reaches a place that is not mut and is not reached through a &mut reference"));
-  if (element.value.frozen !== undefined) return err(writeFault(source, stmt.name, `reaches the field "${element.value.frozen}", which was declared without mut`));
+  return targetOf(source, start, stmt.path, scope, evaluateExpr).andThen((element) => {
+    if (!element.writable) return err(writeFault(source, stmt.name, "reaches a place that is not mut and is not reached through a &mut reference"));
+    if (element.frozen !== undefined) return err(writeFault(source, stmt.name, `reaches the field "${element.frozen}", which was declared without mut`));
 
-  const value = evaluateExpr(source, stmt.value, scope);
-  if (!value.ok) return value;
+    const value = evaluateExpr(source, stmt.value, scope);
+    return value.andThen((valueValue) => {
+      const { cell, field } = element;
+      if (field !== undefined) {
+        const stored = storeField(source, cell, field, valueValue, dropReplaced);
 
-  const { cell, field } = element.value;
-  if (field !== undefined) {
-    const stored = storeField(source, cell, field, value.value, dropReplaced);
+        return stored.map(() => scope);
+      }
 
-    return stored.ok ? ok(scope) : stored;
-  }
+      const mismatch = mismatchInto(
+        FILES.evaluate,
+        source,
+        `an element of ${echoInput(stmt.name)}`,
+        cell,
+        valueValue,
+        "an element keeps the type of its array, so the new value must have that type.",
+        `assign a value of type ${kindName(cell.kind)}, so the element keeps its type.`,
+      );
+      if (mismatch !== undefined) return err(mismatch);
 
-  const mismatch = mismatchInto(
-    FILES.evaluate,
-    source,
-    `an element of ${echoInput(stmt.name)}`,
-    cell,
-    value.value,
-    "an element keeps the type of its array, so the new value must have that type.",
-    `assign a value of type ${kindName(cell.kind)}, so the element keeps its type.`,
-  );
-  if (mismatch !== undefined) return err(mismatch);
+      const lengths = lengthMismatchInto(
+        FILES.evaluate,
+        source,
+        `an element of ${echoInput(stmt.name)}`,
+        cell,
+        valueValue,
+        "an array's length is part of its type, so the element cannot take a value of another length.",
+        "assign an array with the same number of elements, so the element keeps its length.",
+      );
+      if (lengths !== undefined) return err(lengths);
 
-  const lengths = lengthMismatchInto(
-    FILES.evaluate,
-    source,
-    `an element of ${echoInput(stmt.name)}`,
-    cell,
-    value.value,
-    "an array's length is part of its type, so the element cannot take a value of another length.",
-    "assign an array with the same number of elements, so the element keeps its length.",
-  );
-  if (lengths !== undefined) return err(lengths);
-
-  const dropped = dropReplaced(cell);
-  if (!dropped.ok) return dropped;
-
-  storeInto(cell, value.value);
-  return ok(scope);
+      return dropReplaced(cell).andThen(() => {
+        storeInto(cell, valueValue);
+        return ok(scope);
+      });
+    });
+  });
 }

@@ -85,21 +85,18 @@ export function frontEnd(tuffSourceCode: string, args: readonly string[], requir
 
 /** Parses the tokens and checks the tree, whose depth is limited before the checks walk it. */
 function checkedTree(tuffSourceCode: string, tokens: Token[], required: NativeImport[] | undefined, types: TypeTable | undefined, imported: ImportedTypes | undefined): Result<Expr, TuffError> {
-  const tree = parse(tuffSourceCode, tokens, required, imported);
-  if (!tree.ok) return tree;
+  return parse(tuffSourceCode, tokens, required, imported).andThen((tree) => {
+    const deep = treeProblem(tuffSourceCode, tree);
+    if (deep !== undefined) return err(deep);
 
-  const deep = treeProblem(tuffSourceCode, tree.value);
-  if (deep !== undefined) return err(deep);
+    return check(tuffSourceCode, tree, new Map([[ARGS, argsKind()]]), types).andThen((checked) => {
+      return checkMoves(tuffSourceCode, tree).andThen(() => {
+        // The exit is checked last, so that a move or a borrow that the program breaks is reported as it is.
+        const exit = exitProblem(tuffSourceCode, checked);
+        if (exit !== undefined) return err(exit);
 
-  const checked = check(tuffSourceCode, tree.value, new Map([[ARGS, argsKind()]]), types);
-  if (!checked.ok) return checked;
-
-  const moved = checkMoves(tuffSourceCode, tree.value);
-  if (!moved.ok) return moved;
-
-  // The exit is checked last, so that a move or a borrow that the program breaks is reported as it is.
-  const exit = exitProblem(tuffSourceCode, checked.value);
-  if (exit !== undefined) return err(exit);
-
-  return ok(tree.value);
+        return ok(tree);
+      });
+    });
+  });
 }

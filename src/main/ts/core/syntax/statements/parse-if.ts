@@ -82,75 +82,63 @@ function parseBranch(
   }
   if (token?.kind === TokenKind.OpenBrace) {
     const body = parseBlockBody(ctx, token, pos + 1, []);
-    if (!body.ok) return body;
-
-    return ok({
+    return body.map((bodyValue) => ({
       kind: BranchKind.Block,
       index: token.index,
-      body: body.value.node,
-      next: body.value.next + 1,
-    });
+      body: bodyValue.node,
+      next: bodyValue.next + 1,
+    }));
   }
   if (statement && token?.kind === TokenKind.Identifier && token.text === "if") return parseNestedIf(ctx, pos, parseBlockBody, whole);
   if (token?.kind === TokenKind.Identifier && token.text === "yield") {
     const stmt = parseYield(ctx, pos);
-    if (!stmt.ok) return stmt;
-
-    return ok({ kind: BranchKind.Statement, index: token.index, stmt: stmt.value.node, next: stmt.value.next });
+    return stmt.map((stmtValue) => ({ kind: BranchKind.Statement, index: token.index, stmt: stmtValue.node, next: stmtValue.next }));
   }
   if (token?.kind === TokenKind.Identifier && token.text === "return") {
     const stmt = parseReturn(ctx, pos);
-    if (!stmt.ok) return stmt;
-
-    return ok({ kind: BranchKind.Statement, index: token.index, stmt: stmt.value.node, next: stmt.value.next });
+    return stmt.map((stmtValue) => ({ kind: BranchKind.Statement, index: token.index, stmt: stmtValue.node, next: stmtValue.next }));
   }
   if (token?.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
     const stmt = parseAssign(ctx, pos, BRANCH_SEMICOLON_FIX);
-    if (!stmt.ok) return stmt;
-
-    return ok({
+    return stmt.map((stmtValue) => ({
       kind: BranchKind.Statement,
       index: token?.index ?? ctx.source.length,
-      stmt: stmt.value.node,
-      next: stmt.value.next,
-    });
+      stmt: stmtValue.node,
+      next: stmtValue.next,
+    }));
   }
 
   const expr = (whole ? parseExpression : parseValueOperand)(ctx, pos);
-  if (!expr.ok) return expr;
+  return expr.andThen((exprValue) => {
+    const node = exprValue.node;
+    if (node.kind === ExprKind.Deref && isAssignOperator(ctx.tokens[exprValue.next])) {
+      const stmt = parseAssignDeref(ctx, { node, next: exprValue.next }, BRANCH_SEMICOLON_FIX);
+      return stmt.map((stmtValue) => ({
+        kind: BranchKind.Statement,
+        index: token?.index ?? ctx.source.length,
+        stmt: stmtValue.node,
+        next: stmtValue.next,
+      }));
+    }
 
-  const node = expr.value.node;
-  if (node.kind === ExprKind.Deref && isAssignOperator(ctx.tokens[expr.value.next])) {
-    const stmt = parseAssignDeref(ctx, { node, next: expr.value.next }, BRANCH_SEMICOLON_FIX);
-    if (!stmt.ok) return stmt;
+    if ((exprValue.node.kind === ExprKind.Index || exprValue.node.kind === ExprKind.Field) && ctx.tokens[exprValue.next]?.kind === TokenKind.Equals) {
+      const stmt = parseAssignElement(ctx, exprValue, BRANCH_SEMICOLON_FIX);
+      return stmt.map((stmtValue) => ({
+        kind: BranchKind.Statement,
+        index: token?.index ?? ctx.source.length,
+        stmt: stmtValue.node,
+        next: stmtValue.next,
+      }));
+    }
+
+    if (statement && ctx.tokens[exprValue.next]?.kind === TokenKind.Semicolon) return expressionBranch(ctx, pos, exprValue);
 
     return ok({
-      kind: BranchKind.Statement,
+      kind: BranchKind.Value,
       index: token?.index ?? ctx.source.length,
-      stmt: stmt.value.node,
-      next: stmt.value.next,
+      expr: exprValue.node,
+      next: exprValue.next,
     });
-  }
-
-  if ((expr.value.node.kind === ExprKind.Index || expr.value.node.kind === ExprKind.Field) && ctx.tokens[expr.value.next]?.kind === TokenKind.Equals) {
-    const stmt = parseAssignElement(ctx, expr.value, BRANCH_SEMICOLON_FIX);
-    if (!stmt.ok) return stmt;
-
-    return ok({
-      kind: BranchKind.Statement,
-      index: token?.index ?? ctx.source.length,
-      stmt: stmt.value.node,
-      next: stmt.value.next,
-    });
-  }
-
-  if (statement && ctx.tokens[expr.value.next]?.kind === TokenKind.Semicolon) return expressionBranch(ctx, pos, expr.value);
-
-  return ok({
-    kind: BranchKind.Value,
-    index: token?.index ?? ctx.source.length,
-    expr: expr.value.node,
-    next: expr.value.next,
   });
 }
 
@@ -172,23 +160,22 @@ function expressionBranch(ctx: Context, pos: number, expr: Parsed<Expr>): Result
  * if-expression, which a ";" makes a statement.
  */
 function parseNestedIf(ctx: Context, pos: number, parseBlockBody: BlockParser, whole: boolean): Result<Branch, InterpretTuffError> {
-  const parts = parseIfParts(ctx, pos, parseBlockBody, true);
-  if (!parts.ok) return parts;
+  return parseIfParts(ctx, pos, parseBlockBody, true).andThen((parts) => {
+    const index = ctx.tokens[pos]?.index ?? ctx.source.length;
+    const statement = ifStatement(parts);
+    if (statement !== undefined) return ok({ kind: BranchKind.Statement, index, stmt: statement, next: parts.next });
 
-  const index = ctx.tokens[pos]?.index ?? ctx.source.length;
-  const statement = ifStatement(parts.value);
-  if (statement !== undefined) return ok({ kind: BranchKind.Statement, index, stmt: statement, next: parts.value.next });
+    const value = ifExpression(ctx, parts, true);
+    return value.andThen((valueValue) => {
+      return continueExpression(ctx, valueValue).andThen((continued) => {
+        if (ctx.tokens[continued.next]?.kind === TokenKind.Semicolon) return expressionBranch(ctx, pos, continued);
 
-  const value = ifExpression(ctx, parts.value, true);
-  if (!value.ok) return value;
-
-  const continued = continueExpression(ctx, value.value);
-  if (!continued.ok) return continued;
-  if (ctx.tokens[continued.value.next]?.kind === TokenKind.Semicolon) return expressionBranch(ctx, pos, continued.value);
-
-  // Without a ";" the branch is a value, which ends where a branch of its kind ends.
-  const taken = whole ? continued.value : value.value;
-  return ok({ kind: BranchKind.Value, index, expr: taken.node, next: taken.next });
+        // Without a ";" the branch is a value, which ends where a branch of its kind ends.
+        const taken = whole ? continued : valueValue;
+        return ok({ kind: BranchKind.Value, index, expr: taken.node, next: taken.next });
+      });
+    });
+  });
 }
 
 /** The parts of an if, each parsed once. next is the position after its last branch. */
@@ -205,28 +192,24 @@ interface IfParts {
  * whole if-expression.
  */
 export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockParser, leading = false): Result<IfParts, InterpretTuffError> {
-  const head = parseIfHead(ctx, pos, parseOperand, (at, wrapped) => parseBranch(ctx, at, parseBlockBody, leading, wrapped));
-  if (!head.ok) return head;
+  return parseIfHead(ctx, pos, parseOperand, (at, wrapped) => parseBranch(ctx, at, parseBlockBody, leading, wrapped)).andThen(({ condition, thenBranch }): Result<IfParts, InterpretTuffError> => {
+    const elseWord = ctx.tokens[thenBranch.next];
+    if (elseWord?.kind !== TokenKind.Identifier || elseWord.text !== "else") {
+      return ok({
+        condition,
+        thenBranch,
+        elseBranch: undefined,
+        next: thenBranch.next,
+      });
+    }
 
-  const { condition, thenBranch } = head.value;
-  const elseWord = ctx.tokens[thenBranch.next];
-  if (elseWord?.kind !== TokenKind.Identifier || elseWord.text !== "else") {
-    return ok({
+    const elseBranch = parseBranch(ctx, thenBranch.next + 1, parseBlockBody, leading && statementsOf(thenBranch) !== undefined);
+    return elseBranch.map((elseBranchValue) => ({
       condition,
       thenBranch,
-      elseBranch: undefined,
-      next: thenBranch.next,
-    });
-  }
-
-  const elseBranch = parseBranch(ctx, thenBranch.next + 1, parseBlockBody, leading && statementsOf(thenBranch) !== undefined);
-  if (!elseBranch.ok) return elseBranch;
-
-  return ok({
-    condition,
-    thenBranch,
-    elseBranch: elseBranch.value,
-    next: elseBranch.value.next,
+      elseBranch: elseBranchValue,
+      next: elseBranchValue.next,
+    }));
   });
 }
 
@@ -323,20 +306,15 @@ export function ifExpression(ctx: Context, parts: IfParts, leading = false): Ste
     );
   }
 
-  const thenValue = branchValue(ctx, parts.thenBranch);
-  if (!thenValue.ok) return thenValue;
-
-  const elseValue = branchValue(ctx, parts.elseBranch);
-  if (!elseValue.ok) return elseValue;
-
-  return parsed(
+  const { elseBranch } = parts;
+  return branchValue(ctx, parts.thenBranch).andThen((thenValue) => branchValue(ctx, elseBranch).andThen((elseValue) => parsed(
     {
       kind: ExprKind.If,
       condition: parts.condition,
-      thenBranch: withTestValue(parts.condition, thenValue.value),
-      elseBranch: elseValue.value,
+      thenBranch: withTestValue(parts.condition, thenValue),
+      elseBranch: elseValue,
     },
     parts.next,
-  );
+  )));
 }
 

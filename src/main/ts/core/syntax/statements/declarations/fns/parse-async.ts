@@ -99,53 +99,53 @@ export function parseAsyncBody(ctx: Context, header: AsyncHeader, parseExpressio
   const inside: Context = { ...ctx, asyncName: name.text, ...(close === undefined ? {} : { asyncBlock: open, voidBody: open }) };
   const earlier = ctx.awaits.size;
   const body = parseExpression(inside, open);
-  if (!body.ok) return body;
+  return body.andThen((bodyValue) => {
+    const braced = close === bodyValue.next - 1;
+    // An await is only split out of a body that its braces hold whole, so one in a longer body would be lost.
+    const lost = braced ? undefined : [...ctx.awaits.values()][earlier];
+    if (lost !== undefined) return misplacedAwait(ctx, lost.word);
 
-  const braced = close === body.value.next - 1;
-  // An await is only split out of a body that its braces hold whole, so one in a longer body would be lost.
-  const lost = braced ? undefined : [...ctx.awaits.values()][earlier];
-  if (lost !== undefined) return misplacedAwait(ctx, lost.word);
+    const stray = [...ctx.suffixAwaits.keys()].find((dot) => dot >= open && dot < bodyValue.next);
+    if (stray !== undefined) return misplacedAwait(ctx, stray + 1);
 
-  const stray = [...ctx.suffixAwaits.keys()].find((dot) => dot >= open && dot < body.value.next);
-  if (stray !== undefined) return misplacedAwait(ctx, stray + 1);
+    let end = bodyValue.next;
+    if (!braced || ctx.tokens[end]?.kind === TokenKind.Semicolon) {
+      if (ctx.tokens[end]?.kind !== TokenKind.Semicolon) {
+        return err(malformed(ctx.source, `${describe(ctx.source, ctx.tokens[end])}, where ";" is required after the body of the async fn "${echoInput(name.text)}"`, "a body without braces ends at a semicolon.", "end the body with \";\", such as async fn f() : U8 => 1U8;"));
+      }
 
-  let end = body.value.next;
-  if (!braced || ctx.tokens[end]?.kind === TokenKind.Semicolon) {
-    if (ctx.tokens[end]?.kind !== TokenKind.Semicolon) {
-      return err(malformed(ctx.source, `${describe(ctx.source, ctx.tokens[end])}, where ";" is required after the body of the async fn "${echoInput(name.text)}"`, "a body without braces ends at a semicolon.", "end the body with \";\", such as async fn f() : U8 => 1U8;"));
+      end += 1;
     }
 
-    end += 1;
-  }
+    const node = bodyValue.node;
+    const block = braced && node.kind === ExprKind.Block ? node : { statements: [], result: node };
+    const value = block.result.kind === ExprKind.Void ? undefined : block.result;
+    const nothing = result.kind === TypeKind.Void;
+    if (nothing && (!braced || value !== undefined)) {
+      return err(malformed(ctx.source, `the body of the async fn "${echoInput(name.text)}" at ${at} ends in an expression, but its result is Void`, "a Void result gives the continuation no value, so a value at the end of the body would be lost.", "write a braced body of statements, such as async fn f() : Void => { g(); }"));
+    }
+    if (!nothing && value === undefined) {
+      return err(malformed(ctx.source, `the body of the async fn "${echoInput(name.text)}" at ${at} has no final expression, where its result is required`, "the final expression is what the continuation receives, and this body ends in a statement.", "end the body with the result, without a \";\" after it."));
+    }
 
-  const node = body.value.node;
-  const block = braced && node.kind === ExprKind.Block ? node : { statements: [], result: node };
-  const value = block.result.kind === ExprKind.Void ? undefined : block.result;
-  const nothing = result.kind === TypeKind.Void;
-  if (nothing && (!braced || value !== undefined)) {
-    return err(malformed(ctx.source, `the body of the async fn "${echoInput(name.text)}" at ${at} ends in an expression, but its result is Void`, "a Void result gives the continuation no value, so a value at the end of the body would be lost.", "write a braced body of statements, such as async fn f() : Void => { g(); }"));
-  }
-  if (!nothing && value === undefined) {
-    return err(malformed(ctx.source, `the body of the async fn "${echoInput(name.text)}" at ${at} has no final expression, where its result is required`, "the final expression is what the continuation receives, and this body ends in a statement.", "end the body with the result, without a \";\" after it."));
-  }
-
-  // A name no source can write, which diagnostics can show. An async fn inside another one shadows it with its own.
-  const continuation = `async fn ${name.text}`;
-  const resume: Statement = { kind: StatementKind.Expression, value: { kind: ExprKind.Call, name: continuation, typeArgs: [], args: value === undefined ? [] : [value] } };
-  const statements = continuationStatements(ctx, [...block.statements, resume]);
-  const type = continuationType(nothing ? [] : [result]);
-  const future: LambdaExpr = { kind: ExprKind.Lambda, params: [{ name: continuation, type }], result: { kind: TypeKind.Void }, body: blockNode(statements, NOTHING) };
-  return parsed(
-    {
-      kind: StatementKind.Fn,
-      name: name.text,
-      typeParams: header.typeParams,
-      params: header.params,
-      returnType: continuationType([type]),
-      body: blockNode([], future),
-    },
-    end,
-  );
+    // A name no source can write, which diagnostics can show. An async fn inside another one shadows it with its own.
+    const continuation = `async fn ${name.text}`;
+    const resume: Statement = { kind: StatementKind.Expression, value: { kind: ExprKind.Call, name: continuation, typeArgs: [], args: value === undefined ? [] : [value] } };
+    const statements = continuationStatements(ctx, [...block.statements, resume]);
+    const type = continuationType(nothing ? [] : [result]);
+    const future: LambdaExpr = { kind: ExprKind.Lambda, params: [{ name: continuation, type }], result: { kind: TypeKind.Void }, body: blockNode(statements, NOTHING) };
+    return parsed(
+      {
+        kind: StatementKind.Fn,
+        name: name.text,
+        typeParams: header.typeParams,
+        params: header.params,
+        returnType: continuationType([type]),
+        body: blockNode([], future),
+      },
+      end,
+    );
+  });
 }
 
 /** The type of a fn that gives Void and is called once, as a continuation and a future are. */

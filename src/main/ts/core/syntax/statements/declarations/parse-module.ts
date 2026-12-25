@@ -97,21 +97,16 @@ function lowerModule(ctx: Context, name: string, struct: StructType, inner: read
  * The "module" is at pos.
  */
 export function parseModuleDeclaration(ctx: Context, pos: number): Step<ModuleDeclaration> {
-  const header = moduleHeader(ctx, pos);
-  if (!header.ok) return header;
-
-  const { name, struct, modules, open } = header.value.node;
-  const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
-  const block = parseExpression({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.value.next }, header.value.next);
-  if (!block.ok) return block;
-
-  // A body with no statements, such as one that declares only types, reads as its bare result.
-  const body = block.value.node;
-  const inner = body.kind === ExprKind.Block ? body : { statements: [], result: body };
-  const lowered = lowerModule(ctx, name, struct, inner.statements, inner.result, exports);
-  if (!lowered.ok) return lowered;
-
-  return parsed({ name, struct, statements: lowered.value, exports }, block.value.next);
+  return moduleHeader(ctx, pos).andThen((header) => {
+    const { name, struct, modules, open } = header.node;
+    const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
+    return parseExpression({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.next }, header.next).andThen((block) => {
+      // A body with no statements, such as one that declares only types, reads as its bare result.
+      const body = block.node;
+      const inner = body.kind === ExprKind.Block ? body : { statements: [], result: body };
+      return lowerModule(ctx, name, struct, inner.statements, inner.result, exports).andThen((lowered) => parsed({ name, struct, statements: lowered, exports }, block.next));
+    });
+  });
 }
 
 /**
@@ -120,20 +115,17 @@ export function parseModuleDeclaration(ctx: Context, pos: number): Step<ModuleDe
  * The "module" is at pos.
  */
 export function parseModule(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
-  const header = moduleHeader(ctx, pos);
-  if (!header.ok) return header;
-
-  // Inside the body, the module is the struct its fn builds, and its out fns take &mut NAME.this as the receiver. An empty
-  // body is allowed, so the body's braces are marked as the Void body of a fn.
-  const { name, struct, modules, open } = header.value.node;
-  const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
-  const body = parseBody({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.value.next }, open, header.value.next + 1, []);
-  if (!body.ok) return body;
-
-  const { statements: inner, result } = body.value.node;
-  const lowered = lowerModule(ctx, name, struct, inner, result, exports);
-  if (!lowered.ok) return lowered;
-
-  const types = new Map(ctx.types).set(name, struct);
-  return parseBody(publishTypes({ ...ctx, types, modules }, name, exports), opener, body.value.next + 1, [...statements, ...lowered.value]);
+  return moduleHeader(ctx, pos).andThen((header) => {
+    // Inside the body, the module is the struct its fn builds, and its out fns take &mut NAME.this as the receiver. An empty
+    // body is allowed, so the body's braces are marked as the Void body of a fn.
+    const { name, struct, modules, open } = header.node;
+    const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
+    return parseBody({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.next }, open, header.next + 1, []).andThen((body) => {
+      const { statements: inner, result } = body.node;
+      return lowerModule(ctx, name, struct, inner, result, exports).andThen((lowered) => {
+        const types = new Map(ctx.types).set(name, struct);
+        return parseBody(publishTypes({ ...ctx, types, modules }, name, exports), opener, body.next + 1, [...statements, ...lowered]);
+      });
+    });
+  });
 }

@@ -25,7 +25,7 @@ export function checkFieldValue(
   const taken = intoProblem(source, value, wanted, kind, compatibleKinds, () =>
     kind === undefined
       ? undefined
-      : 
+      :
       typeMismatch(
         source,
         `the field "${echoInput(field.name)}" holds ${aKind(wanted)}, but the value given is ${aKind(kind)}`,
@@ -84,10 +84,9 @@ export function fieldKind(source: string, target: Kind | undefined, name: string
   if (target === undefined) return ok(undefined);
   if (name === "length" && isArrayKind(target)) return ok(ValueKind.USize);
 
-  const found = findField(FILES.check, source, target, name);
+  return findField(FILES.check, source, target, name).andThen((found) => {
+    if (found.field.hidden === true && !reachesPrivate(target, kinds)) return err(privateField(FILES.check, source, name));
 
-  if (!found.ok) return found;
-  if (found.value.field.hidden === true && !reachesPrivate(target, kinds)) return err(privateField(FILES.check, source, name));
-
-  return ok(kindOfType(found.value.field.type));
+    return ok(kindOfType(found.field.type));
+  });
 }

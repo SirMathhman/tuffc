@@ -16,22 +16,22 @@ export function parseArray(ctx: Context, opener: Token, pos: number, parseExpres
     );
   }
 
-  const first = parseExpression(ctx, pos + 1);
-  if (!first.ok) return first;
-  if (ctx.tokens[first.value.next]?.kind === TokenKind.Semicolon) return parseRepeat(ctx, first.value.node, first.value.next + 1);
+  return parseExpression(ctx, pos + 1).andThen((first) => {
+    if (ctx.tokens[first.next]?.kind === TokenKind.Semicolon) return parseRepeat(ctx, first.node, first.next + 1);
 
-  const elements = parseList(ctx, pos + 1, parseExpression);
-  if (!elements.ok) return elements;
+    const elements = parseList(ctx, pos + 1, parseExpression);
+    return elements.andThen((elementsValue) => {
+      const close = ctx.tokens[elementsValue.next];
+      if (close?.kind !== TokenKind.CloseBracket) {
+        return fail(ctx, `${describe(ctx.source, close)}, where "," or "]" is required after an array element`, "the array has no comma or closing bracket after this element.");
+      }
 
-  const close = ctx.tokens[elements.value.next];
-  if (close?.kind !== TokenKind.CloseBracket) {
-    return fail(ctx, `${describe(ctx.source, close)}, where "," or "]" is required after an array element`, "the array has no comma or closing bracket after this element.");
-  }
-
-  return parsed(
-    { kind: ExprKind.Array, elements: elements.value.node },
-    elements.value.next + 1,
-  );
+      return parsed(
+        { kind: ExprKind.Array, elements: elementsValue.node },
+        elementsValue.next + 1,
+      );
+    });
+  });
 }
 
 /** Parses the "length ]" of [value; length], at pos. */

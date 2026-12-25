@@ -66,39 +66,38 @@ export function parse(
   imported?: ImportedTypes,
 ): Result<Expr, InterpretTuffError> {
   const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set(), required, imported, closureBodies: new Set(), awaits: new Map(), suffixAwaits: new Map() };
-  const body = parseBody(ctx, undefined, 0, []);
-  if (!body.ok) return err(body.error);
+  return parseBody(ctx, undefined, 0, []).andThen((body) => {
+    const [misplaced] = ctx.suffixAwaits.keys();
+    if (misplaced !== undefined) {
+      const refused = misplacedAwait<Expr>(ctx, misplaced + 1);
+      if (!refused.ok) return err(refused.error);
+    }
 
-  const [misplaced] = ctx.suffixAwaits.keys();
-  if (misplaced !== undefined) {
-    const refused = misplacedAwait<Expr>(ctx, misplaced + 1);
-    if (!refused.ok) return err(refused.error);
-  }
+    const { statements, result } = body.node;
+    if (result === undefined) {
+      return err(
+        malformed(
+          source,
+          `input ends at ${locate(source, source.length)} after a statement, where a final expression is required`,
+          "a program ends with a value, and its last statement was not followed by one.",
+          `end the block or program with a final expression, such as { 1; 2 }`,
+        ),
+      );
+    }
 
-  const { statements, result } = body.value.node;
-  if (result === undefined) {
-    return err(
-      malformed(
-        source,
-        `input ends at ${locate(source, source.length)} after a statement, where a final expression is required`,
-        "a program ends with a value, and its last statement was not followed by one.",
-        `end the block or program with a final expression, such as { 1; 2 }`,
-      ),
-    );
-  }
+    const tree = blockNode(statements, result);
+    const [free] = freePlaceholders(tree);
+    if (free !== undefined) {
+      return err(
+        malformed(
+          source,
+          `found "_" at ${locate(source, tokens[placeholderPosition(free)]?.index ?? source.length)}, outside a call argument`,
+          "a _ is a parameter of the closure that a call argument is, and no call argument holds this one.",
+          "write it in a call argument, such as map(_ + 1), or name the parameter, such as x => x + 1.",
+        ),
+      );
+    }
 
-  const tree = blockNode(statements, result);
-  const [free] = freePlaceholders(tree);
-  if (free !== undefined) {
-    return err(
-      malformed(
-        source,
-        `found "_" at ${locate(source, tokens[placeholderPosition(free)]?.index ?? source.length)}, outside a call argument`,
-        "a _ is a parameter of the closure that a call argument is, and no call argument holds this one.",
-        "write it in a call argument, such as map(_ + 1), or name the parameter, such as x => x + 1.",
-      ),
-    );
-  }
-
-  return ok(tree);
+    return ok(tree);
+  });
 }

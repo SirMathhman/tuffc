@@ -48,10 +48,9 @@ export function fieldCell(source: string, cell: MutableCell, name: string): Resu
     return ok({ field: { name, type: { kind: TypeKind.Sized, suffix: "USize" }, mutable: false }, cell: length });
   }
 
-  const found = findField(FILES.evaluate, source, cell.kind, name);
-  if (!found.ok) return found;
-
-  const inner = !isAggregateCell(cell) ? undefined : cell.elements[found.value.position];
-  // A struct cell holds one cell for each declared field, so the field found has one.
-  return ok({ field: found.value.field, cell: inner ?? cell });
+  return findField(FILES.evaluate, source, cell.kind, name).andThen((found) => {
+    const inner = !isAggregateCell(cell) ? undefined : cell.elements[found.position];
+    // A struct cell holds one cell for each declared field, so the field found has one.
+    return ok({ field: found.field, cell: inner ?? cell });
+  });
 }

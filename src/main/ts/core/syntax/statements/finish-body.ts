@@ -55,53 +55,50 @@ export function finishBody(
   expr: Step<Expr>,
   parseBody: BodyParser,
 ): Step<Body> {
-  if (!expr.ok) return expr;
-
-  if (awaitDot(ctx, expr.value) !== undefined) {
-    const awaited = awaitStatement(ctx, opener, expr.value, undefined);
-    if (!awaited.ok) return awaited;
-
-    return parseBody(ctx, opener, awaited.value.next, [...statements, ...awaited.value.node]);
-  }
-
-  // The temporaries that hold a called result are lets of this sequence, so that a call that gives Void can be a statement.
-  const held = expr.value.node.kind === ExprKind.Block && expr.value.node.statements.every(holdsCalled) ? expr.value.node : undefined;
-  const value = held?.result ?? expr.value.node;
-  const before = [...statements, ...(held?.statements ?? [])];
-
-  const next = ctx.tokens[expr.value.next];
-  if (next?.kind === TokenKind.Semicolon) {
-    const refused = blockInStatement(ctx, start, expr.value.next);
-    if (refused !== undefined) return err(refused);
-
-    return parseBody(ctx, opener, expr.value.next + 1, [
-      ...before,
-      { kind: StatementKind.Expression, value },
-    ]);
-  }
-  if (next?.kind === TokenKind.CompoundAssign) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, next)}, where ";" or the end of the block is required`,
-        "a statement must end at a semicolon, or be the final value at the end of the block.",
-        COMPOUND_VALUE_FIX,
-      ),
-    );
-  }
-  if (opener !== undefined) {
-    if (next?.kind !== TokenKind.CloseBrace) {
-      return fail(ctx, `${describe(ctx.source, next)}, where "}" is required`, "the block was opened and must close after its final expression.");
+  return expr.andThen((exprValue) => {
+    if (awaitDot(ctx, exprValue) !== undefined) {
+      return awaitStatement(ctx, opener, exprValue, undefined).andThen((awaited) => parseBody(ctx, opener, awaited.next, [...statements, ...awaited.node]));
     }
-  } else if (next !== undefined) {
-    return fail(
-      ctx,
-      `${describe(ctx.source, next)}, where an operator or end of input is required`,
-      "two values in a row cannot be read as one expression, so an operator or the end of the input must come between them.",
-    );
-  }
 
-  return parsed({ statements: before, result: value }, expr.value.next);
+    // The temporaries that hold a called result are lets of this sequence, so that a call that gives Void can be a statement.
+    const held = exprValue.node.kind === ExprKind.Block && exprValue.node.statements.every(holdsCalled) ? exprValue.node : undefined;
+    const value = held?.result ?? exprValue.node;
+    const before = [...statements, ...(held?.statements ?? [])];
+
+    const next = ctx.tokens[exprValue.next];
+    if (next?.kind === TokenKind.Semicolon) {
+      const refused = blockInStatement(ctx, start, exprValue.next);
+      if (refused !== undefined) return err(refused);
+
+      return parseBody(ctx, opener, exprValue.next + 1, [
+        ...before,
+        { kind: StatementKind.Expression, value },
+      ]);
+    }
+    if (next?.kind === TokenKind.CompoundAssign) {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, next)}, where ";" or the end of the block is required`,
+          "a statement must end at a semicolon, or be the final value at the end of the block.",
+          COMPOUND_VALUE_FIX,
+        ),
+      );
+    }
+    if (opener !== undefined) {
+      if (next?.kind !== TokenKind.CloseBrace) {
+        return fail(ctx, `${describe(ctx.source, next)}, where "}" is required`, "the block was opened and must close after its final expression.");
+      }
+    } else if (next !== undefined) {
+      return fail(
+        ctx,
+        `${describe(ctx.source, next)}, where an operator or end of input is required`,
+        "two values in a row cannot be read as one expression, so an operator or the end of the input must come between them.",
+      );
+    }
+
+    return parsed({ statements: before, result: value }, exprValue.next);
+  });
 }
 
 /** Whether a statement is the temporary of a call on the result of a call. */

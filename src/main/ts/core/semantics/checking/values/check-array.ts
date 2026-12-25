@@ -36,7 +36,9 @@ export function letValueKind(source: string, value: Expr, annotation: TypeExpr |
 
 /** Records the kind found for an array literal, which is checked here and not by inferKind. */
 function recorded(expr: Expr, kind: Result<Kind, InterpretTuffError>): Result<Kind, InterpretTuffError> {
-  if (kind.ok) recordKind(expr, kind.value);
+  kind.ifPresent((kindValue) => {
+    recordKind(expr, kindValue);
+  });
 
   return kind;
 }
@@ -105,35 +107,36 @@ export function inferIndex(
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
   const target = inferKind(source, expr.target, kinds);
-  if (!target.ok) return target;
+  return target.andThen((targetValue) => {
+    const index = inferKind(source, expr.index, kinds);
+    return index.andThen((indexValue) => {
+      if (indexValue !== undefined && indexValue !== ValueKind.Number && indexValue !== ValueKind.USize) {
+        return err(
+          typeMismatch(
+            source,
+            `the index is ${aKind(indexValue)}, but a number is required`,
+            "the index selects an element by its position, and a position is a number.",
+            "use a number as the index, such as a[0] or a[i + 1].",
+          ),
+        );
+      }
 
-  const index = inferKind(source, expr.index, kinds);
-  if (!index.ok) return index;
-  if (index.value !== undefined && index.value !== ValueKind.Number && index.value !== ValueKind.USize) {
-    return err(
-      typeMismatch(
-        source,
-        `the index is ${aKind(index.value)}, but a number is required`,
-        "the index selects an element by its position, and a position is a number.",
-        "use a number as the index, such as a[0] or a[i + 1].",
-      ),
-    );
-  }
+      const indexed = referentOf(targetValue);
+      if (indexed !== undefined && !isArrayKind(indexed)) {
+        return err(
+          typeMismatch(
+            source,
+            `[] needs an array, but the value indexed is ${aKind(indexed)}`,
+            "only an array can be indexed, and this value is not one.",
+            "index an array, such as let a = [1, 2]; a[0].",
+          ),
+        );
+      }
 
-  const indexed = referentOf(target.value);
-  if (indexed !== undefined && !isArrayKind(indexed)) {
-    return err(
-      typeMismatch(
-        source,
-        `[] needs an array, but the value indexed is ${aKind(indexed)}`,
-        "only an array can be indexed, and this value is not one.",
-        "index an array, such as let a = [1, 2]; a[0].",
-      ),
-    );
-  }
+      const unproven = indexProblem(source, indexed, arrayNameOf(expr.target), expr.index, Bound.Below, kinds);
+      if (unproven !== undefined) return err(unproven);
 
-  const unproven = indexProblem(source, indexed, arrayNameOf(expr.target), expr.index, Bound.Below, kinds);
-  if (unproven !== undefined) return err(unproven);
-
-  return ok(indexed === undefined || !isArrayKind(indexed) ? undefined : indexed.element);
+      return ok(indexed === undefined || !isArrayKind(indexed) ? undefined : indexed.element);
+    });
+  });
 }

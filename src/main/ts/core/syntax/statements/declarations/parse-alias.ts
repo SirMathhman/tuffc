@@ -55,51 +55,48 @@ export function parseAlias(ctx: Context, pos: number): Step<AliasDecl> {
 
   const angle = ctx.tokens[pos + 2];
   const params = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeParams(ctx, pos + 3, []) : parsed(NO_PARAMS, pos + 2);
-  if (!params.ok) return params;
+  return params.andThen((paramsValue) => {
+    const equals = ctx.tokens[paramsValue.next];
+    if (equals?.kind !== TokenKind.Equals) {
+      return err(malformed(ctx.source, `${describe(ctx.source, equals)}, where "=" is required after the name of a type alias`, "an alias is the name, then =, then the type it stands for.", ALIAS_FIX));
+    }
 
-  const equals = ctx.tokens[params.value.next];
-  if (equals?.kind !== TokenKind.Equals) {
-    return err(malformed(ctx.source, `${describe(ctx.source, equals)}, where "=" is required after the name of a type alias`, "an alias is the name, then =, then the type it stands for.", ALIAS_FIX));
-  }
+    const inside = new Map(ctx.types);
+    for (const param of paramsValue.node) inside.set(param, { kind: TypeKind.Param, name: param });
 
-  const inside = new Map(ctx.types);
-  for (const param of params.value.node) inside.set(param, { kind: TypeKind.Param, name: param });
+    const type = parseDeclaredType({ ...ctx, types: inside }, paramsValue.next + 1);
+    return type.andThen((typeValue) => {
+      const unused = paramsValue.node.find((param) => !paramNames(typeValue.node).includes(param));
+      if (unused !== undefined) {
+        return err(
+          malformed(
+            ctx.source,
+            `the type parameter "${unused}" of the alias "${name.text}" is not used by the type it stands for`,
+            "a type parameter must appear in the type, so that each argument changes the type the alias names.",
+            `use "${unused}" in the type after =, or remove it from the parameters of "${name.text}".`,
+          ),
+        );
+      }
 
-  const type = parseDeclaredType({ ...ctx, types: inside }, params.value.next + 1);
-  if (!type.ok) return type;
+      const word = ctx.tokens[typeValue.next];
+      const dropWord = word?.kind === TokenKind.Identifier && word.text === "drop";
+      const fn = ctx.tokens[typeValue.next + 1];
+      if (dropWord && (fn?.kind !== TokenKind.Identifier || RESERVED.has(fn.text))) {
+        return err(malformed(ctx.source, `${describe(ctx.source, fn)}, where the name of a fn is required after "drop"`, "an owned type is dropped by a fn that is named after drop.", `name a fn that takes ${typeName(typeValue.node)}, such as type ${name.text} = ${typeName(typeValue.node)} drop close;`));
+      }
 
-  const unused = params.value.node.find((param) => !paramNames(type.value.node).includes(param));
-  if (unused !== undefined) {
-    return err(
-      malformed(
-        ctx.source,
-        `the type parameter "${unused}" of the alias "${name.text}" is not used by the type it stands for`,
-        "a type parameter must appear in the type, so that each argument changes the type the alias names.",
-        `use "${unused}" in the type after =, or remove it from the parameters of "${name.text}".`,
-      ),
-    );
-  }
+      const end = dropWord ? typeValue.next + 2 : typeValue.next;
+      const semi = ctx.tokens[end];
+      if (semi?.kind !== TokenKind.Semicolon) {
+        return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after a type alias`, "an alias ends with a semicolon, and the token after its type is not one.", ALIAS_FIX));
+      }
 
-  const word = ctx.tokens[type.value.next];
-  const dropWord = word?.kind === TokenKind.Identifier && word.text === "drop";
-  const fn = ctx.tokens[type.value.next + 1];
-  if (dropWord && (fn?.kind !== TokenKind.Identifier || RESERVED.has(fn.text))) {
-    return err(malformed(ctx.source, `${describe(ctx.source, fn)}, where the name of a fn is required after "drop"`, "an owned type is dropped by a fn that is named after drop.", `name a fn that takes ${typeName(type.value.node)}, such as type ${name.text} = ${typeName(type.value.node)} drop close;`));
-  }
+      if (!dropWord || fn?.kind !== TokenKind.Identifier) return parsed({ name: name.text, params: paramsValue.node, type: typeValue.node }, end + 1);
 
-  const end = dropWord ? type.value.next + 2 : type.value.next;
-  const semi = ctx.tokens[end];
-  if (semi?.kind !== TokenKind.Semicolon) {
-    return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after a type alias`, "an alias ends with a semicolon, and the token after its type is not one.", ALIAS_FIX));
-  }
-
-  if (!dropWord || fn?.kind !== TokenKind.Identifier) return parsed({ name: name.text, params: params.value.node, type: type.value.node }, end + 1);
-
-  const owned = ownedEntry(name.text, name.index);
-  const named = asOwnedType(ctx, name.text, owned, type.value.node);
-  if (!named.ok) return named;
-
-  return parsed({ name: name.text, params: params.value.node, type: named.value.node, drop: { fn: fn.text, base: type.value.node, owned } }, end + 1);
+      const owned = ownedEntry(name.text, name.index);
+      return asOwnedType(ctx, name.text, owned, typeValue.node).andThen((named) => parsed({ name: name.text, params: paramsValue.node, type: named.node, drop: { fn: fn.text, base: typeValue.node, owned } }, end + 1));
+    });
+  });
 }
 
 /** The base type with the entry added to its chain. Only a struct or an array moves, so only they can have a drop of their own. */

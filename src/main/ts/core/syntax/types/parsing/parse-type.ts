@@ -94,23 +94,22 @@ function parseAliasUse(ctx: Context, name: string, alias: TypeExpr, params: read
     );
   }
 
-  const args = parseArguments(ctx, pos + 1, []);
-  if (!args.ok) return args;
+  return parseArguments(ctx, pos + 1, []).andThen((args) => {
+    const wanted = params.length;
+    const given = args.node.length;
+    if (given !== wanted) {
+      return err(
+        malformed(
+          ctx.source,
+          `"${name}" takes ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, but ${given} ${given === 1 ? "is" : "are"} given`,
+          `a generic type alias needs exactly one type argument for each parameter it declares, and this use gives ${given === 1 ? "one" : given}.`,
+          `give ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, such as ${name}<${params.map(() => "U8").join(", ")}>.`,
+        ),
+      );
+    }
 
-  const wanted = params.length;
-  const given = args.value.node.length;
-  if (given !== wanted) {
-    return err(
-      malformed(
-        ctx.source,
-        `"${name}" takes ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, but ${given} ${given === 1 ? "is" : "are"} given`,
-        `a generic type alias needs exactly one type argument for each parameter it declares, and this use gives ${given === 1 ? "one" : given}.`,
-        `give ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, such as ${name}<${params.map(() => "U8").join(", ")}>.`,
-      ),
-    );
-  }
-
-  return parsed(substitute(alias, bindTypes(params, args.value.node)), args.value.next);
+    return parsed(substitute(alias, bindTypes(params, args.node)), args.next);
+  });
 }
 
 /**
@@ -130,23 +129,22 @@ export function parseInstance(ctx: Context, generic: StructType, pos: number): S
     );
   }
 
-  const args = parseArguments(ctx, pos + 1, []);
-  if (!args.ok) return args;
+  return parseArguments(ctx, pos + 1, []).andThen((args) => {
+    const wanted = generic.params.length;
+    const given = args.node.length;
+    if (given !== wanted) {
+      return err(
+        malformed(
+          ctx.source,
+          `"${generic.name}" takes ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, but ${given} ${given === 1 ? "is" : "are"} given`,
+          `a generic struct needs exactly one type argument for each parameter it declares, and this use gives ${given === 1 ? "one" : given}.`,
+          `give ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, such as ${generic.name}<${generic.params.map(() => "U8").join(", ")}>.`,
+        ),
+      );
+    }
 
-  const wanted = generic.params.length;
-  const given = args.value.node.length;
-  if (given !== wanted) {
-    return err(
-      malformed(
-        ctx.source,
-        `"${generic.name}" takes ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, but ${given} ${given === 1 ? "is" : "are"} given`,
-        `a generic struct needs exactly one type argument for each parameter it declares, and this use gives ${given === 1 ? "one" : given}.`,
-        `give ${wanted} type ${wanted === 1 ? "argument" : "arguments"}, such as ${generic.name}<${generic.params.map(() => "U8").join(", ")}>.`,
-      ),
-    );
-  }
-
-  return parsed(instantiate(generic, args.value.node), args.value.next);
+    return parsed(instantiate(generic, args.node), args.next);
+  });
 }
 
 /**
@@ -176,19 +174,18 @@ function parseArgument(ctx: Context, pos: number): Step<TypeExpr> {
 
 /** Parses the type arguments from pos through the ">", after the ones already parsed in before. */
 function parseArguments(ctx: Context, pos: number, before: readonly TypeExpr[]): Step<readonly TypeExpr[]> {
-  const arg = parseArgument(ctx, pos);
-  if (!arg.ok) return arg;
+  return parseArgument(ctx, pos).andThen((arg) => {
+    const args = [...before, arg.node];
+    const next = ctx.tokens[arg.next];
+    if (next?.kind === TokenKind.Comma) return parseArguments(ctx, arg.next + 1, args);
+    if (next?.kind === TokenKind.Operator && next.op === Operator.Greater) return parsed(args, arg.next + 1);
 
-  const args = [...before, arg.value.node];
-  const next = ctx.tokens[arg.value.next];
-  if (next?.kind === TokenKind.Comma) return parseArguments(ctx, arg.value.next + 1, args);
-  if (next?.kind === TokenKind.Operator && next.op === Operator.Greater) return parsed(args, arg.value.next + 1);
-
-  return fail(
-    ctx,
-    `${describe(ctx.source, next)}, where "," or ">" is required after a type argument`,
-    "the argument list has no comma or closing angle bracket after this argument.",
-  );
+    return fail(
+      ctx,
+      `${describe(ctx.source, next)}, where "," or ">" is required after a type argument`,
+      "the argument list has no comma or closing angle bracket after this argument.",
+    );
+  });
 }
 
 /** The contract named at pos with its type arguments, such as List<I32>. */
@@ -200,18 +197,19 @@ export function parseContractRef(ctx: Context, pos: number): Step<Contract> {
 
   const angle = ctx.tokens[pos + 1];
   const args = angle?.kind === TokenKind.Operator && angle.op === Operator.Less ? parseTypeArguments(ctx, pos + 1) : parsed<readonly TypeExpr[]>([], pos + 1);
-  if (!args.ok) return args;
-  if (args.value.node.length !== contract.typeParams.length) {
-    return fail(ctx, `"${contract.name}" takes ${contract.typeParams.length} type arguments, but ${args.value.node.length} are given`, "a contract needs one type argument for each of its parameters.");
-  }
+  return args.andThen((argsValue) => {
+    if (argsValue.node.length !== contract.typeParams.length) {
+      return fail(ctx, `"${contract.name}" takes ${contract.typeParams.length} type arguments, but ${argsValue.node.length} are given`, "a contract needs one type argument for each of its parameters.");
+    }
 
-  return parsed({ ...contract, args: args.value.node }, args.value.next);
+    return parsed({ ...contract, args: argsValue.node }, argsValue.next);
+  });
 }
 
 /** Parses the name of a contract as a type: the type of a contract object, writable when mut was written before the name. */
 function parseObjectType(ctx: Context, pos: number, writable: boolean): Step<TypeExpr> {
   const contract = parseContractRef(ctx, pos);
-  return contract.ok ? parsed(objectType(contract.value.node, writable), contract.value.next) : contract;
+  return contract.andThen((contractValue) => parsed(objectType(contractValue.node, writable), contractValue.next));
 }
 
 /** The type written mut NAME, a contract object made from &mut, or undefined when the tokens at pos are not one. */
@@ -309,7 +307,7 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   if (token?.kind === TokenKind.Operator && token.op === Operator.And) {
     const inner = parseRefType(ctx, pos + 1);
 
-    return inner.ok ? parsed({ kind: TypeKind.Ref, referent: inner.value.node, writable: false }, inner.value.next) : inner;
+    return inner.andThen((innerValue) => parsed({ kind: TypeKind.Ref, referent: innerValue.node, writable: false }, innerValue.next));
   }
 
   const scalar = builtInType(ctx, pos);
@@ -342,56 +340,56 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   }
 
   const element = parseType(ctx, pos + 1);
-  if (!element.ok) return element;
+  return element.andThen((elementValue) => {
+    const semicolon = ctx.tokens[elementValue.next];
+    if (semicolon?.kind !== TokenKind.Semicolon) {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, semicolon)}, where ";" is required after the element type of an array type`,
+          "an array type is written [T; N], and the element type is not followed by a semicolon. A slice [T], which has no length, is written only behind &, as in &[T].",
+          LENGTH_FIX,
+        ),
+      );
+    }
 
-  const semicolon = ctx.tokens[element.value.next];
-  if (semicolon?.kind !== TokenKind.Semicolon) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, semicolon)}, where ";" is required after the element type of an array type`,
-        "an array type is written [T; N], and the element type is not followed by a semicolon. A slice [T], which has no length, is written only behind &, as in &[T].",
-        LENGTH_FIX,
-      ),
-    );
-  }
+    const lengthName = ctx.tokens[elementValue.next + 1];
+    const lengthWord = lengthName?.kind === TokenKind.Identifier ? lengthName.text : undefined;
+    const lengthEntry = lengthWord === undefined ? undefined : ctx.types.get(lengthWord);
+    const unbounded = lengthBoundProblem(ctx, lengthWord, lengthEntry);
+    if (unbounded !== undefined) return err(unbounded);
 
-  const lengthName = ctx.tokens[element.value.next + 1];
-  const lengthWord = lengthName?.kind === TokenKind.Identifier ? lengthName.text : undefined;
-  const lengthEntry = lengthWord === undefined ? undefined : ctx.types.get(lengthWord);
-  const unbounded = lengthBoundProblem(ctx, lengthWord, lengthEntry);
-  if (unbounded !== undefined) return err(unbounded);
+    const lengthParam = lengthEntry?.kind === TypeKind.Param ? lengthWord : undefined;
+    const length = ctx.tokens[elementValue.next + 1];
+    if (lengthParam === undefined && (length?.kind !== TokenKind.Number || !/^[0-9]+$/.test(length.text))) {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, length)}, where the length of an array type must be a plain number`,
+          "the length is part of the type, so it must be a number written out, not a name or an expression.",
+          LENGTH_FIX,
+        ),
+      );
+    }
+    if (length?.kind === TokenKind.Number && BigInt(length.text) === 0n) {
+      return err(
+        malformed(
+          ctx.source,
+          "the length of an array type is 0, but an array always has at least one element, so no array can match this type",
+          "an array holds at least one element, so a type with length 0 describes no value.",
+          `write a length of at least 1, such as [I32; 1].`,
+        ),
+      );
+    }
 
-  const lengthParam = lengthEntry?.kind === TypeKind.Param ? lengthWord : undefined;
-  const length = ctx.tokens[element.value.next + 1];
-  if (lengthParam === undefined && (length?.kind !== TokenKind.Number || !/^[0-9]+$/.test(length.text))) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, length)}, where the length of an array type must be a plain number`,
-        "the length is part of the type, so it must be a number written out, not a name or an expression.",
-        LENGTH_FIX,
-      ),
-    );
-  }
-  if (length?.kind === TokenKind.Number && BigInt(length.text) === 0n) {
-    return err(
-      malformed(
-        ctx.source,
-        "the length of an array type is 0, but an array always has at least one element, so no array can match this type",
-        "an array holds at least one element, so a type with length 0 describes no value.",
-        `write a length of at least 1, such as [I32; 1].`,
-      ),
-    );
-  }
+    const close = ctx.tokens[elementValue.next + 2];
+    if (close?.kind !== TokenKind.CloseBracket) {
+      return fail(ctx, `${describe(ctx.source, close)}, where "]" is required to close an array type`, "the bracket opened for this array type has no matching closing bracket.");
+    }
 
-  const close = ctx.tokens[element.value.next + 2];
-  if (close?.kind !== TokenKind.CloseBracket) {
-    return fail(ctx, `${describe(ctx.source, close)}, where "]" is required to close an array type`, "the bracket opened for this array type has no matching closing bracket.");
-  }
-
-  const value = length?.kind === TokenKind.Number ? BigInt(length.text) : 0n;
-  return parsed({ kind: TypeKind.Array, element: element.value.node, length: value, lengthParam }, element.value.next + 3);
+    const value = length?.kind === TokenKind.Number ? BigInt(length.text) : 0n;
+    return parsed({ kind: TypeKind.Array, element: elementValue.node, length: value, lengthParam }, elementValue.next + 3);
+  });
 }
 
 /** Parses a type where "=>" cannot start a body after it, as for a parameter, a let, or an alias. */
@@ -451,10 +449,10 @@ function parseRefType(ctx: Context, pos: number): Step<TypeExpr> {
   if (misplaced !== undefined) return err(misplaced);
 
   const referent = sliceType(ctx, at) ?? textSliceType(ctx, at) ?? parseSingleType(ctx, at);
-  if (!referent.ok) return referent;
-
-  // &mut List<I32> reaches an object that was itself made from &mut, since its methods may change what it refers to.
-  const inner = referent.value.node;
-  const held = writable && isObjectType(inner) ? { ...inner, writable } : inner;
-  return parsed({ kind: TypeKind.Ref, referent: held, writable }, referent.value.next);
+  return referent.andThen((referentValue) => {
+    // &mut List<I32> reaches an object that was itself made from &mut, since its methods may change what it refers to.
+    const inner = referentValue.node;
+    const held = writable && isObjectType(inner) ? { ...inner, writable } : inner;
+    return parsed({ kind: TypeKind.Ref, referent: held, writable }, referentValue.next);
+  });
 }

@@ -73,10 +73,7 @@ export function patternProblem(
     );
   }
 
-  const fit = fitKind(scrutinee, pattern.value, source);
-  if (!fit.ok) return err(fit.error);
-
-  return ok(undefined);
+  return fitKind(scrutinee, pattern.value, source).map(() => undefined);
 }
 
 /**
@@ -213,20 +210,19 @@ function shapeProblem(source: string, scrutinee: Kind | undefined, arm: MatchArm
   }
 
   const bound = boundNames(FILES.check, source, shape, armKind(arm, scrutinee), false);
-  return bound.ok ? undefined : bound.error;
+  return bound.match(() => undefined, (error) => error);
 }
 
 /** The names a case shape binds, added to the names of the checked kinds, so the case value can use them. */
 function withShape(source: string, shape: Pattern | undefined, scrutinee: Kind | undefined, kinds: NameKinds): Result<NameKinds, InterpretTuffError> {
   if (shape === undefined) return ok(kinds);
 
-  const bound = boundNames(FILES.check, source, shape, scrutinee, false);
-  if (!bound.ok) return bound;
+  return boundNames(FILES.check, source, shape, scrutinee, false).andThen((bound) => {
+    let next: NameKinds = kinds;
+    for (const name of bound) next = bindName(next, name.name, name.kind, false, name.mutable);
 
-  let next: NameKinds = kinds;
-  for (const name of bound.value) next = bindName(next, name.name, name.kind, false, name.mutable);
-
-  return ok(next);
+    return ok(next);
+  });
 }
 
 /**
@@ -348,62 +344,60 @@ export function evaluateMatch(
   evaluateExpr: EvaluateExpr,
 ): Result<Value, InterpretTuffError> {
   const scrutinee = evaluateExpr(source, expr.scrutinee, scope);
-  if (!scrutinee.ok) return scrutinee;
+  return scrutinee.andThen((value) => {
+    if (!isTyped(value) && !("elements" in value)) {
+      return err(
+        interpretError(
+          InterpretTuffReason.TypeMismatch,
+          FILES.evaluate,
+          echoInput(source),
+          `the value of match is ${aKind(value.kind)}, but match needs a number, boolean, array, or struct`,
+          "match compares a number, a boolean, or the shape of an array or struct, and a reference is none of these.",
+          `match on the value it refers to, such as match (*r) { case _ => 1; }.`,
+        ),
+      );
+    }
 
-  const value = scrutinee.value;
-  if (!isTyped(value) && !("elements" in value)) {
-    return err(
-      interpretError(
-        InterpretTuffReason.TypeMismatch,
-        FILES.evaluate,
-        echoInput(source),
-        `the value of match is ${aKind(value.kind)}, but match needs a number, boolean, array, or struct`,
-        "match compares a number, a boolean, or the shape of an array or struct, and a reference is none of these.",
-        `match on the value it refers to, such as match (*r) { case _ => 1; }.`,
-      ),
-    );
-  }
+    const arm = expr.arms.find((candidate) => armMatches(value, candidate, scope.typeArgs));
+    if (arm === undefined) {
+      return err(
+        interpretError(
+          InterpretTuffReason.TypeMismatch,
+          FILES.evaluate,
+          echoInput(source),
+          `no case of match matches the value`,
+          "a match must give a result for every value, and no case matched this one.",
+          `add a case _ => value; as the last case, so that every value has a case.`,
+        ),
+      );
+    }
 
-  const arm = expr.arms.find((candidate) => armMatches(value, candidate, scope.typeArgs));
-  if (arm === undefined) {
-    return err(
-      interpretError(
-        InterpretTuffReason.TypeMismatch,
-        FILES.evaluate,
-        echoInput(source),
-        `no case of match matches the value`,
-        "a match must give a result for every value, and no case matched this one.",
-        `add a case _ => value; as the last case, so that every value has a case.`,
-      ),
-    );
-  }
+    // The match takes a new value, or one that a shape case moves out of its name, so what no name of the case takes ends here.
+    const takes = isFresh(expr.scrutinee) || expr.arms.some((candidate) => candidate.shape !== undefined && candidate.shape.borrowed !== true);
+    const { shape } = arm;
+    if (shape === undefined) {
+      const dropped = takes ? dropCell(source, toCell(value), scope, { evaluateExpr, run: runFn }) : ok(undefined);
+      return dropped.andThen(() => evaluateExpr(source, arm.value, scope));
+    }
 
-  // The match takes a new value, or one that a shape case moves out of its name, so what no name of the case takes ends here.
-  const takes = isFresh(expr.scrutinee) || expr.arms.some((candidate) => candidate.shape !== undefined && candidate.shape.borrowed !== true);
-  if (arm.shape === undefined) {
-    const dropped = takes ? dropCell(source, toCell(value), scope, { evaluateExpr, run: runFn }) : ok(undefined);
-    return dropped.ok ? evaluateExpr(source, arm.value, scope) : dropped;
-  }
+    const owned = takes && shape.borrowed !== true;
+    return (shape.borrowed === true ? borrowBound(source, shape, expr.scrutinee, scope, evaluateExpr) : boundValues(source, shape, value)).andThen((bound) => {
+      if (!owned) return evaluateExpr(source, arm.value, withBound(scope, bound));
 
-  const owned = takes && arm.shape.borrowed !== true;
-  const bound = arm.shape.borrowed === true ? borrowBound(source, arm.shape, expr.scrutinee, scope, evaluateExpr) : boundValues(source, arm.shape, value);
-  if (!bound.ok) return bound;
+      return dropRest(source, shape, value, scope, evaluateExpr).andThen(() => {
+        const inside = withBound(scope, bound, true);
+        const result = evaluateExpr(source, arm.value, inside);
+        if (!result.ok && result.error !== RETURNING) return result;
 
-  if (!owned) return evaluateExpr(source, arm.value, withBound(scope, bound.value));
+        // The names of the case end with it, last first, unless the case moved them out. A return out of the case ends them too.
+        for (const name of [...bound].reverse()) {
+          const binding = inside.bindings.get(name.name);
+          const ended = binding === undefined ? ok(undefined) : invokeDrop(source, binding, evaluateExpr, runFn);
+          if (!ended.ok) return ended;
+        }
 
-  const dropped = dropRest(source, arm.shape, value, scope, evaluateExpr);
-  if (!dropped.ok) return dropped;
-
-  const inside = withBound(scope, bound.value, true);
-  const result = evaluateExpr(source, arm.value, inside);
-  if (!result.ok && result.error !== RETURNING) return result;
-
-  // The names of the case end with it, last first, unless the case moved them out. A return out of the case ends them too.
-  for (const name of [...bound.value].reverse()) {
-    const binding = inside.bindings.get(name.name);
-    const ended = binding === undefined ? ok(undefined) : invokeDrop(source, binding, evaluateExpr, runFn);
-    if (!ended.ok) return ended;
-  }
-
-  return result;
+        return result;
+      });
+    });
+  });
 }

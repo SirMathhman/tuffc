@@ -52,39 +52,33 @@ import { parseAnyPattern } from "../forms/match/parse-pattern.ts";
  */
 function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Statement> {
   const pattern = parseAnyPattern(ctx, pos, mutable);
-  if (!pattern.ok) return pattern;
+  return pattern.andThen((patternValue): Step<Statement> => {
+    const eq = ctx.tokens[patternValue.next];
+    if (eq?.kind !== TokenKind.Equals) {
+      return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required after a pattern`, "a let binds its value with =, and a pattern is followed by it directly, with no type annotation.");
+    }
 
-  const eq = ctx.tokens[pattern.value.next];
-  if (eq?.kind !== TokenKind.Equals) {
-    return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required after a pattern`, "a let binds its value with =, and a pattern is followed by it directly, with no type annotation.");
-  }
+    // A module is read whole only by a pattern, which takes its fields and methods and never moves it, so a module name is the value here.
+    const named = ctx.tokens[patternValue.next + 1];
+    if ((named?.kind === TokenKind.Identifier || named?.kind === TokenKind.Path) && ctx.modules.has(named.text) && ctx.tokens[patternValue.next + 2]?.kind === TokenKind.Semicolon) {
+      const module: Pattern = { ...patternValue.node, module: true };
+      return expectSemicolon(ctx, patternValue.next + 2).andThen((moduleSemi) => parsed({ kind: StatementKind.LetPattern, pattern: module, value: { kind: ExprKind.Identifier, name: named.text, alias: false } }, moduleSemi));
+    }
 
-  // A module is read whole only by a pattern, which takes its fields and methods and never moves it, so a module name is the value here.
-  const named = ctx.tokens[pattern.value.next + 1];
-  if ((named?.kind === TokenKind.Identifier || named?.kind === TokenKind.Path) && ctx.modules.has(named.text) && ctx.tokens[pattern.value.next + 2]?.kind === TokenKind.Semicolon) {
-    const module: Pattern = { ...pattern.value.node, module: true };
-    const moduleSemi = expectSemicolon(ctx, pattern.value.next + 2);
-    if (!moduleSemi.ok) return moduleSemi;
+    const value = parseExpression(ctx, patternValue.next + 1);
+    return value.andThen((valueValue): Step<Statement> => {
+      const destructured = awaitDot(ctx, valueValue);
+      if (destructured !== undefined) {
+        return err(malformed(ctx.source, `the await at ${locateToken(ctx, destructured + 1)} is bound by a pattern, where a name is required`, "the awaited value is the parameter of a closure, which takes one plain name.", "bind a name, and take it apart in the next statement, such as let x = f().await; let [a, b] = x;"));
+      }
 
-    return parsed({ kind: StatementKind.LetPattern, pattern: module, value: { kind: ExprKind.Identifier, name: named.text, alias: false } }, moduleSemi.value);
-  }
+      if (patternValue.node.borrowed === true && valueValue.node.kind !== ExprKind.Identifier) {
+        return fail(ctx, "the value of a borrowing let is not a name, where a name is required", "a borrowing pattern borrows the parts of a name, and this value is not one; bind the value to a name first.");
+      }
 
-  const value = parseExpression(ctx, pattern.value.next + 1);
-  if (!value.ok) return value;
-
-  const destructured = awaitDot(ctx, value.value);
-  if (destructured !== undefined) {
-    return err(malformed(ctx.source, `the await at ${locateToken(ctx, destructured + 1)} is bound by a pattern, where a name is required`, "the awaited value is the parameter of a closure, which takes one plain name.", "bind a name, and take it apart in the next statement, such as let x = f().await; let [a, b] = x;"));
-  }
-
-  if (pattern.value.node.borrowed === true && value.value.node.kind !== ExprKind.Identifier) {
-    return fail(ctx, "the value of a borrowing let is not a name, where a name is required", "a borrowing pattern borrows the parts of a name, and this value is not one; bind the value to a name first.");
-  }
-
-  const semi = expectSemicolon(ctx, value.value.next);
-  if (!semi.ok) return semi;
-
-  return parsed({ kind: StatementKind.LetPattern, pattern: pattern.value.node, value: value.value.node }, semi.value);
+      return expectSemicolon(ctx, valueValue.next).andThen((semi) => parsed({ kind: StatementKind.LetPattern, pattern: patternValue.node, value: valueValue.node }, semi));
+    });
+  });
 }
 
 /** Parses "let [mut] NAME [: TYPE] = expression ;". The "let" is at pos. */
@@ -119,44 +113,41 @@ function parseLet(ctx: Context, pos: number, blockOpener?: Token): Step<Statemen
     return err(moduleName(ctx, `"${echoInput(nameTok.text)}" at ${locate(ctx.source, nameTok.index)} is a module, so a let cannot declare its name again`));
   }
 
-  const annotated = ctx.tokens[p + 1]?.kind === TokenKind.Colon ? parseDeclaredType(ctx, p + 2) : undefined;
-  if (annotated !== undefined && !annotated.ok) return annotated;
+  const annotated = ctx.tokens[p + 1]?.kind === TokenKind.Colon
+    ? parseDeclaredType(ctx, p + 2).andThen((type) => parseRefinement(ctx, type.next, type.node, '"="'))
+    : ok(undefined);
 
   // A let annotation may end with a refinement, such as != 0 in I32 != 0.
-  const refined = annotated?.ok ? parseRefinement(ctx, annotated.value.next, annotated.value.node, '"="') : undefined;
-  if (refined !== undefined && !refined.ok) return refined;
-
-  const annotation: TypeExpr | undefined = refined?.ok ? refined.value.node : undefined;
-  // A mut let may be assigned any value of its type, which the refinement could not check, so it takes none yet.
-  if (mutable && annotation?.kind === TypeKind.Sized && annotation.refinement !== undefined) {
-    return fail(ctx, `"${echoInput(nameTok.text)}" is declared mut with a refinement, which a mut let cannot take yet`, "a mut let is assigned again later, and an assignment is not checked against a refinement.");
-  }
-
-  const eqPos = refined?.ok ? refined.value.next : p + 1;
-  const eq = ctx.tokens[eqPos];
-  if (eq?.kind !== TokenKind.Equals) {
-    return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`, "a let binds its value with =, and the = is missing after the name or the type.");
-  }
-
-  const value = parseExpression(ctx, eqPos + 1);
-  if (!value.ok) return value;
-
-  if (awaitDot(ctx, value.value) !== undefined) {
-    const refinement = annotation?.kind === TypeKind.Sized && annotation.refinement !== undefined;
-    if (mutable || refinement) {
-      return err(malformed(ctx.source, `the await bound to "${echoInput(nameTok.text)}" at ${locate(ctx.source, nameTok.index)} is ${mutable ? "declared mut" : "given a refinement"}, where a name is required without either`, "the awaited value is the parameter of a closure, which cannot be mut or refined.", "bind a plain name, and copy it into a mut or refined let after it, such as let x = f().await; let mut y = x;"));
+  return annotated.andThen((refined): Step<Statement | readonly Statement[]> => {
+    const annotation: TypeExpr | undefined = refined?.node;
+    // A mut let may be assigned any value of its type, which the refinement could not check, so it takes none yet.
+    if (mutable && annotation?.kind === TypeKind.Sized && annotation.refinement !== undefined) {
+      return fail(ctx, `"${echoInput(nameTok.text)}" is declared mut with a refinement, which a mut let cannot take yet`, "a mut let is assigned again later, and an assignment is not checked against a refinement.");
     }
 
-    return awaitStatement(ctx, blockOpener, value.value, { name: nameTok.text, type: annotation });
-  }
+    const eqPos = refined === undefined ? p + 1 : refined.next;
+    const eq = ctx.tokens[eqPos];
+    if (eq?.kind !== TokenKind.Equals) {
+      return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`, "a let binds its value with =, and the = is missing after the name or the type.");
+    }
 
-  const semi = expectSemicolon(ctx, value.value.next);
-  if (!semi.ok) return semi;
+    const value = parseExpression(ctx, eqPos + 1);
+    return value.andThen((valueValue): Step<Statement | readonly Statement[]> => {
+      if (awaitDot(ctx, valueValue) !== undefined) {
+        const refinement = annotation?.kind === TypeKind.Sized && annotation.refinement !== undefined;
+        if (mutable || refinement) {
+          return err(malformed(ctx.source, `the await bound to "${echoInput(nameTok.text)}" at ${locate(ctx.source, nameTok.index)} is ${mutable ? "declared mut" : "given a refinement"}, where a name is required without either`, "the awaited value is the parameter of a closure, which cannot be mut or refined.", "bind a plain name, and copy it into a mut or refined let after it, such as let x = f().await; let mut y = x;"));
+        }
 
-  return parsed(
-    { kind: StatementKind.Let, name: nameTok.text, mutable, value: value.value.node, annotation },
-    semi.value,
-  );
+        return awaitStatement(ctx, blockOpener, valueValue, { name: nameTok.text, type: annotation });
+      }
+
+      return expectSemicolon(ctx, valueValue.next).andThen((semi) => parsed(
+        { kind: StatementKind.Let, name: nameTok.text, mutable, value: valueValue.node, annotation },
+        semi,
+      ));
+    });
+  });
 }
 
 /**
@@ -174,32 +165,28 @@ export function parseBraced(ctx: Context, pos: number): Step<Expr> {
     );
   }
 
-  const body = parseBody(ctx, opener, pos + 1, []);
-  if (!body.ok) return body;
+  return parseBody(ctx, opener, pos + 1, []).andThen((body) => {
+    const { statements, result } = body.node;
+    // The body of a Void fn may end in no expression: its block then has the Void value.
+    if (result === undefined && ctx.voidBody !== pos) {
+      return fail(
+        ctx,
+        `block at ${locate(ctx.source, opener.index)} has no final expression, where a value is required`,
+        "a block yields a value only through its final expression, and this block ends in a statement.",
+      );
+    }
 
-  const { statements, result } = body.value.node;
-  // The body of a Void fn may end in no expression: its block then has the Void value.
-  if (result === undefined && ctx.voidBody !== pos) {
-    return fail(
-      ctx,
-      `block at ${locate(ctx.source, opener.index)} has no final expression, where a value is required`,
-      "a block yields a value only through its final expression, and this block ends in a statement.",
-    );
-  }
-
-  return parsed(blockNode(statements, result ?? { kind: ExprKind.Void }), body.value.next + 1);
+    return parsed(blockNode(statements, result ?? { kind: ExprKind.Void }), body.next + 1);
+  });
 }
 
 /** Parses a while or for loop and then the rest of the sequence. pos is the word while or for. */
 function parseLeadingKeyword(ctx: Context, opener: Token | undefined, statements: readonly Statement[], pos: number): Step<Body> {
   const word = ctx.tokens[pos];
-  const stmt = word?.kind === TokenKind.Identifier && word.text === "for" ? parseFor(ctx, pos, parseBody)
+  return (word?.kind === TokenKind.Identifier && word.text === "for" ? parseFor(ctx, pos, parseBody)
     : word?.kind === TokenKind.Identifier && word.text === "yield" ? parseYield(ctx, pos)
-    : word?.kind === TokenKind.Identifier && word.text === "return" ? parseReturn(ctx, pos)
-    : parseWhile(ctx, pos, parseBody);
-  if (!stmt.ok) return stmt;
-
-  return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
+      : word?.kind === TokenKind.Identifier && word.text === "return" ? parseReturn(ctx, pos)
+        : parseWhile(ctx, pos, parseBody)).andThen((stmt) => parseBody(ctx, opener, stmt.next, [...statements, stmt.node]));
 }
 
 /**
@@ -212,23 +199,22 @@ function parseLeadingIf(
   statements: readonly Statement[],
   pos: number,
 ): Step<Body> {
-  const parts = parseIfParts(ctx, pos, parseBody, true);
-  if (!parts.ok) return parts;
+  return parseIfParts(ctx, pos, parseBody, true).andThen((parts) => {
+    const statement = ifStatement(parts);
+    if (statement !== undefined) {
+      return parseBody(ctx, opener, parts.next, [...statements, statement]);
+    }
 
-  const statement = ifStatement(parts.value);
-  if (statement !== undefined) {
-    return parseBody(ctx, opener, parts.value.next, [...statements, statement]);
-  }
-
-  const value = ifExpression(ctx, parts.value, true);
-  return finishBody(
-    ctx,
-    opener,
-    statements,
-    pos,
-    value.ok ? continueExpression(ctx, value.value) : value,
-    parseBody,
-  );
+    const value = ifExpression(ctx, parts, true);
+    return finishBody(
+      ctx,
+      opener,
+      statements,
+      pos,
+      value.andThen((valueValue) => continueExpression(ctx, valueValue)),
+      parseBody,
+    );
+  });
 }
 
 /** The error for braces, closed at pos, that have no statement and no value. They may still hold declarations. */
@@ -309,13 +295,10 @@ export function parseBody(
   if (token.kind === TokenKind.Identifier && token.text === "let") return parseAfterLet(ctx, opener, pos, statements);
   if (opensModuleType(ctx, opener, pos)) return parseAfterModuleType(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
-    const stmt = parseAssign(ctx, pos, STATEMENT_SEMICOLON_FIX);
-    if (!stmt.ok) return stmt;
-
-    return parseBody(ctx, opener, stmt.value.next, [
+    return parseAssign(ctx, pos, STATEMENT_SEMICOLON_FIX).andThen((stmt) => parseBody(ctx, opener, stmt.next, [
       ...statements,
-      stmt.value.node,
-    ]);
+      stmt.node,
+    ]));
   }
 
   const after = ctx.tokens[pos + 1]?.kind;
@@ -332,23 +315,22 @@ export function parseBody(
     return parseLeadingIf(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.OpenBrace) {
-    const braced = parseBody(ctx, token, pos + 1, []);
-    if (!braced.ok) return braced;
+    return parseBody(ctx, token, pos + 1, []).andThen((braced) => {
+      const inner = braced.node;
+      const end = braced.next + 1;
+      if (inner.result === undefined) {
+        return parseBody(ctx, opener, end, [
+          ...statements,
+          { kind: StatementKind.Block, statements: inner.statements },
+        ]);
+      }
 
-    const inner = braced.value.node;
-    const end = braced.value.next + 1;
-    if (inner.result === undefined) {
-      return parseBody(ctx, opener, end, [
-        ...statements,
-        { kind: StatementKind.Block, statements: inner.statements },
-      ]);
-    }
-
-    const expr = continueExpression(ctx, {
-      node: blockNode(inner.statements, inner.result),
-      next: end,
+      const expr = continueExpression(ctx, {
+        node: blockNode(inner.statements, inner.result),
+        next: end,
+      });
+      return finishBody(ctx, opener, statements, pos, expr, parseBody);
     });
-    return finishBody(ctx, opener, statements, pos, expr, parseBody);
   }
 
   return finishBody(ctx, opener, statements, pos, parseExpression(ctx, pos), parseBody);
@@ -366,32 +348,27 @@ function isLetWord(token: Token | undefined): boolean {
 
 /** Parses a let and then the rest of the sequence. A pattern on a module may name types, which the rest of the sequence sees. */
 function parseAfterLet(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]): Step<Body> {
-  const stmt = parseLet(ctx, pos, opener);
-  if (!stmt.ok) return stmt;
+  return parseLet(ctx, pos, opener).andThen((stmt) => {
+    const node = stmt.node;
+    if (!("kind" in node)) return parseBody(ctx, opener, stmt.next, [...statements, ...node]);
 
-  const node = stmt.value.node;
-  if (!("kind" in node)) return parseBody(ctx, opener, stmt.value.next, [...statements, ...node]);
-
-  const taken = takeModuleTypes(ctx, node, pos);
-  if (!taken.ok) return taken;
-
-  return parseBody(taken.value.ctx, opener, stmt.value.next, [...statements, ...taken.value.statements]);
+    return takeModuleTypes(ctx, node, pos).andThen((taken) => parseBody(taken.ctx, opener, stmt.next, [...statements, ...taken.statements]));
+  });
 }
 
 /** Parses "out let ...": a let whose name is a field of the struct that the fn of its body returns. */
 function parseOutLet(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]): Step<Body> {
-  const stmt = parseLet(ctx, pos + 1);
-  if (!stmt.ok) return stmt;
+  return parseLet(ctx, pos + 1).andThen((stmt) => {
+    const node = stmt.node;
+    if (!("kind" in node) || node.kind !== StatementKind.Let) {
+      return fail(ctx, `"out" is written before a let of a pattern, and out takes one name`, "out marks one name as a field of the struct a fn returns, and a pattern binds several names.");
+    }
 
-  const node = stmt.value.node;
-  if (!("kind" in node) || node.kind !== StatementKind.Let) {
-    return fail(ctx, `"out" is written before a let of a pattern, and out takes one name`, "out marks one name as a field of the struct a fn returns, and a pattern binds several names.");
-  }
+    const refused = memberNameProblem(ctx, ctx.tokens[pos + 2], node.name);
+    if (refused !== undefined) return err(refused);
 
-  const refused = memberNameProblem(ctx, ctx.tokens[pos + 2], node.name);
-  if (refused !== undefined) return err(refused);
-
-  return parseBody(ctx, opener, stmt.value.next, [...statements, { ...node, out: true }]);
+    return parseBody(ctx, opener, stmt.next, [...statements, { ...node, out: true }]);
+  });
 }
 
 /**
@@ -404,18 +381,14 @@ function parseDerefStart(
   statements: readonly Statement[],
   pos: number,
 ): Step<Body> {
-  const target = parseOperand(ctx, pos);
-  if (!target.ok) return target;
+  return parseOperand(ctx, pos).andThen((target) => {
+    const node = target.node;
+    if (node.kind !== ExprKind.Deref || !isAssignOperator(ctx.tokens[target.next])) {
+      return finishBody(ctx, opener, statements, pos, continueExpression(ctx, target), parseBody);
+    }
 
-  const node = target.value.node;
-  if (node.kind !== ExprKind.Deref || !isAssignOperator(ctx.tokens[target.value.next])) {
-    return finishBody(ctx, opener, statements, pos, continueExpression(ctx, target.value), parseBody);
-  }
-
-  const stmt = parseAssignDeref(ctx, { node, next: target.value.next }, STATEMENT_SEMICOLON_FIX);
-  if (!stmt.ok) return stmt;
-
-  return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
+    return parseAssignDeref(ctx, { node, next: target.next }, STATEMENT_SEMICOLON_FIX).andThen((stmt) => parseBody(ctx, opener, stmt.next, [...statements, stmt.node]));
+  });
 }
 
 /**
@@ -429,16 +402,14 @@ function parseIndexStart(
   pos: number,
 ): Step<Body> {
   const target = parseExpression(ctx, pos);
-  if (!target.ok) return target;
-  if (ctx.tokens[target.value.next]?.kind === TokenKind.CompoundAssign) {
-    return err(compoundTargetError(ctx, target.value.next, target.value.node));
-  }
-  if (ctx.tokens[target.value.next]?.kind !== TokenKind.Equals) {
-    return finishBody(ctx, opener, statements, pos, target, parseBody);
-  }
+  return target.andThen((targetValue) => {
+    if (ctx.tokens[targetValue.next]?.kind === TokenKind.CompoundAssign) {
+      return err(compoundTargetError(ctx, targetValue.next, targetValue.node));
+    }
+    if (ctx.tokens[targetValue.next]?.kind !== TokenKind.Equals) {
+      return finishBody(ctx, opener, statements, pos, target, parseBody);
+    }
 
-  const stmt = parseAssignElement(ctx, target.value, STATEMENT_SEMICOLON_FIX);
-  if (!stmt.ok) return stmt;
-
-  return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
+    return parseAssignElement(ctx, targetValue, STATEMENT_SEMICOLON_FIX).andThen((stmt) => parseBody(ctx, opener, stmt.next, [...statements, stmt.node]));
+  });
 }

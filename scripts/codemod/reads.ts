@@ -29,6 +29,19 @@ export function usedWhole(nodes: readonly ts.Node[], target: string): boolean {
   return whole;
 }
 
+/** Whether the nodes declare the name a target starts with, so a read of that text may be of another value. */
+export function redeclares(nodes: readonly ts.Node[], target: string): boolean {
+  const [name = ""] = target.split(/\W/);
+  let found = false;
+  for (const node of nodes) {
+    every(node, (child) => {
+      found ||= (ts.isVariableDeclaration(child) || ts.isParameter(child) || ts.isBindingElement(child)) && ts.isIdentifier(child.name) && child.name.text === name;
+    });
+  }
+
+  return found;
+}
+
 export function replaceReads(reads: readonly ts.Node[], text: string): readonly Edit[] {
   return reads.map((read) => {
     const short = ts.isShorthandPropertyAssignment(read.parent);

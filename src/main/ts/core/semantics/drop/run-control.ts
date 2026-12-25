@@ -67,21 +67,19 @@ function notIterable(source: string): InterpretTuffError {
 /** Runs a for loop over the elements of an array, each run in its own scope with the element bound to the loop's name. */
 export function runFor(run: ControlRun, source: string, stmt: ForStatement, scope: Scope): Result<Completion, InterpretTuffError> {
   const iterable = run.evaluate(source, stmt.iterable, scope);
-  if (!iterable.ok) return iterable;
+  return iterable.andThen((held) => {
+    const array = isRefValue(held) ? valueOf(held.target) : held;
+    if (!isElements(array) || !isArrayKind(array.kind)) {
+      return err(notIterable(source));
+    }
 
-  // A reference to an array goes through the array it points to.
-  const held = iterable.value;
-  const array = isRefValue(held) ? valueOf(held.target) : held;
-  if (!isElements(array) || !isArrayKind(array.kind)) {
-    return err(notIterable(source));
-  }
+    const ran = runElements(run, source, stmt, scope, array.elements, array.kind.element);
+    if (!isTemporary(stmt.iterable) || (!ran.ok && ran.error !== RETURNING)) return ran;
 
-  const ran = runElements(run, source, stmt, scope, array.elements, array.kind.element);
-  if (!isTemporary(stmt.iterable) || (!ran.ok && ran.error !== RETURNING)) return ran;
-
-  // A temporary array ends with its loop, also when a return leaves it.
-  const dropped = dropCell(source, toCell(array), scope, { evaluateExpr: run.blocks.evaluate, run: run.blocks.call });
-  return dropped.ok ? ran : dropped;
+    // A temporary array ends with its loop, also when a return leaves it.
+    const dropped = dropCell(source, toCell(array), scope, { evaluateExpr: run.blocks.evaluate, run: run.blocks.call });
+    return dropped.andThen(() => ran);
+  });
 }
 
 /** Runs the body of a for loop once for each element. */
@@ -98,15 +96,8 @@ function runElements(run: ControlRun, source: string, stmt: ForStatement, scope:
 
 /** Runs if (condition) branch [else branch] as a statement. The branch runs in its own scope. */
 export function runIfStatement(run: ControlRun, source: string, stmt: IfStatement, scope: Scope): Result<Completion, InterpretTuffError> {
-  const condition = run.evaluate(source, stmt.condition, scope);
-  if (!condition.ok) return condition;
-
-  const truth = conditionTruth(source, "if", condition.value);
-  if (!truth.ok) return truth;
-
-  const branch = truth.value ? stmt.thenBranch : (stmt.elseBranch ?? []);
-  const ran = runBlock(source, branch, VOID_RESULT, childScope(scope), run.blocks);
-  if (!ran.ok) return ran;
-
-  return ok(completionOf(ran.value, scope));
+  return run.evaluate(source, stmt.condition, scope).andThen((condition) => conditionTruth(source, "if", condition).andThen((truth) => {
+    const branch = truth ? stmt.thenBranch : (stmt.elseBranch ?? []);
+    return runBlock(source, branch, VOID_RESULT, childScope(scope), run.blocks).map((ran) => completionOf(ran, scope));
+  }));
 }

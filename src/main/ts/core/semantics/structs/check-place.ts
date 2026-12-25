@@ -74,17 +74,15 @@ function placeAt(
 
   if (step.field === "length" && isArrayKind(kind)) return err(readOnlyLength(source));
 
-  const found = findField(FILES.check, source, kind, step.field);
-  if (!found.ok) return found;
+  return findField(FILES.check, source, kind, step.field).andThen(({ field }) => {
+    if (field.hidden === true && !reachesPrivate(kind, kinds)) return err(privateField(FILES.check, source, field.name));
 
-  const { field } = found.value;
-  if (field.hidden === true && !reachesPrivate(kind, kinds)) return err(privateField(FILES.check, source, field.name));
+    const stuck = frozen ?? (field.mutable ? undefined : field.name);
+    const inner = kindOfType(field.type);
+    if (rest.length > 0) return placeAt(source, inner, rest, kinds, stuck);
 
-  const stuck = frozen ?? (field.mutable ? undefined : field.name);
-  const inner = kindOfType(field.type);
-  if (rest.length > 0) return placeAt(source, inner, rest, kinds, stuck);
-
-  return stuck === undefined ? ok({ kind: inner, field }) : err(frozenField(source, stuck));
+    return stuck === undefined ? ok({ kind: inner, field }) : err(frozenField(source, stuck));
+  });
 }
 
 /** How a part is reached for writing: through a &mut reference or a mut name, through a shared reference, or through a name not mut. */
@@ -113,7 +111,7 @@ export function writeAccess(name: string, root: Kind | undefined, path: readonly
       kind = isArrayKind(kind) ? kind.element : undefined;
     } else {
       const found = findField(FILES.check, "", kind, step.field);
-      kind = found.ok ? kindOfType(found.value.field.type) : undefined;
+      kind = found.match((foundValue) => kindOfType(foundValue.field.type), () => undefined);
     }
   }
 
@@ -184,39 +182,37 @@ export function checkAssignElement(
   // reference to a &mut reference is still written through, since the mutable reference below it is writable.
   if (held !== undefined && isRefKind(held) && !held.writable && held.referent !== undefined && !isRefKind(held.referent)) return err(sharedWrite(source, stmt.name));
 
-  const indexes = checkIndexKinds(source, indexesOf(stmt.path), kinds, inferKind);
-  if (!indexes.ok) return indexes;
+  return checkIndexKinds(source, indexesOf(stmt.path), kinds, inferKind).andThen(() => {
+    return placeAt(source, variableKind(kinds, stmt.name), stmt.path, kinds).andThen((place) => {
+      // The borrow check re-infers kinds without the mut marks, and the check before it has already decided every write.
+      const access = isQuery() ? Access.Mut : writeAccess(stmt.name, variableKind(kinds, stmt.name), stmt.path, kinds);
+      if (access === Access.Shared) return err(sharedWrite(source, stmt.name));
+      if (access === Access.Unmut) return err(unmutPart(source, stmt.name, variableKind(kinds, stmt.name)));
 
-  const place = placeAt(source, variableKind(kinds, stmt.name), stmt.path, kinds);
-  if (!place.ok) return place;
+      return provenPath(source, stmt.name, variableKind(kinds, stmt.name), stmt.path, kinds).andThen(() => {
+        const { kind, field } = place;
+        const value = inferKind(source, stmt.value, kinds);
+        return value.andThen((valueValue) => {
+          if (field !== undefined) return checkFieldValue(source, field, stmt.value, valueValue);
 
-  // The borrow check re-infers kinds without the mut marks, and the check before it has already decided every write.
-  const access = isQuery() ? Access.Mut : writeAccess(stmt.name, variableKind(kinds, stmt.name), stmt.path, kinds);
-  if (access === Access.Shared) return err(sharedWrite(source, stmt.name));
-  if (access === Access.Unmut) return err(unmutPart(source, stmt.name, variableKind(kinds, stmt.name)));
+          const taken = intoProblem(source, stmt.value, kind, valueValue, assignableKinds, () =>
+            kind === undefined || valueValue === undefined
+              ? undefined
+              : typeMismatch(
+                source,
+                `an element of ${stmt.name} holds ${aKind(kind)}, but the new value is ${aKind(valueValue)}`,
+                "an element keeps the type of its array, so the new value must have that type.",
+                `assign a value of type ${kindName(kind)}, so the element keeps its type.`,
+              ),
+          );
+          if (taken !== undefined) return err(taken);
 
-  const reached = provenPath(source, stmt.name, variableKind(kinds, stmt.name), stmt.path, kinds);
-  if (!reached.ok) return reached;
+          const lengths = lengthMismatch(source, `an element of ${stmt.name}`, kind, valueValue);
+          if (lengths !== undefined) return err(lengths);
 
-  const { kind, field } = place.value;
-  const value = inferKind(source, stmt.value, kinds);
-  if (!value.ok) return value;
-  if (field !== undefined) return checkFieldValue(source, field, stmt.value, value.value);
-
-  const taken = intoProblem(source, stmt.value, kind, value.value, assignableKinds, () =>
-    kind === undefined || value.value === undefined
-      ? undefined
-      : typeMismatch(
-          source,
-          `an element of ${stmt.name} holds ${aKind(kind)}, but the new value is ${aKind(value.value)}`,
-          "an element keeps the type of its array, so the new value must have that type.",
-          `assign a value of type ${kindName(kind)}, so the element keeps its type.`,
-        ),
-  );
-  if (taken !== undefined) return err(taken);
-
-  const lengths = lengthMismatch(source, `an element of ${stmt.name}`, kind, value.value);
-  if (lengths !== undefined) return err(lengths);
-
-  return ok(undefined);
+          return ok(undefined);
+        });
+      });
+    });
+  });
 }

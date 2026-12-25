@@ -193,11 +193,10 @@ export function copyValues(source: string, flow: Flow, families: Iterable<string
 
 /** The flow after a call does what the values that end or are copied in the body of its fn make happen. */
 export function replayValues(source: string, flow: Flow, summary: Effects): Result<Flow, InterpretTuffError> {
-  const ended = endValues(source, flow, summary.drops ?? []);
-  if (!ended.ok) return ended;
-
-  const copied = copyValues(source, ended.value, summary.copies ?? []);
-  return copied.ok ? takeParts(source, copied.value, summary.parts ?? []) : copied;
+  return endValues(source, flow, summary.drops ?? []).andThen((ended) => {
+    const copied = copyValues(source, ended, summary.copies ?? []);
+    return copied.andThen((copiedValue) => takeParts(source, copiedValue, summary.parts ?? []));
+  });
 }
 
 export function receiverMoved(source: string, name: string): InterpretTuffError {

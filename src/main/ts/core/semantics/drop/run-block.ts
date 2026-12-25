@@ -51,12 +51,10 @@ export function runBlock(source: string, statements: readonly Statement[], resul
   }
 
   const value = runner.evaluate(source, result, current);
-  if (!value.ok) return leave(source, pending, value.error, runner);
-
-  const dropped = dropDue(source, pending, statements.length, runner);
-  if (!dropped.ok) return dropped;
-
-  return ok({ yielded: false, value: value.value });
+  return value.match<Result<BlockEnd, InterpretTuffError>>(
+    (valueValue) => dropDue(source, pending, statements.length, runner).map(() => ({ yielded: false, value: valueValue })),
+    (error) => leave(source, pending, error, runner),
+  );
 }
 
 /**
@@ -64,10 +62,7 @@ export function runBlock(source: string, statements: readonly Statement[], resul
  * since the block ends here and no later statement of it runs.
  */
 function yieldOut(source: string, pending: PendingDrop[], value: Value, runner: BlockRunner): Result<BlockEnd, InterpretTuffError> {
-  const dropped = dropAll(source, pending, runner);
-  if (!dropped.ok) return dropped;
-
-  return ok({ yielded: true, value });
+  return dropAll(source, pending, runner).map(() => ({ yielded: true, value }));
 }
 
 /** Drops every value the block still owns, last declared first, since the block is left and no later statement of it runs. */
@@ -88,10 +83,7 @@ function dropAll(source: string, pending: PendingDrop[], runner: BlockRunner): R
 function leave(source: string, pending: PendingDrop[], failure: InterpretTuffError, runner: BlockRunner): Result<never, InterpretTuffError> {
   if (failure !== RETURNING) return err(failure);
 
-  const dropped = dropAll(source, pending, runner);
-  if (!dropped.ok) return dropped;
-
-  return err(failure);
+  return dropAll(source, pending, runner).andThen(() => err(failure));
 }
 
 /** Drops, last declared first, each value whose last use is at this position. */

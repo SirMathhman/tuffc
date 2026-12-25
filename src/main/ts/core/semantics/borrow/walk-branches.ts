@@ -30,44 +30,17 @@ export function sibling(split: Flow, earlier: Flow | undefined): Flow {
 export function endBlock(walk: BranchWalk, source: string, outer: Flow, inner: Flow): Result<Flow, InterpretTuffError> {
   const yields = (inner.exits ?? []).filter((exit) => exit.origin?.kind !== StatementKind.Return);
   const returns = (inner.exits ?? []).filter((exit) => exit.origin?.kind === StatementKind.Return);
-  const closed = walk.close(source, outer, joinExits(outer, inner, yields));
-  if (!closed.ok) return closed;
-
-  return ok({ ...closed.value, exits: returns, unreachable: false });
+  return walk.close(source, outer, joinExits(outer, inner, yields)).map((closed) => ({ ...closed, exits: returns, unreachable: false }));
 }
 
 /** Walks an if-expression: the condition, then both branches, whose effects join. */
 export function walkIf(walk: BranchWalk, source: string, expr: IfExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
-  const condition = walk.expr(source, expr.condition, flow, false);
-  if (!condition.ok) return condition;
-
-  const thenFlow = walk.expr(source, expr.thenBranch, condition.value, moving);
-  if (!thenFlow.ok) return thenFlow;
-
-  const elseFlow = walk.expr(source, expr.elseBranch, sibling(condition.value, thenFlow.value), moving);
-  if (!elseFlow.ok) return elseFlow;
-
-  return ok(merge(condition.value, thenFlow.value, elseFlow.value));
+  return walk.expr(source, expr.condition, flow, false).andThen((condition) => walk.expr(source, expr.thenBranch, condition, moving).andThen((thenFlow) => walk.expr(source, expr.elseBranch, sibling(condition, thenFlow), moving).map((elseFlow) => merge(condition, thenFlow, elseFlow))));
 }
 
 /** Walks if (condition) branch [else branch]. Either branch may run, so their effects join. */
 export function walkIfStatement(walk: BranchWalk, source: string, stmt: IfStatement, flow: Flow): Result<Flow, InterpretTuffError> {
-  const condition = walk.expr(source, stmt.condition, flow, false);
-  if (!condition.ok) return condition;
-
-  const thenPart = walk.statements(source, stmt.thenBranch, condition.value);
-  if (!thenPart.ok) return thenPart;
-
-  const elsePart = walk.statements(source, stmt.elseBranch ?? [], sibling(condition.value, thenPart.value));
-  if (!elsePart.ok) return elsePart;
-
-  const thenClosed = walk.close(source, condition.value, withResult(thenPart.value, NO_LOANS));
-  if (!thenClosed.ok) return thenClosed;
-
-  const elseClosed = walk.close(source, condition.value, withResult(elsePart.value, NO_LOANS));
-  if (!elseClosed.ok) return elseClosed;
-
-  return ok(joinPaths(condition.value, thenClosed.value, elseClosed.value));
+  return walk.expr(source, stmt.condition, flow, false).andThen((condition) => walk.statements(source, stmt.thenBranch, condition).andThen((thenPart) => walk.statements(source, stmt.elseBranch ?? [], sibling(condition, thenPart)).andThen((elsePart) => walk.close(source, condition, withResult(thenPart, NO_LOANS)).andThen((thenClosed) => walk.close(source, condition, withResult(elsePart, NO_LOANS)).map((elseClosed) => joinPaths(condition, thenClosed, elseClosed))))));
 }
 
 /**
@@ -77,18 +50,18 @@ export function walkIfStatement(walk: BranchWalk, source: string, stmt: IfStatem
 export function walkMatch(walk: BranchWalk, source: string, expr: MatchExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   const moves = expr.arms.some((arm) => arm.shape !== undefined && arm.shape.borrowed !== true);
   const value = walk.expr(source, expr.scrutinee, flow, moves);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const scrutinee = walk.kindOf(source, expr.scrutinee, flow);
+    let joined: Flow | undefined;
+    for (const arm of expr.arms) {
+      const armFlow = walkArm(walk, source, arm, expr.scrutinee, scrutinee, valueValue, sibling(valueValue, joined), moving, moves);
+      if (!armFlow.ok) return armFlow;
 
-  const scrutinee = walk.kindOf(source, expr.scrutinee, flow);
-  let joined: Flow | undefined;
-  for (const arm of expr.arms) {
-    const armFlow = walkArm(walk, source, arm, expr.scrutinee, scrutinee, value.value, sibling(value.value, joined), moving, moves);
-    if (!armFlow.ok) return armFlow;
+      joined = joined === undefined ? armFlow.value : merge(valueValue, joined, armFlow.value);
+    }
 
-    joined = joined === undefined ? armFlow.value : merge(value.value, joined, armFlow.value);
-  }
-
-  return ok(joined ?? value.value);
+    return ok(joined ?? valueValue);
+  });
 }
 
 /**
@@ -108,40 +81,33 @@ function walkArm(
 ): Result<Flow, InterpretTuffError> {
   // The match takes a new value, or one that some case moves out of its name, so what no name of this case takes ends here.
   const takes = subjectMoves || isFresh(subjectExpr);
-  if (arm.shape === undefined) {
+  const { shape } = arm;
+  if (shape === undefined) {
     const rest = takes ? endValues(source, base, reachableFamilies(scrutinee)) : ok(base);
-    return rest.ok ? walk.expr(source, arm.value, rest.value, moving) : rest;
+    return rest.andThen((restValue) => walk.expr(source, arm.value, restValue, moving));
   }
 
-  const bound = boundNames(FILES.check, source, arm.shape, armKind(arm, scrutinee), false);
-  if (!bound.ok) return bound;
-
-  const held = arm.shape.borrowed === true ? walkBorrowed(walk, source, subjectExpr, base) : ok(withResult(base, subject.result));
-  if (!held.ok) return held;
-
-  const owned = takes && arm.shape.borrowed !== true;
-  const rest = owned ? endValues(source, held.value, restFamilies(armKind(arm, scrutinee), arm.shape)) : held;
-  if (!rest.ok) return rest;
-
-  const declared = bound.value.reduce(
-    (next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, held.value.result)),
-    rest.value,
-  );
-  // A subject that no case takes still owns what the names see.
-  const names = bound.value.map((name) => name.name);
-  const seen = owned ? declared : asViews(declared, names);
-  const value = walk.expr(source, arm.value, seen, moving);
-  if (!value.ok) return value;
-
-  // The names that own their parts end with the case.
-  const pending = names.map((name) => pendingDrop(seen, name, 0)).filter((drop) => drop !== undefined);
-  const left = replayOnExits(source, pending, 0, seen, value.value);
-  if (!left.ok) return left;
-
-  const ended = replayDrops(source, pending, 0, left.value);
-  if (!ended.ok) return ended;
-
-  return walk.close(source, base, withResult(ended.value, value.value.result));
+  return boundNames(FILES.check, source, shape, armKind(arm, scrutinee), false).andThen((bound) => {
+    const held = shape.borrowed === true ? walkBorrowed(walk, source, subjectExpr, base) : ok(withResult(base, subject.result));
+    return held.andThen((heldValue) => {
+      const owned = takes && shape.borrowed !== true;
+      return (owned ? endValues(source, heldValue, restFamilies(armKind(arm, scrutinee), shape)) : held).andThen((rest) => {
+        const declared = bound.reduce(
+          (next, name) => declare(next, name.name, name.kind, loansOfKind(name.kind, heldValue.result)),
+          rest,
+        );
+        // A subject that no case takes still owns what the names see.
+        const names = bound.map((name) => name.name);
+        const seen = owned ? declared : asViews(declared, names);
+        const value = walk.expr(source, arm.value, seen, moving);
+        return value.andThen((valueValue) => {
+          // The names that own their parts end with the case.
+          const pending = names.map((name) => pendingDrop(seen, name, 0)).filter((drop) => drop !== undefined);
+          return replayOnExits(source, pending, 0, seen, valueValue).andThen((left) => replayDrops(source, pending, 0, left).andThen((ended) => walk.close(source, base, withResult(ended, valueValue.result))));
+        });
+      });
+    });
+  });
 }
 
 /** Walks the subject of a borrowing pattern: a name is borrowed, so its loans are kept and nothing is moved. */

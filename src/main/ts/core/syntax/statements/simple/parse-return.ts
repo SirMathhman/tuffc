@@ -16,10 +16,5 @@ export function parseReturn(ctx: Context, pos: number): Step<ReturnStatement> {
   }
 
   const value = parseExpression(ctx, pos + 1);
-  if (!value.ok) return value;
-
-  const semi = expectSemicolon(ctx, value.value.next, SEMICOLON_FIX);
-  if (!semi.ok) return semi;
-
-  return parsed({ kind: StatementKind.Return, value: value.value.node }, semi.value);
+  return value.andThen((valueValue) => expectSemicolon(ctx, valueValue.next, SEMICOLON_FIX).andThen((semi) => parsed({ kind: StatementKind.Return, value: valueValue.node }, semi)));
 }

@@ -204,36 +204,36 @@ function reachFrom(entry: string, modules: Readonly<Record<string, string>>): Re
   let total = modules[entry]?.length ?? 0;
 
   const visit = (name: string, source: string): Result<void, InterpretTuffError> => {
-    const tokens = tokenize(source);
-    if (!tokens.ok) return err(name === entry ? tokens.error : relabel(tokens.error, name));
-    if (name !== entry && !isBalanced(tokens.value)) return err(blockError(name));
+    return tokenize(source).match<Result<void, InterpretTuffError>>(
+      (tokens) => {
+        if (name !== entry && !isBalanced(tokens)) return err(blockError(name));
 
-    const targets = [...new Set(namesIn(tokens.value).flatMap((path) => namesReachedBy(path, names)))];
-    reaches.set(name, targets);
-    for (const target of targets) {
-      const status = state.get(target);
-      if (status === Visit.Open) return err(cycleError(name, target));
-      if (status === undefined) {
-        const targetSource = modules[target] ?? "";
-        total += targetSource.length;
-        if (total > MAX_SOURCE_LENGTH) return err(tooLongError(entry, target));
+        const targets = [...new Set(namesIn(tokens).flatMap((path) => namesReachedBy(path, names)))];
+        reaches.set(name, targets);
+        for (const target of targets) {
+          const status = state.get(target);
+          if (status === Visit.Open) return err(cycleError(name, target));
+          if (status === undefined) {
+            const targetSource = modules[target] ?? "";
+            total += targetSource.length;
+            if (total > MAX_SOURCE_LENGTH) return err(tooLongError(entry, target));
 
-        state.set(target, Visit.Open);
-        const linked = visit(target, targetSource);
-        if (!linked.ok) return linked;
+            state.set(target, Visit.Open);
+            const linked = visit(target, targetSource);
+            if (!linked.ok) return linked;
 
-        state.set(target, Visit.Done);
-        order.push(target);
-      }
-    }
+            state.set(target, Visit.Done);
+            order.push(target);
+          }
+        }
 
-    return ok(undefined);
+        return ok(undefined);
+      },
+      (error) => err(name === entry ? error : relabel(error, name)),
+    );
   };
 
-  const entered = visit(entry, modules[entry] ?? "");
-  if (!entered.ok) return entered;
-
-  return ok({ order, reaches });
+  return visit(entry, modules[entry] ?? "").map(() => ({ order, reaches }));
 }
 
 /**
@@ -251,18 +251,20 @@ function relativePath(path: string, folders: readonly string[]): string {
 /** The source of a reached module, with each path that reaches a module written relative to the folders the module is in. */
 function linkedSource(name: string, source: string, names: ModuleNames): Result<string, InterpretTuffError> {
   const folders = name.split(SEPARATOR).slice(0, -1);
-  const tokens = tokenize(source);
-  if (!tokens.ok) return err(relabel(tokens.error, name));
+  return tokenize(source).match<Result<string, InterpretTuffError>>(
+    (tokens) => {
+      const edits = tokens.flatMap((token, index) => (token.kind === TokenKind.Path && !namesLibrary(tokens, index) && namesReachedBy(token.text, names).length > 0 ? [token] : []));
 
-  const edits = tokens.value.flatMap((token, index) => (token.kind === TokenKind.Path && !namesLibrary(tokens.value, index) && namesReachedBy(token.text, names).length > 0 ? [token] : []));
+      // A shorter path is padded with spaces, so each later column of the line stays where it was.
+      const shorter = (token: PathToken): string => {
+        const written = relativePath(token.text, folders);
+        return `${" ".repeat(token.text.length - written.length)}${written}`;
+      };
 
-  // A shorter path is padded with spaces, so each later column of the line stays where it was.
-  const shorter = (token: PathToken): string => {
-    const written = relativePath(token.text, folders);
-    return `${" ".repeat(token.text.length - written.length)}${written}`;
-  };
-
-  return ok(edits.reduceRight((text, token) => `${text.slice(0, token.index)}${shorter(token)}${text.slice(token.index + token.text.length)}`, source));
+      return ok(edits.reduceRight((text, token) => `${text.slice(0, token.index)}${shorter(token)}${text.slice(token.index + token.text.length)}`, source));
+    },
+    (error) => err(relabel(error, name)),
+  );
 }
 
 /** The linked source of each reached module, by name. */
@@ -413,19 +415,9 @@ export function linkSourceModules(entry: string, modules: Readonly<Record<string
   // An entry too long to link is returned as it is, so the front end reports its length as it does for one source.
   if (entrySource.length > MAX_SOURCE_LENGTH) return ok(entrySource);
 
-  const reached = reachFrom(entry, modules);
-  if (!reached.ok) return reached;
+  return reachFrom(entry, modules).andThen((reached) => linkedSources(reached.order, modules, moduleNames(Object.keys(modules))).andThen((sources) => treeOf(reached.order, sources).andThen((tree) => orderMembers(tree, "", siblingEdges(reached.reaches, entry)).andThen((ordered) => {
+    const namespaces = render(ordered, true);
 
-  const sources = linkedSources(reached.value.order, modules, moduleNames(Object.keys(modules)));
-  if (!sources.ok) return sources;
-
-  const tree = treeOf(reached.value.order, sources.value);
-  if (!tree.ok) return tree;
-
-  const ordered = orderMembers(tree.value, "", siblingEdges(reached.value.reaches, entry));
-  if (!ordered.ok) return ordered;
-
-  const namespaces = render(ordered.value, true);
-
-  return ok(namespaces === "" ? entrySource : `${namespaces}\n${MODULE_MARK}${entry}\n${entrySource}`);
+    return ok(namespaces === "" ? entrySource : `${namespaces}\n${MODULE_MARK}${entry}\n${entrySource}`);
+  }))));
 }

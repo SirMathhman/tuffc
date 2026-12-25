@@ -98,23 +98,20 @@ export function parseAssignDeref(
   }
 
   const value = parseExpression(ctx, target.next + 1);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const awaited = awaitedAssignment(ctx, valueValue);
+    if (awaited !== undefined) return err(awaited);
 
-  const awaited = awaitedAssignment(ctx, value.value);
-  if (awaited !== undefined) return err(awaited);
-
-  const semi = expectSemicolon(ctx, value.value.next, fix);
-  if (!semi.ok) return semi;
-
-  return parsed(
-    {
-      kind: StatementKind.AssignDeref,
-      target: operand,
-      levels,
-      value: storedValue(operator, target.node, value.value.node),
-    },
-    semi.value,
-  );
+    return expectSemicolon(ctx, valueValue.next, fix).andThen((semi) => parsed(
+      {
+        kind: StatementKind.AssignDeref,
+        target: operand,
+        levels,
+        value: storedValue(operator, target.node, valueValue.node),
+      },
+      semi,
+    ));
+  });
 }
 
 /** The error for an assignment whose value ends in ".await", or undefined when it does not. */
@@ -148,23 +145,22 @@ export function parseAssign(
   }
 
   const value = parseExpression(ctx, pos + 2);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const awaited = awaitedAssignment(ctx, valueValue);
+    if (awaited !== undefined) return err(awaited);
 
-  const awaited = awaitedAssignment(ctx, value.value);
-  if (awaited !== undefined) return err(awaited);
-
-  const semi = expectSemicolon(ctx, value.value.next, fix);
-  if (!semi.ok) return semi;
-
-  const target: Expr = { kind: ExprKind.Identifier, name: nameTok.text };
-  return parsed(
-    {
-      kind: StatementKind.Assign,
-      name: nameTok.text,
-      value: storedValue(ctx.tokens[pos + 1], target, value.value.node),
-    },
-    semi.value,
-  );
+    return expectSemicolon(ctx, valueValue.next, fix).andThen((semi) => {
+      const target: Expr = { kind: ExprKind.Identifier, name: nameTok.text };
+      return parsed(
+        {
+          kind: StatementKind.Assign,
+          name: nameTok.text,
+          value: storedValue(ctx.tokens[pos + 1], target, valueValue.node),
+        },
+        semi,
+      );
+    });
+  });
 }
 
 
@@ -187,21 +183,18 @@ export function parseAssignElement(
   }
 
   const value = parseExpression(ctx, target.next + 1);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const awaited = awaitedAssignment(ctx, valueValue);
+    if (awaited !== undefined) return err(awaited);
 
-  const awaited = awaitedAssignment(ctx, value.value);
-  if (awaited !== undefined) return err(awaited);
-
-  const semi = expectSemicolon(ctx, value.value.next, fix);
-  if (!semi.ok) return semi;
-
-  return parsed(
-    {
-      kind: StatementKind.AssignElement,
-      name: root.name,
-      path,
-      value: value.value.node,
-    },
-    semi.value,
-  );
+    return expectSemicolon(ctx, valueValue.next, fix).andThen((semi) => parsed(
+      {
+        kind: StatementKind.AssignElement,
+        name: root.name,
+        path,
+        value: valueValue.node,
+      },
+      semi,
+    ));
+  });
 }

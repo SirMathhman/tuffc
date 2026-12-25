@@ -148,7 +148,7 @@ function withTypedNumbers(source: string, value: Value): Result<Value, Interpret
     if (value.kind !== ValueKind.Number) return ok(value);
 
     const fit = fitKind(ValueKind.I32, value.value, source);
-    return fit.ok ? ok({ kind: ValueKind.I32, value: fit.value }) : fit;
+    return fit.map((fitValue) => ({ kind: ValueKind.I32, value: fitValue }));
   }
   if (!("elements" in value)) return ok(value);
 

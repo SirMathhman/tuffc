@@ -224,8 +224,8 @@ export function operandProblem(
       fix: left === ValueKind.Char || right === ValueKind.Char
         ? `compare two chars, such as 'a' ${op} 'b'.`
         : isSizedKind(left) || isSizedKind(right)
-        ? `compare two values of the same type, such as 1U8 ${op} 2U8.`
-        : `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
+          ? `compare two values of the same type, such as 1U8 ${op} 2U8.`
+          : `compare two numbers or two booleans, such as 1 ${op} 2 or true ${op} false.`,
     };
   }
   if (left === ValueKind.Char || right === ValueKind.Char) return charProblem(op, left, right);
@@ -397,13 +397,7 @@ function adoptSides(source: string, op: Operator, left: Typed, right: Typed): Re
   const adopted = arithmeticKind(op, left.kind, right.kind);
   if (adopted === undefined) return ok([left, right]);
 
-  const a = retype(source, left, adopted);
-  if (!a.ok) return a;
-
-  const b = retype(source, right, adopted);
-  if (!b.ok) return b;
-
-  return ok([a.value, b.value]);
+  return retype(source, left, adopted).andThen((a) => retype(source, right, adopted).map((b) => [a, b]));
 }
 
 /** The value of a plain number as the sized kind, which its value must fit. Other values are kept as they are. */
@@ -411,14 +405,12 @@ function retype(source: string, value: Typed, kind: ValueKind): Result<Typed, In
   if (value.kind !== ValueKind.Number) return ok(value);
 
   const fit = fitKind(kind, value.value, source);
-  return fit.ok ? ok({ kind, value: fit.value }) : fit;
+  return fit.map((fitValue) => ({ kind, value: fitValue }));
 }
 
 /** Wraps an arithmetic result as a value of the operands' type. */
 function typedOf(kind: ValueKind, result: Result<bigint, InterpretTuffError>): Result<Typed, InterpretTuffError> {
-  if (!result.ok) return result;
-
-  return ok({ kind, value: result.value });
+  return result.map((resultValue) => ({ kind, value: resultValue }));
 }
 
 /** Applies ! to a value that has already been evaluated. */

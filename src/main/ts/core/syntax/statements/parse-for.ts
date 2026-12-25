@@ -47,50 +47,51 @@ export function parseFor(ctx: Context, pos: number, parseBlockBody: BlockParser)
   }
 
   const iterable = parseExpression(ctx, pos + 4);
-  if (!iterable.ok) return iterable;
+  return iterable.andThen((iterableValue) => {
+    const close = ctx.tokens[iterableValue.next];
+    if (close?.kind !== TokenKind.CloseParen) {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, close)}, where ")" is required after the array of a for loop`,
+          "the header of a for loop ends with its array in parentheses, and the token after the array is not a closing parenthesis.",
+          "write the loop as for (element in array) { ... }, with one array name or literal after in.",
+        ),
+      );
+    }
 
-  const close = ctx.tokens[iterable.value.next];
-  if (close?.kind !== TokenKind.CloseParen) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, close)}, where ")" is required after the array of a for loop`,
-        "the header of a for loop ends with its array in parentheses, and the token after the array is not a closing parenthesis.",
-        "write the loop as for (element in array) { ... }, with one array name or literal after in.",
-      ),
-    );
-  }
+    const opener = ctx.tokens[iterableValue.next + 1];
+    if (opener?.kind !== TokenKind.OpenBrace) {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, opener)}, where "{" is required after the header of a for loop`,
+          "the body of a for loop is a braced block, and the token after the header is not an opening brace.",
+          "write the loop as for (element in array) { ... }.",
+        ),
+      );
+    }
 
-  const opener = ctx.tokens[iterable.value.next + 1];
-  if (opener?.kind !== TokenKind.OpenBrace) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, opener)}, where "{" is required after the header of a for loop`,
-        "the body of a for loop is a braced block, and the token after the header is not an opening brace.",
-        "write the loop as for (element in array) { ... }.",
-      ),
-    );
-  }
+    if (ctx.tokens[iterableValue.next + 2]?.kind === TokenKind.CloseBrace) {
+      const empty: ForStatement = { kind: StatementKind.For, name: name.text, iterable: iterableValue.node, body: [] };
+      return parsed(empty, iterableValue.next + 3);
+    }
 
-  if (ctx.tokens[iterable.value.next + 2]?.kind === TokenKind.CloseBrace) {
-    const empty: ForStatement = { kind: StatementKind.For, name: name.text, iterable: iterable.value.node, body: [] };
-    return parsed(empty, iterable.value.next + 3);
-  }
+    const body = parseBlockBody(ctx, opener, iterableValue.next + 2, []);
+    return body.andThen((bodyValue) => {
+      if (bodyValue.node.result !== undefined) {
+        return err(
+          malformed(
+            ctx.source,
+            `the body of "for" at ${locate(ctx.source, opener.index)} ends in a value, but a for loop has no value`,
+            "a for loop is a statement and has no value, so a final value in its body has nowhere to go.",
+            `end the last value with ";", such as 1; in for (element in array) { 1; }`,
+          ),
+        );
+      }
 
-  const body = parseBlockBody(ctx, opener, iterable.value.next + 2, []);
-  if (!body.ok) return body;
-  if (body.value.node.result !== undefined) {
-    return err(
-      malformed(
-        ctx.source,
-        `the body of "for" at ${locate(ctx.source, opener.index)} ends in a value, but a for loop has no value`,
-        "a for loop is a statement and has no value, so a final value in its body has nowhere to go.",
-        `end the last value with ";", such as 1; in for (element in array) { 1; }`,
-      ),
-    );
-  }
-
-  const node: ForStatement = { kind: StatementKind.For, name: name.text, iterable: iterable.value.node, body: body.value.node.statements };
-  return parsed(node, body.value.next + 1);
+      const node: ForStatement = { kind: StatementKind.For, name: name.text, iterable: iterableValue.node, body: bodyValue.node.statements };
+      return parsed(node, bodyValue.next + 1);
+    });
+  });
 }

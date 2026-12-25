@@ -136,34 +136,33 @@ export function parseGenericLiteral(ctx: Context, name: string, pos: number, exp
     );
   }
 
-  const instance = parseInstance(ctx, generic, pos + 1);
-  if (!instance.ok) return instance;
+  return parseInstance(ctx, generic, pos + 1).andThen((instance) => {
+    const open = ctx.tokens[instance.next];
+    if (open?.kind !== TokenKind.OpenBrace && generic.fields.length === 0) return parsed({ kind: ExprKind.Struct, type: instance.node, fields: [] }, instance.next);
+    if (open?.kind !== TokenKind.OpenBrace) {
+      return problem(
+        ctx,
+        `${describe(ctx.source, open)}, where "{" is required after the type arguments of a struct literal`,
+        "a literal of a generic struct gives its type arguments, then its fields in braces.",
+        `write the literal as ${name}<U8> { ... }`,
+      );
+    }
 
-  const open = ctx.tokens[instance.value.next];
-  if (open?.kind !== TokenKind.OpenBrace && generic.fields.length === 0) return parsed({ kind: ExprKind.Struct, type: instance.value.node, fields: [] }, instance.value.next);
-  if (open?.kind !== TokenKind.OpenBrace) {
-    return problem(
-      ctx,
-      `${describe(ctx.source, open)}, where "{" is required after the type arguments of a struct literal`,
-      "a literal of a generic struct gives its type arguments, then its fields in braces.",
-      `write the literal as ${name}<U8> { ... }`,
-    );
-  }
-
-  return buildLiteral(ctx, name, instance.value.node, instance.value.next + 1, expression);
+    return buildLiteral(ctx, name, instance.node, instance.next + 1, expression);
+  });
 }
 
 /** Parses the fields of a literal from fieldsAt through the "}", and checks that each field has one value. */
 function buildLiteral(ctx: Context, name: string, type: StructType, fieldsAt: number, expression: ExpressionParser): Step<Expr> {
   const fields = parseFieldValues(ctx, type, fieldsAt, [], expression);
-  if (!fields.ok) return fields;
+  return fields.andThen((fieldsValue) => {
+    const missing = type.fields.find((field) => !fieldsValue.node.some((given) => given.name === field.name));
+    if (missing !== undefined) {
+      return problem(ctx, `the literal of "${name}" gives no value for the field "${missing.name}"`, "every field of the struct needs a value, and this one has none.", `give every field, as in ${example(type)}`);
+    }
 
-  const missing = type.fields.find((field) => !fields.value.node.some((given) => given.name === field.name));
-  if (missing !== undefined) {
-    return problem(ctx, `the literal of "${name}" gives no value for the field "${missing.name}"`, "every field of the struct needs a value, and this one has none.", `give every field, as in ${example(type)}`);
-  }
-
-  return parsed({ kind: ExprKind.Struct, type, fields: fields.value.node }, fields.value.next);
+    return parsed({ kind: ExprKind.Struct, type, fields: fieldsValue.node }, fieldsValue.next);
+  });
 }
 
 /** Parses the fields from pos through the "}". before holds the fields already parsed. */
@@ -190,14 +189,14 @@ function parseFieldValues(
   }
 
   const value = expression(ctx, pos + 2);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const fields = [...before, { name: name.text, value: valueValue.node }];
+    const next = ctx.tokens[valueValue.next];
+    if (next?.kind === TokenKind.Comma) return parseFieldValues(ctx, type, valueValue.next + 1, fields, expression);
+    if (next?.kind === TokenKind.CloseBrace) return parsed(fields, valueValue.next + 1);
 
-  const fields = [...before, { name: name.text, value: value.value.node }];
-  const next = ctx.tokens[value.value.next];
-  if (next?.kind === TokenKind.Comma) return parseFieldValues(ctx, type, value.value.next + 1, fields, expression);
-  if (next?.kind === TokenKind.CloseBrace) return parsed(fields, value.value.next + 1);
-
-  return problem(ctx, `${describe(ctx.source, next)}, where "," or "}" is required after a field`, "the literal has no comma or closing brace after this field.", fix);
+    return problem(ctx, `${describe(ctx.source, next)}, where "," or "}" is required after a field`, "the literal has no comma or closing brace after this field.", fix);
+  });
 }
 
 /** The error for a literal of an extern type, whose values only a host builds. */

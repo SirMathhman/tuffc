@@ -28,21 +28,21 @@ function nameText(token: Token | undefined): string | undefined {
 export function parsePattern(ctx: Context, pos: number, mutable: boolean): Step<Pattern> {
   const isArray = ctx.tokens[pos]?.kind === TokenKind.OpenBracket;
   const parts = parseParts(ctx, pos + 1, isArray, mutable, []);
-  if (!parts.ok) return parts;
+  return parts.andThen((partsValue) => {
+    const names = partsValue.node.flatMap((part) => (part.name === undefined ? [] : [part.name]));
+    const repeated = names.find((name, i) => names.indexOf(name) !== i);
+    if (repeated !== undefined) {
+      return problem(ctx, `the name "${repeated}" is bound by two parts of one pattern`, "each name a pattern binds is a new binding, so it can appear only once in the pattern.");
+    }
 
-  const names = parts.value.node.flatMap((part) => (part.name === undefined ? [] : [part.name]));
-  const repeated = names.find((name, i) => names.indexOf(name) !== i);
-  if (repeated !== undefined) {
-    return problem(ctx, `the name "${repeated}" is bound by two parts of one pattern`, "each name a pattern binds is a new binding, so it can appear only once in the pattern.");
-  }
+    const fields = partsValue.node.flatMap((part) => (part.field === undefined ? [] : [part.field]));
+    const taken = fields.find((field, i) => fields.indexOf(field) !== i);
+    if (taken !== undefined) {
+      return problem(ctx, `the field "${taken}" is taken twice in one pattern`, "a pattern takes each field once, so a second part for the same field says nothing new.");
+    }
 
-  const fields = parts.value.node.flatMap((part) => (part.field === undefined ? [] : [part.field]));
-  const taken = fields.find((field, i) => fields.indexOf(field) !== i);
-  if (taken !== undefined) {
-    return problem(ctx, `the field "${taken}" is taken twice in one pattern`, "a pattern takes each field once, so a second part for the same field says nothing new.");
-  }
-
-  return parsed({ kind: isArray ? PatternKind.Array : PatternKind.Struct, parts: parts.value.node }, parts.value.next);
+    return parsed({ kind: isArray ? PatternKind.Array : PatternKind.Struct, parts: partsValue.node }, partsValue.next);
+  });
 }
 
 /**
@@ -87,21 +87,20 @@ export function parseAnyPattern(ctx: Context, pos: number, mutable: boolean): St
     );
   }
 
-  const pattern = parsePattern(ctx, start, false);
-  if (!pattern.ok) return pattern;
+  return parsePattern(ctx, start, false).andThen((pattern) => {
+    if (pattern.node.parts.some((part) => part.mutable)) {
+      return err(
+        malformed(
+          ctx.source,
+          `a part of a borrowing pattern is written mut`,
+          "a borrowing pattern binds immutable references, so no part of it can be mut.",
+          "remove mut from the parts of the borrowing pattern, or take the parts without & to bind mutable names.",
+        ),
+      );
+    }
 
-  if (pattern.value.node.parts.some((part) => part.mutable)) {
-    return err(
-      malformed(
-        ctx.source,
-        `a part of a borrowing pattern is written mut`,
-        "a borrowing pattern binds immutable references, so no part of it can be mut.",
-        "remove mut from the parts of the borrowing pattern, or take the parts without & to bind mutable names.",
-      ),
-    );
-  }
-
-  return parsed({ ...pattern.value.node, borrowed: true, ...(writable ? { writable: true } : {}) }, pattern.value.next);
+    return parsed({ ...pattern.node, borrowed: true, ...(writable ? { writable: true } : {}) }, pattern.next);
+  });
 }
 
 /**
@@ -109,16 +108,15 @@ export function parseAnyPattern(ctx: Context, pos: number, mutable: boolean): St
  * when the tokens at pos are not a struct type followed by an opening brace.
  */
 export function namedPattern(ctx: Context, pos: number): Step<Pattern> | undefined {
-  const typed = parseType(ctx, pos);
-  if (!typed.ok) return undefined;
+  return parseType(ctx, pos).match<Step<Pattern> | undefined>(
+    (typed) => {
+      const type = typed.node;
+      if (type.kind !== TypeKind.Struct || ctx.tokens[typed.next]?.kind !== TokenKind.OpenBrace) return undefined;
 
-  const type = typed.value.node;
-  if (type.kind !== TypeKind.Struct || ctx.tokens[typed.value.next]?.kind !== TokenKind.OpenBrace) return undefined;
-
-  const pattern = parseAnyPattern(ctx, typed.value.next, false);
-  if (!pattern.ok) return pattern;
-
-  return parsed({ ...pattern.value.node, named: type }, pattern.value.next);
+      return parseAnyPattern(ctx, typed.next, false).andThen((pattern) => parsed({ ...pattern.node, named: type }, pattern.next));
+    },
+    () => undefined,
+  );
 }
 
 /**
@@ -126,13 +124,15 @@ export function namedPattern(ctx: Context, pos: number): Step<Pattern> | undefin
  * the tokens at pos are not one.
  */
 export function unitPattern(ctx: Context, pos: number): Step<Pattern> | undefined {
-  const typed = parseType(ctx, pos);
-  if (!typed.ok) return undefined;
+  return parseType(ctx, pos).match<Step<Pattern> | undefined>(
+    (typed) => {
+      const type = typed.node;
+      if (type.kind !== TypeKind.Struct || type.template === undefined || type.fields.length > 0 || ctx.tokens[typed.next]?.kind !== TokenKind.FatArrow) return undefined;
 
-  const type = typed.value.node;
-  if (type.kind !== TypeKind.Struct || type.template === undefined || type.fields.length > 0 || ctx.tokens[typed.value.next]?.kind !== TokenKind.FatArrow) return undefined;
-
-  return parsed({ kind: PatternKind.Struct, parts: [], named: type }, typed.value.next);
+      return parsed({ kind: PatternKind.Struct, parts: [], named: type }, typed.next);
+    },
+    () => undefined,
+  );
 }
 
 /** Parses the parts from pos through the closing bracket or brace. before holds the parts already parsed. */
@@ -144,15 +144,14 @@ function parseParts(ctx: Context, pos: number, isArray: boolean, mutable: boolea
     return problem(ctx, "the pattern has no parts", "a pattern takes the parts of a value, and an empty array pattern takes none.");
   }
 
-  const part = parsePart(ctx, pos, isArray, mutable);
-  if (!part.ok) return part;
+  return parsePart(ctx, pos, isArray, mutable).andThen((part) => {
+    const parts = [...before, part.node];
+    const next = ctx.tokens[part.next];
+    if (next?.kind === TokenKind.Comma) return parseParts(ctx, part.next + 1, isArray, mutable, parts);
+    if (next?.kind === closer) return parsed(parts, part.next + 1);
 
-  const parts = [...before, part.value.node];
-  const next = ctx.tokens[part.value.next];
-  if (next?.kind === TokenKind.Comma) return parseParts(ctx, part.value.next + 1, isArray, mutable, parts);
-  if (next?.kind === closer) return parsed(parts, part.value.next + 1);
-
-  return problem(ctx, `${describe(ctx.source, next)}, where "," or "${isArray ? "]" : "}"}" is required after a part of a pattern`, "the parts of a pattern are separated by commas and closed by a bracket or a brace.");
+    return problem(ctx, `${describe(ctx.source, next)}, where "," or "${isArray ? "]" : "}"}" is required after a part of a pattern`, "the parts of a pattern are separated by commas and closed by a bracket or a brace.");
+  });
 }
 
 /**
@@ -234,9 +233,7 @@ export function parseIsPattern(ctx: Context, operand: Expr, pos: number): Step<E
   }
 
   const pattern = namedPattern(ctx, pos) ?? parseAnyPattern(ctx, pos, false);
-  if (!pattern.ok) return pattern;
-
-  return parsed({ kind: ExprKind.IsPattern, operand, pattern: pattern.value.node }, pattern.value.next);
+  return pattern.andThen((patternValue) => parsed({ kind: ExprKind.IsPattern, operand, pattern: patternValue.node }, patternValue.next));
 }
 
 /**

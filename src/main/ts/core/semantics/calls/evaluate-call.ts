@@ -107,20 +107,19 @@ export function runFn(
   const slot: ReturnSlot = { value: undefined };
   const body = evaluateExpr(source, def.body, { ...childScope(def.scope), bindings, typeArgs: bound, fnScope: true, returns: slot });
   // A return leaves the body with its value in the slot, and the parameters that the body owns are still dropped.
-  const returned = bodyValue(body, slot);
-  if (!returned.ok) return returned;
+  return bodyValue(body, slot).andThen((returned) => {
+    // A parameter that owns its struct value drops it when the body ends, last first, unless the body moved it out.
+    for (const binding of owned.reverse()) {
+      const dropped = invokeDrop(source, binding, evaluateExpr, runFn);
+      if (!dropped.ok) return dropped;
+    }
 
-  // A parameter that owns its struct value drops it when the body ends, last first, unless the body moved it out.
-  for (const binding of owned.reverse()) {
-    const dropped = invokeDrop(source, binding, evaluateExpr, runFn);
-    if (!dropped.ok) return dropped;
-  }
+    // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
+    if (def.returnType.kind === TypeKind.Inferred) return ok(returned);
 
-  // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
-  if (def.returnType.kind === TypeKind.Inferred) return ok(returned.value);
-
-  const result = def.thisResult === true ? labelResult(returned.value, substitute(def.returnType, bound)) : returned.value;
-  return annotate(source, substitute(def.returnType, bound), result);
+    const result = def.thisResult === true ? labelResult(returned, substitute(def.returnType, bound)) : returned;
+    return annotate(source, substitute(def.returnType, bound), result);
+  });
 }
 
 /** Drops a value that a call leaves behind, such as an argument already taken when a later one returns. */

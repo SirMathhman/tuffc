@@ -44,14 +44,11 @@ function plainLiteral(expr: Expr): LiteralExpr | undefined {
  * takes that type, and its range is checked, so an out-of-range number is an overflow, as in a let.
  */
 export function sizedValue(source: string, expr: Expr, value: Result<Value, InterpretTuffError>): Result<Value, InterpretTuffError> {
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const kind = sizedResults.get(expr);
+    const typed = valueValue;
+    if (kind === undefined || !isTyped(typed) || typed.kind !== ValueKind.Number) return value;
 
-  const kind = sizedResults.get(expr);
-  const typed = value.value;
-  if (kind === undefined || !isTyped(typed) || typed.kind !== ValueKind.Number) return value;
-
-  const fit = fitKind(kind, typed.value, source);
-  if (!fit.ok) return fit;
-
-  return ok({ kind, value: fit.value });
+    return fitKind(kind, typed.value, source).map((fit) => ({ kind, value: fit }));
+  });
 }

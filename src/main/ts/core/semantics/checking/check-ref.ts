@@ -46,22 +46,21 @@ export function inferDeref(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
-  const operand = inferKind(source, expr.operand, kinds);
-  if (!operand.ok) return operand;
+  return inferKind(source, expr.operand, kinds).andThen((operand) => {
+    let current = operand;
+    for (let level = 0; level < expr.levels && current !== undefined; level++) {
+      if (!isRefKind(current)) return err(notReference(source, expr));
 
-  let current = operand.value;
-  for (let level = 0; level < expr.levels && current !== undefined; level++) {
-    if (!isRefKind(current)) return err(notReference(source, expr));
+      current = current.referent;
+    }
 
-    current = current.referent;
-  }
+    if (current !== undefined && isParamKind(current) && current.object === true) return err(derefObject(source, current.param));
+    if (current !== undefined && (movesOnRead(current) || (isRefKind(current) && current.writable === true))) {
+      return err(movesOutOfReference(source, expr, current));
+    }
 
-  if (current !== undefined && isParamKind(current) && current.object === true) return err(derefObject(source, current.param));
-  if (current !== undefined && (movesOnRead(current) || (isRefKind(current) && current.writable === true))) {
-    return err(movesOutOfReference(source, expr, current));
-  }
-
-  return ok(current);
+    return ok(current);
+  });
 }
 
 /** The error for a &mut borrow of a place that is not mut and is not reached through a &mut reference. */
@@ -123,19 +122,18 @@ export function inferReached(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
-  const operand = inferKind(source, expr.operand, kinds);
-  if (!operand.ok) return operand;
+  return inferKind(source, expr.operand, kinds).andThen((operand) => {
+    let current = operand;
+    for (let level = 0; level < expr.levels && current !== undefined; level++) {
+      if (!isRefKind(current)) return err(notReference(source, expr));
 
-  let current = operand.value;
-  for (let level = 0; level < expr.levels && current !== undefined; level++) {
-    if (!isRefKind(current)) return err(notReference(source, expr));
+      current = current.referent;
+    }
 
-    current = current.referent;
-  }
+    recordKind(expr, current);
 
-  recordKind(expr, current);
-
-  return ok(current);
+    return ok(current);
+  });
 }
 
 /** Checks *TARGET = value without running it: the last reference is &mut, and the value fits what it points to. */
@@ -146,52 +144,52 @@ export function checkAssignDeref(
   inferKind: InferKind,
 ): Result<undefined, InterpretTuffError> {
   const target = inferKind(source, stmt.target, kinds);
-  if (!target.ok) return target;
+  return target.andThen((targetValue) => {
+    const value = inferKind(source, stmt.value, kinds);
+    return value.andThen((valueValue) => {
+      const reached = reach(targetValue, stmt.levels);
+      if (reached === undefined) return ok(undefined);
 
-  const value = inferKind(source, stmt.value, kinds);
-  if (!value.ok) return value;
+      const name = echoInput(placeText(stmt.target));
+      const through = `the value reached through ${echoInput("*".repeat(stmt.levels))}${name}`;
+      if (!reached.writable) {
+        return err(
+          interpretError(
+            InterpretTuffReason.ImmutableAssignment,
+            FILES.check,
+            echoInput(source),
+            `the * chain on "${name}" reaches a shared reference, which cannot be written through`,
+            "a shared reference in the chain forbids writes through it.",
+            `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
+          ),
+        );
+      }
 
-  const reached = reach(target.value, stmt.levels);
-  if (reached === undefined) return ok(undefined);
+      // An array or struct cannot be written as a whole, and only a reference replaces a reference.
+      const place = reached.kind;
+      const given = valueValue;
+      if (place === undefined || given === undefined) return ok(undefined);
+      if (movesOnRead(place)) {
+        return err(
+          misuse(
+            FILES.check,
+            source,
+            `the * chain on "${name}" reaches ${aKind(place)}, which is not copy and cannot be written through *`,
+            "a value that is not copy is owned by its name, so a write through a reference would take the owner's value.",
+            `write one of its parts instead, such as ${name}.x = ... or ${name}[0] = ..., or make the struct copy.`,
+          ),
+        );
+      }
 
-  const name = echoInput(placeText(stmt.target));
-  const through = `the value reached through ${echoInput("*".repeat(stmt.levels))}${name}`;
-  if (!reached.writable) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ImmutableAssignment,
-        FILES.check,
-        echoInput(source),
-        `the * chain on "${name}" reaches a shared reference, which cannot be written through`,
-        "a shared reference in the chain forbids writes through it.",
-        `bind the shared reference in this chain with &mut instead of &, so the write is allowed.`,
-      ),
-    );
-  }
+      const taken = intoProblem(source, stmt.value, place, given, assignableKinds, () =>
+        typeMismatch(source, `${through} holds ${aKind(place)}, but the new value is ${aKind(given)}`, "the place holds one type, and the new value has another.", `assign a value of type ${kindName(place)}, or declare a new name with let.`),
+      );
+      if (taken !== undefined) return err(taken);
 
-  // An array or struct cannot be written as a whole, and only a reference replaces a reference.
-  const place = reached.kind;
-  const given = value.value;
-  if (place === undefined || given === undefined) return ok(undefined);
-  if (movesOnRead(place)) {
-    return err(
-      misuse(
-        FILES.check,
-        source,
-        `the * chain on "${name}" reaches ${aKind(place)}, which is not copy and cannot be written through *`,
-        "a value that is not copy is owned by its name, so a write through a reference would take the owner's value.",
-        `write one of its parts instead, such as ${name}.x = ... or ${name}[0] = ..., or make the struct copy.`,
-      ),
-    );
-  }
-
-  const taken = intoProblem(source, stmt.value, place, given, assignableKinds, () =>
-    typeMismatch(source, `${through} holds ${aKind(place)}, but the new value is ${aKind(given)}`, "the place holds one type, and the new value has another.", `assign a value of type ${kindName(place)}, or declare a new name with let.`),
-  );
-  if (taken !== undefined) return err(taken);
-
-  const lengths = lengthMismatch(source, through, place, given);
-  return lengths === undefined ? ok(undefined) : err(lengths);
+      const lengths = lengthMismatch(source, through, place, given);
+      return lengths === undefined ? ok(undefined) : err(lengths);
+    });
+  });
 }
 
 /** The kind of &[mut] NAME[index]...[start..end]: a reference to a slice of the array the indexes reach. */
@@ -213,71 +211,70 @@ export function inferRef(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
-  const found = resolveName(source, kinds, expr.name);
-  if (!found.ok) return found;
+  return resolveName(source, kinds, expr.name).andThen((found) => {
+    const ends = [expr.range?.start, expr.range?.end].filter((end) => end !== undefined);
+    const indexes = checkIndexKinds(source, [...expr.indexes, ...ends], kinds, inferKind);
+    return indexes.andThen(() => {
+      return provenPath(source, expr.name, found, expr.indexes.map((index) => ({ index })), kinds).andThen((reached) => {
+        if (expr.range !== undefined) {
+          const problem = rangeProblem(source, referentOf(reached), expr.indexes.length === 0 ? expr.name : undefined, expr.range, kinds);
+          if (problem !== undefined) return err(problem);
+        }
 
-  const ends = [expr.range?.start, expr.range?.end].filter((end) => end !== undefined);
-  const indexes = checkIndexKinds(source, [...expr.indexes, ...ends], kinds, inferKind);
-  if (!indexes.ok) return indexes;
+        // A write through &mut could change the member of a union name, which an is test narrowed, so a union name is borrowed only with &.
+        if (expr.writable && expr.indexes.length === 0 && expr.range === undefined && found !== undefined && isUnionKind(found)) {
+          return err(
+            interpretError(
+              InterpretTuffReason.ReferenceMisuse,
+              FILES.check,
+              echoInput(source),
+              `"${echoInput(expr.name)}" has the union ${kindName(found)}, which cannot be borrowed with &mut`,
+              "a write through a &mut reference could change the member of the union, after an is test had fixed it.",
+              `borrow it with & instead, such as &${echoInput(expr.name)}, or give ${echoInput(expr.name)} one type when it needs &mut.`,
+            ),
+          );
+        }
 
-  const reached = provenPath(source, expr.name, found.value, expr.indexes.map((index) => ({ index })), kinds);
-  if (!reached.ok) return reached;
-  if (expr.range !== undefined) {
-    const problem = rangeProblem(source, referentOf(reached.value), expr.indexes.length === 0 ? expr.name : undefined, expr.range, kinds);
-    if (problem !== undefined) return err(problem);
-  }
+        // A &mut of a name needs the name to be mut, unless it is a receiver, which is reborrowed. A path needs a place that may be written.
+        // The borrow check re-infers kinds without the mut marks, and the check before it has already decided every borrow.
+        const borrowsName = expr.indexes.length === 0 && !isReceiverName(expr.name) && !kinds.has(mutableKey(expr.name));
+        const unwritable = borrowsName || writeAccess(expr.name, found, expr.indexes.map((index) => ({ index })), kinds) === Access.Unmut;
+        if (!isQuery() && expr.writable && unwritable) return err(unmutBorrow(source, expr.name));
+        if (expr.range !== undefined) return sliceRef(source, expr, found);
 
-  // A write through &mut could change the member of a union name, which an is test narrowed, so a union name is borrowed only with &.
-  if (expr.writable && expr.indexes.length === 0 && expr.range === undefined && found.value !== undefined && isUnionKind(found.value)) {
-    return err(
-      interpretError(
-        InterpretTuffReason.ReferenceMisuse,
-        FILES.check,
-        echoInput(source),
-        `"${echoInput(expr.name)}" has the union ${kindName(found.value)}, which cannot be borrowed with &mut`,
-        "a write through a &mut reference could change the member of the union, after an is test had fixed it.",
-        `borrow it with & instead, such as &${echoInput(expr.name)}, or give ${echoInput(expr.name)} one type when it needs &mut.`,
-      ),
-    );
-  }
+        // A receiver that already is a reference is reborrowed: &T.this is that same reference, not a reference to it.
+        const held = found;
+        if (isReceiverName(expr.name) && expr.indexes.length === 0 && held !== undefined && isRefKind(held)) {
+          if (expr.writable && !held.writable) {
+            return err(
+              interpretError(
+                InterpretTuffReason.ReferenceMisuse,
+                FILES.check,
+                echoInput(source),
+                `"${echoInput(expr.name)}" is a shared reference, so it cannot be borrowed with &mut`,
+                "a &mut borrow needs a mutable reference, and this receiver is a shared one.",
+                `declare the receiver as &mut ${echoInput(expr.name)} in the fn, or borrow it with &.`,
+              ),
+            );
+          }
 
-  // A &mut of a name needs the name to be mut, unless it is a receiver, which is reborrowed. A path needs a place that may be written.
-  // The borrow check re-infers kinds without the mut marks, and the check before it has already decided every borrow.
-  const borrowsName = expr.indexes.length === 0 && !isReceiverName(expr.name) && !kinds.has(mutableKey(expr.name));
-  const unwritable = borrowsName || writeAccess(expr.name, found.value, expr.indexes.map((index) => ({ index })), kinds) === Access.Unmut;
-  if (!isQuery() && expr.writable && unwritable) return err(unmutBorrow(source, expr.name));
-  if (expr.range !== undefined) return sliceRef(source, expr, found.value);
+          return ok(held);
+        }
 
-  // A receiver that already is a reference is reborrowed: &T.this is that same reference, not a reference to it.
-  const held = found.value;
-  if (isReceiverName(expr.name) && expr.indexes.length === 0 && held !== undefined && isRefKind(held)) {
-    if (expr.writable && !held.writable) {
-      return err(
-        interpretError(
-          InterpretTuffReason.ReferenceMisuse,
-          FILES.check,
-          echoInput(source),
-          `"${echoInput(expr.name)}" is a shared reference, so it cannot be borrowed with &mut`,
-          "a &mut borrow needs a mutable reference, and this receiver is a shared one.",
-          `declare the receiver as &mut ${echoInput(expr.name)} in the fn, or borrow it with &.`,
-        ),
-      );
-    }
+        let referent = found;
+        for (let step = 0; step < expr.indexes.length; step++) {
+          const indexed = referentOf(referent);
+          if (indexed !== undefined && !isArrayKind(indexed)) {
+            return err(
+              typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(indexed)}`, "only an array can be indexed, and this value is not one.", "index an array, such as let a = [1, 2]; &a[0]."),
+            );
+          }
 
-    return ok(held);
-  }
+          referent = indexed?.element;
+        }
 
-  let referent = found.value;
-  for (let step = 0; step < expr.indexes.length; step++) {
-    const indexed = referentOf(referent);
-    if (indexed !== undefined && !isArrayKind(indexed)) {
-      return err(
-        typeMismatch(source, `[] needs an array, but the value indexed is ${aKind(indexed)}`, "only an array can be indexed, and this value is not one.", "index an array, such as let a = [1, 2]; &a[0]."),
-      );
-    }
-
-    referent = indexed?.element;
-  }
-
-  return ok({ referent, writable: expr.writable });
+        return ok({ referent, writable: expr.writable });
+      });
+    });
+  });
 }

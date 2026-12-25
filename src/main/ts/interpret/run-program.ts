@@ -50,11 +50,13 @@ export function runCompiled(tuffSourceCode: string, tree: Expr, types: TypeTable
 /** The function of the compiled JavaScript of the program. */
 function writeProgram(tuffSourceCode: string, tree: Expr, types: TypeTable): Result<Compiled, TuffError> {
   try {
-    const body = emitProgram(tree, types);
-    if (!body.ok) return err(refused(tuffSourceCode, body.error));
-
-    const built = new Function("$", body.value);
-    return ok((machine) => built(machine));
+    return emitProgram(tree, types).match<Result<Compiled, TuffError>>(
+      (body) => {
+        const built = new Function("$", body);
+        return ok((machine) => built(machine));
+      },
+      (error) => err(refused(tuffSourceCode, error)),
+    );
   } catch (thrown) {
     // The compiler walks the tree by calling itself, so a deep tree can overflow the stack while it is written.
     if (thrown instanceof RangeError) return err(thrownError(tuffSourceCode, thrown));

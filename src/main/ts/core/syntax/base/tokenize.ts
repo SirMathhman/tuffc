@@ -96,21 +96,21 @@ export interface OperatorToken {
 
 /** The kinds of the tokens that are punctuation, which hold nothing but their place. */
 export type PunctuationKind =
-    | TokenKind.Equals
-    | TokenKind.FatArrow
-    | TokenKind.Colon
-    | TokenKind.Semicolon
-    | TokenKind.OpenParen
-    | TokenKind.CloseParen
-    | TokenKind.OpenBrace
-    | TokenKind.CloseBrace
-    | TokenKind.OpenBracket
-    | TokenKind.CloseBracket
-    | TokenKind.Comma
-    | TokenKind.Dot | TokenKind.DotDot
-    | TokenKind.Ampersand
-    | TokenKind.Not
-    | TokenKind.Pipe;
+  | TokenKind.Equals
+  | TokenKind.FatArrow
+  | TokenKind.Colon
+  | TokenKind.Semicolon
+  | TokenKind.OpenParen
+  | TokenKind.CloseParen
+  | TokenKind.OpenBrace
+  | TokenKind.CloseBrace
+  | TokenKind.OpenBracket
+  | TokenKind.CloseBracket
+  | TokenKind.Comma
+  | TokenKind.Dot | TokenKind.DotDot
+  | TokenKind.Ampersand
+  | TokenKind.Not
+  | TokenKind.Pipe;
 
 export interface PunctuationToken {
   readonly kind: PunctuationKind;
@@ -295,18 +295,16 @@ function quoted(source: string, start: number): Result<Quoted, InterpretTuffErro
 
 /** The token of the quoted text at start, and the index after it. */
 function quotedToken(source: string, start: number): Result<readonly [CharToken | TextToken, number], InterpretTuffError> {
-  const read = quoted(source, start);
-  if (!read.ok) return read;
+  return quoted(source, start).andThen(({ bytes, next }): Result<readonly [CharToken | TextToken, number], InterpretTuffError> => {
+    if (source.charAt(start) === '"') return ok([{ kind: TokenKind.Text, bytes, index: start }, next]);
 
-  const { bytes, next } = read.value;
-  if (source.charAt(start) === '"') return ok([{ kind: TokenKind.Text, bytes, index: start }, next]);
+    const [value] = bytes;
+    if (value === undefined || bytes.length !== 1) {
+      return err(quoteError(source, start, `a character literal holds ${bytes.length} bytes, where one is required`, "a Char is one byte of UTF-8, and this is none or several, as a letter outside ASCII is.", `write one ASCII character, such as 'a', or write text in double quotes, such as "ab".`));
+    }
 
-  const [value] = bytes;
-  if (value === undefined || bytes.length !== 1) {
-    return err(quoteError(source, start, `a character literal holds ${bytes.length} bytes, where one is required`, "a Char is one byte of UTF-8, and this is none or several, as a letter outside ASCII is.", `write one ASCII character, such as 'a', or write text in double quotes, such as "ab".`));
-  }
-
-  return ok([{ kind: TokenKind.Char, value, index: start }, next]);
+    return ok([{ kind: TokenKind.Char, value, index: start }, next]);
+  });
 }
 
 /** The tokens of one character, read where no longer token starts. */

@@ -39,62 +39,58 @@ export function parseMatch(ctx: Context, pos: number, parsers: MatchParsers): St
   }
 
   const scrutinee = parsers.operand(ctx, pos + 1, false);
-  if (!scrutinee.ok) return scrutinee;
+  return scrutinee.andThen((scrutineeValue) => {
+    const open = ctx.tokens[scrutineeValue.next];
+    if (open?.kind !== TokenKind.OpenBrace) {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, open)}, where "{" is required after the value of "match"`,
+          "the cases are a braced list, and the token after the match value is not an opening brace.",
+          `write the cases in braces after the value, such as match (x) { case _ => 1; }`,
+        ),
+      );
+    }
 
-  const open = ctx.tokens[scrutinee.value.next];
-  if (open?.kind !== TokenKind.OpenBrace) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, open)}, where "{" is required after the value of "match"`,
-        "the cases are a braced list, and the token after the match value is not an opening brace.",
-        `write the cases in braces after the value, such as match (x) { case _ => 1; }`,
-      ),
-    );
-  }
+    const arms = parseArms(ctx, scrutineeValue.next + 1, parsers);
+    return arms.andThen((armsValue) => {
+      if (armsValue.node.some((arm) => arm.shape?.borrowed === true) && scrutineeValue.node.kind !== ExprKind.Identifier) {
+        return err(
+          malformed(
+            ctx.source,
+            "the value of match is not a name, but a case borrows its parts, where a name is required",
+            "a borrowing case takes references to the parts of a name, and the value of match is not one.",
+            "bind the value to a name first, such as let v = value; and then write match (v) { case &[a, b] => 1; }.",
+          ),
+        );
+      }
 
-  const arms = parseArms(ctx, scrutinee.value.next + 1, parsers);
-  if (!arms.ok) return arms;
-
-  if (arms.value.node.some((arm) => arm.shape?.borrowed === true) && scrutinee.value.node.kind !== ExprKind.Identifier) {
-    return err(
-      malformed(
-        ctx.source,
-        "the value of match is not a name, but a case borrows its parts, where a name is required",
-        "a borrowing case takes references to the parts of a name, and the value of match is not one.",
-        "bind the value to a name first, such as let v = value; and then write match (v) { case &[a, b] => 1; }.",
-      ),
-    );
-  }
-
-  return parsed(
-    { kind: ExprKind.Match, scrutinee: scrutinee.value.node, arms: arms.value.node },
-    arms.value.next,
-  );
+      return parsed(
+        { kind: ExprKind.Match, scrutinee: scrutineeValue.node, arms: armsValue.node },
+        armsValue.next,
+      );
+    });
+  });
 }
 
 /** Parses the cases from pos through the closing brace. Only the last case may be _. */
 function parseArms(ctx: Context, pos: number, parsers: MatchParsers): Step<readonly MatchArm[]> {
-  const arm = parseArm(ctx, pos, parsers);
-  if (!arm.ok) return arm;
+  return parseArm(ctx, pos, parsers).andThen((arm) => {
+    const next = ctx.tokens[arm.next];
+    if (next?.kind === TokenKind.CloseBrace) return parsed([arm.node], arm.next + 1);
+    if (isCatchAll(arm.node) && next?.kind === TokenKind.Identifier && next.text === "case") {
+      return err(
+        malformed(
+          ctx.source,
+          `a case _ is followed by another case, but _ matches every value, so the cases after it could never run`,
+          "_ matches every value, so a case after it would never be reached.",
+          `move case _ to the end of the match, after the other cases`,
+        ),
+      );
+    }
 
-  const next = ctx.tokens[arm.value.next];
-  if (next?.kind === TokenKind.CloseBrace) return parsed([arm.value.node], arm.value.next + 1);
-  if (isCatchAll(arm.value.node) && next?.kind === TokenKind.Identifier && next.text === "case") {
-    return err(
-      malformed(
-        ctx.source,
-        `a case _ is followed by another case, but _ matches every value, so the cases after it could never run`,
-        "_ matches every value, so a case after it would never be reached.",
-        `move case _ to the end of the match, after the other cases`,
-      ),
-    );
-  }
-
-  const rest = parseArms(ctx, arm.value.next, parsers);
-  if (!rest.ok) return rest;
-
-  return parsed([arm.value.node, ...rest.value.node], rest.value.next);
+    return parseArms(ctx, arm.next, parsers).andThen((rest) => parsed([arm.node, ...rest.node], rest.next));
+  });
 }
 
 /** Whether a case matches every value: a case _, which has neither a literal pattern nor a shape. */
@@ -127,16 +123,12 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
   const opener = ctx.tokens[pos + 1];
   if (opener?.kind === TokenKind.OpenBracket || opener?.kind === TokenKind.OpenBrace || opener?.kind === TokenKind.Ampersand) {
     const shape = parseAnyPattern(ctx, pos + 1, false);
-    if (!shape.ok) return shape;
-
-    return parseCaseValue(ctx, shape.value.next, { pattern: undefined, shape: shape.value.node }, parsers);
+    return shape.andThen((shapeValue) => parseCaseValue(ctx, shapeValue.next, { pattern: undefined, shape: shapeValue.node }, parsers));
   }
 
   const named = namedPattern(ctx, pos + 1) ?? unitPattern(ctx, pos + 1);
   if (named !== undefined) {
-    if (!named.ok) return named;
-
-    return parseCaseValue(ctx, named.value.next, { pattern: undefined, shape: named.value.node }, parsers);
+    return named.andThen((namedValue) => parseCaseValue(ctx, namedValue.next, { pattern: undefined, shape: namedValue.node }, parsers));
   }
 
   const after = ctx.tokens[pos + 2];
@@ -152,20 +144,20 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
   }
 
   const pattern = parsers.operand(ctx, pos + 1, false);
-  if (!pattern.ok) return pattern;
+  return pattern.andThen((patternValue) => {
+    if (patternValue.node.kind !== ExprKind.Literal && patternValue.node.kind !== ExprKind.Boolean) {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, first)}, where a case pattern is required`,
+          "a case starts with a literal pattern or _, and the next token is neither.",
+          `write a number or boolean literal such as 1, 2U8, or true, or _ to match any value.`,
+        ),
+      );
+    }
 
-  if (pattern.value.node.kind !== ExprKind.Literal && pattern.value.node.kind !== ExprKind.Boolean) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, first)}, where a case pattern is required`,
-        "a case starts with a literal pattern or _, and the next token is neither.",
-        `write a number or boolean literal such as 1, 2U8, or true, or _ to match any value.`,
-      ),
-    );
-  }
-
-  return parseCaseValue(ctx, pattern.value.next, { pattern: pattern.value.node }, parsers);
+    return parseCaseValue(ctx, patternValue.next, { pattern: patternValue.node }, parsers);
+  });
 }
 
 /** Parses "=> value ;" starting at pos, after a case pattern or shape. The head is that pattern or shape. */
@@ -198,19 +190,19 @@ function parseCaseValue(ctx: Context, pos: number, head: CaseHead, parsers: Matc
   }
 
   const value = parsers.expression(ctx, pos + 1);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const semi = ctx.tokens[valueValue.next];
+    if (semi?.kind !== TokenKind.Semicolon) {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, semi)}, where ";" is required after the value of a case`,
+          "each case value must end at a semicolon so the next case can start, and it does not.",
+          `end each case with ";", such as case true => 1;`,
+        ),
+      );
+    }
 
-  const semi = ctx.tokens[value.value.next];
-  if (semi?.kind !== TokenKind.Semicolon) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, semi)}, where ";" is required after the value of a case`,
-        "each case value must end at a semicolon so the next case can start, and it does not.",
-        `end each case with ";", such as case true => 1;`,
-      ),
-    );
-  }
-
-  return parsed({ ...head, value: value.value.node }, value.value.next + 1);
+    return parsed({ ...head, value: valueValue.node }, valueValue.next + 1);
+  });
 }

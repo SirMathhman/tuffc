@@ -25,11 +25,8 @@ export function runReturn(source: string, stmt: ReturnStatement, scope: Scope, e
   }
 
   const value = evaluate(source, stmt.value, scope);
-  if (!value.ok) return value;
-
-  const sized = sizedValue(source, stmt.value, value);
-  if (!sized.ok) return sized;
-
-  slot.value = sized.value;
-  return err(RETURNING);
+  return value.andThen(() => sizedValue(source, stmt.value, value).andThen((sized) => {
+    slot.value = sized;
+    return err(RETURNING);
+  }));
 }

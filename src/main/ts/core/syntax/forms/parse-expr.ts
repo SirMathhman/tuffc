@@ -58,16 +58,12 @@ import { parseRefinement } from "../types/parsing/parse-refinement.ts";
  */
 /** Marks a call parsed after this. as local, so the function must be one of the names a bare this holds. */
 function localCall(call: Step<Expr>): Step<Expr> {
-  if (!call.ok || call.value.node.kind !== ExprKind.Call) return call;
-
-  return parsed({ ...call.value.node, local: true }, call.value.next);
+  return call.andThen(({ node, next }) => (node.kind !== ExprKind.Call ? call : parsed({ ...node, local: true }, next)));
 }
 
 export function parseOperand(ctx: Context, pos: number, suffixes = true): Step<Expr> {
   const first = parsePrimary(ctx, pos, suffixes);
-  if (!first.ok || !suffixes) return first;
-
-  return continueAccess(ctx, first.value);
+  return suffixes ? first.andThen((operand) => continueAccess(ctx, operand)) : first;
 }
 
 /** Continues with each [index] or .field after an operand that has already been parsed. Each applies to what comes before it. */
@@ -155,13 +151,12 @@ function parsePathOperand(ctx: Context, token: PathToken, pos: number): Step<Exp
  * operand is 0 - operand, so the proof that a subtraction stays in range also refuses the negation of the smallest value.
  */
 function parseNegation(ctx: Context, pos: number): Step<Expr> {
-  const operand = parseOperand(ctx, pos + 1);
-  if (!operand.ok) return operand;
+  return parseOperand(ctx, pos + 1).andThen((operand): Step<Expr> => {
+    const node = operand.node;
+    if (node.kind === ExprKind.Literal) return parsed({ ...node, value: -node.value }, operand.next);
 
-  const node = operand.value.node;
-  if (node.kind === ExprKind.Literal) return parsed({ ...node, value: -node.value }, operand.value.next);
-
-  return parsed({ kind: ExprKind.Binary, op: Operator.Minus, left: { kind: ExprKind.Literal, value: 0n, suffix: "" }, right: node }, operand.value.next);
+    return parsed({ kind: ExprKind.Binary, op: Operator.Minus, left: { kind: ExprKind.Literal, value: 0n, suffix: "" }, right: node }, operand.next);
+  });
 }
 
 /** Parses one primary value: a number, a boolean, a name, a parenthesized expression, a braced block, an array, or ! before an operand. */
@@ -189,16 +184,12 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
 
     // * applies to the operand with its suffixes, so *p.r reads through the reference in the field r.
     const operand = parseOperand(ctx, pos + levels, suffixes);
-    if (!operand.ok) return operand;
-
-    return parsed({ kind: ExprKind.Deref, operand: operand.value.node, levels }, operand.value.next);
+    return operand.andThen((operandValue) => parsed({ kind: ExprKind.Deref, operand: operandValue.node, levels }, operandValue.next));
   }
   if (token.kind === TokenKind.Operator && token.op === Operator.Minus) return parseNegation(ctx, pos);
   if (token.kind === TokenKind.Not) {
     const operand = parseOperand(ctx, pos + 1);
-    if (!operand.ok) return operand;
-
-    return parsed({ kind: ExprKind.Not, operand: operand.value.node }, operand.value.next);
+    return operand.andThen((operandValue) => parsed({ kind: ExprKind.Not, operand: operandValue.node }, operandValue.next));
   }
   if (token.kind === TokenKind.OpenParen) return opensLambda(ctx, pos) ? parseLambda(ctx, pos, parseExpression) : parseParenthesized(ctx, token, pos);
   if (token.kind === TokenKind.OpenBracket) return typeReceiverOperand(ctx, pos) ?? parseArray(ctx, token, pos, parseExpression);
@@ -300,15 +291,14 @@ function parseParenthesized(
     );
   }
 
-  const inner = parseExpression(ctx, start);
-  if (!inner.ok) return inner;
+  return parseExpression(ctx, start).andThen((inner) => {
+    const close = ctx.tokens[inner.next];
+    if (close?.kind !== TokenKind.CloseParen) {
+      return fail(ctx, `${describe(ctx.source, close)}, where ")" is required`, "the parenthesis opened here has no matching closing parenthesis.");
+    }
 
-  const close = ctx.tokens[inner.value.next];
-  if (close?.kind !== TokenKind.CloseParen) {
-    return fail(ctx, `${describe(ctx.source, close)}, where ")" is required`, "the parenthesis opened here has no matching closing parenthesis.");
-  }
-
-  return parsed(inner.value.node, inner.value.next + 1);
+    return parsed(inner.node, inner.next + 1);
+  });
 }
 
 /** Parses "if operand operand else operand". The "if" is at pos. */
@@ -316,10 +306,7 @@ function parseParenthesized(
 export function parseExpression(ctx: Context, pos: number): Step<Expr> {
   if (ctx.tokens[pos]?.kind === TokenKind.Ampersand) return parseRef(ctx, pos, RESERVED, parseExpression);
 
-  const first = parseOperand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueExpression(ctx, first.value);
+  return parseOperand(ctx, pos).andThen((first) => continueExpression(ctx, first));
 }
 
 /** Continues an expression after an operand that has already been parsed. */

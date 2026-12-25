@@ -10,10 +10,5 @@ import type { Scope } from "../state/scope.ts";
 /** Runs a yield in a scope, and gives the completion that leaves the block which holds it. */
 export function runYield(source: string, stmt: YieldStatement, scope: Scope, evaluate: EvaluateExpr): Result<Completion, InterpretTuffError> {
   const value = evaluate(source, stmt.value, scope);
-  if (!value.ok) return value;
-
-  const sized = sizedValue(source, stmt.value, value);
-  if (!sized.ok) return sized;
-
-  return ok({ yielded: true, value: sized.value });
+  return value.andThen(() => sizedValue(source, stmt.value, value).map((sized) => ({ yielded: true, value: sized })));
 }

@@ -14,7 +14,7 @@ import {
   withOutEntry,
   exportEntries,
   loansOf,
-    withMoved,
+  withMoved,
   withTake,
   withEvent,
   rebound,
@@ -81,7 +81,7 @@ function literalPath(path: readonly Accessor[]): string | undefined {
 
 /** The flow with a value that borrows nothing, such as a number. */
 function plain(flow: Result<Flow, InterpretTuffError>): Result<Flow, InterpretTuffError> {
-  return flow.ok ? ok(withResult(flow.value, NO_LOANS)) : flow;
+  return flow.map((flowValue) => withResult(flowValue, NO_LOANS));
 }
 
 /** Ends the scope that began at outer. No reference to a name declared inside it may remain. */
@@ -108,10 +108,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   // A contract object holds its reference, so it borrows what the reference does.
   if (expr.kind === ExprKind.ContractObject) return walkExpr(source, expr.value, flow, moving);
   if (expr.kind === ExprKind.Deref) {
-    const operand = walkExpr(source, expr.operand, flow, false);
-    if (!operand.ok) return operand;
-
-    return ok(withResult(operand.value, loansOfKind(kindOf(source, expr, kindsOf(operand.value)), operand.value.result)));
+    return walkExpr(source, expr.operand, flow, false).map((operand) => withResult(operand, loansOfKind(kindOf(source, expr, kindsOf(operand)), operand.result)));
   }
   if (expr.kind === ExprKind.Index || expr.kind === ExprKind.Field) return walkAccess(source, expr, flow, moving);
   if (expr.kind === ExprKind.Struct) return walkElements(source, expr.fields.map((field) => field.value), flow, walkExpr);
@@ -121,23 +118,16 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Is || expr.kind === ExprKind.IsPattern) return plain(walkExpr(source, expr.operand, flow, false));
   if (expr.kind === ExprKind.Binary) {
     // Both operands are read even when the expression stands for one that reads neither, such as an empty struct's ==.
-    const left = walkExpr(source, expr.left, flow, false);
-    if (!left.ok) return left;
-
-    const right = walkExpr(source, expr.right, left.value, false);
-    if (!right.ok) return right;
-
-    const expansion = operatorExpansion(expr);
-    return plain(expansion === undefined ? right : walkExpr(source, expansion, right.value, false));
+    return walkExpr(source, expr.left, flow, false).andThen((left) => {
+      const right = walkExpr(source, expr.right, left, false);
+      return right.andThen((rightValue) => {
+        const expansion = operatorExpansion(expr);
+        return plain(expansion === undefined ? right : walkExpr(source, expansion, rightValue, false));
+      });
+    });
   }
   if (expr.kind === ExprKind.Block) {
-    const inner = walkStatements(source, expr.statements, flow, expr.result);
-    if (!inner.ok) return inner;
-
-    const result = inner.value.unreachable === true ? ok(withResult(inner.value, NO_LOANS)) : walkExpr(source, expr.result, inner.value, moving);
-    if (!result.ok) return result;
-
-    return endBlock(NESTED_WALK, source, flow, result.value);
+    return walkStatements(source, expr.statements, flow, expr.result).andThen((inner) => (inner.unreachable === true ? ok(withResult(inner, NO_LOANS)) : walkExpr(source, expr.result, inner, moving)).andThen((result) => endBlock(NESTED_WALK, source, flow, result)));
   }
   if (expr.kind === ExprKind.If) return walkIf(NESTED_WALK, source, expr, flow, moving);
   if (expr.kind === ExprKind.Match) return walkMatch(NESTED_WALK, source, expr, flow, moving);
@@ -206,59 +196,54 @@ function passesRef(source: string, expr: IndexExpr | FieldExpr, flow: Flow): boo
 /** Walks a chain of [index] and .field. Moving an array or struct out of a part of its name moves that part's path. */
 function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   const chain = accessChain(expr);
-  const indexed = walkIndexes(source, indexesOf(chain.path), flow, walkExpr);
-  if (!indexed.ok) return indexed;
+  return walkIndexes(source, indexesOf(chain.path), flow, walkExpr).andThen((indexed) => {
+    if (chain.root.kind !== ExprKind.Identifier) {
+      const walked = walkExpr(source, chain.root, indexed, false);
+      return walked.andThen((walkedValue) => {
+        // A part taken from a value that was just made has no other owner. From any other expression, something may still hold it.
+        const fresh = isFresh(chain.root);
+        const part = kindOf(source, expr, kindsOf(walkedValue));
+        const taken = moving && movesOnRead(part);
+        const move = taken && fresh && !passesRef(source, expr, walkedValue);
+        const rootKind = kindOf(source, chain.root, kindsOf(walkedValue));
+        const root = taken && !move ? copyValues(source, walkedValue, reachableFamilies(part)) : move ? takeParts(source, walkedValue, partFamilies(rootKind, chain.path)) : walked;
+        return root.andThen((rootValue) => {
+          // The run marks a part that is taken as gone, and then ends the temporary it was part of.
+          if (move) movedReads.add(expr);
 
-  if (chain.root.kind !== ExprKind.Identifier) {
-    const walked = walkExpr(source, chain.root, indexed.value, false);
-    if (!walked.ok) return walked;
+          return (fresh ? endValues(source, rootValue, reachableFamilies(rootKind)) : root).map((ended) => withResult(ended, loansOfKind(kindOf(source, expr, kindsOf(ended)), walkedValue.result)));
+        });
+      });
+    }
 
-    // A part taken from a value that was just made has no other owner. From any other expression, something may still hold it.
-    const fresh = isFresh(chain.root);
-    const part = kindOf(source, expr, kindsOf(walked.value));
-    const taken = moving && movesOnRead(part);
-    const move = taken && fresh && !passesRef(source, expr, walked.value);
-    const rootKind = kindOf(source, chain.root, kindsOf(walked.value));
-    const root = taken && !move ? copyValues(source, walked.value, reachableFamilies(part)) : move ? takeParts(source, walked.value, partFamilies(rootKind, chain.path)) : walked;
-    if (!root.ok) return root;
+    const current = indexed;
+    const name = chain.root.name;
+    const entry = current.scope.get(name);
+    if (entry === undefined) return ok(withResult(current, NO_LOANS));
 
-    // The run marks a part that is taken as gone, and then ends the temporary it was part of.
-    if (move) movedReads.add(expr);
+    const problem = accessProblem(source, name, entry, current);
+    if (problem !== undefined) return err(problem);
 
-    const ended = fresh ? endValues(source, root.value, reachableFamilies(rootKind)) : root;
-    if (!ended.ok) return ended;
+    const kind = kindOf(source, expr, kindsOf(current));
+    const taken = moving && movesOnRead(kind);
+    const copy = taken && (entry.view === true || passesRef(source, expr, current));
+    const move = taken && !passesRef(source, expr, current);
+    const copied = copy ? copyValues(source, current, reachableFamilies(kind)) : ok(current);
+    return copied.andThen((copiedValue) => {
+      return (move ? takeParts(source, copiedValue, partFamilies(entry.kind, chain.path)) : copied).andThen((owned) => {
+        const used = withEvent(owned, { kind: EventKind.Use, id: entry.id });
+        const next = withEvent(used, accessAt(used, name, entry.id, move, move));
+        const read = withResult(next, loansOfKind(kind, loansOf(next, entry.id)));
+        if (!move) return ok(read);
 
-    return ok(withResult(ended.value, loansOfKind(kindOf(source, expr, kindsOf(ended.value)), walked.value.result)));
-  }
-
-  const current = indexed.value;
-  const name = chain.root.name;
-  const entry = current.scope.get(name);
-  if (entry === undefined) return ok(withResult(current, NO_LOANS));
-
-  const problem = accessProblem(source, name, entry, current);
-  if (problem !== undefined) return err(problem);
-
-  const kind = kindOf(source, expr, kindsOf(current));
-  const taken = moving && movesOnRead(kind);
-  const copy = taken && (entry.view === true || passesRef(source, expr, current));
-  const move = taken && !passesRef(source, expr, current);
-  const copied = copy ? copyValues(source, current, reachableFamilies(kind)) : ok(current);
-  if (!copied.ok) return copied;
-
-  const owned = move ? takeParts(source, copied.value, partFamilies(entry.kind, chain.path)) : copied;
-  if (!owned.ok) return owned;
-
-  const used = withEvent(owned.value, { kind: EventKind.Use, id: entry.id });
-  const next = withEvent(used, accessAt(used, name, entry.id, move, move));
-  const read = withResult(next, loansOfKind(kind, loansOf(next, entry.id)));
-  if (!move) return ok(read);
-
-  // The run marks the part as gone, so the value it was part of does not drop it.
-  movedReads.add(expr);
-  const path = literalPath(chain.path);
-  const paths = path === undefined ? [WHOLE, SOME_ELEMENT] : [path];
-  return ok(withMoved(withTake(read, entry.id), entry.id, new Set([...(current.moved.get(entry.id) ?? []), ...paths])));
+        // The run marks the part as gone, so the value it was part of does not drop it.
+        movedReads.add(expr);
+        const path = literalPath(chain.path);
+        const paths = path === undefined ? [WHOLE, SOME_ELEMENT] : [path];
+        return ok(withMoved(withTake(read, entry.id), entry.id, new Set([...(current.moved.get(entry.id) ?? []), ...paths])));
+      });
+    });
+  });
 }
 
 /** The result of a block that ends in no value. */
@@ -305,28 +290,22 @@ function walkStatement(source: string, stmt: Statement, flow: Flow): Result<Flow
   if (stmt.kind === StatementKind.OutFn) return walkOutFn(source, stmt, flow, walkExpr);
   if (stmt.kind === StatementKind.Satisfies) return ok(flow);
   if (stmt.kind === StatementKind.Namespace) {
-    const inner = walkStatements(source, stmt.statements, flow);
-    if (!inner.ok) return inner;
-
-    return ok(exportEntries(stmt, flow, inner.value));
+    return walkStatements(source, stmt.statements, flow).map((inner) => exportEntries(stmt, flow, inner));
   }
   if (stmt.kind === StatementKind.Let) {
     const value = walkExpr(source, stmt.value, flow, true);
-    if (!value.ok) return value;
-
-    const kind = stmt.annotation === undefined ? kindOf(source, stmt.value, kindsOf(flow)) : kindOfType(stmt.annotation);
-    const declared = declare(value.value, stmt.name, kind, loansOfKind(kind, value.value.result));
-    return ok(stmt.out === true || stmt.captured === true ? withOutEntry(declared, stmt.name, stmt.mutable) : declared);
+    return value.andThen((valueValue) => {
+      const kind = stmt.annotation === undefined ? kindOf(source, stmt.value, kindsOf(flow)) : kindOfType(stmt.annotation);
+      const declared = declare(valueValue, stmt.name, kind, loansOfKind(kind, valueValue.result));
+      return ok(stmt.out === true || stmt.captured === true ? withOutEntry(declared, stmt.name, stmt.mutable) : declared);
+    });
   }
   if (stmt.kind === StatementKind.LetPattern) return walkLetPattern(NESTED_WALK, source, stmt, flow);
   if (stmt.kind === StatementKind.Assign) return walkAssign(source, stmt, flow);
   if (stmt.kind === StatementKind.AssignElement) return walkAssignElement(source, stmt, flow);
   if (stmt.kind === StatementKind.AssignDeref) return walkAssignDeref(source, stmt, flow);
   if (stmt.kind === StatementKind.Block) {
-    const inner = walkStatements(source, stmt.statements, flow);
-    if (!inner.ok) return inner;
-
-    return close(source, flow, withResult(inner.value, NO_LOANS));
+    return walkStatements(source, stmt.statements, flow).andThen((inner) => close(source, flow, withResult(inner, NO_LOANS)));
   }
   if (stmt.kind === StatementKind.If) return walkIfStatement(NESTED_WALK, source, stmt, flow);
   if (stmt.kind === StatementKind.For) return walkFor(source, stmt, flow, NESTED_WALK);
@@ -345,19 +324,18 @@ const NESTED_WALK: LoopWalk = {
 /** Walks NAME = value. The value moves, and a whole new value makes NAME usable again. */
 function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<Flow, InterpretTuffError> {
   const value = walkExpr(source, stmt.value, flow, true);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => {
+    const entry = valueValue.scope.get(stmt.name);
+    if (entry === undefined) return ok(valueValue);
 
-  const entry = value.value.scope.get(stmt.name);
-  if (entry === undefined) return ok(value.value);
-
-  const loans = loansOfKind(entry.kind, value.value.result);
-  // The value that the name held is dropped as the new one takes its place.
-  const whole = value.value.surely?.has(entry.id) === true;
-  const ended = whole ? ok(value.value) : endValues(source, value.value, reachableFamilies(entry.kind));
-  if (!ended.ok) return ended;
-
-  const written = withEvent(ended.value, accessAt(ended.value, stmt.name, entry.id, true, false));
-  return ok(withMoved(rebound(written, entry.id, stmt.name, loans), entry.id, new Set<string>()));
+    const loans = loansOfKind(entry.kind, valueValue.result);
+    // The value that the name held is dropped as the new one takes its place.
+    const whole = valueValue.surely?.has(entry.id) === true;
+    return (whole ? ok(valueValue) : endValues(source, valueValue, reachableFamilies(entry.kind))).andThen((ended) => {
+      const written = withEvent(ended, accessAt(ended, stmt.name, entry.id, true, false));
+      return ok(withMoved(rebound(written, entry.id, stmt.name, loans), entry.id, new Set<string>()));
+    });
+  });
 }
 
 /**
@@ -366,53 +344,46 @@ function walkAssign(source: string, stmt: AssignStatement, flow: Flow): Result<F
  */
 function walkAssignElement(source: string, stmt: AssignElementStatement, flow: Flow): Result<Flow, InterpretTuffError> {
   const value = walkExpr(source, stmt.value, flow, true);
-  if (!value.ok) return value;
+  return value.andThen((valueValue) => walkIndexes(source, indexesOf(stmt.path), valueValue, walkExpr).andThen((indexed) => {
+    const entry = indexed.scope.get(stmt.name);
+    if (entry === undefined) return ok(indexed);
 
-  const indexed = walkIndexes(source, indexesOf(stmt.path), value.value, walkExpr);
-  if (!indexed.ok) return indexed;
+    const held = literalPath(stmt.path);
+    const replaced = held !== undefined && indexed.moved.get(entry.id)?.has(held) === true ? [] : reachableFamilies(partKind(entry.kind, stmt.path));
+    return endValues(source, indexed, replaced).andThen((dropped) => {
+      const current = stored(dropped, entry.id, valueValue.result);
+      if (entry.kind !== undefined && isRefKind(entry.kind)) return ok(withWritesTo(withEvent(current, { kind: EventKind.Use, id: entry.id }), entry.id));
 
-  const entry = indexed.value.scope.get(stmt.name);
-  if (entry === undefined) return ok(indexed.value);
+      const written = withEvent(current, accessAt(current, stmt.name, entry.id, true, false));
+      const moved = current.moved.get(entry.id) ?? new Set<string>();
+      const path = literalPath(stmt.path);
+      if (path === undefined) {
+        if (moved.size > 0) return err(useAfterMove(source, stmt.name, firstPath(moved), false, nounFor(entry.kind)));
 
-  const held = literalPath(stmt.path);
-  const replaced = held !== undefined && indexed.value.moved.get(entry.id)?.has(held) === true ? [] : reachableFamilies(partKind(entry.kind, stmt.path));
-  const dropped = endValues(source, indexed.value, replaced);
-  if (!dropped.ok) return dropped;
+        return ok(written);
+      }
 
-  const current = stored(dropped.value, entry.id, value.value.result);
-  if (entry.kind !== undefined && isRefKind(entry.kind)) return ok(withWritesTo(withEvent(current, { kind: EventKind.Use, id: entry.id }), entry.id));
+      const inside = [...moved].find((q) => q !== path && (q === "" || path.startsWith(`${q}.`)));
+      if (inside !== undefined) return err(useAfterMove(source, stmt.name, inside, false, nounFor(entry.kind)));
 
-  const written = withEvent(current, accessAt(current, stmt.name, entry.id, true, false));
-  const moved = current.moved.get(entry.id) ?? new Set<string>();
-  const path = literalPath(stmt.path);
-  if (path === undefined) {
-    if (moved.size > 0) return err(useAfterMove(source, stmt.name, firstPath(moved), false, nounFor(entry.kind)));
-
-    return ok(written);
-  }
-
-  const inside = [...moved].find((q) => q !== path && (q === "" || path.startsWith(`${q}.`)));
-  if (inside !== undefined) return err(useAfterMove(source, stmt.name, inside, false, nounFor(entry.kind)));
-
-  const remaining = new Set([...moved].filter((q) => q !== path && !q.startsWith(`${path}.`)));
-  return ok(withMoved(written, entry.id, remaining));
+      const remaining = new Set([...moved].filter((q) => q !== path && !q.startsWith(`${path}.`)));
+      return ok(withMoved(written, entry.id, remaining));
+    });
+  }));
 }
 
 /** Walks *TARGET = value. The value moves, and whatever TARGET borrows with &mut may now hold what it borrows. */
 function walkAssignDeref(source: string, stmt: AssignDerefStatement, flow: Flow): Result<Flow, InterpretTuffError> {
   const value = walkExpr(source, stmt.value, flow, true);
-  if (!value.ok) return value;
-
-  const target = walkExpr(source, stmt.target, value.value, false);
-  if (!target.ok) return target;
-
-  const owners = [...target.value.result].filter(([, writable]) => writable).map(([owner]) => owner);
-  const through = kindOf(source, stmt.target, kindsOf(target.value));
-  const replaced = through !== undefined && isRefKind(through) ? reachableFamilies(through.referent) : [];
-  const dropped = endValues(source, target.value, replaced);
-  if (!dropped.ok) return dropped;
-
-  return ok(storedIn(dropped.value, owners, value.value.result));
+  return value.andThen((valueValue) => {
+    const target = walkExpr(source, stmt.target, valueValue, false);
+    return target.andThen((targetValue) => {
+      const owners = [...targetValue.result].filter(([, writable]) => writable).map(([owner]) => owner);
+      const through = kindOf(source, stmt.target, kindsOf(targetValue));
+      const replaced = through !== undefined && isRefKind(through) ? reachableFamilies(through.referent) : [];
+      return endValues(source, targetValue, replaced).map((dropped) => storedIn(dropped, owners, valueValue.result));
+    });
+  });
 }
 
 /**
@@ -434,16 +405,15 @@ function walkProgram(source: string, expr: Expr): Result<Flow, InterpretTuffErro
   if (expr.kind !== ExprKind.Block) return walkExpr(source, expr, START, false);
 
   const statements = walkStatements(source, expr.statements, START, expr.result);
-  return statements.ok ? walkExpr(source, expr.result, statements.value, false) : statements;
+  return statements.andThen((statementsValue) => walkExpr(source, expr.result, statementsValue, false));
 }
 
 /** Checks a whole program for moves and writes that conflict with borrows used later, for uses of moved arrays, and for references that outlive what they borrow. */
 export function checkMoves(source: string, expr: Expr): Result<undefined, InterpretTuffError> {
-  const result = walkProgram(source, expr);
-  if (!result.ok) return result;
+  return walkProgram(source, expr).andThen((result) => {
+    const conflict = borrowConflicts(source, result.events);
+    if (conflict !== undefined) return err(conflict);
 
-  const conflict = borrowConflicts(source, result.value.events);
-  if (conflict !== undefined) return err(conflict);
-
-  return ok(undefined);
+    return ok(undefined);
+  });
 }

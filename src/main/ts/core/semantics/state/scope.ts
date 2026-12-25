@@ -78,10 +78,7 @@ export function declaredKind(cell: MutableCell): Kind {
 export function annotateArgument(source: string, type: TypeExpr, value: Value, holder: Holder): Result<Value, InterpretTuffError> {
   if (type.kind !== TypeKind.Ref || type.writable || type.referent.kind !== TypeKind.Array || !isRefValue(value)) return annotate(source, type, value, holder);
 
-  const converted = annotate(source, type.referent, valueOf(value.target));
-  if (!converted.ok) return converted;
-
-  return ok({ kind: value.kind, target: toCell(converted.value) });
+  return annotate(source, type.referent, valueOf(value.target)).map((converted) => ({ kind: value.kind, target: toCell(converted) }));
 }
 
 export function valueOf(cell: MutableCell): Value {
@@ -97,7 +94,7 @@ function fitsCell(source: string, declared: Kind, value: Value): InterpretTuffEr
   if (!isTyped(value) || value.kind !== ValueKind.Number || typeof declared !== "string" || !isSizedKind(declared)) return undefined;
 
   const fit = fitKind(declared, value.value, source);
-  return fit.ok ? undefined : fit.error;
+  return fit.match(() => undefined, (error) => error);
 }
 
 /** The member of the cell's union that takes a plain number, or undefined when the cell or the value is not such. */
@@ -274,14 +271,13 @@ export function immutableName(file: string, source: string, name: string): Inter
 
 /** Whether the source declares a namespace of this name, as its tokens read: a comment or a word inside one does not. */
 function declaresNamespace(source: string, name: string): boolean {
-  const tokens = tokenize(source);
-  if (!tokens.ok) return false;
-
-  const found = tokens.value;
-  return found.some((token, index) => {
-    const next = found[index + 1];
-    return token.kind === TokenKind.Identifier && token.text === "namespace" && next?.kind === TokenKind.Identifier && next.text === name;
-  });
+  return tokenize(source).match<boolean>(
+    (found) => found.some((token, index) => {
+      const next = found[index + 1];
+      return token.kind === TokenKind.Identifier && token.text === "namespace" && next?.kind === TokenKind.Identifier && next.text === name;
+    }),
+    () => false,
+  );
 }
 
 /** Builds an unknown-identifier error for a name that is not in scope. */

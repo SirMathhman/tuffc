@@ -24,14 +24,16 @@ export function typeReceiverOperand(ctx: Context, pos: number): Step<Expr> | und
   // Nearly every operand is a name of no type. Parsing it as one would build an error only to drop it.
   if (!mayStartType(ctx, pos)) return undefined;
 
-  const typed = parseType(ctx, pos);
-  if (!typed.ok) return undefined;
+  return parseType(ctx, pos).match<Step<Expr> | undefined>(
+    (typed) => {
+      const dot = ctx.tokens[typed.next];
+      const word = ctx.tokens[typed.next + 1];
+      if (dot?.kind !== TokenKind.Dot || word?.kind !== TokenKind.Identifier || word.text !== "this") return undefined;
 
-  const dot = ctx.tokens[typed.value.next];
-  const word = ctx.tokens[typed.value.next + 1];
-  if (dot?.kind !== TokenKind.Dot || word?.kind !== TokenKind.Identifier || word.text !== "this") return undefined;
-
-  return parsed({ kind: ExprKind.Identifier, name: receiverNameOf(ctx, pos, typed.value.node, typed.value.next), alias: false }, typed.value.next + 2);
+      return parsed({ kind: ExprKind.Identifier, name: receiverNameOf(ctx, pos, typed.node, typed.next), alias: false }, typed.next + 2);
+    },
+    () => undefined,
+  );
 }
 
 /**

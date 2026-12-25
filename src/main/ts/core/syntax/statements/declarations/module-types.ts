@@ -26,28 +26,26 @@ export function opensModuleType(ctx: Context, opener: Token | undefined, pos: nu
 export function parseAfterModuleType(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
   const exports = ctx.moduleTypes;
   if (opensStruct(ctx, pos + 1)) {
-    const declared = parseStructDeclaration(ctx, pos + 1);
-    if (!declared.ok) return declared;
+    return parseStructDeclaration(ctx, pos + 1).andThen((declared) => {
+      const struct = declared.node;
+      exports?.types.set(struct.name, struct);
 
-    const struct = declared.value.node;
-    exports?.types.set(struct.name, struct);
-
-    return parseBody({ ...ctx, types: new Map(ctx.types).set(struct.name, struct) }, opener, declared.value.next, statements);
+      return parseBody({ ...ctx, types: new Map(ctx.types).set(struct.name, struct) }, opener, declared.next, statements);
+    });
   }
 
-  const declared = parseAlias(ctx, pos + 1);
-  if (!declared.ok) return declared;
+  return parseAlias(ctx, pos + 1).andThen((declared) => {
+    const { name, params, type, drop } = declared.node;
+    if (drop !== undefined) {
+      return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at ${locateToken(ctx, pos + 1)} is declared out in a module`, "a module exports types that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the module.`));
+    }
 
-  const { name, params, type, drop } = declared.value.node;
-  if (drop !== undefined) {
-    return err(malformed(ctx.source, `the owned type "${echoInput(name)}" at ${locateToken(ctx, pos + 1)} is declared out in a module`, "a module exports types that are reached by path, and the drop of an owned type is not yet reached that way.", `declare type ${echoInput(name)} = ... drop ${echoInput(drop.fn)}; outside the module.`));
-  }
+    exports?.types.set(name, type);
+    if (params.length > 0) exports?.aliasParams.set(name, params);
 
-  exports?.types.set(name, type);
-  if (params.length > 0) exports?.aliasParams.set(name, params);
-
-  const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
-  return parseBody({ ...ctx, types: new Map(ctx.types).set(name, type), aliasParams }, opener, declared.value.next, statements);
+    const aliasParams = params.length > 0 ? new Map(ctx.aliasParams).set(name, params) : ctx.aliasParams;
+    return parseBody({ ...ctx, types: new Map(ctx.types).set(name, type), aliasParams }, opener, declared.next, statements);
+  });
 }
 
 /** The type with the path it is reached by as its display name, when it is a struct. Other types are returned as they are. */

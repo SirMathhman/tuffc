@@ -24,7 +24,7 @@ export function provenPath(source: string, rootName: string, rootKind: Kind | un
       kind = target !== undefined && isArrayKind(target) ? target.element : undefined;
     } else {
       const field = fieldKind(source, target, step.field, kinds);
-      kind = field.ok ? field.value : undefined;
+      kind = field.orElse(undefined);
     }
 
     name = undefined;

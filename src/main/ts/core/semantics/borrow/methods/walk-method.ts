@@ -40,45 +40,43 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
   if (stmt.receiver !== undefined) inside = declare(inside, stmt.receiver.name, kindOfType(stmt.receiver.type), NO_LOANS);
   for (const param of stmt.params) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
 
-  const body = walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk);
-  if (!body.ok) return body;
+  return walkBody(source, stmt.body, { ...inside, fnStart: mark }, walk).andThen((body) => {
+    // A parameter or a receiver that owns its value drops it as the body ends, unless the body moved it out.
+    const byValue = stmt.receiver === undefined || stmt.receiver.type.kind === TypeKind.Ref ? stmt.params : [stmt.receiver, ...stmt.params];
+    const owned = byValue.flatMap((param) => {
+      const entry = inside.scope.get(param.name);
+      return entry === undefined || !usable(body, entry.id) ? [] : reachableFamilies(entry.kind);
+    });
+    return endValues(source, body, owned).andThen((walked) => {
+      const events = walked.events.slice(flow.events.length);
+      const conflict = borrowConflicts(source, events);
+      if (conflict !== undefined) return err(conflict);
 
-  // A parameter or a receiver that owns its value drops it as the body ends, unless the body moved it out.
-  const byValue = stmt.receiver === undefined || stmt.receiver.type.kind === TypeKind.Ref ? stmt.params : [stmt.receiver, ...stmt.params];
-  const owned = byValue.flatMap((param) => {
-    const entry = inside.scope.get(param.name);
-    return entry === undefined || !usable(body.value, entry.id) ? [] : reachableFamilies(entry.kind);
+      if ([...walked.result.keys()].some((owner) => owner >= mark)) return err(borrowedResult(source, stmt.name));
+
+      const gone = movedFields(walked, fields);
+      const dropping = gone.find((field) => field.families.some((family) => hasDrop(walked, family)));
+      if (dropping !== undefined) return err(fieldMoved(source, stmt.name, dropping.name));
+
+      // A method may be called any number of times, so what it takes from outside gets a second owner.
+      const taken = takenBefore(events, mark);
+      const outer = takenWithDrop(walked, taken);
+      if (outer !== undefined) return err(takesOutside(source, `the out fn "${echoInput(stmt.name)}"`, outer));
+
+      const accesses = events.flatMap((event): readonly OuterAccess[] => {
+        const name = event.kind === EventKind.Access ? fields.get(event.owner) : undefined;
+        return event.kind === EventKind.Access && name !== undefined ? [{ name, owner: event.owner, write: event.write, moving: event.moving, exclusive: event.exclusive }] : [];
+      });
+
+      const families = (kind: EventKind): readonly string[] => [...new Set(events.flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : [])))];
+      // A field that is given away stays in the struct too, so a drop declared later finds it a second owner.
+      const second = [...gone.flatMap((field) => field.families), ...takenFamilies(walked, taken)];
+      const effects = { drops: families(EventKind.Ends), copies: [...families(EventKind.Copies), ...second], parts: families(EventKind.Parts) };
+      const remembered = withEffects({ ...flow, next: walked.next, ownedDrops: walked.ownedDrops, effects: walked.effects }, stmt.name, effects);
+
+      return ok(withMethodEntry(remembered, stmt, { accesses, uses: [], stores: [], params: [], ...effects }));
+    });
   });
-  const walked = endValues(source, body.value, owned);
-  if (!walked.ok) return walked;
-
-  const events = walked.value.events.slice(flow.events.length);
-  const conflict = borrowConflicts(source, events);
-  if (conflict !== undefined) return err(conflict);
-
-  if ([...walked.value.result.keys()].some((owner) => owner >= mark)) return err(borrowedResult(source, stmt.name));
-
-  const gone = movedFields(walked.value, fields);
-  const dropping = gone.find((field) => field.families.some((family) => hasDrop(walked.value, family)));
-  if (dropping !== undefined) return err(fieldMoved(source, stmt.name, dropping.name));
-
-  // A method may be called any number of times, so what it takes from outside gets a second owner.
-  const taken = takenBefore(events, mark);
-  const outer = takenWithDrop(walked.value, taken);
-  if (outer !== undefined) return err(takesOutside(source, `the out fn "${echoInput(stmt.name)}"`, outer));
-
-  const accesses = events.flatMap((event): readonly OuterAccess[] => {
-    const name = event.kind === EventKind.Access ? fields.get(event.owner) : undefined;
-    return event.kind === EventKind.Access && name !== undefined ? [{ name, owner: event.owner, write: event.write, moving: event.moving, exclusive: event.exclusive }] : [];
-  });
-
-  const families = (kind: EventKind): readonly string[] => [...new Set(events.flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : [])))];
-  // A field that is given away stays in the struct too, so a drop declared later finds it a second owner.
-  const second = [...gone.flatMap((field) => field.families), ...takenFamilies(walked.value, taken)];
-  const effects = { drops: families(EventKind.Ends), copies: [...families(EventKind.Copies), ...second], parts: families(EventKind.Parts) };
-  const remembered = withEffects({ ...flow, next: walked.value.next, ownedDrops: walked.value.ownedDrops, effects: walked.value.effects }, stmt.name, effects);
-
-  return ok(withMethodEntry(remembered, stmt, { accesses, uses: [], stores: [], params: [], ...effects }));
 }
 
 /** The flow with each method declared before this one callable by name, where a call does its accesses to the fields here. */

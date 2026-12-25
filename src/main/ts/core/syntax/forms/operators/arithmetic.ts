@@ -52,40 +52,25 @@ function continueTerm(ctx: Context, first: Parsed<Expr>, operand: OperandParser)
 
 /** Parses * and / over operands. */
 function parseTerm(ctx: Context, pos: number, operand: OperandParser): Step<Expr> {
-  const first = operand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueTerm(ctx, first.value, operand);
+  return operand(ctx, pos).andThen((first) => continueTerm(ctx, first, operand));
 }
 
 /** Continues + and - after an operand that has already been parsed. */
 function continueSum(ctx: Context, first: Parsed<Expr>, operand: OperandParser): Step<Expr> {
-  const left = continueTerm(ctx, first, operand);
-  if (!left.ok) return left;
-
-  return continueLevel(ctx, left.value, SUM_OPERATORS, (inner, at) => parseTerm(inner, at, operand));
+  return continueTerm(ctx, first, operand).andThen((left) => continueLevel(ctx, left, SUM_OPERATORS, (inner, at) => parseTerm(inner, at, operand)));
 }
 
 /** Parses + and - over terms. */
 function parseSum(ctx: Context, pos: number, operand: OperandParser): Step<Expr> {
-  const first = operand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueSum(ctx, first.value, operand);
+  return operand(ctx, pos).andThen((first) => continueSum(ctx, first, operand));
 }
 
 /** Continues < > <= >= after an operand that has already been parsed. */
 export function continueOrdering(ctx: Context, first: Parsed<Expr>, operand: OperandParser): Step<Expr> {
-  const left = continueSum(ctx, first, operand);
-  if (!left.ok) return left;
-
-  return continueLevel(ctx, left.value, ORDERING_OPERATORS, (inner, at) => parseSum(inner, at, operand));
+  return continueSum(ctx, first, operand).andThen((left) => continueLevel(ctx, left, ORDERING_OPERATORS, (inner, at) => parseSum(inner, at, operand)));
 }
 
 /** Parses < > <= >= over sums. */
 export function parseOrdering(ctx: Context, pos: number, operand: OperandParser): Step<Expr> {
-  const first = operand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueOrdering(ctx, first.value, operand);
+  return operand(ctx, pos).andThen((first) => continueOrdering(ctx, first, operand));
 }

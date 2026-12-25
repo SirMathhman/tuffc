@@ -2,7 +2,7 @@
 // A guard that returns something else becomes a match.
 import ts from "typescript";
 import { applied, isResult, textWith, type Change, type Edit, type Project } from "./project.ts";
-import { alwaysReturns, freshName, indented, leaves, readsOf, replaceReads, returnsResults, usedWhole } from "./reads.ts";
+import { alwaysReturns, freshName, indented, leaves, readsOf, redeclares, replaceReads, returnsResults, usedWhole } from "./reads.ts";
 
 interface Guard {
   readonly statement: ts.IfStatement;
@@ -84,13 +84,19 @@ function declaredResult(node: ts.Node): string {
   return "";
 }
 
+function columnOf(node: ts.Node | undefined): number {
+  return node === undefined ? 0 : node.getStart() - (node.getSourceFile().text.lastIndexOf("\n", node.getStart()) + 1);
+}
+
 function changeAt(project: Project, statements: readonly ts.Statement[], at: number, guard: Guard): Change | string {
   const rest = statements.slice(at + 1);
   if (!alwaysReturns(rest.at(-1))) return "the code after it can fall out of the block";
   if (rest.some((statement) => leaves(statement, false))) return "the code after it jumps or waits";
 
+  if (redeclares(rest, guard.target)) return "the code after it declares the same name again";
+
   const inline = declarationOf(statements[at - 1], guard.target);
-  const inlined = inline !== undefined && !usedWhole(rest, guard.target) && readsOf(rest, guard.target, "error").length === 0;
+  const inlined = inline !== undefined && !usedWhole(rest, guard.target) && readsOf(rest, guard.target, "error").length === 0 && (guard.returned.getText() === guard.target || !usedWhole([guard.returned], guard.target));
   const head = inline !== undefined && inlined ? (ts.isCallExpression(inline) || ts.isIdentifier(inline) || ts.isPropertyAccessExpression(inline) ? inline.getText() : `(${inline.getText()})`) : guard.target;
   const parameter = parameterOf(rest, guard.target, inlined);
   const same = guard.returned.getText() === guard.target || guard.returned.getText() === `err(${guard.target}.error)`;
@@ -108,7 +114,10 @@ function changeAt(project: Project, statements: readonly ts.Statement[], at: num
     const errors = readsOf([guard.returned], guard.target, "error");
     const error = errors.length === 0 ? "" : "error";
     const other = textWith(guard.returned, replaceReads(errors, error));
-    call = `${head}.match${declaredResult(guard.statement)}(\n(${parameter.name}) => ${bodyOf(parameter.rest, parameter.edits)},\n(${error}) => ${other.startsWith("{") ? `(${other})` : other},\n)`;
+    const pad = " ".repeat(columnOf(inlined ? statements[at - 1] : guard.statement));
+    const good = indented(`(${parameter.name}) => ${bodyOf(parameter.rest, parameter.edits)}`);
+    const bad = indented(`(${error}) => ${other.startsWith("{") ? `(${other})` : other}`);
+    call = `${head}.match${declaredResult(guard.statement)}(\n${pad}  ${good},\n${pad}  ${bad},\n${pad})`;
   }
 
   const from = inlined ? statements[at - 1] : guard.statement;
@@ -116,8 +125,7 @@ function changeAt(project: Project, statements: readonly ts.Statement[], at: num
   if (from === undefined || last === undefined) return "it has no code after it";
 
   const start = from.getStart();
-  const column = start - (from.getSourceFile().text.lastIndexOf("\n", start) + 1);
-  const text = `return ${call};`.replaceAll("\n(", `\n${" ".repeat(column + 2)}(`).replaceAll("\n)", `\n${" ".repeat(column)})`);
+  const text = `return ${call};`;
 
   return { start, end: last.end, edits: [{ start, end: last.end, text }], imports: [] };
 }

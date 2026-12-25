@@ -49,9 +49,7 @@ export function parseBoundedTypeParams(ctx: Context, pos: number, before: TypePa
     for (const earlier of before.names) types.set(earlier, { kind: TypeKind.Param, name: earlier });
 
     const contract = parseContractRef({ ...ctx, types }, at + 2);
-    if (!contract.ok) return contract;
-
-    return afterParam(ctx, contract.value.next, { names, bounds: [...before.bounds, { name: name.text, bound: bound.text, contract: contract.value.node }] });
+    return contract.andThen((contractValue) => afterParam(ctx, contractValue.next, { names, bounds: [...before.bounds, { name: name.text, bound: bound.text, contract: contractValue.node }] }));
   }
 
   if (colon?.kind === TokenKind.Colon && (bound?.kind !== TokenKind.Identifier || !TYPE_BOUNDS.includes(bound.text))) {
@@ -87,11 +85,11 @@ function afterParam(ctx: Context, end: number, list: TypeParamList): Step<TypePa
  * here, since only a fn takes one.
  */
 export function parseTypeParams(ctx: Context, pos: number, before: readonly string[]): Step<readonly string[]> {
-  const list = parseBoundedTypeParams(ctx, pos, { names: before, bounds: [] });
-  if (!list.ok) return list;
-  if (list.value.node.bounds.length > 0) {
-    return problem(ctx, `the type parameter "${list.value.node.bounds[0]?.name ?? ""}" has a bound, where a struct or alias has none`, "a bound says what a fn's type parameter may be, and a struct or alias has no such check.");
-  }
+  return parseBoundedTypeParams(ctx, pos, { names: before, bounds: [] }).andThen((list) => {
+    if (list.node.bounds.length > 0) {
+      return problem(ctx, `the type parameter "${list.node.bounds[0]?.name ?? ""}" has a bound, where a struct or alias has none`, "a bound says what a fn's type parameter may be, and a struct or alias has no such check.");
+    }
 
-  return parsed(list.value.node.names, list.value.next);
+    return parsed(list.node.names, list.next);
+  });
 }

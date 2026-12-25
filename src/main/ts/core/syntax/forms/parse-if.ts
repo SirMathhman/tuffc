@@ -27,54 +27,50 @@ export function parseIfHead<T>(
   parseThen: (at: number, wrapped: boolean) => Result<T, InterpretTuffError>,
 ): Result<IfHead<T>, InterpretTuffError> {
   const condition = operand(ctx, pos + 1, false);
-  if (!condition.ok) return condition;
+  return condition.andThen((conditionValue) => {
+    // After a condition in parentheses, the then branch is a whole expression, since else ends it.
+    const wrapped = ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen;
+    const thenBranch = parseThen(conditionValue.next, wrapped);
+    if (!thenBranch.ok) {
+      if (wrapped) return thenBranch;
 
-  // After a condition in parentheses, the then branch is a whole expression, since else ends it.
-  const wrapped = ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen;
-  const thenBranch = parseThen(condition.value.next, wrapped);
-  if (!thenBranch.ok) {
-    if (wrapped) return thenBranch;
+      return err(
+        malformed(
+          ctx.source,
+          `${thenBranch.error.cause}${thenBranch.error.snippet}`,
+          "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
+          `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
+        ),
+      );
+    }
 
-    return err(
-      malformed(
-        ctx.source,
-        `${thenBranch.error.cause}${thenBranch.error.snippet}`,
-        "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
-        `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
-      ),
-    );
-  }
-
-  return ok({ condition: condition.value.node, thenBranch: thenBranch.value });
+    return ok({ condition: conditionValue.node, thenBranch: thenBranch.value });
+  });
 }
 
 export function parseIf(ctx: Context, pos: number, parsers: IfOperands): Step<Expr> {
-  const head = parseIfHead(ctx, pos, parsers.operand, (at, wrapped) => (wrapped ? parsers.expression : parsers.valueOperand)(ctx, at));
-  if (!head.ok) return head;
+  return parseIfHead(ctx, pos, parsers.operand, (at, wrapped) => (wrapped ? parsers.expression : parsers.valueOperand)(ctx, at)).andThen(({ condition, thenBranch }) => {
+    const elseToken = ctx.tokens[thenBranch.next];
+    if (elseToken?.kind !== TokenKind.Identifier || elseToken.text !== "else") {
+      return err(
+        malformed(
+          ctx.source,
+          `${describe(ctx.source, elseToken)}, where "else" is required after the then branch of "if"`,
+          "an if without else has no value when its condition is false, so the parser requires else.",
+          `add "else" and a value after the then branch, such as if (true) 2 else 3`,
+        ),
+      );
+    }
 
-  const { condition, thenBranch } = head.value;
-  const elseToken = ctx.tokens[thenBranch.next];
-  if (elseToken?.kind !== TokenKind.Identifier || elseToken.text !== "else") {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, elseToken)}, where "else" is required after the then branch of "if"`,
-        "an if without else has no value when its condition is false, so the parser requires else.",
-        `add "else" and a value after the then branch, such as if (true) 2 else 3`,
-      ),
-    );
-  }
-
-  const elseBranch = parsers.valueOperand(ctx, thenBranch.next + 1);
-  if (!elseBranch.ok) return elseBranch;
-
-  return parsed(
-    {
-      kind: ExprKind.If,
-      condition,
-      thenBranch: withTestValue(condition, thenBranch.node),
-      elseBranch: elseBranch.value.node,
-    },
-    elseBranch.value.next,
-  );
+    const elseBranch = parsers.valueOperand(ctx, thenBranch.next + 1);
+    return elseBranch.andThen((elseBranchValue) => parsed(
+      {
+        kind: ExprKind.If,
+        condition,
+        thenBranch: withTestValue(condition, thenBranch.node),
+        elseBranch: elseBranchValue.node,
+      },
+      elseBranchValue.next,
+    ));
+  });
 }
