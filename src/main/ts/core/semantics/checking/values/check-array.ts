@@ -9,23 +9,26 @@ import { Bound, arrayNameOf, indexProblem } from "../../calls/refinement/index-p
 import { aKind, compatibleKinds, isArrayKind, isRefKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { annotationMismatch, referentOf, sameLengths, typeMismatch, withoutLengths } from "../../arrays/kind-lengths.ts";
-import { eachResult } from "../../../diagnostics/result-loops.ts";
+import { allResults, eachResult } from "../../../diagnostics/result-loops.ts";
 
 /** The kind of [value; length]: the value is read once and copied, so its type must be one that is copied. */
 export function inferRepeat(source: string, expr: ArrayExpr, repeat: RepeatCount, kinds: NameKinds, inferKind: InferKind): Result<Kind | undefined, InterpretTuffError> {
   const [value] = expr.elements;
   if (value === undefined) return ok(undefined);
 
-  const element = inferKind(source, value, kinds);
-  if (!element.ok || element.value === undefined) return element;
-  if (movesOnRead(element.value)) {
-    return err(typeMismatch(source, `[value; length] repeats ${aKind(element.value)}, which is moved and not copied`, "each element is a copy of the value, so the value must have a type that is copied.", "repeat a number, a boolean, or a value of a copy type, or write each element, such as [a, b]."));
+  return inferKind(source, value, kinds).andThen((element) => repeatedKind(source, element, repeat));
+}
+
+function repeatedKind(source: string, element: Kind | undefined, repeat: RepeatCount): Result<Kind | undefined, InterpretTuffError> {
+  if (element === undefined) return ok(undefined);
+  if (movesOnRead(element)) {
+    return err(typeMismatch(source, `[value; length] repeats ${aKind(element)}, which is moved and not copied`, "each element is a copy of the value, so the value must have a type that is copied.", "repeat a number, a boolean, or a value of a copy type, or write each element, such as [a, b]."));
   }
-  if (isRefKind(element.value) && element.value.writable === true) {
-    return err(typeMismatch(source, `[value; length] repeats ${aKind(element.value)}, a mutable reference that would be copied into every element`, "each element is a copy of the value, so the value must not be a &mut.", "repeat a shared reference, or write each element, such as [&mut a, &mut b]."));
+  if (isRefKind(element) && element.writable === true) {
+    return err(typeMismatch(source, `[value; length] repeats ${aKind(element)}, a mutable reference that would be copied into every element`, "each element is a copy of the value, so the value must not be a &mut.", "repeat a shared reference, or write each element, such as [&mut a, &mut b]."));
   }
 
-  return ok(repeat.param === undefined ? { element: element.value, length: Number(repeat.count) } : { element: element.value, lengthParam: repeat.param });
+  return ok(repeat.param === undefined ? { element, length: Number(repeat.count) } : { element, lengthParam: repeat.param });
 }
 
 /** The kind of a let's value. An array literal under an array annotation is checked element by element. */
@@ -50,17 +53,15 @@ function recorded(expr: Expr, kind: Result<Kind, InterpretTuffError>): Result<Ki
  */
 function checkAnnotatedArray(source: string, elements: readonly Expr[], type: ArrayType, kinds: NameKinds, inferKind: InferKind): Result<Kind, InterpretTuffError> {
   const element = kindOfType(type.element);
-  for (const part of elements) {
-    const kind = part.kind === ExprKind.Array && part.repeat === undefined && type.element.kind === TypeKind.Array
+  return eachResult(elements, (part) => {
+    const read = part.kind === ExprKind.Array && part.repeat === undefined && type.element.kind === TypeKind.Array
       ? recorded(part, checkAnnotatedArray(source, part.elements, type.element, kinds, inferKind))
       : inferKind(source, part, kinds);
-    if (!kind.ok) return kind;
-
-    const problem = intoProblem(source, part, element, kind.value, compatibleKinds, () => annotationMismatch(source, element, kind.value));
-    if (problem !== undefined) return err(problem);
-  }
-
-  return ok({ element, length: elements.length });
+    return read.andThen((kind) => {
+      const problem = intoProblem(source, part, element, kind, compatibleKinds, () => annotationMismatch(source, element, kind));
+      return problem === undefined ? ok(undefined) : err(problem);
+    });
+  }).map(() => ({ element, length: elements.length }));
 }
 
 export function inferArray(
@@ -69,35 +70,35 @@ export function inferArray(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
-  const parts = elements.map((expr) => inferKind(source, expr, kinds));
-  return eachResult(parts, (part) => {
-    return part.map(() => undefined);
-  }).andThen(() => {
-    const known = parts.flatMap((part) => (part.ok && part.value !== undefined ? [part.value] : []));
-    const element = known[0];
-    if (element === undefined) return ok(undefined);
+  return allResults(elements, (expr) => inferKind(source, expr, kinds)).andThen((parts) => joinedArray(source, parts, elements.length));
+}
 
-    let joined: Kind = element;
-    for (const kind of known) {
-      const next = joinKind(joined, kind);
-      if (next === undefined) {
-        return err(
-          typeMismatch(
-            source,
-            `the elements of an array must all have the same type, but one element is ${aKind(kind)} and another is ${aKind(joined)}`,
-            "an array holds elements of one type, and this element has another.",
-            "make every element the same type, such as [1, 2, 3].",
-          ),
-        );
-      }
+/** The kind of an array literal whose elements have these kinds. */
+function joinedArray(source: string, parts: readonly (Kind | undefined)[], length: number): Result<Kind | undefined, InterpretTuffError> {
+  const known = parts.flatMap((part) => (part === undefined ? [] : [part]));
+  const element = known[0];
+  if (element === undefined) return ok(undefined);
 
-      joined = next;
+  let joined: Kind = element;
+  for (const kind of known) {
+    const next = joinKind(joined, kind);
+    if (next === undefined) {
+      return err(
+        typeMismatch(
+          source,
+          `the elements of an array must all have the same type, but one element is ${aKind(kind)} and another is ${aKind(joined)}`,
+          "an array holds elements of one type, and this element has another.",
+          "make every element the same type, such as [1, 2, 3].",
+        ),
+      );
     }
 
-    // The element kind keeps its lengths only when every element has the same lengths.
-    const uniform = parts.every((part) => part.ok && part.value !== undefined && sameLengths(part.value, element));
-    return ok({ element: uniform ? joined : withoutLengths(joined), length: elements.length });
-  });
+    joined = next;
+  }
+
+  // The element kind keeps its lengths only when every element has the same lengths.
+  const uniform = parts.every((part) => part !== undefined && sameLengths(part, element));
+  return ok({ element: uniform ? joined : withoutLengths(joined), length });
 }
 
 /** The kind of target[index]: the element kind of an array, when the array's kind is known. */

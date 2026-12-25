@@ -31,20 +31,21 @@ export function parseIfHead<T>(
     // After a condition in parentheses, the then branch is a whole expression, since else ends it.
     const wrapped = ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen;
     const thenBranch = parseThen(conditionValue.next, wrapped);
-    if (!thenBranch.ok) {
-      if (wrapped) return thenBranch;
+    return thenBranch.match<Result<IfHead<T>, InterpretTuffError>>(
+      (branch) => ok({ condition: conditionValue.node, thenBranch: branch }),
+      (error) => {
+        if (wrapped) return err(error);
 
-      return err(
-        malformed(
-          ctx.source,
-          `${thenBranch.error.cause}${thenBranch.error.snippet}`,
-          "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
-          `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
-        ),
-      );
-    }
-
-    return ok({ condition: conditionValue.node, thenBranch: thenBranch.value });
+        return err(
+          malformed(
+            ctx.source,
+            `${error.cause}${error.snippet}`,
+            "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
+            `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
+          ),
+        );
+      },
+    );
   });
 }
 

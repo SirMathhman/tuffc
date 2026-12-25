@@ -6,7 +6,7 @@ import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import type { HostFns } from "../core/semantics/state/scope.ts";
 import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
 import type { NativeImport } from "../core/syntax/base/parse-base.ts";
-import { whenResult } from "../core/diagnostics/result-loops.ts";
+import { eachResult, whenResult } from "../core/diagnostics/result-loops.ts";
 
 /** The object a CommonJS module puts what it exports on. */
 interface CommonJsModule {
@@ -82,25 +82,17 @@ function hostOf(library: string, exports: unknown, name: string): Result<HostFn,
 export function loadNatives(imports: readonly NativeImport[], natives: Natives, scriptOf: ScriptOf): Result<HostFns, InterpretTuffError> {
   const loaded = new Map<string, unknown>();
   const hosts: [string, HostFn][] = [];
-  for (const { name, library } of imports) {
+  return eachResult(imports, ({ name, library }) => {
     const source = Object.hasOwn(natives, library) ? natives[library] : undefined;
     if (source === undefined) {
       return err(noLibrary(library));
     }
 
-    const checked = whenResult(!loaded.has(library), () => {
-      return scriptOf(library, source).andThen((script) => run(library, script).andThen((ran) => {
-        loaded.set(library, ran);
-        return ok(undefined);
-      }));
+    const ran = whenResult(!loaded.has(library), () => scriptOf(library, source).andThen((script) => run(library, script).map((exports) => {
+      loaded.set(library, exports);
+    })));
+    return ran.andThen(() => hostOf(library, loaded.get(library), name)).map((host) => {
+      hosts.push([`${library}${PATH_SEPARATOR}${name}`, host]);
     });
-    if (!checked.ok) return checked;
-
-    const fn = hostOf(library, loaded.get(library), name);
-    if (!fn.ok) return fn;
-
-    hosts.push([`${library}${PATH_SEPARATOR}${name}`, fn.value]);
-  }
-
-  return ok(Object.fromEntries(hosts));
+  }).map(() => Object.fromEntries(hosts));
 }

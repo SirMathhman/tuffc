@@ -37,14 +37,14 @@ export function opensGenericLiteral(ctx: Context, pos: number): boolean {
   const instance = parseInstance(ctx, generic, pos);
 
   // A struct with no fields is also written without braces, such as None<I32>.
-  return instance.ok && (ctx.tokens[instance.value.next]?.kind === TokenKind.OpenBrace || generic.fields.length === 0);
+  return instance.match(({ next }) => ctx.tokens[next]?.kind === TokenKind.OpenBrace || generic.fields.length === 0, () => false);
 }
 
 /** Whether the "<" at pos starts a list of type arguments that is followed by "{". */
 function argumentsThenBrace(ctx: Context, pos: number): boolean {
   const args = parseTypeArguments(ctx, pos);
 
-  return args.ok && ctx.tokens[args.value.next]?.kind === TokenKind.OpenBrace;
+  return args.match(({ next }) => ctx.tokens[next]?.kind === TokenKind.OpenBrace, () => false);
 }
 
 /** The struct under a name a literal can write: its own, or the path it was taken from when its own name is not in scope. */

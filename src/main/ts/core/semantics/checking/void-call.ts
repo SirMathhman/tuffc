@@ -27,7 +27,5 @@ export function checkValueCall(
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
   const called = checkCallExpr(source, expr, kinds, inferKind);
-  if (called.ok && called.value === ValueKind.Void) return err(voidValue(source, `the call to "${echoInput(expr.name)}"`));
-
-  return called;
+  return called.andThen((kind) => (kind === ValueKind.Void ? err(voidValue(source, `the call to "${echoInput(expr.name)}"`)) : called));
 }

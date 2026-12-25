@@ -9,7 +9,5 @@ import { RETURNING } from "../types/returning.ts";
 
 /** The value of a fn body: its final value, or the value that a return left in the slot when the body returned. */
 export function bodyValue(body: Result<Value, InterpretTuffError>, slot: ReturnSlot): Result<Value, InterpretTuffError> {
-  if (body.ok || body.error !== RETURNING || slot.value === undefined) return body;
-
-  return ok(slot.value);
+  return body.match(() => body, (error) => (error !== RETURNING || slot.value === undefined ? body : ok(slot.value)));
 }

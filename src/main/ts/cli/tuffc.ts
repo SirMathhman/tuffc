@@ -118,24 +118,43 @@ export async function tuffc(root: string, args: readonly string[]): Promise<Comm
   const names = args.filter((arg) => !arg.startsWith("--"));
   const entry = names[0] ?? DEFAULT_ENTRY;
   const modules = readTexts(join(root, TUFF_FOLDER), TUFF_EXTENSION, pathName);
-  if (!modules.ok) return failed(modules.error);
+  return modules.match<CommandResult | Promise<CommandResult>>(
+    (found) => compileProject(root, args, entry, found),
+    (error) => failed(error),
+  );
+}
 
+/** Compiles the modules of a project, writes what the options ask for, and runs the program. */
+async function compileProject(root: string, args: readonly string[], entry: string, modules: Natives): Promise<CommandResult> {
   // A library is any file under the folder, named by its path. A project may have none.
   const folder = join(root, NATIVE_FOLDER);
   const natives: Result<Natives, InterpretTuffError> = existsSync(folder) ? readTexts(folder, NATIVE_EXTENSION, pathName) : ok({});
-  if (!natives.ok) return failed(natives.error);
+  return natives.match<CommandResult | Promise<CommandResult>>(
+    (libraries) => writeProject(root, args, entry, modules, libraries),
+    (error) => failed(error),
+  );
+}
 
-  const written = writeCompiled(root, entry, modules.value, natives.value);
-  if (!written.ok) return failed(written.error);
+async function writeProject(root: string, args: readonly string[], entry: string, modules: Natives, natives: Natives): Promise<CommandResult> {
+  return writeCompiled(root, entry, modules, natives).match<CommandResult | Promise<CommandResult>>(
+    (written) => (args.includes("--bundle") ? bundleProject(root, written, entry, modules, natives) : finishRun([`wrote ${written}`], entry, modules, natives)),
+    (error) => failed(error),
+  );
+}
 
-  const lines = [`wrote ${written.value}`];
-  if (args.includes("--bundle")) {
-    const bundled = await bundleCompiled(root, written.value);
-    if (!bundled.ok) return failed(bundled.error, lines);
+async function bundleProject(root: string, written: string, entry: string, modules: Natives, natives: Natives): Promise<CommandResult> {
+  const lines = [`wrote ${written}`];
+  const bundled = await bundleCompiled(root, written);
+  return bundled.match<CommandResult>(
+    (path) => finishRun([...lines, `wrote ${path}`], entry, modules, natives),
+    (error) => failed(error, lines),
+  );
+}
 
-    lines.push(`wrote ${bundled.value}`);
-  }
-
-  const result = interpretAndCompileTuffModules(entry, modules.value, natives.value);
-  return result.match((resultValue) => ({ exitCode: 0, lines: [...lines, `${resultValue}`] }), (error) => failed(error, lines));
+/** Runs the program in this process, and adds its result to the lines. */
+function finishRun(lines: readonly string[], entry: string, modules: Natives, natives: Natives): CommandResult {
+  return interpretAndCompileTuffModules(entry, modules, natives).match(
+    (value) => ({ exitCode: 0, lines: [...lines, `${value}`] }),
+    (error) => failed(error, lines),
+  );
 }

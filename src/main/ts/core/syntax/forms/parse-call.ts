@@ -22,13 +22,10 @@ export function parseNamedCall(ctx: Context, name: string, pos: number, elements
   if (after?.kind !== TokenKind.Operator || after.op !== Operator.Less) return undefined;
 
   const typeArgs = parseTypeArguments(ctx, pos + 1);
-  if (typeArgs.ok) {
-    if (ctx.tokens[typeArgs.value.next]?.kind !== TokenKind.OpenParen) return undefined;
-
-    return parseArgs(ctx, name, typeArgs.value.node, typeArgs.value.next, elements);
-  }
-
-  return namesCallWithBadType(ctx, pos) ? typeArgs : undefined;
+  return typeArgs.match<Step<Expr> | undefined>(
+    ({ node, next }) => (ctx.tokens[next]?.kind !== TokenKind.OpenParen ? undefined : parseArgs(ctx, name, node, next, elements)),
+    (error) => (namesCallWithBadType(ctx, pos) ? err(error) : undefined),
+  );
 }
 
 /**
@@ -45,9 +42,7 @@ export function parseMethodCall(ctx: Context, receiver: string, pos: number, ele
   }
 
   const call = parseNamedCall(ctx, method.text, pos + 2, elements);
-  if (call === undefined || !call.ok || call.value.node.kind !== ExprKind.Call) return call;
-
-  return parsed({ ...call.value.node, receiver }, call.value.next);
+  return call?.andThen(({ node, next }) => (node.kind !== ExprKind.Call ? call : parsed({ ...node, receiver }, next)));
 }
 
 /**

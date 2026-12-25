@@ -278,10 +278,11 @@ function moduleBound(file: string, source: string, pattern: Pattern, struct: Str
  * reference to its cell (writable for &mut), and a method is a function value that runs it on the module.
  */
 function runModuleLet(source: string, pattern: Pattern, name: string, scope: Scope, evaluate: EvaluateExpr): Result<readonly BoundValue[], InterpretTuffError> {
-  const place = evaluateRef(source, borrowedSubject(name), scope, evaluate);
-  if (!place.ok) return place;
+  return evaluateRef(source, borrowedSubject(name), scope, evaluate).andThen((place) => boundMembers(source, pattern, name, scope, evaluate, place.target));
+}
 
-  const target = place.value.target;
+/** The names that a module pattern binds from the cell of the module. */
+function boundMembers(source: string, pattern: Pattern, name: string, scope: Scope, evaluate: EvaluateExpr, target: MutableCell): Result<readonly BoundValue[], InterpretTuffError> {
   if (!isAggregateCell(target) || !isStructKind(target.kind)) return err(mismatch(FILES.evaluate, source, `the module "${name}" is not a struct when it is run`, "a module is always the one struct that its let builds, so its name holds a struct.", "this is a bug in how the module is lowered: the name must hold the struct its module builds."));
 
   const struct = target.kind.struct;

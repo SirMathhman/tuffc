@@ -38,14 +38,14 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, parts: 
     if (entry === undefined) {
       // A returned closure that calls a local declared fn carries out what that fn borrows, as the fn used as a value would.
       const declared = current.scope.get(signatureKey(name));
-      const checked = whenResult(isReturned(expr) && declared !== undefined && declared.id >= (flow.fnStart ?? 0), () => {
+      const failed = whenResult(isReturned(expr) && declared !== undefined && declared.id >= (flow.fnStart ?? 0), () => {
         return parts.walkFnName(source, name, current).andThen((named) => {
           current = named;
           loans.push(current.result);
           return ok(undefined);
         });
-      });
-      if (!checked.ok) return checked;
+      }).match(() => undefined, (error) => error);
+      if (failed !== undefined) return err(failed);
 
       continue;
     }

@@ -73,7 +73,9 @@ function parseClosureBody(ctx: Context, pos: number, parseExpression: Expression
   const close = closingBrace(ctx.tokens, pos);
   const body = parseExpression({ ...ctx, asyncName: undefined, ...(ctx.tokens[pos]?.kind === TokenKind.OpenBrace ? { voidBody: pos } : {}) }, pos);
   // The braces are the closure's own only when they hold the whole body, not when they start a longer one.
-  if (body.ok && close === body.value.next - 1) ctx.closureBodies.add(pos);
+  body.ifPresent(({ next }) => {
+    if (close === next - 1) ctx.closureBodies.add(pos);
+  });
 
   return body;
 }

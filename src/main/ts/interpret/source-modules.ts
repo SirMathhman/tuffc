@@ -220,8 +220,8 @@ function reachFrom(entry: string, modules: Readonly<Record<string, string>>): Re
             if (total > MAX_SOURCE_LENGTH) return err(tooLongError(entry, target));
 
             state.set(target, Visit.Open);
-            const linked = visit(target, targetSource);
-            if (!linked.ok) return linked;
+            const failed = visit(target, targetSource).match(() => undefined, (error) => error);
+            if (failed !== undefined) return err(failed);
 
             state.set(target, Visit.Done);
             order.push(target);
@@ -345,10 +345,9 @@ function orderSiblings(names: readonly string[], edges: readonly SiblingEdge[]):
     for (const edge of edges.filter((candidate) => candidate.from === name)) {
       const status = state.get(edge.to);
       if (status === Visit.Open) return err(orderError(edge.fromName, edge.toName));
-      const checked = whenResult(status === undefined, () => {
-        return visit(edge.to).map(() => undefined);
-      });
-      if (!checked.ok) return checked;
+
+      const failed = whenResult(status === undefined, () => visit(edge.to)).match(() => undefined, (error) => error);
+      if (failed !== undefined) return err(failed);
     }
 
     state.set(name, Visit.Done);

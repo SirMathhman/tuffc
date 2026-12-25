@@ -18,9 +18,7 @@ export interface FnParts {
  */
 export function declaredType(ctx: Context, pos: number, parseType: TypeParser): Step<TypeExpr> {
   const type = parseType(ctx, pos);
-  if (!type.ok || ctx.tokens[type.value.next]?.kind !== TokenKind.FatArrow) return type;
-
-  return arrowResult(ctx, type.value.node, type.value.next + 1, parseType);
+  return type.andThen(({ node, next }) => (ctx.tokens[next]?.kind !== TokenKind.FatArrow ? type : arrowResult(ctx, node, next + 1, parseType)));
 }
 
 /** Parses the result type of T => R from pos, after the "=>". */
@@ -35,15 +33,20 @@ function arrowResult(ctx: Context, param: TypeExpr, pos: number, parseType: Type
 /** Parses "(T => R)" from pos, after its "(". Undefined when the tokens are not that, but a list of parameter types. */
 export function groupedArrow(ctx: Context, pos: number, parseType: TypeParser): Step<TypeExpr> | undefined {
   const param = ctx.tokens[pos]?.kind === TokenKind.CloseParen ? undefined : parseType(ctx, pos);
-  if (param === undefined || !param.ok || ctx.tokens[param.value.next]?.kind !== TokenKind.FatArrow) return undefined;
+  return param?.match<Step<TypeExpr> | undefined>(
+    ({ node, next }) => {
+      if (ctx.tokens[next]?.kind !== TokenKind.FatArrow) return undefined;
 
-  return arrowResult(ctx, param.value.node, param.value.next + 1, parseType).andThen((arrow) => {
-    if (ctx.tokens[arrow.next]?.kind !== TokenKind.CloseParen) {
-      return fail(ctx, `${describe(ctx.source, ctx.tokens[arrow.next])}, where ")" is required after a function type in parentheses`, "parentheses around T => R group it as one type, and they are not closed after its result.");
-    }
+      return arrowResult(ctx, node, next + 1, parseType).andThen((arrow) => {
+        if (ctx.tokens[arrow.next]?.kind !== TokenKind.CloseParen) {
+          return fail(ctx, `${describe(ctx.source, ctx.tokens[arrow.next])}, where ")" is required after a function type in parentheses`, "parentheses around T => R group it as one type, and they are not closed after its result.");
+        }
 
-    return parsed(arrow.node, arrow.next + 1);
-  });
+        return parsed(arrow.node, arrow.next + 1);
+      });
+    },
+    () => undefined,
+  );
 }
 
 /** Parses the parameter types of a function type from pos, after its "(", then => and the result type. */

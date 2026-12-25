@@ -161,9 +161,10 @@ function endsInThis(ctx: Context, pos: number): boolean {
 /** Parses an out fn whose body ends in this, a method that builds a struct of its own. pos is the arrow. */
 function parseStructOutFn(ctx: Context, name: Token, params: readonly FnParam[], pos: number): Step<Statement> {
   const built = parseThisFn(ctx, name, [], params, pos);
-  if (!built.ok || built.value.node.kind !== StatementKind.Fn) return built;
+  return built.andThen(({ node: fn, next }): Step<Statement> => {
+    if (fn.kind !== StatementKind.Fn) return built;
 
-  const fn = built.value.node;
-  const receiver = isReceiver(params) ? params[0] : undefined;
-  return parsed({ kind: StatementKind.OutFn, name: fn.name, receiver, params: receiver === undefined ? params : params.slice(1), body: fn.body, mutates: changesStruct(receiver, undefined), returnType: fn.returnType.kind === TypeKind.Inferred ? undefined : fn.returnType, thisResult: true }, built.value.next);
+    const receiver = isReceiver(params) ? params[0] : undefined;
+    return parsed({ kind: StatementKind.OutFn, name: fn.name, receiver, params: receiver === undefined ? params : params.slice(1), body: fn.body, mutates: changesStruct(receiver, undefined), returnType: fn.returnType.kind === TypeKind.Inferred ? undefined : fn.returnType, thisResult: true }, next);
+  });
 }

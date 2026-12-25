@@ -34,7 +34,7 @@ function refusal(library: string, name: string, part: string): InterpretTuffErro
 /** Whether Tuff reads the text as one plain name that a declaration may use. */
 function isName(text: string): boolean {
   const tokens = tokenize(text);
-  return tokens.ok && tokens.value[0]?.kind === TokenKind.Identifier && tokens.value[0].text === text && !RESERVED.has(text);
+  return tokens.match(([first]) => first?.kind === TokenKind.Identifier && first.text === text && !RESERVED.has(text), () => false);
 }
 
 /** A type of a field, built once the structs that it names are. */

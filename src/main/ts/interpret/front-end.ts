@@ -70,17 +70,17 @@ export function frontEnd(tuffSourceCode: string, args: readonly string[], requir
   if (oversized !== undefined) return err(oversized);
 
   const tokens = tokenize(tuffSourceCode);
-  if (!tokens.ok) return tokens;
+  return tokens.andThen((found) => {
+    const deep = bracketProblem(tuffSourceCode, found);
+    if (deep !== undefined) return err(deep);
 
-  const deep = bracketProblem(tuffSourceCode, tokens.value);
-  if (deep !== undefined) return err(deep);
-
-  try {
-    return checkedTree(tuffSourceCode, tokens.value, required, types, imported);
-  } catch (thrown) {
-    // A run of prefixes, such as !!!!x, nests without brackets, and can overflow before the tree can be measured.
-    return err(thrownError(tuffSourceCode, thrown));
-  }
+    try {
+      return checkedTree(tuffSourceCode, found, required, types, imported);
+    } catch (thrown) {
+      // A run of prefixes, such as !!!!x, nests without brackets, and can overflow before the tree can be measured.
+      return err(thrownError(tuffSourceCode, thrown));
+    }
+  });
 }
 
 /** Parses the tokens and checks the tree, whose depth is limited before the checks walk it. */

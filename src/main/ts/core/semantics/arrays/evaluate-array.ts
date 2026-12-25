@@ -110,27 +110,32 @@ export function evaluateArray(
 ): Result<Value, InterpretTuffError> {
   let values: readonly Value[] = [];
   let joined: Kind | undefined;
-  for (const element of elements) {
-    const value = evaluateExpr(source, element, scope);
-    if (!value.ok) return abandon(value.error, values, drop);
+  const gathered = eachResult(elements, (element) => evaluateExpr(source, element, scope).match<Result<undefined, InterpretTuffError>>(
+    (value) => {
+      const first = values[0];
+      const next = joined === undefined ? value.kind : joinKind(joined, value.kind);
+      if (first !== undefined && next === undefined) {
+        return err(
+          typeMismatch(
+            source,
+            `the elements of an array must all have the same type, but element ${values.length + 1} is ${aKind(value.kind)} and element 1 is ${aKind(first.kind)}`,
+            "an array holds elements of one type, and this element has a different type.",
+            `make every element the same type, such as [1, 2, 3], or put arrays of one element type in an array of arrays.`,
+          ),
+        );
+      }
 
-    const first = values[0];
-    const next = joined === undefined ? value.value.kind : joinKind(joined, value.value.kind);
-    if (first !== undefined && next === undefined) {
-      return err(
-        typeMismatch(
-          source,
-          `the elements of an array must all have the same type, but element ${values.length + 1} is ${aKind(value.value.kind)} and element 1 is ${aKind(first.kind)}`,
-          "an array holds elements of one type, and this element has a different type.",
-          `make every element the same type, such as [1, 2, 3], or put arrays of one element type in an array of arrays.`,
-        ),
-      );
-    }
+      joined = next;
+      values = [...values, value];
+      return ok(undefined);
+    },
+    (error) => abandon(error, values, drop),
+  ));
+  return gathered.andThen(() => wholeArray(source, values, joined));
+}
 
-    joined = next;
-    values = [...values, value.value];
-  }
-
+/** The array that the elements of a literal give, once all have run. */
+function wholeArray(source: string, values: readonly Value[], joined: Kind | undefined): Result<Value, InterpretTuffError> {
   const first = values[0];
   if (first === undefined) {
     return err(
@@ -164,17 +169,16 @@ function rootCell(
   }
   // (*r).x starts from the struct r points to, which is not read as a whole. Any other * is evaluated, and reports itself.
   if (root.kind === ExprKind.Deref) {
-    const reference = evaluateExpr(source, root.operand, scope);
-    if (!reference.ok) return reference;
+    const { operand, levels } = root;
+    return evaluateExpr(source, operand, scope).andThen((reference) => {
+      let cell = isRefValue(reference) ? reference.target : undefined;
+      for (let level = 1; level < levels; level++) cell = cell !== undefined && isRefCell(cell) ? cell.target : undefined;
 
-    let cell = isRefValue(reference.value) ? reference.value.target : undefined;
-    for (let level = 1; level < root.levels; level++) cell = cell !== undefined && isRefCell(cell) ? cell.target : undefined;
-
-    if (cell !== undefined) return ok(cell);
+      return cell !== undefined ? ok(cell) : evaluateExpr(source, root, scope).map((value) => toCell(value));
+    });
   }
 
-  const value = evaluateExpr(source, root, scope);
-  return value.map((valueValue) => toCell(valueValue));
+  return evaluateExpr(source, root, scope).map((value) => toCell(value));
 }
 
 /** Reads the part that a chain of [index] and .field selects. Only that part is copied, not the whole value. */

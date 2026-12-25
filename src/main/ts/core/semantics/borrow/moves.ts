@@ -67,7 +67,7 @@ import {
   type MatchExpr,
   type Statement,
 } from "../../syntax/base/ast.ts";
-import { eachResult, whenResult } from "../../diagnostics/result-loops.ts";
+import { type Turn, done, goOn, loopResults, eachResult, whenResult } from "../../diagnostics/result-loops.ts";
 
 /** The moved path of a chain, such as "0.x", or undefined when an index is not a literal. */
 function literalPath(path: readonly Accessor[]): string | undefined {
@@ -149,6 +149,7 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
 
   const move = moving && movesOnRead(entry.kind);
   if (move && entry.ending === true) return err(receiverMoved(source, name));
+
   return whenResult(move && entry.view === true, () => {
     return copyValues(source, flow, reachableFamilies(entry.kind)).map(() => undefined);
   }).andThen(() => {
@@ -254,29 +255,28 @@ const VOID_RESULT: Expr = { kind: ExprKind.Void };
 function walkStatements(source: string, statements: readonly Statement[], flow: Flow, result: Expr = VOID_RESULT): Result<Flow, InterpretTuffError> {
   let current = flow;
   const pending: PendingDrop[] = [];
-  for (const [index, stmt] of statements.entries()) {
-    const next = walkStatement(source, stmt, current);
-    if (!next.ok) return next;
+  return loopResults<number, Flow, InterpretTuffError>(0, (index) => {
+    const stmt = statements[index];
+    if (stmt === undefined) return replayDrops(source, pending, statements.length, current).map((ended) => done(ended));
 
-    const left = replayOnExits(source, pending, index, current, next.value);
-    if (!left.ok) return left;
+    return walkStatement(source, stmt, current)
+      .andThen((next) => replayOnExits(source, pending, index, current, next))
+      .andThen((left): Result<Turn<number, Flow>, InterpretTuffError> => {
+        current = left;
+        // A yield on every path leaves the block, so the statements after it are not on this path.
+        if (current.unreachable === true) return ok(done(current));
 
-    current = left.value;
-    // A yield on every path leaves the block, so the statements after it are not on this path.
-    if (current.unreachable === true) return ok(current);
+        for (const name of declaredNames(stmt)) {
+          const drop = pendingDrop(current, name, lastUse(name, statements, index, result));
+          if (drop !== undefined) pending.push(drop);
+        }
 
-    for (const name of declaredNames(stmt)) {
-      const drop = pendingDrop(current, name, lastUse(name, statements, index, result));
-      if (drop !== undefined) pending.push(drop);
-    }
-
-    const replayed = replayDrops(source, pending, index, current);
-    if (!replayed.ok) return replayed;
-
-    current = replayed.value;
-  }
-
-  return replayDrops(source, pending, statements.length, current);
+        return replayDrops(source, pending, index, current).map((replayed) => {
+          current = replayed;
+          return goOn(index + 1);
+        });
+      });
+  });
 }
 
 /** Walks one statement and returns the flow the statements after it see. */

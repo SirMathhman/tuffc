@@ -52,12 +52,16 @@ function runBoth(tuffSourceCode: string, tree: Expr, types: TypeTable, hosts: Ho
   const missing = calls.missing();
   if (missing !== undefined) return err(missing);
   // A compiled program does not check that it has its hosts, so it is not run without one.
-  if (!interpreted.ok && interpreted.error.reason === InterpretTuffReason.HostFailure) return interpreted;
+  const reason = interpreted.match(() => undefined, (error) => error.reason);
+  if (reason === InterpretTuffReason.HostFailure) return interpreted;
 
   return runCompiled(tuffSourceCode, tree, types, args, calls.replayed).andThen((outcome) => {
     // The two agree when both return the same number, having made the same host calls, or both fail for the same reason.
-    if (interpreted.ok && outcome.ok && interpreted.value === outcome.value && calls.matched()) return interpreted;
-    if (!interpreted.ok && !outcome.ok && interpreted.error.reason === outcome.reason) return interpreted;
+    const agree = interpreted.match(
+      (value) => outcome.ok && value === outcome.value && calls.matched(),
+      (error) => !outcome.ok && error.reason === outcome.reason,
+    );
+    if (agree) return interpreted;
 
     const first = interpreted.match((interpretedValue) => `returned ${interpretedValue}`, (error) => `failed with "${error.message}"`);
     const second = outcome.ok ? `returned ${outcome.value}${calls.matched() ? "" : " with other calls of extern fns"}` : `failed with "${outcome.message}"`;
@@ -84,10 +88,10 @@ export function interpretAndCompileTuffModules(
 
 /** An error in a linked program names text the caller did not write, so it is restated with the entry as its input. */
 export function restated<T>(entry: string, result: Result<T, TuffError>): Result<T, TuffError> {
-  if (result.ok) return result;
-
-  const { reason, file, cause, why, fix, snippet } = result.error;
-  return err(interpretError(reason, file, echoInput(entry), `${cause} (in the program linked from this entry)${snippet}`, why, fix));
+  return result.match(
+    () => result,
+    ({ reason, file, cause, why, fix, snippet }) => err(interpretError(reason, file, echoInput(entry), `${cause} (in the program linked from this entry)${snippet}`, why, fix)),
+  );
 }
 
 /** Loads the libraries that a checked program imports from, and runs it with their functions as its hosts. */

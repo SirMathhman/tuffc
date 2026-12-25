@@ -69,6 +69,7 @@ export function dropCell(source: string, cell: MutableCell, scope: Scope, runner
   if (!isAggregateCell(cell) || cell.gone === true) return ok(undefined);
 
   const drop = own ? visibleDrop(scope, cell.kind) : undefined;
+  const parts = () => eachResult([...cell.elements].reverse(), (element) => dropCell(source, element, scope, runner).map(() => undefined)).map(() => undefined);
   if (drop !== undefined) {
     const value = valueOf(cell);
     if (!isElements(value)) return ok(undefined);
@@ -76,12 +77,8 @@ export function dropCell(source: string, cell: MutableCell, scope: Scope, runner
     const chain = ownedChainOf(value.kind);
     const base = chain?.slice(1);
     const received: Value = base === undefined ? value : { kind: withOwnedChain(value.kind, base.length > 0 ? base : undefined), elements: value.elements };
-    const ran = runner.run(source, drop, [received], drop.scope.typeArgs, runner.evaluateExpr, false);
-    if (!ran.ok) return ran;
-    if (chain !== undefined) return ok(undefined);
+    return runner.run(source, drop, [received], drop.scope.typeArgs, runner.evaluateExpr, false).andThen(() => (chain !== undefined ? ok(undefined) : parts()));
   }
 
-  return eachResult([...cell.elements].reverse(), (element) => {
-    return dropCell(source, element, scope, runner).map(() => undefined);
-  }).map(() => undefined);
+  return parts();
 }

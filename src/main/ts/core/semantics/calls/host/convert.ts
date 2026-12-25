@@ -71,12 +71,13 @@ export function toHost(crossing: Crossing, kind: Kind | undefined, value: Value)
 function callback(crossing: Crossing, kind: FnKind, fn: FnValue): (...args: unknown[]) => unknown {
   return (...args) => {
     const result = fn.call(crossing.source, kind.params.flatMap((param, index) => (param === undefined ? [] : [fromJs(crossing, param, args[index])])));
-    if (!result.ok) {
-      const failure: CallbackFailure = { ...result.error, callback: result.error };
-      return crossing.unwind(failure);
-    }
-
-    return toHost(crossing, kind.result, result.value);
+    return result.match(
+      (value) => toHost(crossing, kind.result, value),
+      (error) => {
+        const failure: CallbackFailure = { ...error, callback: error };
+        return crossing.unwind(failure);
+      },
+    );
   };
 }
 

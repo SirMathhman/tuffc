@@ -51,19 +51,16 @@ export function replayOnExits(source: string, pending: readonly PendingDrop[], p
  */
 export function replayDrops(source: string, pending: readonly PendingDrop[], position: number, flow: Flow): Result<Flow, InterpretTuffError> {
   let current = flow;
-  for (const drop of [...pending].reverse()) {
+  return eachResult([...pending].reverse(), (drop) => {
     const moved = current.moved.get(drop.id);
     // A value moved on every path is dropped by its new owner. Otherwise it may still drop here, what is left of it.
-    if (drop.at !== position || current.surely?.has(drop.id) === true) continue;
+    if (drop.at !== position || current.surely?.has(drop.id) === true) return ok(undefined);
     if ([...(moved ?? [])].some((path) => path !== WHOLE && path !== SOME_ELEMENT) && drop.own.some((family) => hasDrop(current, family))) return err(partTaken(source));
 
-    const replayed = endValues(source, current, drop.families);
-    if (!replayed.ok) return err(replayed.error);
-
-    current = replayed.value;
-  }
-
-  return ok(current);
+    return endValues(source, current, drop.families).map((replayed) => {
+      current = replayed;
+    });
+  }).map(() => current);
 }
 
 /**

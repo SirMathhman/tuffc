@@ -11,6 +11,7 @@ import type { Value } from "../types/base/operate.ts";
 import { declaredNames, lastUse } from "./last-use.ts";
 import { invokeDrop, type RunFunction } from "./owner.ts";
 import { RETURNING } from "../types/returning.ts";
+import { type Turn, done, eachResult, goOn, loopResults } from "../../diagnostics/result-loops.ts";
 
 /** Runs one statement in a scope, which evaluate.ts gives: it carries on in a scope, or yields. */
 export type RunStatement = (source: string, stmt: Statement, scope: Scope) => Result<Completion, InterpretTuffError>;
@@ -35,26 +36,30 @@ interface PendingDrop {
 export function runBlock(source: string, statements: readonly Statement[], result: Expr, scope: Scope, runner: BlockRunner): Result<BlockEnd, InterpretTuffError> {
   const pending: PendingDrop[] = [];
   let current = scope;
-  for (const [index, stmt] of statements.entries()) {
-    const next = runner.statement(source, stmt, current);
-    if (!next.ok) return leave(source, pending, next.error, runner);
-    if (next.value.yielded) return yieldOut(source, pending, next.value.value, runner);
-
-    current = next.value.scope;
-    for (const name of declaredNames(stmt)) {
-      const binding = current.bindings.get(name);
-      if (binding?.owner !== undefined) pending.push({ binding, last: lastUse(name, statements, index, result) });
-    }
-
-    const dropped = dropDue(source, pending, index, runner);
-    if (!dropped.ok) return dropped;
-  }
-
-  const value = runner.evaluate(source, result, current);
-  return value.match<Result<BlockEnd, InterpretTuffError>>(
-    (valueValue) => dropDue(source, pending, statements.length, runner).map(() => ({ yielded: false, value: valueValue })),
+  const finish = (): Result<BlockEnd, InterpretTuffError> => runner.evaluate(source, result, current).match<Result<BlockEnd, InterpretTuffError>>(
+    (value) => dropDue(source, pending, statements.length, runner).map(() => ({ yielded: false, value })),
     (error) => leave(source, pending, error, runner),
   );
+
+  return loopResults<number, BlockEnd, InterpretTuffError>(0, (index) => {
+    const stmt = statements[index];
+    if (stmt === undefined) return finish().map((end) => done(end));
+
+    return runner.statement(source, stmt, current).match<Result<Turn<number, BlockEnd>, InterpretTuffError>>(
+      (next) => {
+        if (next.yielded) return yieldOut(source, pending, next.value, runner).map((end) => done(end));
+
+        current = next.scope;
+        for (const name of declaredNames(stmt)) {
+          const binding = current.bindings.get(name);
+          if (binding?.owner !== undefined) pending.push({ binding, last: lastUse(name, statements, index, result) });
+        }
+
+        return dropDue(source, pending, index, runner).map(() => goOn(index + 1));
+      },
+      (error) => leave(source, pending, error, runner),
+    );
+  });
 }
 
 /**
@@ -66,17 +71,11 @@ function yieldOut(source: string, pending: PendingDrop[], value: Value, runner: 
 }
 
 /** Drops every value the block still owns, last declared first, since the block is left and no later statement of it runs. */
-function dropAll(source: string, pending: PendingDrop[], runner: BlockRunner): Result<undefined, InterpretTuffError> {
-  for (let index = pending.length - 1; index >= 0; index -= 1) {
-    const due = pending[index];
-    if (due === undefined) continue;
-
-    pending.splice(index, 1);
-    const dropped = invokeDrop(source, due.binding, runner.evaluate, runner.call);
-    if (!dropped.ok) return dropped;
-  }
-
-  return ok(undefined);
+function dropAll(source: string, pending: PendingDrop[], runner: BlockRunner): Result<void, InterpretTuffError> {
+  return eachResult([...pending].reverse(), (due) => {
+    pending.splice(pending.indexOf(due), 1);
+    return invokeDrop(source, due.binding, runner.evaluate, runner.call);
+  });
 }
 
 /** Leaves a block with an error. A return leaves every block it is in, so each block drops what it owns on the way; other errors pass on as they are. */
@@ -87,15 +86,9 @@ function leave(source: string, pending: PendingDrop[], failure: InterpretTuffErr
 }
 
 /** Drops, last declared first, each value whose last use is at this position. */
-function dropDue(source: string, pending: PendingDrop[], position: number, runner: BlockRunner): Result<undefined, InterpretTuffError> {
-  for (let index = pending.length - 1; index >= 0; index -= 1) {
-    const due = pending[index];
-    if (due === undefined || due.last !== position) continue;
-
-    pending.splice(index, 1);
-    const dropped = invokeDrop(source, due.binding, runner.evaluate, runner.call);
-    if (!dropped.ok) return dropped;
-  }
-
-  return ok(undefined);
+function dropDue(source: string, pending: PendingDrop[], position: number, runner: BlockRunner): Result<void, InterpretTuffError> {
+  return eachResult(pending.filter((due) => due.last === position).reverse(), (due) => {
+    pending.splice(pending.indexOf(due), 1);
+    return invokeDrop(source, due.binding, runner.evaluate, runner.call);
+  });
 }

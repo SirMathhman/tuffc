@@ -22,7 +22,7 @@ import { aKind, type Kind } from "../types/base/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature/signature.ts";
 import { refinementProblem } from "./refinement/problem.ts";
-import { eachResult } from "../../diagnostics/result-loops.ts";
+import { done, goOn, loopResults, eachResult } from "../../diagnostics/result-loops.ts";
 
 /** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
 function localFunction(kinds: NameKinds, name: string): NameKind {
@@ -175,7 +175,7 @@ function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds
 
   // A closure with unwritten parameter types is read after the other arguments, which may give the types it takes.
   const given: (Kind | undefined)[] = [];
-  const looped = eachResult(expr.args, (argument) => {
+  const read = eachResult(expr.args, (argument) => {
     if (isUntypedClosure(argument)) {
       given.push(undefined);
       return ok(undefined);
@@ -186,14 +186,22 @@ function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds
       return ok(undefined);
     });
   });
-  if (!looped.ok) return looped;
+  return read.andThen(() => inferClosures(source, expr, signature, kinds, inferKind, given)).andThen(() => {
+    const found = inferBindings(signature.typeParams, signature.params, given);
+    const args = signature.typeParams.flatMap((name) => found.get(name) ?? []);
+    if (args.length === signature.typeParams.length) recordTypeArgs(expr, args);
 
+    return ok(given);
+  });
+}
+
+/** Reads the closures with unwritten parameter types, adding the kind of each to given. */
+function inferClosures(source: string, expr: CallExpr, signature: FnSignature, kinds: NameKinds, inferKind: InferKind, given: (Kind | undefined)[]): Result<void, InterpretTuffError> {
   // Reading one closure can give the types another takes, so the rest are tried again while one is read.
   const waiting = new Map([...expr.args.entries()].filter(([index, argument]) => isUntypedClosure(argument) && signature.params[index] !== undefined));
-  let read = true;
-  while (read) {
-    read = false;
-    const looped = eachResult(waiting, ([index, argument]) => {
+  return loopResults<undefined, undefined, InterpretTuffError>(undefined, () => {
+    let read = false;
+    return eachResult(waiting, ([index, argument]) => {
       const parameter = signature.params[index];
       if (parameter === undefined || argument.kind !== ExprKind.Lambda) return ok(undefined);
 
@@ -207,23 +215,13 @@ function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds
         read = true;
         return ok(undefined);
       });
-    });
-    if (!looped.ok) return looped;
-  }
-
-  // Nothing gives these their types, and reading one says so.
-  return eachResult(waiting, ([index, argument]) => {
-    return inferKind(source, argument, kinds).andThen((kind) => {
+    }).map(() => (read ? goOn(undefined) : done(undefined)));
+  }).andThen(() =>
+    // Nothing gives these their types, and reading one says so.
+    eachResult(waiting, ([index, argument]) => inferKind(source, argument, kinds).andThen((kind) => {
       given[index] = kind;
       return ok(undefined);
-    });
-  }).andThen(() => {
-    const found = inferBindings(signature.typeParams, signature.params, given);
-    const args = signature.typeParams.flatMap((name) => found.get(name) ?? []);
-    if (args.length === signature.typeParams.length) recordTypeArgs(expr, args);
-
-    return ok(given);
-  });
+    })));
 }
 
 /** The error for a call of a generic extern fn whose type arguments give a parameter or result a type that a host cannot pass. */
@@ -248,9 +246,18 @@ function checkSignedCall(
     return err(arityMismatch(FILES.check, source, expr.name, signature.params.length, expr.args.length));
   }
 
-  const inferred = inferCall(source, expr, signature, kinds, inferKind);
-  if (!inferred.ok) return inferred;
+  return inferCall(source, expr, signature, kinds, inferKind).andThen((inferred) => checkArguments(source, expr, signature, kinds, inferKind, inferred));
+}
 
+/** Checks each argument of a call once the type arguments are known. inferred holds the argument kinds already read. */
+function checkArguments(
+  source: string,
+  expr: CallExpr,
+  signature: FnSignature,
+  kinds: NameKinds,
+  inferKind: InferKind,
+  inferred: readonly (Kind | undefined)[] | undefined,
+): Result<Kind | undefined, InterpretTuffError> {
   const given = typeArgsOf(expr);
   if (given.length !== signature.typeParams.length) {
     return err(typeArityMismatch(FILES.check, source, expr.name, signature.typeParams.length, given.length));
@@ -264,46 +271,39 @@ function checkSignedCall(
   const unpassable = signature.host === true ? unpassableArgument(source, expr.name, signature, typeArgs) : undefined;
   if (unpassable !== undefined) return err(unpassable);
 
-  for (const [index, parameter] of signature.params.entries()) {
+  return eachResult(signature.params.entries(), ([index, parameter]) => {
     const argument = expr.args[index];
-    if (argument === undefined) continue;
+    if (argument === undefined) return ok(undefined);
 
     const type = substitute(parameter, typeArgs);
-    if (inferred.value === undefined) typeClosure(argument, type, new Set());
+    if (inferred === undefined) typeClosure(argument, type, new Set());
 
-    const kind = inferred.value === undefined ? inferKind(source, argument, kinds) : ok(inferred.value[index]);
-    if (!kind.ok) return kind;
+    return (inferred === undefined ? inferKind(source, argument, kinds) : ok(inferred[index])).andThen((kind) => {
+      const wanted = kindOfType(type);
+      const lengths = kind === undefined ? undefined : argumentLengthMismatch(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted, kind);
+      if (lengths !== undefined) return err(lengths);
 
-    const wanted = kindOfType(type);
-    const lengths = kind.value === undefined ? undefined : argumentLengthMismatch(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted, kind.value);
-    if (lengths !== undefined) return err(lengths);
+      if (kind !== undefined && unseenLength(wanted, kind)) return err(unseenLengthError(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted));
 
-    if (kind.value !== undefined && unseenLength(wanted, kind.value)) return err(unseenLengthError(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted));
+      const taken = intoProblem(source, argument, wanted, kind, compatibleKinds, () => {
+        if (kind === undefined) return undefined;
 
-    const taken = intoProblem(source, argument, wanted, kind.value, compatibleKinds, () => {
-      const given = kind.value;
-      if (given === undefined) return undefined;
+        return typeMismatch(
+          source,
+          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind)}, but the parameter is ${aKind(wanted)}`,
+          "an argument goes to a parameter of a fixed type, and this argument has another type.",
+          `pass ${aKind(wanted)} as argument ${index + 1}, or change the parameter's type.`,
+        );
+      });
+      if (taken !== undefined) return err(taken);
 
-      return typeMismatch(
-        source,
-        `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(given)}, but the parameter is ${aKind(wanted)}`,
-        "an argument goes to a parameter of a fixed type, and this argument has another type.",
-        `pass ${aKind(wanted)} as argument ${index + 1}, or change the parameter's type.`,
-      );
+      return checkLiteralFits(source, argument, type).andThen(() => {
+        // A refined parameter takes only the arguments that satisfy its refinement, which this call checks, as a refined let does.
+        const refined = type.kind === TypeKind.Sized ? refinementProblem(source, type, argument, kinds, `argument ${index + 1} of "${echoInput(expr.name)}"`) : undefined;
+        return refined === undefined ? ok(undefined) : err(refined);
+      });
     });
-    if (taken !== undefined) return err(taken);
-
-    const fits = checkLiteralFits(source, argument, type);
-    if (!fits.ok) return fits;
-
-    // A refined parameter takes only the arguments that satisfy its refinement, which this call checks, as a refined let does.
-    const refined = type.kind === TypeKind.Sized ? refinementProblem(source, type, argument, kinds, `argument ${index + 1} of "${echoInput(expr.name)}"`) : undefined;
-    if (refined !== undefined) return err(refined);
-  }
-
-  if (signature.result.kind === TypeKind.Inferred) return ok(signature.inferred);
-
-  return ok(kindOfType(substitute(signature.result, typeArgs)));
+  }).map(() => (signature.result.kind === TypeKind.Inferred ? signature.inferred : kindOfType(substitute(signature.result, typeArgs))));
 }
 
 /**
@@ -331,29 +331,26 @@ function checkFnValueCall(
 ): Result<Kind | undefined, InterpretTuffError> {
   if (expr.args.length !== held.params.length) return err(arityMismatch(FILES.check, source, expr.name, held.params.length, expr.args.length));
 
-  for (const [index, argument] of expr.args.entries()) {
+  return eachResult(expr.args.entries(), ([index, argument]) => {
     // A closure with unwritten parameter types takes them from the parameter of the function value.
     const type = typeOfKind(held.params[index]);
     if (type !== undefined) typeClosure(argument, type, new Set());
 
-    const kind = inferKind(source, argument, kinds);
-    if (!kind.ok) return kind;
+    return inferKind(source, argument, kinds).andThen((kind) => {
+      const wanted = held.params[index];
+      if (wanted !== undefined && kind !== undefined && unseenLength(wanted, kind)) return err(unseenLengthError(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted));
 
-    const wanted = held.params[index];
-    if (wanted !== undefined && kind.value !== undefined && unseenLength(wanted, kind.value)) return err(unseenLengthError(source, `argument ${index + 1} of "${echoInput(expr.name)}"`, wanted));
-
-    const taken = intoProblem(source, argument, wanted, kind.value, compatibleKinds, () =>
-      wanted === undefined || kind.value === undefined
-        ? undefined
-        : typeMismatch(
-          source,
-          `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind.value)}, but the parameter is ${aKind(wanted)}`,
-          "an argument goes to a parameter of a fixed type, and this argument has another type.",
-          `pass ${aKind(wanted)} as argument ${index + 1}, or change the function's type.`,
-        ),
-    );
-    if (taken !== undefined) return err(taken);
-  }
-
-  return ok(held.result);
+      const taken = intoProblem(source, argument, wanted, kind, compatibleKinds, () =>
+        wanted === undefined || kind === undefined
+          ? undefined
+          : typeMismatch(
+            source,
+            `argument ${index + 1} of "${echoInput(expr.name)}" is ${aKind(kind)}, but the parameter is ${aKind(wanted)}`,
+            "an argument goes to a parameter of a fixed type, and this argument has another type.",
+            `pass ${aKind(wanted)} as argument ${index + 1}, or change the function's type.`,
+          ),
+      );
+      return taken === undefined ? ok(undefined) : err(taken);
+    });
+  }).map(() => held.result);
 }

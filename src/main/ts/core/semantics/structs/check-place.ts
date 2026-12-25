@@ -15,6 +15,7 @@ import { assignableKinds, aKind, isArrayKind, isRefKind, isStructKind, kindName,
 import { kindOfType } from "../types/type-test.ts";
 import { checkFieldValue, reachesPrivate } from "./check-struct.ts";
 import { findField, privateField } from "../arrays/field-cell.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** Checks that each index whose kind is known is a number. */
 export function checkIndexKinds(
@@ -23,22 +24,20 @@ export function checkIndexKinds(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<undefined, InterpretTuffError> {
-  for (const index of indexes) {
-    const indexKind = inferKind(source, index, kinds);
-    if (!indexKind.ok) return indexKind;
-    if (indexKind.value !== undefined && indexKind.value !== ValueKind.Number && indexKind.value !== ValueKind.USize) {
+  return eachResult(indexes, (index) => inferKind(source, index, kinds).andThen((indexKind) => {
+    if (indexKind !== undefined && indexKind !== ValueKind.Number && indexKind !== ValueKind.USize) {
       return err(
         typeMismatch(
           source,
-          `the index is ${aKind(indexKind.value)}, but a number is required`,
+          `the index is ${aKind(indexKind)}, but a number is required`,
           "an array index must be a number, and this one is not.",
           "use a number as the index, such as a[0] or a[i + 1].",
         ),
       );
     }
-  }
 
-  return ok(undefined);
+    return ok(undefined);
+  })).map(() => undefined);
 }
 
 /** The part that a path reaches. kind is absent when it is not known before running, and field is set when the last step is a field. */

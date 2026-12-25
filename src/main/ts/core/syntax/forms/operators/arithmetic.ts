@@ -2,6 +2,7 @@
 import { Operator, TokenKind } from "../../base/tokenize.ts";
 import { ExprKind, type Expr } from "../../base/ast.ts";
 import { parsed, type Context, type Parsed, type Step } from "../../base/parse-base.ts";
+import { err } from "../../../diagnostics/result.ts";
 
 /** Parses one operand, as parseOperand does in parse-expr.ts. Passed in so the two modules do not import each other. */
 export type OperandParser = (ctx: Context, pos: number) => Step<Expr>;
@@ -29,16 +30,14 @@ export function continueLevel(
   let next = first.next;
   let token = ctx.tokens[next];
   while (token?.kind === TokenKind.Operator && operators.includes(token.op)) {
-    const right = parseRight(ctx, next + 1);
-    if (!right.ok) return right;
+    const { op } = token;
+    const failed = parseRight(ctx, next + 1).match((right) => {
+      node = { kind: ExprKind.Binary, op, left: node, right: right.node };
+      next = right.next;
+      return undefined;
+    }, (error) => error);
+    if (failed !== undefined) return err(failed);
 
-    node = {
-      kind: ExprKind.Binary,
-      op: token.op,
-      left: node,
-      right: right.value.node,
-    };
-    next = right.value.next;
     token = ctx.tokens[next];
   }
 

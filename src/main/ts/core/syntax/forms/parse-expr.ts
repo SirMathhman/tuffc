@@ -73,12 +73,14 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   const holds: Statement[] = [];
   while (ctx.tokens[next]?.kind === TokenKind.OpenBracket || ctx.tokens[next]?.kind === TokenKind.Dot || (ctx.tokens[next]?.kind === TokenKind.OpenParen && node.kind === ExprKind.Call)) {
     if (ctx.tokens[next]?.kind === TokenKind.OpenParen) {
-      const called = callOnResult(ctx, node, next, parseCallElements);
-      if (!called.ok) return called;
+      const failed = callOnResult(ctx, node, next, parseCallElements).match((called) => {
+        holds.push(called.node.hold);
+        node = called.node.call;
+        next = called.next;
+        return undefined;
+      }, (error) => error);
+      if (failed !== undefined) return err(failed);
 
-      holds.push(called.value.node.hold);
-      node = called.value.node.call;
-      next = called.value.next;
       continue;
     }
 
@@ -92,11 +94,14 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
     if (ctx.tokens[next]?.kind === TokenKind.Dot) {
       const called = callOnValue(ctx, node, next, parseCallElements);
       if (called !== undefined) {
-        if (!called.ok) return called;
+        const failed = called.match((found) => {
+          holds.push(found.node.hold);
+          node = found.node.call;
+          next = found.next;
+          return undefined;
+        }, (error) => error);
+        if (failed !== undefined) return err(failed);
 
-        holds.push(called.value.node.hold);
-        node = called.value.node.call;
-        next = called.value.next;
         continue;
       }
 
@@ -110,16 +115,17 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
       continue;
     }
 
-    const index = parseIndex(ctx, next + 1);
-    if (!index.ok) return index;
+    const failed = parseIndex(ctx, next + 1).match((index) => {
+      const close = ctx.tokens[index.next];
+      if (close?.kind !== TokenKind.CloseBracket) {
+        return fail<never>(ctx, `${describe(ctx.source, close)}, where "]" is required to close the index`, "the index opened by \"[\" has no matching \"]\" after its expression.").match(() => undefined, (error) => error);
+      }
 
-    const close = ctx.tokens[index.value.next];
-    if (close?.kind !== TokenKind.CloseBracket) {
-      return fail(ctx, `${describe(ctx.source, close)}, where "]" is required to close the index`, "the index opened by \"[\" has no matching \"]\" after its expression.");
-    }
-
-    node = { kind: ExprKind.Index, target: node, index: index.value.node };
-    next = index.value.next + 1;
+      node = { kind: ExprKind.Index, target: node, index: index.node };
+      next = index.next + 1;
+      return undefined;
+    }, (error) => error);
+    if (failed !== undefined) return err(failed);
   }
 
   return parsed(blockNode(holds, node), next);
@@ -129,9 +135,14 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
 function parseIndex(ctx: Context, pos: number): Step<Expr> {
   const open = ctx.tokens[pos]?.kind === TokenKind.DotDot;
   const index = open ? undefined : parseExpression(ctx, pos);
-  if (index !== undefined && (!index.ok || ctx.tokens[index.value.next]?.kind !== TokenKind.DotDot)) return index;
+  if (index === undefined) return rangeAsIndex(ctx, pos);
 
-  const dots = ctx.tokens[index === undefined ? pos : index.value.next];
+  return index.andThen(({ next }) => (ctx.tokens[next]?.kind !== TokenKind.DotDot ? index : rangeAsIndex(ctx, next)));
+}
+
+/** The error for a range written where an index is required, with its ".." at pos. */
+function rangeAsIndex(ctx: Context, pos: number): Step<Expr> {
+  const dots = ctx.tokens[pos];
   return err(malformed(ctx.source, `${describe(ctx.source, dots)}, where an index is required, and a range is not an index`, "a range takes a slice of an array, which is only ever borrowed.", "borrow the slice with &, such as &a[0..2] or &mut a[1..]."));
 }
 

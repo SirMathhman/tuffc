@@ -5,7 +5,7 @@ import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../../base/tokenize.ts";
 import { FnMode, TEXT_NAME } from "../../nodes/ast-kinds.ts";
 import { TypeKind, type Contract, type LengthType, type StructType, type TypeExpr } from "../../base/ast.ts";
-import { describe, fail, isNameToken, malformed, parsed, RESERVED, type Context, type Step } from "../../base/parse-base.ts";
+import { describe, fail, isNameToken, malformed, parsed, RESERVED, type Context, type Parsed, type Step } from "../../base/parse-base.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { lengthAsTypeProblem, lengthBoundProblem, undeclaredType } from "./type-errors.ts";
 import { declaredType, groupedArrow, parseFnType, type FnParts } from "./fn-type.ts";
@@ -24,16 +24,20 @@ const FN_PARTS: FnParts = { type: parseType, receiver: receiverType };
  */
 export function parseType(ctx: Context, pos: number): Step<TypeExpr> {
   const first = parseSingleType(ctx, pos);
-  if (!first.ok || ctx.tokens[first.value.next]?.kind !== TokenKind.Pipe) return first;
+  return first.andThen((head) => (ctx.tokens[head.next]?.kind !== TokenKind.Pipe ? first : parseUnion(ctx, pos, head)));
+}
 
-  const members: TypeExpr[] = [...membersOf(first.value.node)];
-  let next = first.value.next;
+/** Parses the members of a union after its first, which is at pos. */
+function parseUnion(ctx: Context, pos: number, first: Parsed<TypeExpr>): Step<TypeExpr> {
+  const members: TypeExpr[] = [...membersOf(first.node)];
+  let next = first.next;
   while (ctx.tokens[next]?.kind === TokenKind.Pipe) {
-    const member = parseSingleType(ctx, next + 1);
-    if (!member.ok) return member;
-
-    members.push(...membersOf(member.value.node));
-    next = member.value.next;
+    const failed = parseSingleType(ctx, next + 1).match((member) => {
+      members.push(...membersOf(member.node));
+      next = member.next;
+      return undefined;
+    }, (error) => error);
+    if (failed !== undefined) return err(failed);
   }
 
   const index = ctx.tokens[pos]?.index ?? ctx.source.length;
@@ -268,7 +272,7 @@ export function globalTextType(ctx: Context, pos: number): Step<TypeExpr> | unde
   if (ctx.tokens[pos]?.kind !== TokenKind.Ampersand || global?.kind !== TokenKind.Identifier || global.text !== "global") return undefined;
 
   const text = textSliceType(ctx, pos + 2);
-  return text?.ok ? parsed({ kind: TypeKind.Ref, referent: text.value.node, writable: false }, text.value.next) : text;
+  return text?.andThen(({ node, next }) => parsed({ kind: TypeKind.Ref, referent: node, writable: false }, next));
 }
 
 /** A type named by a word of the language: a sized type, Bool, Char, or Str[L]. Undefined when the tokens at pos are none. */
@@ -417,9 +421,10 @@ function sliceType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   if (ctx.tokens[pos]?.kind !== TokenKind.OpenBracket) return undefined;
 
   const element = parseType(ctx, pos + 1);
-  if (!element.ok || ctx.tokens[element.value.next]?.kind !== TokenKind.CloseBracket) return undefined;
-
-  return parsed({ kind: TypeKind.Array, element: element.value.node, length: 0n, slice: true }, element.value.next + 1);
+  return element.match<Step<TypeExpr> | undefined>(
+    ({ node, next }) => (ctx.tokens[next]?.kind !== TokenKind.CloseBracket ? undefined : parsed({ kind: TypeKind.Array, element: node, length: 0n, slice: true }, next + 1)),
+    () => undefined,
+  );
 }
 
 /**

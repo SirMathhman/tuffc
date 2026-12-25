@@ -1,9 +1,9 @@
 // Parses the refinement that a let annotation may end with, such as != 0 in I32 != 0. Only a sized type takes one, and only a
 // constant may follow the comparison: plain numbers and the type's MAX and MIN, joined by + and -, such as U8 < U8::MAX - 1.
 import { TokenKind, Operator, NUMBER_SUFFIXES } from "../../base/tokenize.ts";
-import { Relation, TypeKind, type TypeExpr } from "../../base/ast.ts";
+import { Relation, TypeKind, type SizedType, type TypeExpr } from "../../base/ast.ts";
 import { sizedBound } from "../../nodes/ast-kinds.ts";
-import { describe, fail, malformed, parsed, type Context, type Step } from "../../base/parse-base.ts";
+import { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "../../base/parse-base.ts";
 import { err } from "../../../diagnostics/result.ts";
 
 export const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
@@ -33,18 +33,24 @@ export function parseRefinement(ctx: Context, pos: number, type: TypeExpr, expec
 
   const first = parseTerm(ctx, pos + 1, type.suffix, lenient);
   if (first === undefined) return parsed(type, pos);
-  if (!first.ok) return first;
+  return first.andThen((term) => sumFrom(ctx, type, relation, term, lenient));
+}
 
-  let value = first.value.node;
-  let next = first.value.next;
+/** Adds to the first term of a bound each term that + or - joins to it. */
+function sumFrom(ctx: Context, type: SizedType, relation: Relation, first: Parsed<bigint>, lenient: boolean): Step<TypeExpr> {
+  let value = first.node;
+  let next = first.next;
   for (let sign = signAt(ctx, next); sign !== undefined; sign = signAt(ctx, next)) {
     const term = parseTerm(ctx, next + 1, type.suffix, lenient);
     // In an is test, a + or - before a name is left to the expression around the test.
     if (term === undefined) break;
-    if (!term.ok) return term;
 
-    value += sign === Operator.Minus ? -term.value.node : term.value.node;
-    next = term.value.next;
+    const failed = term.match((read) => {
+      value += sign === Operator.Minus ? -read.node : read.node;
+      next = read.next;
+      return undefined;
+    }, (error) => error);
+    if (failed !== undefined) return err(failed);
   }
 
   const after = ctx.tokens[next];

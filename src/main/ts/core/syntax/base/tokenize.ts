@@ -342,11 +342,12 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
     } else if (c === " " || c === "\t" || c === "\n" || c === "\r" || source.startsWith("//", i)) {
       i = skipBlank(source, i);
     } else if (c === '"' || c === "'") {
-      const read = quotedToken(source, i);
-      if (!read.ok) return read;
-
-      tokens.push(read.value[0]);
-      i = read.value[1];
+      const failed = quotedToken(source, i).match(([token, next]) => {
+        tokens.push(token);
+        i = next;
+        return undefined;
+      }, (error) => error);
+      if (failed !== undefined) return err(failed);
     } else if (isDigit(c)) {
       const start = i;
       while (i < source.length && isDigit(source.charAt(i))) i++;

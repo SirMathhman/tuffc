@@ -105,6 +105,7 @@ export function runFn(
       const binding: Binding = { mutable: false, cell: toCell(given, kindOfType(type)), owner };
       bindings.set(param.name, binding);
       if (owner !== undefined) owned.push(binding);
+
       return ok(undefined);
     });
   }).andThen(() => {

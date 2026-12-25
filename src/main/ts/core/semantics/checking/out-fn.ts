@@ -86,6 +86,7 @@ export function checkOutFn(
               : typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is ${aKind(wanted)}`, "a method returns the type it declares, and the body has another.", self ? "end the body with a reference to the receiver, such as Counter.this, or change the return type." : "change the body or the return type, so they have one type."),
           );
           if (taken !== undefined) return err(taken);
+
           const fits = declared !== undefined && !self && declared.kind !== TypeKind.Void ? checkLiteralFits(source, stmt.body, declared) : ok(undefined);
           return fits.andThen(() => {
             const result: TypeExpr | undefined = declared ?? typeOfKind(body);

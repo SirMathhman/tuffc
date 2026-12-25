@@ -305,10 +305,10 @@ export function applyBinary(
   plainLeft: Typed,
   plainRight: Typed,
 ): Result<Typed, InterpretTuffError> {
-  const sides = adoptSides(source, op, plainLeft, plainRight);
-  if (!sides.ok) return sides;
+  return adoptSides(source, op, plainLeft, plainRight).andThen(([left, right]) => applyAdopted(source, op, left, right));
+}
 
-  const [left, right] = sides.value;
+function applyAdopted(source: string, op: Operator, left: Typed, right: Typed): Result<Typed, InterpretTuffError> {
 
   const problem = operandProblem(op, left.kind, right.kind);
   if (problem !== undefined) return err(problemError(source, problem));

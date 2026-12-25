@@ -61,7 +61,7 @@ export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<S
       if (colon?.kind === TokenKind.FatArrow && isReceiver(paramsValue.node)) return withBounds(ctx, parseMethodFn(inside, name.text, typeParamsValue.node.names, paramsValue.node, paramsValue.next), typeParamsValue.node.bounds);
       if (colon?.kind === TokenKind.FatArrow) {
         const fn = parseThisFn(inside, name, typeParamsValue.node.names, paramsValue.node, paramsValue.next);
-        if (exported && fn.ok && !(fn.value.node.kind === StatementKind.Fn && fn.value.node.thisResult === true)) return outOutside(ctx);
+        if (exported && fn.match(({ node }) => !(node.kind === StatementKind.Fn && node.thisResult === true), () => false)) return outOutside(ctx);
 
         return typeParamsValue.node.names.length === 0 ? fn : withBounds(ctx, writtenResult(ctx, fn), typeParamsValue.node.bounds);
       }
@@ -248,9 +248,11 @@ function parseValueFn(ctx: Context, name: string, typeParams: readonly string[],
 
 /** A generic fn whose body does not end in this must write its return type, since a call gives its type arguments to that type. */
 function writtenResult(ctx: Context, step: Step<Statement>): Step<Statement> {
-  if (!step.ok || step.value.node.kind !== StatementKind.Fn || step.value.node.thisResult === true || step.value.node.returnType.kind === TypeKind.Void) return step;
+  return step.andThen(({ node }) => {
+    if (node.kind !== StatementKind.Fn || node.thisResult === true || node.returnType.kind === TypeKind.Void) return step;
 
-  return problem(ctx, `the generic fn "${echoInput(step.value.node.name)}" does not write its return type`, "the result of a generic fn depends on the type arguments of each call, so its return type is written.");
+    return problem(ctx, `the generic fn "${echoInput(node.name)}" does not write its return type`, "the result of a generic fn depends on the type arguments of each call, so its return type is written.");
+  });
 }
 
 /** The body with its result marked as the result of a fn, or undefined when the body does not end in this. */

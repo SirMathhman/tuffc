@@ -208,11 +208,13 @@ export function thisValue(source: string, scope: Scope, outOnly: boolean): Resul
       );
     }
 
-    const element = withTypedNumbers(source, valueOf(binding.cell));
-    if (!element.ok) return element;
+    const failed = withTypedNumbers(source, valueOf(binding.cell)).match((element) => {
+      elements.push(element);
+      return undefined;
+    }, (error) => error);
+    if (failed !== undefined) return err(failed);
 
     fields.push({ name, type, mutable: (binding.out === true || binding.hidden === true) && binding.mutable, hidden: binding.hidden === true });
-    elements.push(element.value);
   }
 
   const kind: StructKind = { struct: thisStruct(fields, []) };

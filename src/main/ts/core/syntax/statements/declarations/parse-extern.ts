@@ -82,32 +82,32 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
   if (repeated !== undefined) return importedTwice(ctx, repeated);
 
   const structs = ctx.imported?.of(library.text, listed) ?? ok(new Map<string, StructType>());
-  if (!structs.ok) return structs;
+  return structs.andThen((found): Step<Body> => {
+    // A reserved word is refused after the types are read, so that an interface that takes one says why.
+    const reserved = names.findIndex((name) => RESERVED.has(name.text));
+    if (reserved !== -1) return unlisted(ctx, words[reserved]);
 
-  // A reserved word is refused after the types are read, so that an interface that takes one says why.
-  const reserved = names.findIndex((name) => RESERVED.has(name.text));
-  if (reserved !== -1) return unlisted(ctx, words[reserved]);
+    const imports = new Map(ctx.imports);
+    const types = new Map(ctx.types);
+    for (const name of names) {
+      const struct = found.get(name.text);
+      if (struct !== undefined) {
+        // A block may import a type again that a block around it imported.
+        const earlier = types.get(name.text);
+        if (earlier !== undefined && earlier !== struct) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported as a type, but the name is already declared`, "a name names one struct or alias in scope, and this name already does.");
 
-  const imports = new Map(ctx.imports);
-  const types = new Map(ctx.types);
-  for (const name of names) {
-    const struct = structs.value.get(name.text);
-    if (struct !== undefined) {
-      // A block may import a type again that a block around it imported.
-      const earlier = types.get(name.text);
-      if (earlier !== undefined && earlier !== struct) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported as a type, but the name is already declared`, "a name names one struct or alias in scope, and this name already does.");
+        types.set(name.text, struct);
+        continue;
+      }
 
-      types.set(name.text, struct);
-      continue;
+      if (imports.has(name.text)) return importedTwice(ctx, name);
+      if (!declaredAfter(ctx, at + 5, name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported with no extern fn that gives its signature`, "a native function has no Tuff types, so its extern fn must follow the import in the same block. A name that needs none is one of an exported interface of the library.");
+
+      imports.set(name.text, library.text);
     }
 
-    if (imports.has(name.text)) return importedTwice(ctx, name);
-    if (!declaredAfter(ctx, at + 5, name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported with no extern fn that gives its signature`, "a native function has no Tuff types, so its extern fn must follow the import in the same block. A name that needs none is one of an exported interface of the library.");
-
-    imports.set(name.text, library.text);
-  }
-
-  return parseBody({ ...ctx, imports, types }, opener, at + 5, statements);
+    return parseBody({ ...ctx, imports, types }, opener, at + 5, statements);
+  });
 }
 
 /** The error for a part of an import's list that is not the word extern and a name. */

@@ -153,13 +153,14 @@ export function endValue(source: string, flow: Flow, family: string, seen: Set<s
       loans.push(new Map([[access.owner, access.write]]));
     }
     for (const [id, stored] of summary.stores) current = storedIn(current, [id], stored);
-    const looped = eachResult(summary.drops ?? [], (nested) => {
+
+    const failed = eachResult(summary.drops ?? [], (nested) => {
       return endValue(source, current, nested, seen).andThen((ended) => {
         current = ended;
         return ok(undefined);
       });
-    });
-    if (!looped.ok) return looped;
+    }).match(() => undefined, (error) => error);
+    if (failed !== undefined) return err(failed);
   }
 
   return ok(withResult(current, unionLoans(loans)));

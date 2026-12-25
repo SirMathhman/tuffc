@@ -34,17 +34,15 @@ export function refused(tuffSourceCode: string, refusal: Refusal): TuffError {
 
 /** Compiles the program to JavaScript and runs it, calling the hosts. An error holds why no JavaScript was run to its end. */
 export function runCompiled(tuffSourceCode: string, tree: Expr, types: TypeTable, args: readonly string[], hosts: HostFns): Result<Outcome, TuffError> {
-  const written = writeProgram(tuffSourceCode, tree, types);
-  if (!written.ok) return written;
+  return writeProgram(tuffSourceCode, tree, types).andThen((program) => {
+    try {
+      return ok(execute("main", (machine) => program(machine), args, hosts));
+    } catch (thrown) {
+      if (exhausted(thrown)) return pass(thrown);
 
-  const program = written.value;
-  try {
-    return ok(execute("main", (machine) => program(machine), args, hosts));
-  } catch (thrown) {
-    if (exhausted(thrown)) return pass(thrown);
-
-    return err(thrownError(tuffSourceCode, thrown));
-  }
+      return err(thrownError(tuffSourceCode, thrown));
+    }
+  });
 }
 
 /** The function of the compiled JavaScript of the program. */

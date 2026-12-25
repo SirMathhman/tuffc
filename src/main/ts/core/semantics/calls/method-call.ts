@@ -69,6 +69,7 @@ export function evaluateMethodCall(
     if (cell !== undefined) fields.set(field.name, { mutable: field.mutable, cell });
     else if (element !== undefined) fields.set(field.name, { mutable: false, cell: toCell(element, kindOfType(field.type)) });
   }
+
   // The receiver is bound as the call passes it: a reference to the caller's name, or the struct value itself.
   const { receiver: taker } = method;
   const { struct } = held.kind;
@@ -86,6 +87,7 @@ export function evaluateMethodCall(
         const self: Binding = { mutable: false, cell: toCell(given, kindOfType(taker.type)), owner: taken ? dropOwnerOf(binding.owner?.scope ?? scope, given) : undefined };
         fields.set(taker.name, self);
         if (self.owner !== undefined) owned.push(self);
+
         return ok(undefined);
       });
     });
@@ -101,6 +103,7 @@ export function evaluateMethodCall(
           const binding: Binding = { mutable: false, cell: toCell(given, kindOfType(param.type)), owner: dropOwnerOf(scope, given) };
           bindings.set(param.name, binding);
           if (binding.owner !== undefined) owned.push(binding);
+
           return ok(undefined);
         }),
         (error) => abandon(error, owned.map((taken) => valueOf(taken.cell)), drop),

@@ -70,6 +70,7 @@ import {
   type Statement,
   TypeKind,
 } from "../syntax/base/ast.ts";
+import { done, goOn, loopResults } from "../diagnostics/result-loops.ts";
 
 /** What the blocks of this module run with: its statements, its expressions, and the body of a fn. */
 const BLOCK_RUNNER: BlockRunner = { statement: runStatement, evaluate, call: runFn };
@@ -113,9 +114,7 @@ function runStatement(source: string, stmt: Statement, scope: Scope): Result<Com
   if (stmt.kind === StatementKind.For) return runFor(CONTROL, source, stmt, scope);
   if (stmt.kind === StatementKind.Namespace) {
     const inner = runStatements(source, stmt.statements, childScope(scope));
-    if (!inner.ok || inner.value.yielded) return inner;
-
-    return ok(carryOn(exportMembers(stmt, scope, inner.value.scope)));
+    return inner.andThen((completion) => (completion.yielded ? inner : ok(carryOn(exportMembers(stmt, scope, completion.scope)))));
   }
 
   return runCarried(source, stmt, scope).map((carried) => carryOn(carried));
@@ -281,22 +280,24 @@ function runAssign(
   });
 }
 
+/** Where a run of statements is: the next one, and the scope it runs in. */
+interface Position {
+  readonly index: number;
+  readonly scope: Scope;
+}
+
 /** Runs statements in order, threading the scope through each one. */
 function runStatements(
   source: string,
   statements: readonly Statement[],
   scope: Scope,
 ): Result<Completion, InterpretTuffError> {
-  let current = scope;
-  for (const stmt of statements) {
-    const next = runStatement(source, stmt, current);
-    if (!next.ok) return next;
-    if (next.value.yielded) return next;
+  return loopResults<Position, Completion, InterpretTuffError>({ index: 0, scope }, ({ index, scope: current }) => {
+    const stmt = statements[index];
+    if (stmt === undefined) return ok(done(carryOn(current)));
 
-    current = next.value.scope;
-  }
-
-  return ok(carryOn(current));
+    return runStatement(source, stmt, current).map((next) => (next.yielded ? done(next) : goOn({ index: index + 1, scope: next.scope })));
+  });
 }
 
 /** The value of a number or char literal. */

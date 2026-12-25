@@ -11,6 +11,7 @@ import { NO_LOANS, loansOfKind } from "./state/loans.ts";
 import { asViews, declare, leave, settled, withEvent, withHolder, withResult, type Flow } from "./state/flow.ts";
 import { joinPaths } from "./state/walk-yield.ts";
 import { walkRef, type Walk } from "./walk-borrows.ts";
+import { done, goOn, loopResults } from "../../diagnostics/result-loops.ts";
 
 /** The walks of the move check that loops use. They are passed in, so this module does not import the move check. */
 export interface LoopWalk {
@@ -32,19 +33,10 @@ function walkBody(source: string, statements: readonly Statement[], flow: Flow, 
  * the names declared before the mark unchanged. Moves and borrows only grow, so this ends.
  */
 function untilSettled(enter: Flow, run: (entry: Flow) => Walked, mark: number): Walked {
-  const first = run(enter);
-  if (!first.ok) return first;
-
-  let entry = joinPaths(enter, enter, first.value);
-  while (true) {
-    const again = run(entry);
-    if (!again.ok) return again;
-
-    const next = joinPaths(entry, entry, leave(entry, again.value));
-    if (settled(entry, next, mark)) return ok(next);
-
-    entry = next;
-  }
+  return run(enter).andThen((first) => loopResults(joinPaths(enter, enter, first), (entry) => run(entry).map((again) => {
+    const next = joinPaths(entry, entry, leave(entry, again));
+    return settled(entry, next, mark) ? done(next) : goOn(next);
+  })));
 }
 
 /** Walks a while loop: the condition, then the body, on each run. */

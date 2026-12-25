@@ -384,7 +384,7 @@ export function evaluateMatch(
       return dropRest(source, shape, value, scope, evaluateExpr).andThen(() => {
         const inside = withBound(scope, bound, true);
         const result = evaluateExpr(source, arm.value, inside);
-        if (!result.ok && result.error !== RETURNING) return result;
+        if (result.match(() => false, (error) => error !== RETURNING)) return result;
 
         // The names of the case end with it, last first, unless the case moved them out. A return out of the case ends them too.
         return eachResult([...bound].reverse(), (name) => {
