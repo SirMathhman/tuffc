@@ -626,7 +626,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
 - `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.
 - `statements/declarations/fns/parse-out-receiver.ts`: the receiver of an `out fn`.
-- `types/parsing/`: `parse-type.ts`, every type form; `fn-type.ts`, function types; `parse-refinement.ts`; and `type-errors.ts`, the errors for a name that is no type, which say what it is instead.
+- `types/parsing/`: `parse-type.ts`, every type form, and whether a token can start one, which a caller that only looks ahead asks before it parses; `fn-type.ts`, function types; `parse-refinement.ts`; and `type-errors.ts`, the errors for a name that is no type, which say what it is instead.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/object-type.ts`: the type of a contract object.
 - `types/array-type.ts`: builds one array type from another, keeping the marks such as text.
@@ -720,7 +720,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 `semantics/drop/` holds what a value's owner does when it is done with it.
 
 - `owner.ts`: which values have a drop, and running it, then dropping what they hold.
-- `last-use.ts`: the statement after which a name's value is dropped, and the statements that keep a name alive.
+- `last-use.ts`: the statement after which a name's value is dropped, and the statements that keep a name alive. It reads each statement of a block once and keeps the answer for every name, so a long block costs time linear in its length.
 - `run-block.ts`: runs a block and its due drops, on every way out.
 - `returns.ts`: the slot a fn call reads a return's value from, and the error value that unwinds to the call.
 - `run-control.ts`: runs `if`, `while`, and `for`. The evaluator and the block runner are passed in, so the module does not import `evaluate.ts`.
@@ -1168,7 +1168,6 @@ The checker should report each of these, with the reason and message the run giv
 - Iterate an array in place. A `for` loop copies it first, though the borrow rules forbid changing it.
 - Move an array to its new owner without copying it.
 - Reading a copy array, by name or through `*`, copies every element, so a large array of numbers read in a loop costs its length on each read.
-- Compute each block's drop points once, not on every run of a loop body.
 - Index borrowers by owner, and append borrow events without copying the list.
 - Keep parsing, checking, compiling, and error formatting near linear in input length. Nested loop checks are exponential now.
 - Profile and benchmark before changing structure for speed, now with sources near the 64 KiB limit.

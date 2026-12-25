@@ -25,3 +25,10 @@ test("nesting that adds up across calls is a diagnostic, never a thrown error", 
 
   expect(interpretAndCompileTuff(guarded(`${source}f2()`))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooDeep } });
 });
+
+test("a long block of bindings runs in time linear in its length", () => {
+  const source = "let a = 1;" + Array.from({ length: 2000 }, (_, i) => `let c${i} = a;`).join("") + "a";
+  const started = performance.now();
+  expect(interpretAndCompileTuff(source)).toEqual(ok(1));
+  expect(performance.now() - started).toBeLessThan(2500);
+});

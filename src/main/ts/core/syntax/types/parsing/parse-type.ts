@@ -284,6 +284,15 @@ function builtInType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   return token.text === TEXT_NAME ? parseTextType(ctx, pos + 1) : undefined;
 }
 
+/**
+ * Whether the token at pos can start a type, judged from the token alone: false only for a name that parseType has no type for.
+ * A caller that only tries for a type asks this first, so no error is built just to be dropped.
+ */
+export function mayStartType(ctx: Context, pos: number): boolean {
+  const token = ctx.tokens[pos];
+  return !isNameToken(token) || RESERVED.has(token.text) || ctx.types.has(token.text) || ctx.contracts?.has(token.text) === true;
+}
+
 /** Parses one type that is not a union: a sized type, Bool, a reference, an array, an alias, or a struct. */
 function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   const token = ctx.tokens[pos];

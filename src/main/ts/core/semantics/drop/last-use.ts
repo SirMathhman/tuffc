@@ -10,26 +10,58 @@ import { collectWrites } from "../state/writes.ts";
  * (which may borrow it). With no later refer the position is index, so the value is dropped right after the let.
  */
 export function lastUse(name: string, statements: readonly Statement[], index: number, result: Expr): number {
-  if (refers(result, name) || statements.slice(index + 1).some((stmt) => keepsAlive(stmt, name))) return statements.length;
+  const uses = blockUses(statements, result);
+  if ((uses.kept.get(name) ?? index) > index) return statements.length;
 
-  for (let position = statements.length - 1; position > index; position -= 1) {
-    const statement = statements[position];
-    if (statement !== undefined && refers(statement, name)) return position;
-  }
-
-  return index;
+  return Math.max(index, uses.referred.get(name) ?? index, uses.bareThis);
 }
 
-/**
- * Whether a tree refers to a name, by reading it or by writing it. A bare this reads every name in scope, so it refers to
- * each of them.
- */
-function refers(node: unknown, name: string): boolean {
+/** Where a block last refers to each name. The result of the block is at position statements.length. */
+interface BlockUses {
+  /** The last statement or result that reads or writes each name. */
+  readonly referred: ReadonlyMap<string, number>;
+  /** The last statement that keeps each name alive, or statements.length for a name the result refers to. */
+  readonly kept: ReadonlyMap<string, number>;
+  /** The last statement or result with a bare this, which reads every name in scope. */
+  readonly bareThis: number;
+}
+
+/** The uses of each block already read. The tree does not change once parsed, so one reading serves every pass. */
+const BLOCK_USES = new WeakMap<readonly Statement[], WeakMap<Expr, BlockUses>>();
+
+/** Reads each statement of a block and its result once, the first time the block is asked about. */
+function blockUses(statements: readonly Statement[], result: Expr): BlockUses {
+  const byResult = BLOCK_USES.get(statements) ?? new WeakMap<Expr, BlockUses>();
+  BLOCK_USES.set(statements, byResult);
+  const known = byResult.get(result);
+  if (known !== undefined) return known;
+
+  const referred = new Map<string, number>();
+  const kept = new Map<string, number>();
+  let bareThis = -1;
+  [...statements, result].forEach((node, position) => {
+    const names = referredNames(node);
+    for (const name of names) referred.set(name, position);
+
+    const alive = new Set<string>();
+    if (position === statements.length) for (const name of names) alive.add(name);
+    else namesKeptAlive(node, alive, new Set(), false);
+    for (const name of alive) kept.set(name, position);
+    if (hasBareThis(node)) bareThis = position;
+  });
+  const uses = { referred, kept, bareThis };
+  byResult.set(result, uses);
+
+  return uses;
+}
+
+/** The names a tree refers to, by reading them or by writing them. */
+function referredNames(node: unknown): ReadonlySet<string> {
   const names = new Set<string>();
   collectNames(node, names);
-  const written = new Set<string>();
-  collectWrites(node, written, new Set());
-  return hasBareThis(node) || names.has(name) || written.has(name);
+  collectWrites(node, names, new Set());
+
+  return names;
 }
 
 /** Whether a tree has a bare this, at any depth. */
@@ -40,13 +72,6 @@ function hasBareThis(node: unknown, seen: Set<object> = new Set()): boolean {
   if ("kind" in node && node.kind === ExprKind.ThisScope) return true;
 
   return Object.values(node).some((child) => hasBareThis(child, seen));
-}
-
-/** Whether a tree keeps a name alive to the end of its block, as the statements described at lastUse do. */
-function keepsAlive(node: unknown, name: string): boolean {
-  const names = new Set<string>();
-  namesKeptAlive(node, names, new Set(), false);
-  return names.has(name);
 }
 
 /**
