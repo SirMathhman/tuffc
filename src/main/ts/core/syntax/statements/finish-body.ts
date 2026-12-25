@@ -1,12 +1,13 @@
-import { awaitDot, awaitStatement } from "./declarations/fns/parse-async.ts";
 // Ends a sequence of statements at an expression, which a ";" makes a statement of its own.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
-import { StatementKind, type Body, type Expr, type Statement } from "../base/ast.ts";
+import { ExprKind, StatementKind, type Body, type Expr, type Statement } from "../base/ast.ts";
 import { closingBrace, describe, fail, locateToken, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { COMPOUND_VALUE_FIX } from "./simple/parse-assign.ts";
+import { CALLED_PREFIX } from "../forms/parse-call.ts";
+import { awaitDot, awaitStatement } from "./declarations/fns/parse-async.ts";
 
 /** Parses the statements from pos, as parseBody does in parse-block.ts. Passed in so the two modules do not import each other. */
 type BodyParser = (ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]) => Step<Body>;
@@ -63,14 +64,19 @@ export function finishBody(
     return parseBody(ctx, opener, awaited.value.next, [...statements, ...awaited.value.node]);
   }
 
+  // The temporaries that hold a called result are lets of this sequence, so that a call that gives Void can be a statement.
+  const held = expr.value.node.kind === ExprKind.Block && expr.value.node.statements.every(holdsCalled) ? expr.value.node : undefined;
+  const value = held?.result ?? expr.value.node;
+  const before = [...statements, ...(held?.statements ?? [])];
+
   const next = ctx.tokens[expr.value.next];
   if (next?.kind === TokenKind.Semicolon) {
     const refused = blockInStatement(ctx, start, expr.value.next);
     if (refused !== undefined) return err(refused);
 
     return parseBody(ctx, opener, expr.value.next + 1, [
-      ...statements,
-      { kind: StatementKind.Expression, value: expr.value.node },
+      ...before,
+      { kind: StatementKind.Expression, value },
     ]);
   }
   if (next?.kind === TokenKind.CompoundAssign) {
@@ -95,5 +101,10 @@ export function finishBody(
     );
   }
 
-  return parsed({ statements, result: expr.value.node }, expr.value.next);
+  return parsed({ statements: before, result: value }, expr.value.next);
+}
+
+/** Whether a statement is the temporary of a call on the result of a call. */
+function holdsCalled(statement: Statement): boolean {
+  return statement.kind === StatementKind.Let && statement.name.startsWith(CALLED_PREFIX);
 }

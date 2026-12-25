@@ -54,6 +54,8 @@ export interface Context {
   readonly contracts?: ReadonlyMap<string, Contract>;
   /** The token index of the body's "{" of a fn that returns Void, whose block may end in no expression. */
   readonly voidBody?: number;
+  /** The position of the "{" of the body of the fn being read, whose final statement may be a return. */
+  readonly returnBody?: number;
   /** The token position of each "{" that opens the whole body of a closure, which the parser adds to as it reads closures. */
   readonly closureBodies: Set<number>;
   /** Each await statement read so far, with its call and the parameter its value is bound to. */

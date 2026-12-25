@@ -12,7 +12,7 @@ import { NUMBER_SUFFIXES, Operator, TokenKind, type PathToken, type Token } from
 import { ExprKind, StatementKind, TypeKind, type Expr, type Statement } from "../base/ast.ts";
 import { parseMatch } from "./match/parse-match.ts";
 import { opensGenericLiteral, opensStructLiteral, parseGenericLiteral, parseStructLiteral } from "./parse-struct-literal.ts";
-import { bareModule, callOnValue, parseMethodCall, parseNamedCall, parsePathValue, parseCallArgument, parseList } from "./parse-call.ts";
+import { bareModule, callOnResult, callOnValue, parseMethodCall, parseNamedCall, parsePathValue, parseCallArgument, parseList } from "./parse-call.ts";
 import { receiverOperand, typeReceiverOperand } from "./receiver-name.ts";
 import {
   describe,
@@ -75,7 +75,17 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   let node = first.node;
   let next = first.next;
   const holds: Statement[] = [];
-  while (ctx.tokens[next]?.kind === TokenKind.OpenBracket || ctx.tokens[next]?.kind === TokenKind.Dot) {
+  while (ctx.tokens[next]?.kind === TokenKind.OpenBracket || ctx.tokens[next]?.kind === TokenKind.Dot || (ctx.tokens[next]?.kind === TokenKind.OpenParen && node.kind === ExprKind.Call)) {
+    if (ctx.tokens[next]?.kind === TokenKind.OpenParen) {
+      const called = callOnResult(ctx, node, next, parseCallElements);
+      if (!called.ok) return called;
+
+      holds.push(called.value.node.hold);
+      node = called.value.node.call;
+      next = called.value.next;
+      continue;
+    }
+
     // Only the statement that ends in this suffix may take it, so it is recorded here and read there.
     if (opensAwaitSuffix(ctx, next)) {
       ctx.suffixAwaits.set(next, node);

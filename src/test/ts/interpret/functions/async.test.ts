@@ -6,11 +6,11 @@ import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 const FNS = "async fn one() : U8 => 1U8; async fn two() : U8 => { 2U8 } async fn hi() : Void => {} ";
 
 test.each<[string, number]>([
-  ["let mut r : U8 = 0U8; one(x => { r = x; }); r", 1],
-  ["async fn f() : U8 => { let a = one().await; let b : U8 = two().await; if (a <= U8::MAX - b) { a + b } else { 0U8 } } let mut r : U8 = 0U8; f(x => { r = x; }); r", 3],
-  ["async fn f() : Void => { hi().await; hi().await; } let mut n = 0; f(() => { n = 7; }); n", 7],
-  ["async fn id<T>(v : T) : T => v; async fn f() : U8 => { let a = id(4U8).await; a } let mut r : U8 = 0U8; f(x => { r = x; }); r", 4],
-  ["fn cps(k : (U8) => Void) : Void => { k(5U8); }; async fn f() : U8 => { let a = cps().await; a } let mut r : U8 = 0U8; f(x => { r = x; }); r", 5],
+  ["let mut r : U8 = 0U8; one()(x => { r = x; }); r", 1],
+  ["async fn f() : U8 => { let a = one().await; let b : U8 = two().await; if (a <= U8::MAX - b) { a + b } else { 0U8 } } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 3],
+  ["async fn f() : Void => { hi().await; hi().await; } let mut n = 0; f()(() => { n = 7; }); n", 7],
+  ["async fn id<T>(v : T) : T => v; async fn f() : U8 => { let a = id(4U8).await; a } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 4],
+  ["fn cps() : ((U8) => Void) => Void => (k : (U8) => Void) => { k(5U8); }; async fn f() : U8 => { let a = cps().await; a } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 5],
 ])("interpretTuff(%p) is ok with %p", (input, value) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
 });
@@ -25,7 +25,7 @@ test.each<[string, string]>([
   ["async fn f() : U8 1U8; 1", 'where "=>" is required'],
   ["async fn f() : U8 => 1U8 1", 'where ";" is required'],
   ["async fn f() : U8 => { let mut a = one().await; a } 1", "where a name is required"],
-  ["async fn f() : U8 => { let a = one.await; a } 1", "is not a call"],
+  ["async fn f() : U8 => { let a = 1U8.await; a } 1", "neither a call nor a name"],
   ["async fn f() : U8 => { let a = one().await a } 1", "after an await"],
 ])("interpretTuff(%p) is malformed: %p", (input, cause) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining(cause) } });
@@ -67,9 +67,9 @@ test("the continuation is named without a token number (reviewer-provided)", () 
 });
 
 test.each<[string, number]>([
-  ["async fn f() : U8 => { async fn g() : U8 => { let a = one().await; a } let b = g().await; b } let mut r : U8 = 0U8; f(x => { r = x; }); r", 1],
-  ["async fn f() : U8 => { let mut t = 0U8; hi().await; t = 9U8; t } let mut r : U8 = 0U8; f(x => { r = x; }); r", 9],
-  ["async fn f() : U8 => { let a = [4U8, 5U8]; hi().await; a[1] } let mut r : U8 = 0U8; f(x => { r = x; }); r", 5],
+  ["async fn f() : U8 => { async fn g() : U8 => { let a = one().await; a } let b = g().await; b } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 1],
+  ["async fn f() : U8 => { let mut t = 0U8; hi().await; t = 9U8; t } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 9],
+  ["async fn f() : U8 => { let a = [4U8, 5U8]; hi().await; a[1] } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 5],
 ])("interpretTuff(%p) is ok with %p (reviewer-provided)", (input, value) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
 });
@@ -82,7 +82,7 @@ test.each<string>([
 });
 
 test("a module of a module set calls its own async fn (reviewer-provided)", () => {
-  const modules = { Main: "async fn one() : U8 => 1U8; async fn two() : U8 => { let a = one().await; a } let mut r : U8 = 0U8; two(x => { r = x; }); r" };
+  const modules = { Main: "async fn one() : U8 => 1U8; async fn two() : U8 => { let a = one().await; a } let mut r : U8 = 0U8; two()(x => { r = x; }); r" };
   expect(interpretAndCompileTuffModules("Main", modules, {})).toEqual(ok(1));
 });
 
@@ -93,7 +93,7 @@ test("a plain fn between two async fns calls the inner one and returns its resul
 
     fn middle() : U8 => {
       let mut received = 0U8;
-      inner(value => { received = value; });
+      inner()(value => { received = value; });
       received
     }
 
@@ -103,7 +103,7 @@ test("a plain fn between two async fns calls the inner one and returns its resul
     }
 
     let mut result = 0U8;
-    outer(value => { result = value; });
+    outer()(value => { result = value; });
     result
   `;
 
@@ -121,7 +121,7 @@ test("a plain fn sees the result of an async fn that itself awaits (reviewer-pro
 
     fn middle() : U8 => {
       let mut received = 0U8;
-      inner(value => { received = value; });
+      inner()(value => { received = value; });
       received
     }
 
@@ -131,7 +131,7 @@ test("a plain fn sees the result of an async fn that itself awaits (reviewer-pro
     }
 
     let mut result = 0U8;
-    outer(value => { result = value; });
+    outer()(value => { result = value; });
     result
   `;
 
@@ -162,7 +162,7 @@ test.each<[string, string]>([
 });
 
 test.each<[string, number]>([
-  ["async fn f() : U8 => { (hi()).await; 1U8 } let mut r : U8 = 0U8; f(x => { r = x; }); r", 1],
+  ["async fn f() : U8 => { (hi()).await; 1U8 } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 1],
   ["let await = 1U8; await", 1],
 ])("interpretTuff(%#) reads .await as a suffix (reviewer-provided)", (input, value) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
@@ -186,15 +186,49 @@ test("a method call on a temporary can be awaited (reviewer-provided)", () => {
   const program = `
     struct S { x : U8 }
     fn make() : S => S { x : 7U8 };
-    fn get(&S.this, k : (U8) => Void) : Void => { k(S.this.x); };
+    fn get(&S.this) : ((U8) => Void) => Void => { let x = S.this.x; (k : (U8) => Void) => { k(x); } };
     async fn f() : U8 => {
       let a = make().get().await;
       a
     }
     let mut r = 0U8;
-    f(v => { r = v; });
+    f()(v => { r = v; });
     r
   `;
 
   expect(interpretAndCompileTuff(program)).toEqual(ok(7));
+});
+
+const FUTURE = "type Future<T> = (T => Void) => Void; ";
+const RUN = "let mut r = 0I32; ";
+
+// An async fn returns a future: a closure that owns what it uses and is given the continuation.
+test.each<[string, number]>([
+  [`async fn add(v : I32) : I32 => v; ${RUN}add(50I32)(x => { r = x; }); r`, 50],
+  [`fn add(v : I32) : ((I32 => Void) => Void) => { return (k : I32 => Void) => { k(v); }; } ${RUN}add(50I32)(x => { r = x; }); r`, 50],
+  [`${FUTURE}fn add(v : I32) : Future<I32> => (k : I32 => Void) => { k(v); }; async fn f() : I32 => { let a = add(7I32).await; a } ${RUN}f()(x => { r = x; }); r`, 7],
+  [`${FUTURE}async fn a() : I32 => 3I32; async fn b() : Future<I32> => a(); async fn c() : I32 => { let f = b().await; let x = f.await; x } ${RUN}c()(x => { r = x; }); r`, 3],
+  [`async fn one() : I32 => 1I32; fn take(f : (I32 => Void) => Void) : Void => { f(x => {}); }; take(one()); 1I32`, 1],
+  [`fn mk(x : I32) : () => I32 => () => x; let g = mk(5I32); g()`, 5],
+  [`fn mk() : () => I32 => { let x = 5I32; () => x } mk()()`, 5],
+  [`fn mk(x : [I32; 2]) : () => I32 => () => x[0]; let g = mk([4I32, 2I32]); g()`, 4],
+  [`fn mk(x : &I32) : () => I32 => () => *x; let y = 2I32; mk(&y)()`, 2],
+  [`struct S { x : I32 } async fn f(s : S) : I32 => s.x; ${RUN}f(S { x : 3I32 })(v => { r = v; }); r`, 3],
+  [`extern type H; extern fn make() : H; extern fn read(h : H) : I32; async fn f(h : H) : I32 => read(h); ${RUN}f(make())(v => { r = v; }); r`, 9],
+  [`fn f() : I32 => { return 1I32; } f()`, 1],
+])("interpretTuff(%#) gives %p", (input, value) => {
+  expect(interpretAndCompileTuff(input, { make: () => ({}), read: () => 9 })).toEqual(ok(value));
+});
+
+const DROP = "struct W { x : I32 } fn drop(W.this) : Void => {}; ";
+
+test.each<[string, string]>([
+  [`${DROP}async fn f(w : W) : I32 => w.x; 1`, "a returned closure uses w, whose value has a drop"],
+  [`${DROP}async fn id<T>(v : T) : T => v; id(W { x : 1I32 })(w => {}); 1`, "gives the type parameter T a type with a drop"],
+  [`${DROP}fn mk<T>(v : T) : () => T => () => v; let f = mk(W { x : 1I32 }); 1`, "gives the type parameter T a type with a drop"],
+  [`fn mk() : () => I32 => { let x = 5I32; let r = &x; () => *r } mk()()`, "goes out of scope first"],
+  [`async fn one() : I32 => 1I32; let p = one(); p(x => {}); p(x => {}); 1`, "p was moved"],
+])("interpretTuff(%#) is refused with %p", (input, cause) => {
+  const result = interpretAndCompileTuff(input);
+  expect(result.ok ? "" : result.error.message).toContain(cause);
 });

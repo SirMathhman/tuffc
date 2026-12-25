@@ -46,6 +46,8 @@ export interface Take {
 /** What a function's body does to the bindings outside it, which each call does again. */
 export interface Summary extends Effects {
   readonly takes?: readonly Take[];
+  /** The type parameters whose values the body leaves in a closure it returns. */
+  readonly holds?: readonly string[];
   readonly accesses: readonly OuterAccess[];
   /** The outer bindings whose values the body uses. */
   readonly uses: readonly number[];

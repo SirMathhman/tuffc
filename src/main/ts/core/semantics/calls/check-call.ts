@@ -11,6 +11,7 @@ import { argumentLengthMismatch, typeMismatch, unseenLength, unseenLengthError }
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { PASSABLE_WHY, hostText, hostTextList, refusedPart } from "../../syntax/types/host-types.ts";
 import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, writtenDrop, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { typeOfKind } from "../types/kind-type.ts";
 import { modeOfWrites } from "../state/writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
 import { boundProblem, receiverProblem } from "./type-bounds.ts";
@@ -326,6 +327,10 @@ function checkFnValueCall(
   if (expr.args.length !== held.params.length) return err(arityMismatch(FILES.check, source, expr.name, held.params.length, expr.args.length));
 
   for (const [index, argument] of expr.args.entries()) {
+    // A closure with unwritten parameter types takes them from the parameter of the function value.
+    const type = typeOfKind(held.params[index]);
+    if (type !== undefined) typeClosure(argument, type, new Set());
+
     const kind = inferKind(source, argument, kinds);
     if (!kind.ok) return kind;
 

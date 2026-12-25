@@ -7,7 +7,7 @@ import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../base/ast.ts";
-import { parseType } from "../types/parse-type.ts";
+import { parseDeclaredType, parseType } from "../types/parse-type.ts";
 import { awaitDot, awaitStatement, opensFnWord, parseFnWord } from "./declarations/fns/parse-async.ts";
 import { finishBody } from "./finish-body.ts";
 import { parseRefinement } from "../types/parse-refinement.ts";
@@ -118,7 +118,7 @@ function parseLet(ctx: Context, pos: number, blockOpener?: Token): Step<Statemen
     return err(moduleName(ctx, `"${echoInput(nameTok.text)}" at ${locate(ctx.source, nameTok.index)} is a module, so a let cannot declare its name again`));
   }
 
-  const annotated = ctx.tokens[p + 1]?.kind === TokenKind.Colon ? parseType(ctx, p + 2) : undefined;
+  const annotated = ctx.tokens[p + 1]?.kind === TokenKind.Colon ? parseDeclaredType(ctx, p + 2) : undefined;
   if (annotated !== undefined && !annotated.ok) return annotated;
 
   // A let annotation may end with a refinement, such as != 0 in I32 != 0.
@@ -230,6 +230,16 @@ function parseLeadingIf(
   );
 }
 
+/** The body of a block that ends in no expression. A fn body may end in a return, whose value is then its final value. */
+function closedBody(ctx: Context, opener: Token | undefined, statements: readonly Statement[]): Body {
+  const last = statements.at(-1);
+  if (last?.kind === StatementKind.Return && opener !== undefined && ctx.tokens[ctx.returnBody ?? -1] === opener) {
+    return { statements: statements.slice(0, -1), result: last.value };
+  }
+
+  return { statements, result: undefined };
+}
+
 /**
  * Parses statements and an optional final expression, up to the "}" of a
  * block (opener set) or the end of input (opener undefined). The returned
@@ -260,7 +270,7 @@ export function parseBody(
       );
     }
 
-    return parsed({ statements, result: undefined }, pos);
+    return parsed(closedBody(ctx, opener, statements), pos);
   }
   if (token === undefined) {
     return fail(

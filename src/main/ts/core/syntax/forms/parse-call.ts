@@ -216,3 +216,19 @@ export function parseCallArgument(ctx: Context, pos: number, parseExpression: Ar
   const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: free.map((name) => ({ name })), body: node };
   return parsed(lambda, argument.value.next);
 }
+
+/** The start of the name of a temporary that holds a called result, which no source can write. */
+export const CALLED_PREFIX = " called ";
+
+/**
+ * Parses the "(...)" after a call, which calls the function that the call gives, as in f(a)(b). The function is held by a
+ * temporary, which is called by its name. pos is the "(".
+ */
+export function callOnResult(ctx: Context, target: Expr, pos: number, elements: ElementsParser): Step<CalledOnValue> {
+  const temp = `${CALLED_PREFIX}${pos}`;
+  const call = parseArgs(ctx, temp, [], pos, elements);
+  if (!call.ok) return call;
+
+  const hold: Statement = { kind: StatementKind.Let, name: temp, mutable: true, value: target };
+  return parsed({ hold, call: call.value.node }, call.value.next);
+}

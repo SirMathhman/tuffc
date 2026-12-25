@@ -4,7 +4,7 @@ import { locate } from "../../diagnostics/locate.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type LambdaExpr, type LambdaParam, type TypeExpr } from "../base/ast.ts";
 import { RESERVED, closingBrace, describe, fail, parsed, voidResult, type Context, type Step } from "../base/parse-base.ts";
-import { parseType } from "../types/parse-type.ts";
+import { parseDeclaredType, parseType } from "../types/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
 type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;
@@ -92,7 +92,7 @@ function parseParams(ctx: Context, pos: number, before: readonly LambdaParam[]):
 
   if (untyped) return afterParam(ctx, pos + 1, [...before, { name: name.text }]);
 
-  const type = parseType(ctx, pos + 2);
+  const type = parseDeclaredType(ctx, pos + 2);
   if (!type.ok) return type;
 
   return afterParam(ctx, type.value.next, [...before, { name: name.text, type: type.value.node }]);

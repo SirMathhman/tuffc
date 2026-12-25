@@ -18,9 +18,11 @@ import { familyOfDrop } from "../types/drop-keys.ts";
 import { declareDrop, forCall, endValue, endValues, partTaken, reachableFamilies, replayValues, takeOuter, takenWithDrop, takenFamilies, takesOutside } from "./drops/drop-effects.ts";
 import { containsParam } from "../../syntax/types/same-type.ts";
 import { isOwn, replay, summarize } from "./summaries.ts";
+import { heldParams, holdAtCall, holdKind } from "./held-params.ts";
 import { isFnKind, isRefKind, isStructKind, reachedKind, type Kind } from "../types/base/kinds.ts";
 import { FnMode } from "../../syntax/nodes/ast-kinds.ts";
 import { captures } from "../functions/fn-mode.ts";
+import { isReturned, markReturned } from "../functions/returned-closures.ts";
 import { lambdaParams } from "../calls/lambda-params.ts";
 import { writesThrough } from "../state/writes.ts";
 import { movedReads } from "../types/move-reads.ts";
@@ -97,12 +99,21 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, walk: W
   const writes = writesThrough(expr.body, (callee) => flow.scope.get(signatureKey(callee))?.signature?.assigns);
   let current = flow;
   const loans: Loans[] = [];
+  // A returned closure takes the names of the body it is returned from. They move into it once its body is walked.
+  const taken: string[] = [];
   for (const [name, writable] of captures(expr.params.map((param) => param.name), expr.body, writes)) {
     const entry = current.scope.get(name);
     if (entry === undefined) continue;
 
     const problem = accessProblem(source, name, entry, current);
     if (problem !== undefined) return err(problem);
+
+    if (isReturned(expr) && entry.id >= (flow.fnStart ?? 0)) {
+      if (takenWithDrop(flow, [{ id: entry.id, surely: true }]) !== undefined) return err(heldDrop(source, name));
+
+      taken.push(name);
+      continue;
+    }
 
     current = withEvent(current, { kind: EventKind.Use, id: entry.id });
     current = withEvent(current, accessAt(current, name, entry.id, writable, false, false));
@@ -113,6 +124,13 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, walk: W
   if (!checked.ok) return checked;
 
   current = checked.value;
+  for (const name of taken) {
+    const moved = walk(source, { kind: ExprKind.Identifier, name, alias: false }, current, true);
+    if (!moved.ok) return moved;
+
+    current = holdKind(moved.value, current.scope.get(name)?.kind);
+    loans.push(moved.value.result);
+  }
 
   // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
   for (const family of (lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type)))) {
@@ -132,6 +150,7 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, walk: W
  */
 function walkClosureBody(source: string, expr: LambdaExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
+  markReturned(expr.body);
   let inside = asViews(flow, [...flow.scope.keys()]);
   for (const param of lambdaParams(expr) ?? []) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
 
@@ -256,6 +275,12 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
       current = used.value;
     }
   }
+  if (declared?.signature !== undefined && declared.summary?.holds !== undefined) {
+    const held = holdAtCall(source, current, expr, declared.signature.typeParams, declared.summary.holds);
+    if (!held.ok) return held;
+
+    current = held.value;
+  }
   if (declared?.signature === undefined || declared.summary === undefined) {
     // A function value keeps the loans of the names its body captured, so a reference it returns keeps them too.
     const callee = expr.receiver === undefined ? current.scope.get(expr.name) : undefined;
@@ -366,6 +391,7 @@ type ParamDrops = (source: string, stmt: FnStatement, inside: Flow, ended: Flow)
  */
 export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk, dropParams: ParamDrops): Result<Flow, InterpretTuffError> {
   const mark = flow.next;
+  markReturned(stmt.body);
   const inside = withParams(stmt, flow);
   // The receiver of a drop is ending, so the drop cannot give it a new owner.
   const receiver = stmt.drops === undefined && droppedBy(stmt) !== undefined ? stmt.params[0]?.name : undefined;
@@ -394,7 +420,8 @@ export function walkFn(source: string, stmt: FnStatement, flow: Flow, walk: Walk
   const captured = new Map([...result.result].filter(([owner]) => !isOwn(owner, mark)));
   const outer: Flow = { ...flow, holders: afterBody(flow, result), next: result.next, ownedDrops: result.ownedDrops, effects: result.effects };
   const signature = signatureOf(stmt, kindsOf(flow));
-  const entry: Entry = { id: outer.next, kind: undefined, signature, summary };
+  const holds = heldParams(body.value.events.slice(flow.events.length), stmt.typeParams);
+  const entry: Entry = { id: outer.next, kind: undefined, signature, summary: { ...summary, holds } };
   const declared = declareEntry(outer, signatureKey(stmt.name), entry, captured);
   const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
   const withEq = struct === undefined ? declared : declareEntry(declared, signatureKey(structEqKey(struct)), entry, captured);
@@ -436,4 +463,16 @@ function effectsOfCall(expr: CallExpr, flow: Flow): Effects {
 
   const body = flow.effects?.get(FN_VALUE);
   return { ...body, drops: [...value.params.flatMap((param) => reachableFamilies(param)), ...(body?.drops ?? []), ...(flow.ownedDrops?.keys() ?? [])] };
+}
+
+/** The error for a returned closure that uses a name whose value has a drop, which it cannot own yet. */
+function heldDrop(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MoveRejected,
+    FILES.moves,
+    echoInput(source),
+    `a returned closure uses ${echoInput(name)}, whose value has a drop`,
+    "a returned closure owns what it uses, and nothing runs the drop of a value that a closure owns yet.",
+    `return a part of ${echoInput(name)} that has no drop, or pass the value to the function that the closure is given.`,
+  );
 }

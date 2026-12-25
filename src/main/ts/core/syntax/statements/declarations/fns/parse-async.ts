@@ -1,6 +1,7 @@
-// async and await, which are written away as they are parsed, into continuation-passing fns. "async fn f() : T" takes one more
-// parameter, a continuation (T) => Void, which its result is given to. "let x = g().await; rest" calls g with a closure of x
-// that runs the rest. No later pass knows about either word.
+// async and await, which are written away as they are parsed. "async fn f() : T" is a fn that returns a future, the type
+// ((T) => Void) => Void: a closure that owns the parameters, and gives its result to the continuation it is called with.
+// "let x = g().await; rest" calls the future that g() gives with a closure of x that runs the rest. No later pass knows about
+// either word.
 import { locate } from "../../../../diagnostics/locate.ts";
 import { echoInput } from "../../../../diagnostics/diagnostic.ts";
 import { err } from "../../../../diagnostics/result.ts";
@@ -40,23 +41,27 @@ export function awaitStatement(ctx: Context, opener: Token | undefined, value: P
   if (opener === undefined || ctx.tokens[ctx.asyncBlock ?? -1] !== opener) return misplacedAwait(ctx, word);
 
   const held = recorded !== value.node && value.node.kind === ExprKind.Block ? value.node : undefined;
-  const call = held?.result ?? value.node;
-  if (call.kind !== ExprKind.Call) {
-    return err(malformed(ctx.source, `the value awaited at ${locateToken(ctx, word)} is not a call`, "await passes the rest of the body to the fn it calls, as that fn's last argument.", "await a call, such as let x = f().await;"));
+  const awaited = held?.result ?? value.node;
+  if (awaited.kind !== ExprKind.Call && awaited.kind !== ExprKind.Identifier) {
+    return err(malformed(ctx.source, `the value awaited at ${locateToken(ctx, word)} is neither a call nor a name`, "await calls the future it follows with the rest of the body, and only a future that a call gives or a name holds can be called.", "await a call or a name, such as let x = f().await;"));
   }
   if (ctx.tokens[value.next]?.kind !== TokenKind.Semicolon) {
     return err(malformed(ctx.source, `${describe(ctx.source, ctx.tokens[value.next])}, where ";" is required after an await`, "await ends a statement of its own, and its call cannot be a part of a larger expression.", "end the statement after .await, and use the bound name in the next one, such as let x = f().await; x + 1"));
   }
 
+  // A future that a call gives is held by a temporary, and one that a name holds is called by that name.
+  const temp = ` awaited ${word}`;
+  const hold: readonly Statement[] = awaited.kind === ExprKind.Call ? [{ kind: StatementKind.Let, name: temp, mutable: true, value: awaited }] : [];
+  const call: CallExpr = { kind: ExprKind.Call, name: awaited.kind === ExprKind.Call ? temp : awaited.name, typeArgs: [], args: [] };
   const statement: Statement = { kind: StatementKind.Expression, value: call };
   ctx.awaits.set(statement, { word, call, param });
-  return parsed([...(held?.statements ?? []), statement], value.next + 1);
+  return parsed([...(held?.statements ?? []), ...hold, statement], value.next + 1);
 }
 
 /** Parses "fn ..." and then the rest of the sequence, as parseAfterFn does in dispatch.ts, which imports this module's folder. */
 type FnParser = (ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser, asynchronous?: boolean) => Step<Body>;
 
-/** The statements with each await, and those after it, made a closure that is the last argument of the awaited call. */
+/** The statements with each await, and those after it, made the closure that the awaited future is called with. */
 function continuationStatements(ctx: Context, statements: readonly Statement[]): readonly Statement[] {
   const at = statements.findIndex((statement) => ctx.awaits.has(statement));
   const found = statements[at];
@@ -128,18 +133,24 @@ export function parseAsyncBody(ctx: Context, header: AsyncHeader, parseExpressio
   const continuation = `async fn ${name.text}`;
   const resume: Statement = { kind: StatementKind.Expression, value: { kind: ExprKind.Call, name: continuation, typeArgs: [], args: value === undefined ? [] : [value] } };
   const statements = continuationStatements(ctx, [...block.statements, resume]);
-  const type: TypeExpr = { kind: TypeKind.Fn, mode: FnMode.FnOnce, params: nothing ? [] : [result], result: { kind: TypeKind.Void } };
+  const type = continuationType(nothing ? [] : [result]);
+  const future: LambdaExpr = { kind: ExprKind.Lambda, params: [{ name: continuation, type }], result: { kind: TypeKind.Void }, body: blockNode(statements, NOTHING) };
   return parsed(
     {
       kind: StatementKind.Fn,
       name: name.text,
       typeParams: header.typeParams,
-      params: [...header.params, { name: continuation, type }],
-      returnType: { kind: TypeKind.Void },
-      body: blockNode(statements, NOTHING),
+      params: header.params,
+      returnType: continuationType([type]),
+      body: blockNode([], future),
     },
     end,
   );
+}
+
+/** The type of a fn that gives Void and is called once, as a continuation and a future are. */
+function continuationType(params: readonly TypeExpr[]): TypeExpr {
+  return { kind: TypeKind.Fn, mode: FnMode.FnOnce, params, result: { kind: TypeKind.Void } };
 }
 
 function isWord(token: Token | undefined, word: string): boolean {

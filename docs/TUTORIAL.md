@@ -929,6 +929,20 @@ A fn can be stored in a let and called through its name. A function type writes 
 
 A closure passed straight to a parameter of a function type may leave its own types out, since the parameter gives them: `(x) => x + 1`, or `x => x + 1` for one parameter. A call argument may also be written with `_` for each parameter, in order, so `_ + 1` is `x => x + 1` and `_ * _` takes two. With calls inside calls, the innermost argument that holds a `_` becomes the closure, so `f(o.map(_ + 1))` maps inside `f`. An argument that is only `_` passes to the call around it, so `map(twice(_))` is `map(x => twice(x))`. Anywhere else, such as `let f = x => x;`, the type must be written.
 
+A function type with one parameter may leave out its parentheses where a type is declared, `I32 => Void`.
+
+The result of a call can be called, `add(1)(2)`.
+
+A closure that is the result of a fn owns the names it uses, so it may outlive them. Numbers and booleans are copied into it, and other values move into it. It cannot keep a reference to a local, or a value that has a `drop`:
+
+<!-- expect: 5 -->
+```tuff
+fn keep(x : I32) : () => I32 => () => x;
+
+let kept = keep(5I32);
+kept()
+```
+
 A function type may give `Void`, as in `() => Void`, and a closure may write it as its result, `() : Void => { hi(); }`. A braced closure body may end in no expression, as a `Void` fn's body may, so `let f : () => Void = () => { hi(); };` gives Void. A closure with a bare body, or a call that is Void, must still give a value. The braces of a closure's body are not a block expression, so a call that takes one can be a statement, `run(() => { hi(); });`.
 
 <!-- expect: 12 -->
@@ -948,9 +962,10 @@ func(3, 4)
 
 ### Async functions
 
-`async` and `await` are a shorter way to write callbacks. An `async fn` takes one more argument, a callback, which receives its result. Plain code calls it with that callback:
+An **async function** gives a **future**: a function that is handed a callback, which receives the result. Plain code calls the future with that callback:
 
-```
+<!-- expect: 2 -->
+```tuff
 async fn one() : U8 => 1U8;
 
 async fn next() : U8 => {
@@ -959,19 +974,38 @@ async fn next() : U8 => {
 }
 
 let mut result : U8 = 0U8;
-next(value => {
+next()(value => {
   result = value;
 });
 result
 ```
 
-`async fn next() : U8` means `fn next(callback : (U8) => Void) : Void`, and `let x = one().await; rest` means `one(x => { rest })`. Nothing runs at the same time as anything else: the callback runs when the function it was given to calls it, and code after the call to an async function runs after that.
+`async` and `await` are a shorter way to write closures. `async fn one() : U8` has the type of `fn one() : Future<U8>`, where `Future` is an alias you can write yourself:
 
-- The result type must be written. An async `Void` function takes a `() => Void` callback and has a braced body.
+<!-- expect: 1 -->
+```tuff
+type Future<T> = (T => Void) => Void;
+
+fn one() : Future<U8> => (done : U8 => Void) => {
+  done(1U8);
+};
+
+let mut result : U8 = 0U8;
+one()(value => {
+  result = value;
+});
+result
+```
+
+`async fn f() : Future<U8>` is something else: a future whose value is a future.
+
+`let x = one().await; rest` means `one()(x => { rest })`. Nothing runs at the same time as anything else: a future runs when it is called, and the callback runs when the future calls it.
+
+- The result type must be written. An async `Void` function has the type `(() => Void) => Void` and has a braced body.
 - `await` is a whole statement of the async function's own body, `let x = f().await;` or `f().await;`. It cannot stand inside an expression, an `if`, a loop, or a closure.
-- `.await` follows the call it waits for, so no field may be named `await`.
+- `.await` follows the future it waits for, a call or a name, so no field may be named `await`.
 - `f().await;` is for a `Void` result. To ignore a value, bind it to a name.
-- Any function whose last parameter is a callback can be awaited.
+- A future can be called once. It owns what it uses, such as the parameters of its async function.
 - A `return` cannot be used in an async function, and a method cannot be async.
 
 ### Methods as values

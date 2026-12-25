@@ -2,7 +2,7 @@ import { locate } from "../../../diagnostics/locate.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../base/tokenize.ts";
 import { TypeKind, type TypeExpr } from "../../base/ast.ts";
-import { parseType } from "../../types/parse-type.ts";
+import { parseDeclaredType } from "../../types/parse-type.ts";
 import { ownedEntry } from "../../types/owned-chain.ts";
 import { paramNames } from "../../types/same-type.ts";
 import { typeName } from "../../types/type-name.ts";
@@ -65,7 +65,7 @@ export function parseAlias(ctx: Context, pos: number): Step<AliasDecl> {
   const inside = new Map(ctx.types);
   for (const param of params.value.node) inside.set(param, { kind: TypeKind.Param, name: param });
 
-  const type = parseType({ ...ctx, types: inside }, params.value.next + 1);
+  const type = parseDeclaredType({ ...ctx, types: inside }, params.value.next + 1);
   if (!type.ok) return type;
 
   const unused = params.value.node.find((param) => !paramNames(type.value.node).includes(param));

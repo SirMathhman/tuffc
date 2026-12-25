@@ -5,7 +5,7 @@ import { err, ok } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../../base/ast.ts";
 import type { Token } from "../../../base/tokenize.ts";
-import { parseType } from "../../../types/parse-type.ts";
+import { parseDeclaredType, parseType } from "../../../types/parse-type.ts";
 import { parseRefinement } from "../../../types/parse-refinement.ts";
 import { receiverNameOf } from "../../../forms/receiver-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../../forms/parse-expr.ts";
@@ -91,7 +91,8 @@ export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<S
     return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
   }
 
-  const body = parseExpression(inside, returnType.value.next + 1);
+  const braces = ctx.tokens[returnType.value.next + 1]?.kind === TokenKind.OpenBrace ? { returnBody: returnType.value.next + 1 } : {};
+  const body = parseExpression({ ...inside, ...braces }, returnType.value.next + 1);
   if (!body.ok) return body;
 
   // A braced body ends the fn without a semicolon, as a block ends an if.
@@ -317,7 +318,7 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], 
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and a type are required after a parameter name`, "each parameter is written as its name, a colon, and its type.");
   }
 
-  const written = parseType(ctx, at + 2);
+  const written = parseDeclaredType(ctx, at + 2);
   if (!written.ok) return written;
 
   // A refinement may end the type, as in x : I32 != 0. An out parameter is a field of its struct, and takes none yet.

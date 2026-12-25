@@ -10,6 +10,7 @@ export function paramNames(type: TypeExpr): readonly string[] {
   if (type.kind === TypeKind.Array) return paramNames(type.element);
   if (type.kind === TypeKind.Union) return type.members.flatMap(paramNames);
   if (type.kind === TypeKind.Struct) return type.args.flatMap(paramNames);
+  if (type.kind === TypeKind.Fn) return [...type.params.flatMap(paramNames), ...paramNames(type.result)];
 
   return [];
 }
