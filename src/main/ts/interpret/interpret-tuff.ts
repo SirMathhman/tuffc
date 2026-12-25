@@ -77,7 +77,7 @@ export function interpretAndCompileTuffModules(
   modules: Readonly<Record<string, string>>,
   natives: Natives = {},
 ): Result<number, TuffError> {
-  return linkSourceModules(entry, modules).andThen((program) => {
+  return linkSourceModules(entry, modules).andThen(({ source: program }) => {
     // The program is checked before any library is run, so a program that does not compile runs no native code.
     const imports: NativeImport[] = [];
     const types: TypeTable = new Map();

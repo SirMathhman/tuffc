@@ -1102,6 +1102,27 @@ n
 - A method that takes `this` by value owns it, and drops it unless it hands it on.
 - A fn that moves a value declared outside it can run that move once. A second call is an error, as is using such a fn as a value.
 
+### Calling Tuff from TypeScript
+
+At the top level of the entry module of a project, `out fn` exports a fn from the compiled file, and `tuffc` writes a `.d.ts` file beside it. This works only for a module set, as `tuffc` compiles one, not for a single source given to `interpretTuff`.
+
+```text
+struct Point { x : I32, y : I32 }
+out fn swap(p : Point) : Point => Point { x : p.y, y : p.x };
+0
+```
+
+```ts
+import { swap } from "../out/Main.js";
+
+swap({ x: 1, y: 2 }); // { x: 2, y: 1 }
+```
+
+- An `out fn` comes before the first top-level `let`, and its name is declared once. Fns declared beside it may stay private.
+- Parameters and the result are numbers, booleans, arrays, and structs of these, with the JS values of [the table below](#the-signature-is-trusted). The result may be `Void`. A generic fn, a generic struct, and a struct with a private field are refused.
+- Importing the file sets up its modules and fns, and runs no statement of the entry that follows them. Run directly, the file runs the whole program.
+- The signature is trusted: nothing checks what TypeScript passes.
+
 ## 14. Extern fns
 
 An `extern fn` declares a fn with no body. It names a host function, which is plain JS. `interpretTuff` takes the host functions as its second argument, and a compiled file imports each from its native library and calls it directly:

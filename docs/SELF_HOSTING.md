@@ -2,7 +2,7 @@
 
 As of 2026-12-25.
 
-Tuffc cannot self-host yet. Tuff has no recursive data types, no growable collections or owned strings, and no calls from one module into another. A compiler needs all of these. Porting even one piece is also blocked, because TypeScript cannot call a compiled Tuff function.
+Tuffc cannot self-host yet. Tuff has no recursive data types, no growable collections or owned strings, and no calls from one module into another. A compiler needs all of these. TypeScript can call the `out fn`s of a compiled entry module, so a small piece can be ported now.
 
 The code to port is about 27,000 lines (1.4 MB) of TypeScript in `src/main/ts`. A linked Tuff program may be at most 65,536 characters.
 
@@ -12,7 +12,7 @@ These stop TypeScript and Tuff from working side by side.
 
 | Blocker | Today | To remove it |
 | --- | --- | --- |
-| TypeScript cannot call Tuff | A compiled file only runs the program. It exports nothing. | Emit exported functions from modules. |
+| Only the entry module exports | TypeScript calls only the entry's `out fn`s, with numbers, booleans, arrays and structs. | Export from other modules, and pass text, as porting needs it. |
 | `--types` covers few field types | `&Str`, slices, unions and generic structs are refused. | Define how each crosses the boundary, and convert it. |
 | Interfaces with methods cannot be imported | `Result` is now methods only, so Tuff cannot use it. | Import method members from library interfaces. |
 | The repo's own entry point fails | `bun run tuffc` stops on `Main.tuff`: `Ok` is not a struct. | Rewrite its `match` on `Result` once methods import. |
@@ -44,19 +44,18 @@ Each has a workaround, but would be felt on every file:
 
 This order is a recommendation. Each step lets more real code move to Tuff.
 
-1. **Export Tuff functions to TypeScript.** After this, a small leaf function can be ported and tested in place.
-2. **Module imports.** Ported pieces can then use each other.
-3. **Recursive data.** The parser, checker and code writer all walk trees.
-4. **Owned strings and growable collections.** Needed for the tokenizer, symbol tables and output.
-5. **Source limit and check time.** These bite as ported code grows.
-6. **Boundary types and method interfaces**, as each ported piece needs them.
+1. **Module imports.** Ported pieces can then use each other.
+2. **Recursive data.** The parser, checker and code writer all walk trees.
+3. **Owned strings and growable collections.** Needed for the tokenizer, symbol tables and output.
+4. **Source limit and check time.** These bite as ported code grows.
+5. **Boundary types and method interfaces**, as each ported piece needs them.
 
-A good first target after step 1 is a leaf that uses only numbers and structs. The tokenizer comes later, after step 4.
+A good first target is a leaf that uses only numbers and structs. The tokenizer comes later, after step 3.
 
 
 ## Basis
 
-Checked against commit `1356b64`:
+Checked against commit `1356b64`, except the export of functions, which was added later:
 
 - Small programs were run for recursive structs, cross-module calls, array lengths, text concatenation, host arguments and host handles.
 - `bun run tuffc` was run on the repo itself.

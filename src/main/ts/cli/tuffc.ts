@@ -6,7 +6,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { allResults } from "../core/diagnostics/result-loops.ts";
 import { emitTuffModules } from "../interpret/emit-modules.ts";
-import { emitTuffTypes } from "../interpret/emit-types.ts";
+import { emitTuffTypes } from "../interpret/exports/emit-types.ts";
 import type { Natives } from "../interpret/native-libraries.ts";
 import { interpretAndCompileTuffModules } from "../interpret/interpret-tuff.ts";
 import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
@@ -78,15 +78,24 @@ interface Written {
   readonly text: string;
 }
 
+/** The compiled entry module, and the .d.ts file beside it when the entry exports fns. */
+interface Compiled extends Written {
+  readonly declaration?: Written;
+}
+
 /**
  * The compiled JavaScript of the entry module, with the path it is written to from root. exported receives the types that each module
  * the entry reaches declares, from the same pass that compiles it.
  */
-function compileEntry(root: string, entry: string, modules: Natives, natives: Natives, exported: Map<string, ModuleTypes>): Result<Written, InterpretTuffError> {
+function compileEntry(root: string, entry: string, modules: Natives, natives: Natives, exported: Map<string, ModuleTypes>): Result<Compiled, InterpretTuffError> {
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
   const libraries = Object.fromEntries(Object.keys(natives).map((name) => [name, specifierFrom(dirname(file), join(root, NATIVE_FOLDER, `${name.split(PATH_SEPARATOR).join("/")}${NATIVE_EXTENSION}`))]));
-  return emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives, exported).map((text) => ({ path, text }));
+  let declaration: Written | undefined;
+  const declare = (text: string): void => {
+    declaration = { path: `${path.slice(0, -".js".length)}.d.ts`, text };
+  };
+  return emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives, exported, declare).map((text) => ({ path, text, declaration }));
 }
 
 /** The path, from root, of the TypeScript declarations of the module of this name. */
@@ -175,7 +184,12 @@ async function writeProject(root: string, args: readonly string[], entry: string
   const declared: Result<readonly Written[], InterpretTuffError> = args.includes(TYPES_OPTION)
     ? compiled.andThen(() => emitTuffTypes(exported)).map((files) => Object.entries(files).map(([name, text]) => ({ path: typesPath(name), text })))
     : ok([]);
-  const written = declared.andThen((typeFiles) => allResults(typeFiles, (file) => writeText(root, file)).andThen((typePaths) => compiled.andThen((program) => writeText(root, program).map((path) => ({ path, typePaths })))));
+  const written = declared.andThen((typeFiles) =>
+    compiled.andThen((program) => {
+      const beside = program.declaration === undefined ? [] : [program.declaration];
+      return allResults([...typeFiles, ...beside], (file) => writeText(root, file)).andThen((typePaths) => writeText(root, program).map((path) => ({ path, typePaths })));
+    }),
+  );
   return written.match<CommandResult | Promise<CommandResult>>(
     ({ path, typePaths }) => {
       const lines = [...typePaths, path].map((file) => `wrote ${file}`);

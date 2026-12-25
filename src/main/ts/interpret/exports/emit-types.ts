@@ -1,19 +1,19 @@
 // Writes the TypeScript declarations of the structs that a module set's modules declare with out struct. A struct value is a plain
 // object with a property for each field, so a declaration names each field by the TypeScript type of the value it holds.
-import { echoInput, FILES, InterpretTuffReason, interpretError, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
-import { err, ok, type Result } from "../core/diagnostics/result.ts";
-import { allResults } from "../core/diagnostics/result-loops.ts";
-import { BIG, isArrayKind, isStructKind, ValueKind, type Kind } from "../core/semantics/types/base/kinds.ts";
-import { kindOfType } from "../core/semantics/types/type-test.ts";
-import type { StructType } from "../core/syntax/base/ast.ts";
-import type { ModuleTypes } from "../core/syntax/base/parse-base.ts";
-import { TypeKind } from "../core/syntax/nodes/ast-kinds.ts";
+import { echoInput, FILES, InterpretTuffReason, interpretError, type InterpretTuffError } from "../../core/diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../core/diagnostics/result.ts";
+import { allResults } from "../../core/diagnostics/result-loops.ts";
+import { BIG, isArrayKind, isStructKind, ValueKind, type Kind } from "../../core/semantics/types/base/kinds.ts";
+import { kindOfType } from "../../core/semantics/types/type-test.ts";
+import type { StructType } from "../../core/syntax/base/ast.ts";
+import type { ModuleTypes } from "../../core/syntax/base/parse-base.ts";
+import { TypeKind } from "../../core/syntax/nodes/ast-kinds.ts";
 
 /** The sized types that hold up to 32 bits, and plain numbers, which are JavaScript numbers. */
 const NUMBER_KINDS: ReadonlySet<ValueKind> = new Set([ValueKind.Number, ValueKind.U8, ValueKind.U16, ValueKind.U32, ValueKind.I8, ValueKind.I16, ValueKind.I32]);
 
 /** The TypeScript type of a value of a plain kind, or undefined when TypeScript has no type for it. */
-function scalarType(kind: ValueKind): string | undefined {
+export function scalarType(kind: ValueKind): string | undefined {
   if (kind === ValueKind.Boolean) return "boolean";
   if (BIG.has(kind)) return "bigint";
 
@@ -25,7 +25,7 @@ function scalarType(kind: ValueKind): string | undefined {
  * which is unique to its declaration, so a struct of another module with the same name is not declared as this module's. Undefined
  * when TypeScript has no type for the kind: a reference, a slice, a union, a char, a fn, or a struct the module does not declare.
  */
-function typeOf(kind: Kind, declared: ReadonlyMap<number, string>): string | undefined {
+export function typeOf(kind: Kind, declared: ReadonlyMap<number, string>): string | undefined {
   if (typeof kind === "string") return scalarType(kind);
   if (isArrayKind(kind)) {
     // A slice is a view of part of an array, which a plain object or array does not hold.

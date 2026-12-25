@@ -21,7 +21,7 @@ import { runStarting } from "../../core/semantics/functions/recursion.ts";
 import { declare, fresh, hold, type EmitExpression, type EmitStatements, type Env, type Fn, type Frame, type Writer } from "./base/writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
-export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression, result: Expr = NO_RESULT): Env | undefined {
+export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression, result: Expr = NO_RESULT, after?: (index: number, env: Env) => void): Env | undefined {
   // The names these statements declare, which the caller ends with emitDue after the result of the block.
   const frame: Frame = [];
   let current: Env = { ...env, frames: [...env.frames, frame] };
@@ -40,6 +40,7 @@ export function emitStatements(writer: Writer, env: Env, statements: readonly St
     }
 
     emitDue(writer, frame, index);
+    after?.(index, current);
   }
 
   return current;

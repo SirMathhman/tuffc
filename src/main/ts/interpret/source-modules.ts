@@ -6,6 +6,7 @@ import { MAX_SOURCE_LENGTH } from "./front-end.ts";
 import { MODULE_MARK } from "../core/diagnostics/locate.ts";
 import { TokenKind, tokenize, type PathToken, type Token } from "../core/syntax/base/tokenize.ts";
 import { eachResult, whenResult } from "../core/diagnostics/result-loops.ts";
+import { entryExports, type EntrySource } from "./exports/entry-exports.ts";
 
 /** The separator of the parts of a module name, as in lib::Main. */
 const SEPARATOR = "::";
@@ -400,13 +401,18 @@ function render(members: ReadonlyMap<string, Member>, top: boolean): string {
  * The program that a run of the entry module compiles: the namespaces of the reached modules, then the entry's source. A
  * module that no reference reaches is never read. Without a reached module, the program is the entry's source alone.
  */
-export function linkSourceModules(entry: string, modules: Readonly<Record<string, string>>): Result<string, InterpretTuffError> {
+export function linkSourceModules(entry: string, modules: Readonly<Record<string, string>>): Result<EntrySource, InterpretTuffError> {
   if (!Object.hasOwn(modules, entry)) return err(unknownEntryError(entry));
 
-  const entrySource = modules[entry] ?? "";
+  const written = modules[entry] ?? "";
   // An entry too long to link is returned as it is, so the front end reports its length as it does for one source.
-  if (entrySource.length > MAX_SOURCE_LENGTH) return ok(entrySource);
+  if (written.length > MAX_SOURCE_LENGTH) return ok({ source: written, exports: [] });
 
+  return entryExports(entry, written).andThen(({ source, exports }) => linkEntry(entry, source, modules).map((program) => ({ source: program, exports })));
+}
+
+/** The linked program of the modules that the entry reaches, followed by the entry's source. */
+function linkEntry(entry: string, entrySource: string, modules: Readonly<Record<string, string>>): Result<string, InterpretTuffError> {
   return reachFrom(entry, modules).andThen((reached) => linkedSources(reached.order, modules, moduleNames(Object.keys(modules))).andThen((sources) => treeOf(reached.order, sources).andThen((tree) => orderMembers(tree, "", siblingEdges(reached.reaches, entry)).andThen((ordered) => {
     const namespaces = render(ordered, true);
 

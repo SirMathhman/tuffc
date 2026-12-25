@@ -24,4 +24,5 @@ export enum InterpretTuffReason {
   FileFailure = "file-failure",
   InternalError = "internal-error",
   UnknownOption = "unknown-option",
+  Export = "export",
 }
