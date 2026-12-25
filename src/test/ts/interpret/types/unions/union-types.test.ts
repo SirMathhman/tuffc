@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 const POINT = "struct P { v : U8 | Bool } ";
 
@@ -23,7 +24,7 @@ test.each<[string, number]>([
   ["type V = U8 | Bool; let x: V | U16 = 1U16; x is U16", 1],
   ["let mut x: U8 | Bool = 1U8; fn f() : Bool => { true }; if (x is U8) { f(); x } else { 0U8 }", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -41,12 +42,12 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let mut x: U8 | Bool = 1U8; fn f() : Bool => { x = true; true }; if (x is U8) { let y = f(); 1 } else 0", InterpretTuffReason.ImmutableAssignment, "a call made here assigns it"],
   ["let mut x: U8 | Bool = 1U8; fn f2() : Bool => { x = true; true }; fn g() : Bool => { f2() }; if (x is U8) { g(); 1 } else 0", InterpretTuffReason.ImmutableAssignment, "a call made here assigns it"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
 });
 
 test("a union with a struct member holds a number of its other member", () => {
-  expect(interpretAndCompileTuff("struct P { v : U8 } let x: U8 | P = 1U8; if (x is U8) x else 0U8")).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff("struct P { v : U8 } let x: U8 | P = 1U8; if (x is U8) x else 0U8"))).toEqual({ ok: true, value: 1 });
 });

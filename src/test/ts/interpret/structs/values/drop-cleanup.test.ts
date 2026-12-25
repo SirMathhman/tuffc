@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 // Each drop appends its digit to n, so n shows which drops ran and in what order.
 const BASE = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = plusI32(timesI32(n, 10I32), B.this.id); }; fn one() : B => B { id : 1 }; ";
@@ -35,7 +36,7 @@ test.each<[string, number]>([
   // A value without a drop is copied out of a fn each time.
   ["struct C { v : I32 } let g = C { v : 1 }; fn get() : C => g; plusI32(plusI32(get().v, get().v), g.v)", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -52,6 +53,6 @@ test.each<[string, InterpretTuffReason]>([
   [`${BASE}let w = one(); if (true) one() else w; w.id`, InterpretTuffReason.UseAfterMove],
   [`${BASE}fn P() => { let h = B { id : 1 }; out fn end(this) => 1; this } let q = P(); q.end(); q.end()`, InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is rejected with %p", (input, reason) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
   expect(result.ok ? undefined : result.error.reason).toBe(reason);
 });

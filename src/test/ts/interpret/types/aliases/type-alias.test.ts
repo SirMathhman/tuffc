@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 const POINT = "struct P { x : I32 } ";
 
@@ -25,7 +26,7 @@ test.each<[string, number]>([
   // A variable and an alias are separate names, so a variable of the same name still reads.
   ["let B = 3; type B = U8; B", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, string]>([
@@ -42,25 +43,25 @@ test.each<[string, string]>([
   ["type B U8; 1", "where \"=\" is required after the name of a type alias"],
   ["let type = 1; type", "where a name is required after \"let\""],
 ])("interpretTuff(%p) is a malformed expression whose cause mentions %p", (input, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
 });
 
 test("an alias name read as a value is an unknown identifier that names the alias", () => {
-  expect(interpretAndCompileTuff("type B = U8; B")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("type B = U8; B"))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.UnknownIdentifier },
   });
-  expect(interpretAndCompileTuff("type B = U8; B")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("type B = U8; B"))).toMatchObject({
     ok: false,
     error: { cause: expect.stringContaining("is a type alias, which names a type and not a value") },
   });
 });
 
 test("an alias keeps its type, so a different sized type is a mismatch", () => {
-  expect(interpretAndCompileTuff("type B = U8; let x: B = 1U8; let y: U16 = x; y")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("type B = U8; let x: B = 1U8; let y: U16 = x; y"))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.TypeMismatch },
   });
@@ -70,7 +71,7 @@ test.each<[string, string]>([
   ["fn f(x : Nope) : I32 => 1; 1", "Nope"],
   ["extern type P<T>; extern type E; fn f(x : P<Result<I32, E>>) : I32 => 1; 1", "Result"],
 ])("interpretTuff(%p) names the undeclared type %p", (input, name) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(`no type named "${name}" is declared`) } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { cause: expect.stringContaining(`no type named "${name}" is declared`) } });
 });
 
 test.each<[string, string]>([
@@ -78,7 +79,7 @@ test.each<[string, string]>([
   ["fn f(x : I32) foo => x; 1", 'found "foo"'],
   ["let x : I32 = 1 234", 'found "234"'],
 ])("interpretTuff(%p) names the whole token it found (reviewer-provided)", (input, found) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(found) } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { cause: expect.stringContaining(found) } });
 });
 
 test.each<[string, string]>([
@@ -86,10 +87,10 @@ test.each<[string, string]>([
   ["let x : if = 1; 1", 'found "if"'],
   ["struct S { a : S } 1", "cannot hold itself"],
 ])("interpretTuff(%p) explains why the name is no type (reviewer-provided)", (input, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
 });
 
 test("an undeclared path gets no declaration hint that does not parse (reviewer-provided)", () => {
-  const result = interpretAndCompileTuff("let x : N::Q = 1; 1");
+  const result = outcomeOf(interpretAndCompileTuff("let x : N::Q = 1; 1"));
   expect(!result.ok && result.error.message).not.toContain("struct N::Q");
 });

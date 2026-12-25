@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 const POINT = "struct P { x : I32, y : I32 } ";
 const MUTABLE = "struct P { mut x : I32, y : I32 } ";
@@ -29,7 +30,7 @@ test.each<[string, number]>([
   ["let x = { struct Q { v : I32 } Q { v : 4 }.v }; x", 4],
   [`${POINT}let p = P { x : 1, y : 2 }; match (p.x) { case 1 => 10; case _ => 0; }`, 10],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -57,19 +58,19 @@ test.each<[string, InterpretTuffReason]>([
   ["{ struct Q { v : I32 } 1 } + Q { v : 1 }.v", InterpretTuffReason.MalformedExpression],
   ["let struct = 1; struct", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) fails with %p", (input, reason) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test.each<[string, string]>([
   ["struct Point { mut x : I32, y : I32 } let pt : Point = Point { x : 3, y : 4 }; pt.x = 5; pt.x", "elements"],
   ["struct Point { mut x : I32 } let mut p = Point { x : 1 }; let r = &p; r.x = 2; r.x", "array"],
 ])("the error of %p does not speak of %p", (input, word) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ImmutableAssignment } });
   expect(result.ok ? "" : result.error.cause).not.toContain(word);
 });
 
 test("a variable may share the name of a struct", () => {
-  expect(interpretAndCompileTuff("struct Point { x : I32 } let Point = 1; Point")).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff("struct Point { x : I32 } let Point = 1; Point"))).toEqual({ ok: true, value: 1 });
 });

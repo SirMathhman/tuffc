@@ -2,43 +2,44 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test("let mut x = 0; while (x < 4) { x += 1; } x => 4", () => {
-  expect(interpretAndCompileTuff("let mut x = 0; while (x < 4) { x += 1; } x")).toEqual(ok(4));
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 0; while (x < 4) { x += 1; } x"))).toEqual({ ok: true, value: 4 });
 });
 
 test.each<[string, number]>([
   ["let mut x = 5; while (x < 4) { x += 1; } x", 5],
   ["let mut x = 0; let mut y = 0; while (y < 2) { y += 1; while (x < 3) { x += 1; } } x", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test("a non-boolean while condition is a type mismatch", () => {
-  expect(interpretAndCompileTuff("let mut x = 0; while (1) { x += 1; } x")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 0; while (1) { x += 1; } x"))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.TypeMismatch },
   });
 });
 
 test("a while body with a final value is malformed", () => {
-  expect(interpretAndCompileTuff("let mut x = 0; while (x < 4) { x += 1; x } x")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 0; while (x < 4) { x += 1; x } x"))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });
 
 test("while is reserved and cannot be used as a value", () => {
-  expect(interpretAndCompileTuff("1 + while")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("1 + while"))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });
 
 test("a single loop of 9999 iterations is still accepted", () => {
-  expect(interpretAndCompileTuff("let mut x = 0; while (x < 9999) { x += 1; } x")).toEqual(ok(9999));
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 0; while (x < 9999) { x += 1; } x"))).toEqual({ ok: true, value: 9999 });
 });
 
 test("an empty while body is a valid statement", () => {
-  expect(interpretAndCompileTuff("let mut x = 0; while (false) { } x")).toEqual(ok(0));
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 0; while (false) { } x"))).toEqual({ ok: true, value: 0 });
 });

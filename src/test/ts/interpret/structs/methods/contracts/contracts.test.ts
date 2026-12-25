@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../../main/ts/interpret/int
 import { InterpretTuffReason } from "../../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../../guards.ts";
+import { outcomeOf } from "../../../../outcome.ts";
 
 const LIST = `
 fn SizedList<copy T, L : USize>(default : T) => {
@@ -55,7 +56,7 @@ test.each<[string, number]>([
   // A full list takes no more elements.
   [`${LIST} ${NEW} list.add(1); list.add(2); list.add(3); list.add(4); if (list.size() == 3USize) 1 else 0`, 1],
 ])("interpretTuff(%#) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -68,5 +69,5 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${LIST} ${NEW} list.set(0USize, 1); 1`, InterpretTuffReason.UnknownIdentifier, "list.set"],
   [`${LIST} ${NEW} list.count`, InterpretTuffReason.TypeMismatch, "private field"],
 ])("interpretTuff(%#) is an error with reason %p", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

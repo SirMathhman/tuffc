@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { tokenize, TokenKind } from "../../../main/ts/core/syntax/base/tokenize.ts";
+import { outcomeOf } from "../outcome.ts";
 
 test.each<[string, TokenKind]>([
   ["=", TokenKind.Equals],
@@ -9,7 +10,7 @@ test.each<[string, TokenKind]>([
   ["{", TokenKind.OpenBrace],
   ["}", TokenKind.CloseBrace],
 ])("the punctuation %p is tokenized as %p", (text, kind) => {
-  const result = tokenize(text);
+  const result = outcomeOf(tokenize(text));
   expect(result.ok).toBe(true);
   if (!result.ok) throw new Error(`expected ${text} to tokenize`);
 
@@ -18,7 +19,7 @@ test.each<[string, TokenKind]>([
 
 /** The kinds of the tokens that source tokenizes to, which must succeed. */
 function kindsOf(source: string): TokenKind[] {
-  const result = tokenize(source);
+  const result = outcomeOf(tokenize(source));
   if (!result.ok) throw new Error(`expected ${JSON.stringify(source)} to tokenize: ${result.error.message}`);
 
   return result.value.map((token) => token.kind);
@@ -41,7 +42,7 @@ test("a block comment ends at the first */, and does not nest", () => {
 });
 
 test("an unclosed block comment is an error", () => {
-  const result = tokenize("1 /* never closed");
+  const result = outcomeOf(tokenize("1 /* never closed"));
   expect(result.ok).toBe(false);
   if (result.ok) throw new Error("expected an unclosed block comment to be an error");
 

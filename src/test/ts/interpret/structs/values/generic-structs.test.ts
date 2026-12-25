@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 const BOX = "struct Box<T> { v : T } ";
 
@@ -19,7 +20,7 @@ test.each<[string, number]>([
   [`${BOX}let Box = 5; Box < 4`, 0],
   [`${BOX}let b = Box<U8> { v : 1U8 }; b.v`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -34,7 +35,7 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${BOX}let b: Box<U8, U8> = Box<U8> { v : 1U8 }; 1`, InterpretTuffReason.MalformedExpression, "takes 1 type argument,"],
   ["struct P<A, B> { a : A, b : B } let p: P<U8> = P<U8, Bool> { a : 1U8, b : true }; 1", InterpretTuffReason.MalformedExpression, "takes 2 type arguments"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);

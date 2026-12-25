@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import type { HostFns } from "../../../../main/ts/core/semantics/state/scope.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const HANDLE = "extern type H; extern fn make() : H; extern fn read(h : H) : I32; ";
 const BOXED = "extern type P<T>; extern fn box<T>(x : T) : P<T>; extern fn open<T>(p : P<T>) : T; ";
@@ -26,7 +27,7 @@ test.each<[string, number]>([
   [BOXED + "fn keep<U>(p : P<U>) : P<U> => p; open(keep(box(5I32)))", 5],
   ["extern fn id<T>(x : T) : T; struct S { a : I32 } let s = id(S { a : 3 }); s.a", 3],
 ])("an extern type: interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input, hosts)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input, hosts))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, string]>([
@@ -42,7 +43,7 @@ test.each<[string, string]>([
   ["extern fn id<T>(x : T) : T; let x = 1; let r = id(&x); 1", "a host cannot pass"],
   ["extern fn id<T>(x : T) : T; fn w<U>(x : U) : U => id(x); w(1)", "a host cannot pass"],
 ])("an extern type: interpretTuff(%p) is refused", (input, cause) => {
-  expect(interpretAndCompileTuff(input, hosts)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(input, hosts))).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
 });
 
 const NESTED = HANDLE + "struct S { h : H } struct O { s : S } let a = S { h : make() }; let b = S { h : make() }; ";
@@ -55,7 +56,7 @@ test.each<[string, string]>([
   [HANDLE + "let h = make(); read(h); read(h)", "was moved"],
   ["extern fn none<T>() : T; let r = none<&I32>(); 1", "a host cannot pass"],
 ])("an extern type, further: interpretTuff(%p) is refused", (input, cause) => {
-  expect(interpretAndCompileTuff(input, hosts)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(input, hosts))).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
 });
 
 test.each<[string, number]>([
@@ -63,7 +64,7 @@ test.each<[string, number]>([
   [HANDLE + "let u : H | Bool = make(); if (u is H) { read(u) } else { 0 }", 7],
   [HANDLE + "let h = make(); let f = () => read(h); f()", 7],
 ])("an extern type, further: interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input, hosts)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input, hosts))).toEqual({ ok: true, value: expected });
 });
 
 /** A handle that is a plain object holding itself. */
@@ -97,5 +98,5 @@ test.each<[string, HostFns]>([
   ["an array that holds itself", { make: ringed, read: () => 7 }],
   ["a plain object that the host changes", counted()],
 ])("a handle that is %s replays", (_, given) => {
-  expect(interpretAndCompileTuff(HANDLE + "let x = read(make()); let y = read(make()); y", given)).toEqual(ok(7));
+  expect(outcomeOf(interpretAndCompileTuff(HANDLE + "let x = read(make()); let y = read(make()); y", given))).toEqual({ ok: true, value: 7 });
 });

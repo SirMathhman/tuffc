@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff, interpretAndCompileTuffModules } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const FNS = "async fn one() : U8 => 1U8; async fn two() : U8 => { 2U8 } async fn hi() : Void => {} ";
 
@@ -12,7 +13,7 @@ test.each<[string, number]>([
   ["async fn id<T>(v : T) : T => v; async fn f() : U8 => { let a = id(4U8).await; a } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 4],
   ["fn cps() : ((U8) => Void) => Void => (k : (U8) => Void) => { k(5U8); }; async fn f() : U8 => { let a = cps().await; a } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 5],
 ])("interpretTuff(%p) is ok with %p", (input, value) => {
-  expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(`${FNS}${input}`))).toEqual({ ok: true, value: value });
 });
 
 test.each<[string, string]>([
@@ -28,11 +29,11 @@ test.each<[string, string]>([
   ["async fn f() : U8 => { let a = 1U8.await; a } 1", "neither a call nor a name"],
   ["async fn f() : U8 => { let a = one().await a } 1", "after an await"],
 ])("interpretTuff(%p) is malformed: %p", (input, cause) => {
-  expect(interpretAndCompileTuff(`${FNS}${input}`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(`${FNS}${input}`))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining(cause) } });
 });
 
 function messageOf(input: string): string {
-  const result = interpretAndCompileTuff(`${FNS}${input}`);
+  const result = outcomeOf(interpretAndCompileTuff(`${FNS}${input}`));
   return result.ok ? "" : result.error.message;
 }
 
@@ -71,19 +72,19 @@ test.each<[string, number]>([
   ["async fn f() : U8 => { let mut t = 0U8; hi().await; t = 9U8; t } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 9],
   ["async fn f() : U8 => { let a = [4U8, 5U8]; hi().await; a[1] } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 5],
 ])("interpretTuff(%p) is ok with %p (reviewer-provided)", (input, value) => {
-  expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(`${FNS}${input}`))).toEqual({ ok: true, value: value });
 });
 
 test.each<string>([
   "async fn f() : U8 => { one().await; 1U8 } 1",
   "async fn f() : Void => { let a = hi().await; } 1",
 ])("interpretTuff(%p) is a type mismatch (reviewer-provided)", (input) => {
-  expect(interpretAndCompileTuff(`${FNS}${input}`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(outcomeOf(interpretAndCompileTuff(`${FNS}${input}`))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
 });
 
 test("a module of a module set calls its own async fn (reviewer-provided)", () => {
   const modules = { Main: "async fn one() : U8 => 1U8; async fn two() : U8 => { let a = one().await; a } let mut r : U8 = 0U8; two()(x => { r = x; }); r" };
-  expect(interpretAndCompileTuffModules("Main", modules, {})).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("Main", modules, {}))).toEqual({ ok: true, value: 1 });
 });
 
 
@@ -107,7 +108,7 @@ test("a plain fn between two async fns calls the inner one and returns its resul
     result
   `;
 
-  expect(interpretAndCompileTuff(program)).toEqual(ok(5));
+  expect(outcomeOf(interpretAndCompileTuff(program))).toEqual({ ok: true, value: 5 });
 });
 
 test("a plain fn sees the result of an async fn that itself awaits (reviewer-provided)", () => {
@@ -135,7 +136,7 @@ test("a plain fn sees the result of an async fn that itself awaits (reviewer-pro
     result
   `;
 
-  expect(interpretAndCompileTuff(program)).toEqual(ok(5));
+  expect(outcomeOf(interpretAndCompileTuff(program))).toEqual({ ok: true, value: 5 });
 });
 
 test("a plain fn sees only what the callback wrote before the callee returned (reviewer-provided)", () => {
@@ -151,7 +152,7 @@ test("a plain fn sees only what the callback wrote before the callee returned (r
     middle()
   `;
 
-  expect(interpretAndCompileTuff(program)).toEqual(ok(0));
+  expect(outcomeOf(interpretAndCompileTuff(program))).toEqual({ ok: true, value: 0 });
 });
 
 test.each<[string, string]>([
@@ -165,7 +166,7 @@ test.each<[string, number]>([
   ["async fn f() : U8 => { (hi()).await; 1U8 } let mut r : U8 = 0U8; f()(x => { r = x; }); r", 1],
   ["let await = 1U8; await", 1],
 ])("interpretTuff(%#) reads .await as a suffix (reviewer-provided)", (input, value) => {
-  expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(`${FNS}${input}`))).toEqual({ ok: true, value: value });
 });
 
 test.each<[string, string]>([
@@ -196,7 +197,7 @@ test("a method call on a temporary can be awaited (reviewer-provided)", () => {
     r
   `;
 
-  expect(interpretAndCompileTuff(program)).toEqual(ok(7));
+  expect(outcomeOf(interpretAndCompileTuff(program))).toEqual({ ok: true, value: 7 });
 });
 
 const FUTURE = "type Future<T> = (T => Void) => Void; ";
@@ -217,7 +218,7 @@ test.each<[string, number]>([
   [`extern type H; extern fn make() : H; extern fn read(h : H) : I32; async fn f(h : H) : I32 => read(h); ${RUN}f(make())(v => { r = v; }); r`, 9],
   [`fn f() : I32 => { return 1I32; } f()`, 1],
 ])("interpretTuff(%#) gives %p", (input, value) => {
-  expect(interpretAndCompileTuff(input, { make: () => ({}), read: () => 9 })).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(input, { make: () => ({}), read: () => 9 }))).toEqual({ ok: true, value: value });
 });
 
 const DROP = "struct W { x : I32 } fn drop(W.this) : Void => {}; ";
@@ -229,6 +230,6 @@ test.each<[string, string]>([
   [`fn mk() : () => I32 => { let x = 5I32; let r = &x; () => *r } mk()()`, "goes out of scope first"],
   [`async fn one() : I32 => 1I32; let p = one(); p(x => {}); p(x => {}); 1`, "p was moved"],
 ])("interpretTuff(%#) is refused with %p", (input, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result.ok ? "" : result.error.message).toContain(cause);
 });

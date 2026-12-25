@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const POINT = "struct P { x : U8, y : U8 } let p = P { x : 1U8, y : 2U8 }; ";
 
@@ -16,7 +17,7 @@ test.each<[string, number]>([
   [`${POINT}let { x } = p; x`, 1],
   [`${POINT}let { mut x, y: mut z } = p; x = 9U8; plusU8(x, z)`, 11],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -30,7 +31,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let [a] = 1U8; a", InterpretTuffReason.TypeMismatch, "takes the parts of an array, but the value is a u8"],
   [`${POINT}let { x } = [1U8]; 1`, InterpretTuffReason.TypeMismatch, "takes the fields of a struct, but the value is an array of u8"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
@@ -41,23 +42,23 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let arr = [1U8, 2U8]; let [a, ] = arr; a", InterpretTuffReason.MalformedExpression, `found "]"`],
   ["let arr = [1U8, 2U8]; let [a, if] = arr; a", InterpretTuffReason.MalformedExpression, "found \"if\" at line 1, column 31"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
 });
 
 test("destructuring a reference gives a fix that names the indexed form", () => {
-  const result = interpretAndCompileTuff("let arr = [1U8, 2U8]; let r = &arr; let [a, b] = r; a");
+  const result = outcomeOf(interpretAndCompileTuff("let arr = [1U8, 2U8]; let r = &arr; let [a, b] = r; a"));
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
   expect(result.ok ? "" : result.error.fix).toContain("r[0]");
 });
 
 test("the indexed form through a reference is accepted", () => {
-  expect(interpretAndCompileTuff("let arr = [1U8, 2U8]; let r = &arr; r[0]")).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff("let arr = [1U8, 2U8]; let r = &arr; r[0]"))).toEqual({ ok: true, value: 1 });
 });
 
 test("a destructuring of copy elements leaves the array usable", () => {
-  expect(interpretAndCompileTuff("let arr = [1U8, 2U8]; let [a, b] = arr; arr[0]")).toMatchObject({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff("let arr = [1U8, 2U8]; let [a, b] = arr; arr[0]"))).toMatchObject({ ok: true, value: 1 });
 });

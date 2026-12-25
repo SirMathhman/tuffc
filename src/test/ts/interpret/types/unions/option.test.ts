@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 const OPTION = `struct Some<T> {
   field : T
@@ -45,7 +46,7 @@ test.each<[string, number]>([
   [`${OPTION} fn pick(b : Bool) : Option<I32> => if (b) Some<I32> { field : 1 } else None<I32>; pick(true).orElse(0)`, 1],
   ["struct S<T> {} type O<T>=S<T>; 1", 1],
 ])("interpretTuff(%p) returns %p (Option)", (input, value) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: value });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -55,12 +56,12 @@ test.each<[string, InterpretTuffReason, string]>([
   // Cases that give different structs give their union, which is not one of them.
   ["struct A { x : I32 } struct B { x : I32 } fn f(b : Bool) : B => match (b) { case true => B { x : 1 }; case false => A { x : 2 }; }; 1", InterpretTuffReason.TypeMismatch, "union"],
 ])("interpretTuff(%p) fails with %p (inference and unions)", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });
 
 test.each([
   "struct B { v : I32 } fn get(B.this) : I32 => 1; struct C { v : I32 } C { v : 1 }.get()",
   "struct B { v : I32 } fn get(B.this) : I32 => 1; 5.get()",
 ])("interpretTuff(%p) names no temporary", (input) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { cause: expect.not.stringContaining(" receiver ") } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { cause: expect.not.stringContaining(" receiver ") } });
 });

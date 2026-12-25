@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, number]>([
   ["fn f(x: I32) => x; 1", 1],
@@ -17,7 +18,7 @@ test.each<[string, number]>([
   ["let x = { fn f(a: U8) : U8 => plusU8(a, 1U8); f(1) }; x", 2],
   ["fn f(x: I32) : I32 => x; fn f(x: I32) : I32 => plusI32(x, 1I32); f(1)", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -39,14 +40,14 @@ test.each<[string, InterpretTuffReason]>([
   ["let fn = 1; fn", InterpretTuffReason.MalformedExpression],
   ["fn f() : I32 => 1; f(1,)", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test.each<[string, number]>([
   ["fn f(a : I32) : I32 => a; let f = 2; f(1)", 1],
   ["fn f(a : [I32; 2]) : I32 => { let b = a; b[0] }; let x = [1, 2]; f(x)", 1],
 ])("interpretTuff(%p) returns %p (reviewer-provided)", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -54,13 +55,13 @@ test.each<[string, InterpretTuffReason]>([
   ["fn f() : I32 => 1; f", InterpretTuffReason.TypeMismatch],
   ["struct P { x : I32 } fn f(a : [P; 2]) : I32 => { let b = a; let c = a; c[0].x }; f([P { x : 1 }, P { x : 2 }])", InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is an error with reason %p (reviewer-provided)", (input, reason) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test("an array of copy elements passed to a fn is copied, so its name stays usable", () => {
-  expect(interpretAndCompileTuff(guarded("let a = [1I32, 2I32]; fn f(xs: [I32; 2]) : I32 => xs[0]; plusI32(f(a), a[0])"))).toMatchObject({ ok: true, value: 2 });
+  expect(outcomeOf(interpretAndCompileTuff(guarded("let a = [1I32, 2I32]; fn f(xs: [I32; 2]) : I32 => xs[0]; plusI32(f(a), a[0])")))).toMatchObject({ ok: true, value: 2 });
 });
 
 test("a fn that returns a copy array leaves the array it returned usable", () => {
-  expect(interpretAndCompileTuff("fn p() : [I32; 1] => [1]; let a = p(); let b = a; a[0]")).toMatchObject({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff("fn p() : [I32; 1] => [1]; let a = p(); let b = a; a[0]"))).toMatchObject({ ok: true, value: 1 });
 });

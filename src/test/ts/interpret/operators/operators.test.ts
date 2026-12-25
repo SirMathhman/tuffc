@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, number]>([
   ["true && true", 1],
@@ -29,7 +30,7 @@ test.each<[string, number]>([
   ["let mut x = 0; x = 1; x == 1", 1],
   ["let x = 1; x == 1; x", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, string]>([
@@ -40,7 +41,7 @@ test.each<[string, string]>([
   ["true < false", "two numbers"],
   ["(1 < 2) + 1", "arithmetic operator"],
 ])("interpretTuff(%p) is a type mismatch mentioning %p", (input, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({
     ok: false,
     error: {
       reason: InterpretTuffReason.TypeMismatch,
@@ -52,7 +53,7 @@ test.each<[string, string]>([
 test.each(["true &&", "!", "1 < ", "|| true"])(
   "interpretTuff(%p) is a malformed expression",
   (input) => {
-    expect(interpretAndCompileTuff(input)).toMatchObject({
+    expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({
       ok: false,
       error: { reason: InterpretTuffReason.MalformedExpression },
     });
@@ -60,7 +61,7 @@ test.each(["true &&", "!", "1 < ", "|| true"])(
 );
 
 test("a single | in an expression is malformed, since | only joins the members of a union type", () => {
-  expect(interpretAndCompileTuff("true | false")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("true | false"))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.MalformedExpression },
   });

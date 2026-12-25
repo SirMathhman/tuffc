@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 test.each<[string, number]>([
   ["fn get() => ({\n  if (true) return 100;\n  0\n} + 50);\n\nget()", 100],
@@ -20,7 +21,7 @@ test.each<[string, number]>([
   [`fn f() => { if (false) return 1; ${"if (false) {} ".repeat(30)}0 }; f()`, 0],
   [`let x = { ${"while (false) { if (false) yield 1; ".repeat(14)}${"} ".repeat(14)}0 }; x`, 0],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -36,6 +37,6 @@ test.each<[string, InterpretTuffReason]>([
   ["let mut c = 0; struct W { f : I32 } fn drop(W.this) => { c = c + 1; }; let r = &c; let v = { let w = W { f : 1 }; yield 1; w.f }; *r", InterpretTuffReason.ReferenceMisuse],
   ["fn id<T>(a : T) => a; id(1)", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
   expect(result).toMatchObject({ ok: false, error: { reason } });
 });

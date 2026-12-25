@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 // Every way of making a value with a drop, met with every place it can end. Each value made must be dropped exactly once,
 // so n counts the drops and the expected number is how many values the program makes.
@@ -39,5 +40,5 @@ const CASES = SOURCES.flatMap((source) =>
 );
 
 test.each<[string, number]>(CASES)("interpretTuff(%p) drops %p values", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });

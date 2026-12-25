@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 const OUTER = `
 fn Outer() => {
@@ -30,7 +31,7 @@ test.each<[string, number]>([
   ["let i = 1; if (i >= 0) i + 1 else i", 2],
   ["fn f(x : &mut I32) => { *x = 2I32; } let mut n = 0I32; f(&mut n); n", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -39,7 +40,7 @@ test.each<[string, InterpretTuffReason]>([
   ["fn f(out x : I32) : I32 => x; 1", InterpretTuffReason.MalformedExpression],
   ["let a = [1; 0]; 1", InterpretTuffReason.MalformedExpression],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { reason } });
 });
 
 const D = `struct D { v : I32 } let mut n = 0; fn drop(D.this) => { n = n + 1; }`;
@@ -50,7 +51,7 @@ test.each<[string, number]>([
   [`contract P<T> { fn get() : T; } fn f<T, L : P<T>>(l : &L) : T => l.get(); fn A() => { out fn get() : I32 => 7; this } type A satisfies P<I32>; let a = A(); f<I32, A>(&a)`, 7],
   [`struct D { v : I32 } fn A() => { let d = D { v : 1 }; let e = d; out fn g(d : I32) => d; this } A().g(7)`, 7],
 ])("interpretTuff(%#) returns %p (reviewer-provided)", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -66,14 +67,14 @@ test.each<[string, InterpretTuffReason, string]>([
   [`fn A(k : I32) => { let s = k; out fn g() => s; this } let a = A(1); let b = A(2); a == b`, InterpretTuffReason.TypeMismatch, "private"],
   [`${A} contract P { fn size() : I32; } fn unused() : I32 => { type A satisfies P; 0 } 1`, InterpretTuffReason.MalformedExpression, ""],
 ])("interpretTuff(%#) is an error with reason %p (reviewer-provided)", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });
 
 test("satisfies in a closure body is not beside its struct-fn", () => {
-  const result = interpretAndCompileTuff(`${A} contract P { fn size() : I32; } let f = () => { type A satisfies P; 0 }; 1`);
+  const result = outcomeOf(interpretAndCompileTuff(`${A} contract P { fn size() : I32; } let f = () => { type A satisfies P; 0 }; 1`));
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
 });
 
 test("an array repeated from a copy array is copy, as in Rust", () => {
-  expect(interpretAndCompileTuff("let x = [1]; let a = [x; 2]; 1")).toMatchObject({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff("let x = [1]; let a = [x; 2]; 1"))).toMatchObject({ ok: true, value: 1 });
 });

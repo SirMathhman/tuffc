@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, number]>([
   ["namespace Foo { out fn get() => 100; } Foo::get()", 100],
@@ -23,5 +24,5 @@ test.each<[string, number]>([
   ["namespace A { out module M { out let mut a = [1, 2]; this } } A::M.a[0] = 5; A::M.a[0]", 5],
   ["namespace A { out fn M() => 1; } A::M() + 0", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });

@@ -6,6 +6,7 @@ import { outOfRange } from "../../../../main/ts/core/semantics/arrays/evaluate-a
 import { emitProgram } from "../../../../main/ts/compile/js/emit.ts";
 import { frontEnd } from "../../../../main/ts/interpret/front-end.ts";
 import type { TypeTable } from "../../../../main/ts/core/semantics/state/query.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const IN_IF = "let a = [1I32, 2I32, 3I32]; let i = 2USize; if (i < a.length) {";
 
@@ -19,7 +20,7 @@ test.each<[string]>([
   ["let a = [1I32, 2I32, 3I32]; a[3]"],
   ["let mut a = [1I32, 2I32, 3I32]; a[7] = 1I32; 0I32"],
 ])("an index %p that is not proven is refused before the run", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.IndexOutOfRange, cause: expect.stringContaining("not proven") },
   });
@@ -31,12 +32,12 @@ test.each<[string, number]>([
   ["fn g(a : [I32; 3], i : USize) : I32 => { if (i >= a.length) { return 0I32; } a[i] } g([1I32, 2I32, 3I32], 2USize)", 3],
   ["fn g(a : [I32; 3], i : USize) : I32 => { if (i >= a.length) { return 0I32; } a[i] } g([1I32, 2I32, 3I32], 3USize)", 0],
 ])("an index proven by its check runs: %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value: value });
 });
 
 test("a proven array index is written without a run-time check", () => {
   const types: TypeTable = new Map();
-  const tree = frontEnd("let a = [1I32, 2I32, 3I32]; let i = 2USize; if (i < a.length) { a[i] } else { a[2] }", [], undefined, types);
+  const tree = outcomeOf(frontEnd("let a = [1I32, 2I32, 3I32]; let i = 2USize; if (i < a.length) { a[i] } else { a[2] }", [], undefined, types));
   expect(tree.ok).toBe(true);
   const body = tree.ok ? emitProgram(tree.value, types) : undefined;
   expect(body).toMatchObject({ ok: true });
@@ -52,12 +53,12 @@ test.each<[string]>([
   ["let a = [1I32, 2I32, 3I32]; let t = &a[..-1]; 0I32"],
   ["let a = [1I32, 2I32, 3I32]; let s = &a[..]; if (s.length > 0USize) s[-1] else 0I32"],
 ])("a negative index or range end is refused before the run: %p", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, cause: expect.stringContaining("is negative") } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, cause: expect.stringContaining("is negative") } });
 });
 
 test("a proven slice index is written as an offset from the start of the slice", () => {
   const types: TypeTable = new Map();
-  const tree = frontEnd("let a = [1I32, 2I32, 3I32]; let s = &a[1..]; s[1]", [], undefined, types);
+  const tree = outcomeOf(frontEnd("let a = [1I32, 2I32, 3I32]; let s = &a[1..]; s[1]", [], undefined, types));
   expect(tree.ok).toBe(true);
   const body = tree.ok ? emitProgram(tree.value, types) : undefined;
   expect(body).toMatchObject({ ok: true });

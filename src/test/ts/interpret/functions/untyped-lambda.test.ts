@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const OPTION = `
 struct Some<T> { field : T }
@@ -48,7 +49,7 @@ test.each<[string, number]>([
   ["fn ap<T>(x : T, f : (T) => T) : T => f(x); fn g<U>(u : U) : U => ap(u, v => v); plusU8(g(1U8), g(2U8))", 3],
   ["fn ap2<A, B>(g : (B) => I32, f : (A) => B, a : A) : I32 => g(f(a)); ap2(y => plusI32(y, 1I32), x => plusI32(x, 1I32), 1I32)", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -57,7 +58,7 @@ test.each<[string, InterpretTuffReason]>([
   [`${ONE} ap(x => true)`, InterpretTuffReason.TypeMismatch],
   [`${OPTION} getSomeValue().map(p => p && true).orElse(0)`, InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -68,13 +69,13 @@ test.each<[string, InterpretTuffReason, string]>([
     "c",
   ],
 ])("interpretTuff(%p) is an error with reason %p naming %p", (input, reason, name) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(name) } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(name) } });
 });
 
 test("a message writes a placeholder as \"_\"", () => {
-  expect(interpretAndCompileTuff("let f = (x : I32) => x; f(_ + 1I32)")).toMatchObject({ ok: false, error: { cause: expect.not.stringContaining("_1") } });
+  expect(outcomeOf(interpretAndCompileTuff("let f = (x : I32) => x; f(_ + 1I32)"))).toMatchObject({ ok: false, error: { cause: expect.not.stringContaining("_1") } });
 });
 
 test("a \"_\" outside a call argument is an error", () => {
-  expect(interpretAndCompileTuff("let x = _ + 1; 1")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("outside a call argument") } });
+  expect(outcomeOf(interpretAndCompileTuff("let x = _ + 1; 1"))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("outside a call argument") } });
 });

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 // The reviewer's probes: each program made one value drop two or three times.
 const START = "struct B {} let mut n = 0; ";
@@ -35,7 +36,7 @@ test.each<[string]>([
   [`${START}fn P() => { out fn m(v : &[B; 1]) : Void => { let y = v[0]; }; this } ${CLOSE}{ let held : [A; 1] = [B {}]; let mut p = P(); p.m(&held); } n`],
   [`${BASE}fn dup<T>(v : &[T; 1]) : Void => { let y = v[0]; }; { let held : [A; 1] = [B {}]; dup(&held); } n`],
 ])("interpretTuff(%p) rejects a second owner", (input) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MoveRejected } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MoveRejected } });
 });
 
 const WRITER = "struct B {} let mut x = 0; fn drop(B.this) : Void => { x += 1; }; struct H { p : B } ";
@@ -45,7 +46,7 @@ test.each<[string]>([
   [`${WRITER}let r = &x; { let a = B {}; if (x == 5) { let { p } = H { p : a }; } } *r`],
   [`${WRITER}let r = &x; { let mut a = B {}; if (x == 5) { let k = a; } a = B {}; } *r`],
 ])("interpretTuff(%p) reports the write of x", (input) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -54,11 +55,11 @@ test.each<[string, InterpretTuffReason]>([
   // 9. drop names a declared fn
   [`${START}let close = (b : B) => 0; type A = B drop close; 0`, InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is rejected", (input, reason) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { reason } });
 });
 
 // 8. a drop runs for a local of a method
 test("interpretTuff runs the drop of a local in a method", () => {
   const source = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = 1; }; fn P() => { out fn go() : Void => { let y = B { id : 1 }; }; this } { let mut p = P(); p.go(); } n";
-  expect(interpretAndCompileTuff(source)).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value: 1 });
 });

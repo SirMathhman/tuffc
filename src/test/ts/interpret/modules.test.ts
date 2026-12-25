@@ -4,34 +4,35 @@ import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tu
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../guards.ts";
+import { outcomeOf } from "../outcome.ts";
 
 test('interpretAndCompileTuffModules("lib::Main", ...) returns the value of the entry module', () => {
-  expect(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "let x = 100; x" })).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "let x = 100; x" }))).toEqual({ ok: true, value: 100 });
 });
 
 test("an entry that names no source module is a diagnostic", () => {
-  expect(interpretAndCompileTuffModules("constructor", { "lib::Main": "1" })).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuffModules("constructor", { "lib::Main": "1" }))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.UnknownModule, cause: 'no source module is named "constructor"' },
   });
 });
 
 test("a source module that is not the entry is not read", () => {
-  expect(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "1", "lib::Other": "let" })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "1", "lib::Other": "let" }))).toEqual({ ok: true, value: 1 });
 });
 
 test("an entry module fails as its source does on its own", () => {
-  const alone = interpretTuff("missing");
+  const alone = outcomeOf(interpretTuff("missing"));
   expect(alone.ok).toBe(false);
-  expect(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "missing" })).toEqual(alone);
+  expect(outcomeOf(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "missing" }))).toEqual(alone);
 });
 
 test('interpretAndCompileTuffModules("src::Main", ...) reads a member of a module it reaches', () => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "out let x = 100;" })).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "out let x = 100;" }))).toEqual({ ok: true, value: 100 });
 });
 
 test("modules that reach each other form a cycle, which is a diagnostic", () => {
-  expect(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "lib::A.x", "lib::A": "out let x = lib::B.y;", "lib::B": "out let y = lib::A.x;" })).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuffModules("lib::Main", { "lib::Main": "lib::A.x", "lib::A": "out let x = lib::B.y;", "lib::B": "out let y = lib::A.x;" }))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.ModuleCycle },
   });
@@ -39,7 +40,7 @@ test("modules that reach each other form a cycle, which is a diagnostic", () => 
 
 test("folders that reach each other cannot be ordered, which is a layout diagnostic", () => {
   expect(
-    interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a", "src::A": "out let a = other::C.c;", "other::C": "out let c = src::B.b;", "src::B": "out let b = 1;" }),
+    outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a", "src::A": "out let a = other::C.c;", "other::C": "out let c = src::B.b;", "src::B": "out let b = 1;" })),
   ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ModuleLayout } });
 });
 
@@ -48,57 +49,57 @@ test("a long chain of modules is a diagnostic, never a thrown error", () => {
   for (let i = 0; i < 20000; i++) modules[`m::M${i}`] = `m::M${i + 1}.x`;
 
   modules["m::M20000"] = "out let x = 1;";
-  expect(interpretAndCompileTuffModules("m::M0", modules)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLong } });
+  expect(outcomeOf(interpretAndCompileTuffModules("m::M0", modules))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLong } });
 });
 
 test("a module cannot close its block and declare another", () => {
   expect(
-    interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x + src::Evil.y", "src::Lib": "out let x = 1; this } out module Evil { out let y = 2;" }),
+    outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x + src::Evil.y", "src::Lib": "out let x = 1; this } out module Evil { out let y = 2;" })),
   ).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, input: "src::Lib" } });
 });
 
 test("folders are ordered by what they reach, not by when they are first reached", () => {
   expect(
-    interpretAndCompileTuffModules("src::Main", { "src::Main": guarded("plusI32(src::A.a, src::B.b)"), "src::A": "out let a = 1;", "src::B": "out let b = other::C.c;", "other::C": "out let c = 2;" }),
-  ).toEqual(ok(3));
+    outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": guarded("plusI32(src::A.a, src::B.b)"), "src::A": "out let a = 1;", "src::B": "out let b = other::C.c;", "other::C": "out let c = 2;" })),
+  ).toEqual({ ok: true, value: 3 });
 });
 
 test("a module with no folder is reached by its name", () => {
-  expect(interpretAndCompileTuffModules("Main", { Main: "Lib.x", Lib: "out let x = 100;" })).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("Main", { Main: "Lib.x", Lib: "out let x = 100;" }))).toEqual({ ok: true, value: 100 });
 });
 
 test("an error in the linked program names the entry", () => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "out let x = nope;" })).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "out let x = nope;" }))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.UnknownIdentifier, input: "src::Main" },
   });
 });
 
 test("an unreadable character in a module names that module", () => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "@" })).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.x", "src::Lib": "@" }))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.UnknownCharacter, input: "src::Lib" },
   });
 });
 
 test('interpretAndCompileTuffModules("src::Main", ...) calls an out fn of a module it reaches', () => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.get()", "src::Lib": "out fn get() => 100;" })).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.get()", "src::Lib": "out fn get() => 100;" }))).toEqual({ ok: true, value: 100 });
 });
 
 test('interpretAndCompileTuffModules("src::Main", ...) destructures a reference to a module it reaches', () => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "let &{ x } = src::Lib; *x", "src::Lib": "out let x = 100;" })).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "let &{ x } = src::Lib; *x", "src::Lib": "out let x = 100;" }))).toEqual({ ok: true, value: 100 });
 });
 
 test('interpretAndCompileTuffModules("src::Main", ...) calls an out fn bound by destructuring a reached module', () => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "let &{ get } = src::Lib; get()", "src::Lib": "out fn get() => 100;" })).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "let &{ get } = src::Lib; get()", "src::Lib": "out fn get() => 100;" }))).toEqual({ ok: true, value: 100 });
 });
 
 test("a module reads another in its own folder by its full path", () => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a", "src::A": "out let a = src::B.b;", "src::B": "out let b = 1;" })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::A.a", "src::A": "out let a = src::B.b;", "src::B": "out let b = 1;" }))).toEqual({ ok: true, value: 1 });
 });
 
 test("a module reads another by a full path that shares only an outer folder", () => {
-  expect(interpretAndCompileTuffModules("a::Main", { "a::Main": "a::x::A.a", "a::x::A": "out let a = a::y::B.b;", "a::y::B": "out let b = 1;" })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("a::Main", { "a::Main": "a::x::A.a", "a::x::A": "out let a = a::y::B.b;", "a::y::B": "out let b = 1;" }))).toEqual({ ok: true, value: 1 });
 });
 
 const NATIVE_LIB = { nativeLib: "export function get() {\n  return 100;\n}\n" };
@@ -114,11 +115,11 @@ test('interpretAndCompileTuffModules("src::Main", ...) calls a function of a Typ
 
     get()
   `;
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, NATIVE_LIB)).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, NATIVE_LIB))).toEqual({ ok: true, value: 100 });
 });
 
 test("an out fn of a source module calls a function it imports", () => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.value()", "src::Lib": `${IMPORT_GET}out fn value() => get();` }, NATIVE_LIB)).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": "src::Lib.value()", "src::Lib": `${IMPORT_GET}out fn value() => get();` }, NATIVE_LIB))).toEqual({ ok: true, value: 100 });
 });
 
 test.each([
@@ -132,7 +133,7 @@ test.each([
   [`${IMPORT_GET}get()`, { nativeLib: "export function (" }, InterpretTuffReason.HostFailure],
   [`${IMPORT_GET}get()`, { nativeLib: "throw new Error('no');" }, InterpretTuffReason.HostFailure],
 ])("a bad native import or library is a diagnostic: %p %p", (main, natives, reason) => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, natives)).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, natives))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test.each([
@@ -141,7 +142,7 @@ test.each([
   "throw { toString() { throw 1; } };",
   "throw Object.create(null);",
 ])("a library that throws is a diagnostic, never a thrown error: %s", (nativeLib) => {
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": `${IMPORT_GET}get()` }, { nativeLib })).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": `${IMPORT_GET}get()` }, { nativeLib }))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.HostFailure },
   });
@@ -149,23 +150,23 @@ test.each([
 
 test("a library function is called with module.exports as this", () => {
   const nativeLib = "module.exports = { n: 100, get() { return this.n; } };";
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": `${IMPORT_GET}get()` }, { nativeLib })).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": `${IMPORT_GET}get()` }, { nativeLib }))).toEqual({ ok: true, value: 100 });
 });
 
 test("an import inside a block does not serve an extern fn outside it", () => {
   const main = `let a = { ${IMPORT_GET}get() }; extern fn get() : I32; get() + a`;
-  expect(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, NATIVE_LIB)).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuffModules("src::Main", { "src::Main": main }, NATIVE_LIB))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.HostFailure, cause: expect.stringContaining("has no import before it") },
   });
 });
 
 test("a module name inside a block comment reaches no module", () => {
-  expect(interpretAndCompileTuffModules("Main", { Main: "/* B.x */ 1", B: "@@@" })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("Main", { Main: "/* B.x */ 1", B: "@@@" }))).toEqual({ ok: true, value: 1 });
 });
 
 test("an unclosed block comment in a reached module is a diagnostic", () => {
-  const result = interpretAndCompileTuffModules("Main", { Main: "lib::A.x", "lib::A": "out let x = 1; /* open" });
+  const result = outcomeOf(interpretAndCompileTuffModules("Main", { Main: "lib::A.x", "lib::A": "out let x = 1; /* open" }));
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("is never closed") } });
 });
@@ -175,7 +176,7 @@ test.each<[Record<string, string>, string]>([
   [{ Main: "lib::A.y", "lib::A": "out let x = 1;\nout let y = ;" }, "line 2, column 13 of module lib::A"],
   [{ Main: "lib::B.y", "lib::A": "out let x = 1;", "lib::B": "out let y = lib::A.x + ;" }, "line 1, column 24 of module lib::B"],
 ])("a syntax error in the module set %p is placed at %p", (modules, position) => {
-  expect(interpretAndCompileTuffModules("Main", modules)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(position) } });
+  expect(outcomeOf(interpretAndCompileTuffModules("Main", modules))).toMatchObject({ ok: false, error: { cause: expect.stringContaining(position) } });
 });
 
 const TYPES = "out struct Ok<T> { value : T }\nout struct Err<X> { error : X }\nout type Result<T, X> = Ok<T> | Err<X>;\nout type Id = I32;\nout copy struct P { x : I32 }\n";
@@ -191,7 +192,7 @@ test.each<[Record<string, string>, string, number]>([
   [{ Types: `${TYPES}out fn get() => 5I32;` }, "let { Id, get } = Types; let x : Id = get(); x", 5],
   [{ Types: TYPES, Lib: "let { Id } = Types;\nout fn get() : Id => 9I32;" }, "Lib.get()", 9],
 ])("a module's types are taken by a pattern or a path: %#", (modules, Main, value) => {
-  expect(interpretAndCompileTuffModules("Main", { ...modules, Main }, {})).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuffModules("Main", { ...modules, Main }, {}))).toEqual({ ok: true, value: value });
 });
 
 test.each<[string, string]>([
@@ -199,12 +200,12 @@ test.each<[string, string]>([
   ["let { Nope } = Types; 1", "has no field or method named"],
   ["let x : Id = 1I32; x", "no type named \"Id\""],
 ])("a module's types are not taken: %p", (Main, cause) => {
-  const result = interpretAndCompileTuffModules("Main", { Types: TYPES, Main }, {});
+  const result = outcomeOf(interpretAndCompileTuffModules("Main", { Types: TYPES, Main }, {}));
   expect(result.ok ? "" : result.error.message).toContain(cause);
 });
 
 test("a module cannot declare one name as a type and an out fn", () => {
-  const result = interpretAndCompileTuffModules("Main", { Types: `${TYPES}out fn Id() => 1;`, Main: "let { Id } = Types; 1" }, {});
+  const result = outcomeOf(interpretAndCompileTuffModules("Main", { Types: `${TYPES}out fn Id() => 1;`, Main: "let { Id } = Types; 1" }, {}));
   expect(result.ok).toBe(false);
 });
 
@@ -212,18 +213,18 @@ test.each([
   "module R { out let v = 1; this } struct S { v : I32 } fn h(R : S) : I32 => R.v; h(S { v : 7 })",
   "module R { out let v = 1; this } struct S { v : I32 } let f = (R : S) => R.v; f(S { v : 7 })",
 ])("interpretTuff(%p) refuses a parameter named as a module (reviewer-provided)", (input) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining("is a module") } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { cause: expect.stringContaining("is a module") } });
 });
 
 test("a renamed taken struct is suggested by its path (reviewer-provided)", () => {
-  const result = interpretAndCompileTuff("module R { out struct Ok { v : I32 } } let { Ok: Good } = R; Good { v : 2 }.v");
+  const result = outcomeOf(interpretAndCompileTuff("module R { out struct Ok { v : I32 } } let { Ok: Good } = R; Good { v : 2 }.v"));
   expect(!result.ok && result.error.fix).toContain("R::Ok {");
 });
 
 test("a struct pattern on a local does not reach a module of the same name (reviewer-provided)", () => {
   const entry = "struct P { a : I32 } let lib = P { a : 1 }; let P { a } = lib; a";
   // A let takes no struct name before its pattern, so this is refused for that, and not for reaching the module lib.
-  const result = interpretAndCompileTuffModules("E", { E: entry, lib: "out fn q() => 1;" }, {});
+  const result = outcomeOf(interpretAndCompileTuffModules("E", { E: entry, lib: "out fn q() => 1;" }, {}));
   expect(result.ok ? "" : result.error.cause).toContain('where "=" is required');
 });
 
@@ -231,7 +232,7 @@ test.each([
   "module R { out type N = I32; } { let { N } = R; } 1",
   "if (true) { type A = I32; } 1",
 ])("interpretTuff(%p) says the braces hold only declarations (reviewer-provided)", (input) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining("only declarations") } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { cause: expect.stringContaining("only declarations") } });
 });
 
 test("an imported interface of a native library is a struct", () => {
@@ -246,7 +247,7 @@ let myInstance = Container<I32> {
 };
 myInstance.value`;
 
-  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(100));
+  expect(outcomeOf(interpretAndCompileTuffModules("Index", { Index: index }, { lib }))).toEqual({ ok: true, value: 100 });
 });
 
 test("an import takes interfaces and functions together, whatever order it lists them in", () => {
@@ -255,7 +256,7 @@ export interface Pair<A> { first: Ok<A>; done: boolean; use: (x: A) => void }
 export function make(): number { return 4; }`;
   const index = "let { extern Pair, extern Ok, extern make } = extern lib; extern fn make() : I32; let p = Pair<I32> { first : Ok<I32> { value : make() }, done : false, use : (x : I32) => {} }; p.first.value";
 
-  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(4));
+  expect(outcomeOf(interpretAndCompileTuffModules("Index", { Index: index }, { lib }))).toEqual({ ok: true, value: 4 });
 });
 
 test.each<[string, string]>([
@@ -265,7 +266,7 @@ test.each<[string, string]>([
   ["export interface Bad extends Other {}", "it extends another type"],
   ["export interface Bad<T = boolean> { v: T }", "a type parameter of it has a constraint or a default"],
 ])("an import of %p is refused", (lib, part) => {
-  const result = interpretAndCompileTuffModules("Index", { Index: "let { extern Bad } = extern lib; 1" }, { lib });
+  const result = outcomeOf(interpretAndCompileTuffModules("Index", { Index: "let { extern Bad } = extern lib; 1" }, { lib }));
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
   if (!result.ok) expect(result.error.cause).toContain(part);
@@ -276,12 +277,12 @@ test("a field of the type true or false holds that value", () => {
 export interface Err { readonly ok: false; readonly code: boolean }`;
   const index = "let { extern Ok, extern Err } = extern lib; let a = Ok<I32> { ok : true, value : 42 }; let b = Err { ok : false, code : true }; if (a.ok && !b.ok) { a.value } else { 0 }";
 
-  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(42));
+  expect(outcomeOf(interpretAndCompileTuffModules("Index", { Index: index }, { lib }))).toEqual({ ok: true, value: 42 });
 });
 
 test.each<[string]>([["false"], ["yes"]])("a field of the type true is not given %s", (value) => {
   const index = `let { extern Flag } = extern lib; let yes = true; Flag { ok : ${value} }; 1`;
-  const result = interpretAndCompileTuffModules("Index", { Index: index }, { lib: "export interface Flag { ok: true }" });
+  const result = outcomeOf(interpretAndCompileTuffModules("Index", { Index: index }, { lib: "export interface Flag { ok: true }" }));
 
   expect(result).toMatchObject({ ok: false });
   if (!result.ok) expect(result.error.cause).toContain('the field "ok" must be true');
@@ -292,12 +293,12 @@ const imp = "let { extern Ok } = extern lib; ";
 
 test("two modules that import an interface share one struct", () => {
   const modules = { A: `${imp}out fn get() => Ok<I32> { value : 1 };`, Index: `${imp}let x : Ok<I32> = A.get(); x.value` };
-  expect(interpretAndCompileTuffModules("Index", modules, { lib })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("Index", modules, { lib }))).toEqual({ ok: true, value: 1 });
 });
 
 test("an interface may be imported again in an inner block", () => {
   const index = `${imp}fn f() : I32 => { ${imp}Ok<I32> { value : 1 }.value } f()`;
-  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("Index", { Index: index }, { lib }))).toEqual({ ok: true, value: 1 });
 });
 
 test.each<[string, string]>([
@@ -305,7 +306,7 @@ test.each<[string, string]>([
   [`${imp}let a = ; 1`, "line 1, column 41"],
   ["let { extern Ok, extern Ok } = extern lib; 1", "is imported twice"],
 ])("interpretTuff(%p) reports %p", (index, part) => {
-  const result = interpretAndCompileTuffModules("Index", { Index: index }, { lib });
+  const result = outcomeOf(interpretAndCompileTuffModules("Index", { Index: index }, { lib }));
   expect(result.ok ? "" : result.error.cause).toContain(part);
 });
 
@@ -319,7 +320,7 @@ test.each<[string, string, string]>([
   ["P", "export interface P { o: O } export interface O { v: boolean }", "import"],
   ["P, extern Q", "export interface P { q: Q } export interface Q { p: P }", "hold"],
 ])("an import of %s from a library that no struct can hold is refused", (names, lib, part) => {
-  const result = interpretAndCompileTuffModules("Index", { Index: `let { extern ${names} } = extern lib; 1` }, { lib });
+  const result = outcomeOf(interpretAndCompileTuffModules("Index", { Index: `let { extern ${names} } = extern lib; 1` }, { lib }));
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
   if (result.ok) return;
 
@@ -328,17 +329,17 @@ test.each<[string, string, string]>([
 });
 
 test("the reason for a refused field names the literal types that work", () => {
-  const result = interpretAndCompileTuffModules("Index", { Index: "let { extern Bad } = extern lib; 1" }, { lib: "export interface Bad { ok: 1 }" });
+  const result = outcomeOf(interpretAndCompileTuffModules("Index", { Index: "let { extern Bad } = extern lib; 1" }, { lib: "export interface Bad { ok: 1 }" }));
   expect(result.ok ? "" : result.error.why).toContain("true or false");
 });
 
 test("a parenthesized literal type holds its value", () => {
   const lib = "export interface Flag { ok: ((true)) }";
   const index = "let { extern Flag } = extern lib; if (Flag { ok : true }.ok) { 1 } else { 0 }";
-  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("Index", { Index: index }, { lib }))).toEqual({ ok: true, value: 1 });
 });
 
 test("a module may import a library that has its own path", () => {
   const modules = { "a::b": "let { extern get } = extern a::b; extern fn get() : I32; out fn g() => get();", Index: "a::b.g()" };
-  expect(interpretAndCompileTuffModules("Index", modules, { "a::b": "export function get() { return 5; }" })).toEqual(ok(5));
+  expect(outcomeOf(interpretAndCompileTuffModules("Index", modules, { "a::b": "export function get() { return 5; }" }))).toEqual({ ok: true, value: 5 });
 });

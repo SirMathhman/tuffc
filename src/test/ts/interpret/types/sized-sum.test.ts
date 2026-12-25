@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, number]>([
   ["fn f(a : U8, b : U8) : U8 => { if (a <= U8::MAX - b) { return a + b; } 0U8 } f(1U8, 2U8)", 3],
   ["fn f(a : I16, b : I16) : I16 => { if (b >= 0I16 && a <= I16::MAX - b) { return a + b; } 0I16 } f(1I16, 2I16)", 3],
 ])("each sized integer type takes the proof, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 test.each<string>([
@@ -14,7 +15,7 @@ test.each<string>([
   "fn f(a : USize) : USize => a + 1; f(1USize)",
   "255U8 + 1U8",
 ])("no sized integer type is added unproven, so %s is refused", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
 
 /** A call of an I32 addition of a and b, run inside the given condition. */
@@ -38,7 +39,7 @@ test.each<[string, number]>([
   ["fn f(a : I32) : I32 => { if (a < I32::MAX && a >= 0I32) { return a + 1; } 0I32 } f(1I32)", 2],
   ["1I32 + 2I32 + 3I32", 6],
 ])("the sum is proven, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 test.each<string>([
@@ -56,7 +57,7 @@ test.each<string>([
   `fn f(a : I32, b : I32) : I32 => { if (${BOTH}) { let b = I32::MAX; return a + b; } 0I32 } f(1I32, 2I32)`,
   `fn f(a : I32, b : I32) : I32 => { if (${BOTH}) { let a = I32::MAX; return a + b; } 0I32 } f(1I32, 2I32)`,
 ])("the sum is not proven, so %s is refused", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
 
 test.each<[string, number]>([
@@ -64,7 +65,7 @@ test.each<[string, number]>([
   ["let x = 5I32; x + 1", 6],
   ["let x : I32 = 5; let y = x + 1I32; y + x", 11],
 ])("a name that is not mut keeps the value of its initializer, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 test.each<string>([
@@ -73,7 +74,7 @@ test.each<string>([
   "let x = I32::MAX; x + 1I32",
   "let x = 5I32; { let mut x = 1I32; x + 1I32 }",
 ])("the value is not known to fit, so %s is refused", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
 
 // The reviewer asked for the cases below.
@@ -84,7 +85,7 @@ test.each<[string, number]>([
   // A mut name takes += once a copy of it that is not mut is known to fit.
   ["let mut n = 0I32; let m = n; if (m < I32::MAX && m >= 0I32) { n = m; n = m + 1I32; } n", 1],
 ])("a known range holds where the name is bound, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 test.each<string>([
@@ -96,7 +97,7 @@ test.each<string>([
   "let mut n = 0I32; n += 1I32; n",
   "let mut x = 5U8; while (x < 9U8) { x += 1U8; } x",
 ])("no range is known of the name added, so %s is refused", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
 
 test.each<[string, number]>([
@@ -112,7 +113,7 @@ test.each<[string, number]>([
   // Unary minus negates its operand, so a literal and a name both give a value.
   ["let x = 5I32; -x", -5],
 ])("the operator is proven, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 test.each<string>([
@@ -123,7 +124,7 @@ test.each<string>([
   "I32::MIN / -1I32",
   "-I32::MIN",
 ])("the operator is not proven, so %s is refused as an overflow", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
 
 test.each<[string, number]>([
@@ -138,7 +139,7 @@ test.each<[string, number]>([
   ["fn f(a : I32) : I32 => { if (a >= 0I32 && a <= 2147483605I32) { a + 42I32 } else 0I32 } f(1I32)", 43],
   ["fn f(a : I32) : I32 => { if (a >= 0I32 && a <= I32::MAX - 42I32) { a + 42I32 } else 0I32 } f(1I32)", 43],
 ])("unary minus and the && narrowing, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 test.each<string>([
@@ -152,6 +153,6 @@ test.each<string>([
   "fn f(a : I32) : I32 => { if (a - 1I32 >= 0I32) { a - 1I32 } else 0I32 } f(5I32)",
   "fn f(a : I32) : I32 => { if (a >= 1I32 || a - 1I32 >= 0I32) { a - 1I32 } else 0I32 } f(5I32)",
 ])("the operator is not proven, so %s is refused", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow } });
 });
 

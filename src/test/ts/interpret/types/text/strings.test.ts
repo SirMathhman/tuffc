@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 test.each<[string, number]>([
   [`if ("hi".length == 2USize) 1 else 0`, 1],
@@ -29,7 +30,7 @@ test.each<[string, number]>([
   [`let x = 'b'; match (x) { case 'a' => 1; case 'b' => 2; case _ => 3; }`, 2],
   [`let x = "hi"; x is &Str[2]`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -50,6 +51,6 @@ test.each<[string, InterpretTuffReason]>([
   [`"\\q"`, InterpretTuffReason.MalformedExpression],
   [`"hi"[5]`, InterpretTuffReason.IndexOutOfRange],
 ])("interpretTuff(%p) is rejected with %p", (input, reason) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result.ok ? undefined : result.error.reason).toBe(reason);
 });

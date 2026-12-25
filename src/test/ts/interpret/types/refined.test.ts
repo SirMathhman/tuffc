@@ -8,9 +8,10 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import type { HostFns } from "../../../../main/ts/core/semantics/state/scope.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test("a let with a refinement gives its literal value", () => {
-  expect(interpretAndCompileTuff("let x : I32 != 0 = 100; x")).toEqual({ ok: true, value: 100 });
+  expect(outcomeOf(interpretAndCompileTuff("let x : I32 != 0 = 100; x"))).toEqual({ ok: true, value: 100 });
 });
 
 test.each<[string, number]>([
@@ -25,7 +26,7 @@ test.each<[string, number]>([
   ["let x : I32 != 0 = if (true) 1 else 2; x", 1],
   ["let x : I32 != 0 = { yield 1; 2 }; x", 1],
 ])("%s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(guarded(source))).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value });
 });
 
 test.each<[string, string]>([
@@ -49,13 +50,13 @@ test.each<[string, string]>([
   ["let x : Char != 0 = 'a'; x", "refinement"],
   ["let x : &I32 != 0 = 0; x", "refinement"],
 ])("%s is an error that says %p", (source, text) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
 
 test("a let without a refinement is unchanged", () => {
-  expect(interpretAndCompileTuff("let x : I32 = 0; x")).toEqual({ ok: true, value: 0 });
+  expect(outcomeOf(interpretAndCompileTuff("let x : I32 = 0; x"))).toEqual({ ok: true, value: 0 });
 });
 
 test.each<[string, number]>([
@@ -66,7 +67,7 @@ test.each<[string, number]>([
   ["let x : I32 != 3 = 4; let y : I32 != 3 = x; y", 4],
   ["let x : U8 < 10 = 9; let y : U8 < 20 = x; y", 9],
 ])("%s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(guarded(source))).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value });
 });
 
 test.each<[string, string]>([
@@ -79,7 +80,7 @@ test.each<[string, string]>([
   ["let x : I32 != 0 = 5; let y : I32 != 0 = { let x = 0; x }; y", "is a name in a block"],
   ["let x : I32 != 0 = 5; let y : I32 != 0 = x + 0; y", "not a number literal or a refined name"],
 ])("%s is refused: %p", (source, text) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
@@ -90,7 +91,7 @@ test.each<[string, number]>([
   ["let x : U8 != 255 = 1; let y : U8 < 255 = x; y", 1],
   ["let x : I32 > 5 = 6; let y : I32 != 0 = x; y", 6],
 ])("%s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(guarded(source))).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value });
 });
 
 test.each<[string, number]>([
@@ -103,7 +104,7 @@ test.each<[string, number]>([
   ["let y : I32 = 0; if (y is I32 != 1) 1I32 else 2I32", 1],
   ["let y : U8 = 5; if (y != 0U8) { let x : U8 != 0 = y; x } else 0U8", 5],
 ])("%s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(guarded(source))).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value });
 });
 
 test.each<[string, string]>([
@@ -114,7 +115,7 @@ test.each<[string, string]>([
   ["let y : I32 = 0; if (y is I32 != 0) 1I32 else { let x : I32 != 0 = y; x }", "is not refined"],
   ["let y : I32 = 5; if (y != 0I32) { let y = 0I32; let x : I32 != 0 = y; x } else 0I32", "is not refined"],
 ])("%s is refused: %p", (source, text) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
@@ -127,7 +128,7 @@ test.each<[string, number]>([
   ["let y : I32 = 5; if (y >= 5I32 && y != 7I32) { let x : I32 != 7 = y; x } else 0I32", 5],
   ["let y : I32 > 5 = 6; if (y != 10I32) { let x : I32 > 0 = y; x } else 0I32", 6],
 ])("%s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(guarded(source))).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value });
 });
 
 test.each<[string, string]>([
@@ -137,7 +138,7 @@ test.each<[string, string]>([
   ["let y : U8 = 5; fn f() => { if (y is I32 > 300) { let x : U8 == 0 = y; x } else 2U8 } 7", "is not refined"],
   ["let y : U8 = 5; if (y is U8 > -5) 1 else 2", "outside the range of U8"],
 ])("%s is refused: %p", (source, text) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
@@ -148,7 +149,7 @@ test.each<[string, number]>([
   ["struct S { x : I32 != 0, y : I32 } let s = S { y : 2I32, x : 3I32 }; s.y", 2],
   ["struct S { x : I32 != 0 } let s = S { x : if (true) 1I32 else 2I32 }; 1I32", 1],
 ])("%s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(guarded(source))).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value });
 });
 
 test.each<[string, string]>([
@@ -161,7 +162,7 @@ test.each<[string, string]>([
   ["struct S { x : Char != 0 } 1I32", '"," or "}" is required after the type'],
   ["let x : Char != 0 = 'a'; x", '"=" is required after the type'],
 ])("%s is refused: %p", (source, text) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
@@ -172,7 +173,7 @@ test.each<string>([
   "struct P { a : I32 } let y : I32 != 0 = 4I32; let s = { let z : I32 != 0 = y; P { a : 1I32 } }; let t = s; s.a",
   "struct S { x : I32 != 0, r : &mut I32 } let mut v = 1I32; fn f() => { let y : I32 != 0 = 4I32; let s = S { x : y, r : &mut v }; let t = s; *s.r = 5I32; *t.r } f()",
 ])("a refined value moved with its struct is refused as a use after the move: %s", (source) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(!result.ok && result.error.reason).toBe(InterpretTuffReason.UseAfterMove);
 });
 
@@ -182,7 +183,7 @@ test.each<[string, unknown, number | string]>([
   ["struct P { x : I32 != 0 } extern fn h() : [P; 1]; h()[0].x", [{ x: 7 }], 7],
 ])("a host result of %p for %s gives %p or its error", (source, result, expected) => {
   const hosts: HostFns = { h: () => result };
-  const outcome = interpretAndCompileTuff(guarded(source), hosts);
+  const outcome = outcomeOf(interpretAndCompileTuff(guarded(source), hosts));
   if (typeof expected === "number") {
     expect(outcome).toEqual({ ok: true, value: expected });
     return;
@@ -205,7 +206,7 @@ test.each<[string, number]>([
   ["struct S { v : I32 } fn m(&S.this, x : I32 != 0) : I32 => x; let s = S { v : 1I32 }; s.m(2I32)", 2],
   ["fn f(x : I32 != 0, y : I32) : I32 => plusI32(x, y); f(1I32, 2I32)", 3],
 ])("%s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(guarded(source))).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value });
 });
 
 test.each<[string, string]>([
@@ -218,20 +219,20 @@ test.each<[string, string]>([
   ["struct S { v : I32 } fn m(&S.this, x : I32 != 0) : I32 => x; let s = S { v : 1I32 }; s.m(0I32)", '0 is not allowed by I32 != 0 for argument 2 of "m"'],
   ["extern fn h(x : I32 != 0) : I32; h(0I32)", '0 is not allowed by I32 != 0 for argument 1 of "h"'],
 ])("%s is refused: %p", (source, text) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
 
 test("a method with a refined parameter does not satisfy a contract whose parameter is plain", () => {
-  const result = interpretAndCompileTuff("contract C { fn m(x : I32) : I32; } fn P() => { out fn m(x : I32 != 0) : I32 => x; this } type P satisfies C; fn use<T : C>(c : &T) : I32 => c.m(0I32); 1");
+  const result = outcomeOf(interpretAndCompileTuff("contract C { fn m(x : I32) : I32; } fn P() => { out fn m(x : I32 != 0) : I32 => x; this } type P satisfies C; fn use<T : C>(c : &T) : I32 => c.m(0I32); 1"));
   expect(!result.ok && result.error.message.includes('the parameter "x" of "m"')).toBe(true);
   expect(!result.ok && result.error.message.includes('"C"')).toBe(true);
 });
 
 test("a method body sees the refinement of its parameter", () => {
-  expect(interpretAndCompileTuff("fn P() => { out fn m(x : I32 != 0) : I32 => { let y : I32 != 0 = x; y } this } P().m(1I32)")).toEqual({ ok: true, value: 1 });
-  const result = interpretAndCompileTuff("fn P() => { out fn m(x : I32 != 0) : I32 => { let y : I32 > 5 = x; y } this } P().m(1I32)");
+  expect(outcomeOf(interpretAndCompileTuff("fn P() => { out fn m(x : I32 != 0) : I32 => { let y : I32 != 0 = x; y } this } P().m(1I32)"))).toEqual({ ok: true, value: 1 });
+  const result = outcomeOf(interpretAndCompileTuff("fn P() => { out fn m(x : I32 != 0) : I32 => { let y : I32 > 5 = x; y } this } P().m(1I32)"));
   expect(!result.ok && result.error.message.includes("is refined by a different refinement")).toBe(true);
 });
 
@@ -240,13 +241,13 @@ test.each<string>([
   "fn f(x : U8 > 300) : U8 => { let y : U8 == 0 = x; y } 1",
   "extern fn h(x : U8 < 1000) : U8; 1",
 ])("a parameter bound outside its type's range is refused: %s", (source) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(!result.ok && result.error.message.includes("outside the range of U8")).toBe(true);
 });
 
 test("a run-time argument that breaks its parameter's refinement names the parameter", () => {
   const type: SizedType = { kind: TypeKind.Sized, suffix: "I32", refinement: { relation: Relation.NotEqual, value: 0n } };
-  const result = annotateArgument("fn f(x : I32 != 0) : I32 => x;", type, { kind: literalKind("I32"), value: 0n }, parameterHolder("x"));
+  const result = outcomeOf(annotateArgument("fn f(x : I32 != 0) : I32 => x;", type, { kind: literalKind("I32"), value: 0n }, parameterHolder("x")));
   expect(!result.ok && result.error.message.includes('0 is not allowed by I32 != 0 for the parameter "x"')).toBe(true);
 });
 
@@ -256,7 +257,7 @@ test.each<[string, number]>([
   ["fn f(y : I32) : I32 => { if (y != 0I32) { return 1I32; } let x : I32 == 0 = y; x } f(0I32)", 0],
   ["fn f(y : I32) : I32 => { let v = { if (y == 0I32) { yield 0I32; } let x : I32 != 0 = y; x }; v } f(4I32)", 4],
 ])("%s gives %p after an early exit", (source, value) => {
-  expect(interpretAndCompileTuff(guarded(source))).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value });
 });
 
 test.each<[string, string]>([
@@ -264,7 +265,7 @@ test.each<[string, string]>([
   ["let y = 5I32; fn g(k : I32) : I32 => { if (y == 0I32) { return 0I32; } 1I32 } let z : I32 != 0 = y; 1I32", "is not refined"],
   ["fn f(y : I32) : I32 => { let mut m : I32 = y; if (m == 0I32) { return 0I32; } let x : I32 != 0 = m; x } f(2I32)", "is not refined"],
 ])("%s is refused: %p", (source, text) => {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
@@ -279,7 +280,7 @@ test.each<[string, number]>([
   ["struct S { x : U8 < U8::MAX - 1 } let s = S { x : 3 }; s.x", 3],
   ["let y = 3U8; if (y is U8 < U8::MAX - 1) { y + 1U8 } else { 0U8 }", 4],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, string]>([
@@ -289,7 +290,7 @@ test.each<[string, string]>([
   ["let y = 1U8; let x : U8 < U8::MAX - y = 0; x", "a number or a bound such as U8::MAX is required"],
   ["let x : U8 < U8::MAX - 1U8 = 0; x", "without a suffix"],
 ])("interpretTuff(%p) is refused", (input, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
 });
 
 const BOUNDED = "fn f(x : U8 < U8::MAX - 1) : U8 => x + 1; let y = 3U8; ";
@@ -301,7 +302,7 @@ test.each<[string, number]>([
   ["let x : U8 < U8::MAX + 1 - 2 = 3; x", 3],
   ["let x : U64 < U64::MAX - 1 = 5; 1", 1],
 ])("a constant in a bound or a condition: %p returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, string]>([
@@ -310,5 +311,5 @@ test.each<[string, string]>([
   ["fn f(x : U8 < U8::MAX + 1) : U8 => x; 1", "outside the range"],
   ["let x : I8 > -I8::MIN = 0; x", "outside the range"],
 ])("a constant out of reach: %p is refused", (input, cause) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
 });

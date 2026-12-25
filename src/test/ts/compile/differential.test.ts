@@ -5,6 +5,7 @@ import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tu
 import { declined } from "./declines.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { guarded } from "../guards.ts";
+import { outcomeOf } from "../outcome.ts";
 
 const PROGRAMS = 3000;
 
@@ -144,7 +145,7 @@ test("the interpreter and the compiler agree on generated programs", () => {
   let ran = 0;
   for (let index = 0; index < PROGRAMS; index += 1) {
     const source = program(gen);
-    const result = interpretAndCompileTuff(source, {}, ["a", "b"]);
+    const result = outcomeOf(interpretAndCompileTuff(source, {}, ["a", "b"]));
     if (result.ok) ran += 1;
 
     const mismatched = !result.ok && result.error.reason === InterpretTuffReason.BackendMismatch;

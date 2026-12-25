@@ -9,15 +9,16 @@ import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tu
 import type { Hosts } from "../../../main/ts/runtime/hosts.ts";
 import { execute } from "../../../main/ts/runtime/run.ts";
 import { guarded } from "../guards.ts";
+import { outcomeOf } from "../outcome.ts";
 
 /** What the standalone code of a program gives: its number, or the reason it fails with. */
 function standalone(source: string, hosts: Hosts = {}): number | string {
   const types: TypeTable = new Map();
-  const tree = frontEnd(guarded(source), [], undefined, types);
+  const tree = outcomeOf(frontEnd(guarded(source), [], undefined, types));
   // A program the checker refuses is never written, so its reason is the answer.
   if (!tree.ok) return tree.error.reason;
 
-  const body = emitProgram(tree.value, types);
+  const body = outcomeOf(emitProgram(tree.value, types));
   if (body.ok !== true) return "not written";
 
   const built = new Function("$", body.value);
@@ -26,7 +27,7 @@ function standalone(source: string, hosts: Hosts = {}): number | string {
 }
 
 function interpreted(source: string): number | string {
-  const result = interpretAndCompileTuff(guarded(source));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source)));
   return result.ok ? result.value : result.error.reason;
 }
 
@@ -111,6 +112,6 @@ test.each<[string, Hosts, number | InterpretTuffReason]>([
   ["struct P { x : I32 } extern fn swap(a : [P; 2]) : [P; 2]; swap([P { x : 1I32 }, P { x : 2I32 }])[0].x", { swap: (a) => (Array.isArray(a) ? [...a].reverse() : a) }, 2],
 ])("%s with hosts gives %p", (source, hosts, wanted) => {
   expect(standalone(source, hosts)).toBe(wanted);
-  const result = interpretAndCompileTuff(guarded(source), hosts);
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source), hosts));
   expect(result.ok ? result.value : result.error.reason).toBe(wanted);
 });

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 // Reviewer-provided (architectural review of the reference types change).
 test.each<[string, InterpretTuffReason]>([
@@ -31,7 +32,7 @@ test.each<[string, InterpretTuffReason]>([
   ["let mut a=1I32; let r=&mut a; if (false) { *r = true; } 2", InterpretTuffReason.TypeMismatch],
   ["let a=1; let r=&a; if (false) { *r = 2; } 2", InterpretTuffReason.ImmutableAssignment],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { reason } });
 });
 
 // Reviewer-provided: &mut is accepted as & everywhere, and sibling branches do not share bindings.
@@ -41,14 +42,14 @@ test.each<[string, number]>([
   ["let mut x=1I32; let y=2I32; let mut a=[&y]; a=[&mut x]; *a[0]", 1],
   ["let mut x=1; if (false) { let r=&x; x=2; } else { let r=&x; let z=*r; } x", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 // Reviewer-provided: & as the operand of an operator says so.
 test.each<[string]>([["let x=true; x && &x"], ["let x=1; let r=&x; let s=&&r; **s"]])(
   "interpretTuff(%p) is a malformed expression that mentions references",
   (input) => {
-    const result = interpretAndCompileTuff(input);
+    const result = outcomeOf(interpretAndCompileTuff(input));
 
     expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
     expect(result.ok ? "" : result.error.fix).toContain("reference");

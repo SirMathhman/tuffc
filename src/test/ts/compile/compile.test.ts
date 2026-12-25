@@ -4,14 +4,15 @@ import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
 import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
 import { execute } from "../../../main/ts/runtime/run.ts";
 import { guarded } from "../guards.ts";
+import { outcomeOf } from "../outcome.ts";
 
 /** What the compiled side alone gives: its number, "declined", or the reason it failed with. */
 function compiled(source: string, args: readonly string[] = []): bigint | string {
   const types: TypeTable = new Map();
-  const tree = frontEnd(guarded(source), args, undefined, types);
+  const tree = outcomeOf(frontEnd(guarded(source), args, undefined, types));
   if (!tree.ok) return tree.error.reason;
 
-  const body = emitProgram(tree.value, types);
+  const body = outcomeOf(emitProgram(tree.value, types));
   if (!body.ok) return "declined";
 
   const program = new Function("$", body.value);

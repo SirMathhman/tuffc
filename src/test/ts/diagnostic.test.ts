@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason, interpretError } from "../../main/ts/core/diagnostics/diagnostic.ts";
+import { outcomeOf } from "./outcome.ts";
 
 test("interpretError keeps cause, why, and fix apart and joins them in the message", () => {
   const error = interpretError(
@@ -41,7 +42,7 @@ test.each([
   "type B = U8; B",
   "let r = &1; r",
 ])("every diagnostic for %p has a cause, a why, and a fix", (program) => {
-  const result = interpretAndCompileTuff(program);
+  const result = outcomeOf(interpretAndCompileTuff(program));
   expect(result.ok).toBe(false);
   if (result.ok) throw new Error("expected the program to fail");
 

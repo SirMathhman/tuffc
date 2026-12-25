@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const COUNTER = "module Counter { out fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let mut amount = 1I32; out fn increment(a : I32) : Void => { amount = plusI32(amount, a); } out fn get() => amount; } ";
 const NESTED = "namespace N { out module M { out let mut x = 1I32; this } } ";
@@ -25,7 +26,7 @@ test.each<[string, number]>([
   // Method values of one module run side by side.
   [`${BUMP}let { bump, read } = B; bump(1I32); read()`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -40,11 +41,11 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${BUMP}let { bump } = B; let &{ n } = B; fn call(f : &mut (I32) => I32) : I32 => f(1I32); call(bump); *n`, InterpretTuffReason.ReferenceMisuse, "is written while n borrows it"],
   [`${BUMP}fn once() : I32 => { let { bump } = B; bump(1I32) } let &{ n } = B; once(); *n`, InterpretTuffReason.ReferenceMisuse, "is written while n borrows it"],
 ])("interpretTuff(%p) fails with %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
 
 test("destructuring an out array of copy elements from a module copies it", () => {
-  expect(interpretAndCompileTuff(`module M { out let a = [1, 2]; } let { a } = M; 1`)).toMatchObject({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff(`module M { out let a = [1, 2]; } let { a } = M; 1`))).toMatchObject({ ok: true, value: 1 });
 });

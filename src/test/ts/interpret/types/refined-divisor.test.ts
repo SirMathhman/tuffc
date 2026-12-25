@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, number]>([
   ["10I32 / 2I32", 5],
@@ -10,7 +11,7 @@ test.each<[string, number]>([
   ["let y : I32 = 2I32; if (y != 0I32) 10I32 / y else 0I32", 5],
   ["fn f(x : U8, y : U8 > 0) : U8 => x / y; f(10U8, 2U8)", 5],
 ])("the divisor is proven, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 test.each<string>([
@@ -28,11 +29,11 @@ test.each<string>([
   "let y : I32 != 0 = 2I32; { let y = 0I32; 10I32 / y }",
   "let y : I32 != 0 = 2I32; let [y] = [0I32]; 10I32 / y",
 ])("the divisor is not proven, so %s is refused", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.DivisionByZero } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.DivisionByZero } });
 });
 
 test("a mut name that is narrowed by an if is refused, and the fix says why", () => {
-  const result = interpretAndCompileTuff("let mut y : I32 = 2I32; if (y != 0I32) 10I32 / y else 0I32");
+  const result = outcomeOf(interpretAndCompileTuff("let mut y : I32 = 2I32; if (y != 0I32) 10I32 / y else 0I32"));
   expect(!result.ok && result.error.fix).toContain("not mut");
 });
 
@@ -58,7 +59,7 @@ test("generated divisions with proven divisors give a number or a checker refusa
     });
     const sum = lines.map((_, number) => `v${number}`).reduce((total, name) => `plusI32(${total}, ${name})`);
     const source = guarded(`let d : I32 != 0 = ${1 + pick(9)}; let e : I32 != 0 = 7; ${lines.join(" ")} ${sum}`);
-    const result = interpretAndCompileTuff(source);
+    const result = outcomeOf(interpretAndCompileTuff(source));
     if (result.ok) {
       ran += 1;
       if (!Number.isInteger(result.value)) failures.push(source);

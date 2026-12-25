@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 // Each drop appends its digit to n, so n shows which drops ran and in what order.
 const BASE = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n = plusI32(timesI32(n, 10I32), B.this.id); }; ";
@@ -31,7 +32,7 @@ test.each<[string, number]>([
   [`${HOLDER}fn close(w : W) : Void => { n = plusI32(timesI32(n, 10I32), 8); let inner = w; }; type A = W drop close; { let w : A = ${PAIR}; } n`, 821],
   [`${BASE}fn close(v : [B; 1]) : Void => { n = plusI32(timesI32(n, 10I32), 8); }; type A = [B; 1] drop close; { let v : A = [B { id : 1 }]; } n`, 81],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -46,5 +47,5 @@ test.each<[string, InterpretTuffReason]>([
   [`struct B {} let mut x = 0; fn drop(B.this) : Void => { x = 1; }; struct W { a : B } let r = &x; { let w = W { a : B {} }; } *r`, InterpretTuffReason.ReferenceMisuse],
   [`struct B {} let mut x = 0; fn drop(B.this) : Void => { x = 1; }; let mut v = [B {}]; let r = &x; v[0] = B {}; let y = *r; let k = v; y`, InterpretTuffReason.ReferenceMisuse],
 ])("interpretTuff(%p) fails", (input, reason) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason } });
 });

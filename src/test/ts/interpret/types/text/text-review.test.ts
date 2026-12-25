@@ -4,6 +4,7 @@ import { textValue } from "../../../../../main/ts/core/semantics/arrays/text.ts"
 import { ExprKind, type TextExpr } from "../../../../../main/ts/core/syntax/base/ast.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 // The programs of an architecture review.
 const B = "struct B { id : I32 } let mut n = 0; fn drop(B.this) : Void => { n += 1; }; fn one() : B => B { id : 1 }; ";
@@ -20,7 +21,7 @@ test.each<[string, number]>([
   [`let s = "hello"; let t = &s[1..4]; let u = &t[1..]; u == "ll"`, 1],
   [`fn P(s : &Str) => { out let name = s; this } let p = P("bob"); p.name == "bob"`, 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -30,7 +31,7 @@ test.each<[string, InterpretTuffReason]>([
   [`let s = "hello"; let t = &s[1..4]; let u : &[Char] = &t[1..]; 1`, InterpretTuffReason.TypeMismatch],
   [`fn P(s : &Str) => { out let name = s; this } let p = P("bob"); let c : &[Char] = p.name; 1`, InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is rejected with %p", (input, reason) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result.ok ? undefined : result.error.reason).toBe(reason);
 });
 
@@ -39,7 +40,7 @@ test.each<[string, string, string]>([
   [`"a" + "b"`, "+ is used with text, which only == and != take", "strings cannot be joined yet"],
   [`match ('a') { case 1 => 1; case _ => 2; }`, "a case is a number, but the value of match is a char", "case 'a'"],
 ])("interpretTuff(%p) explains itself", (input, cause, fix) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   const error = result.ok ? undefined : result.error;
   expect(error?.reason).toBe(InterpretTuffReason.TypeMismatch);
   expect(error?.cause).toBe(cause);

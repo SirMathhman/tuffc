@@ -5,13 +5,14 @@ import {
   type InterpretTuffError,
 } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 /** Runs interpretTuff once and asserts it fails with an InterpretTuffError of the given reason. */
 function expectInterpretError(
   input: string,
   reason: InterpretTuffReason,
 ): InterpretTuffError {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result.ok).toBe(false);
   if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
 
@@ -20,21 +21,21 @@ function expectInterpretError(
 }
 
 test('interpretTuff("{ let x = 2 + 3; x } * 4") returns 20', () => {
-  expect(interpretAndCompileTuff("{ let x = 2 + 3; x } * 4")).toEqual(ok(20));
+  expect(outcomeOf(interpretAndCompileTuff("{ let x = 2 + 3; x } * 4"))).toEqual({ ok: true, value: 20 });
 });
 
 test("a top-level let is visible to the final expression", () => {
-  expect(interpretAndCompileTuff("let x = 1; x")).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff("let x = 1; x"))).toEqual({ ok: true, value: 1 });
 });
 
 test("a let inside a block shadows an outer name only inside the block", () => {
-  expect(interpretAndCompileTuff("let x = 1; let y = { let x = 2; x }; x + y")).toEqual(
-    ok(3),
+  expect(outcomeOf(interpretAndCompileTuff("let x = 1; let y = { let x = 2; x }; x + y"))).toEqual(
+    { ok: true, value: 3 },
   );
 });
 
 test("a mut binding can be assigned, including from an inner block", () => {
-  expect(interpretAndCompileTuff("let mut x = 1; x = 2; { x = 3; x }")).toEqual(ok(3));
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 1; x = 2; { x = 3; x }"))).toEqual({ ok: true, value: 3 });
 });
 
 test("assigning to a binding declared without mut throws immutable-assignment", () => {
@@ -62,23 +63,23 @@ test("let cannot be used as a name", () => {
 });
 
 test("a later let of the same name at the same level shadows the earlier one", () => {
-  expect(interpretAndCompileTuff("let x = 1; let x = 2; x")).toEqual(ok(2));
+  expect(outcomeOf(interpretAndCompileTuff("let x = 1; let x = 2; x"))).toEqual({ ok: true, value: 2 });
 });
 
 test("assignment reads the current value of a mut binding", () => {
-  expect(interpretAndCompileTuff("let mut x = 1; x = x + 1; x")).toEqual(ok(2));
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 1; x = x + 1; x"))).toEqual({ ok: true, value: 2 });
 });
 
 test("a let initializer sees the outer binding of the same name", () => {
-  expect(interpretAndCompileTuff("let x = 1; { let x = x + 1; x }")).toEqual(ok(2));
+  expect(outcomeOf(interpretAndCompileTuff("let x = 1; { let x = x + 1; x }"))).toEqual({ ok: true, value: 2 });
 });
 
 test("names may contain digits after the first character", () => {
-  expect(interpretAndCompileTuff("let x1 = 1; x1")).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff("let x1 = 1; x1"))).toEqual({ ok: true, value: 1 });
 });
 
 test("an expression statement is evaluated and its value discarded", () => {
-  expect(interpretAndCompileTuff("1; 2")).toEqual(ok(2));
+  expect(outcomeOf(interpretAndCompileTuff("1; 2"))).toEqual({ ok: true, value: 2 });
 });
 
 test("a block expression cannot start a statement", () => {
@@ -89,7 +90,7 @@ test("a block expression cannot start a statement", () => {
 });
 
 test("a block statement needs no semicolon and runs its assignments", () => {
-  expect(interpretAndCompileTuff("let mut x = 1; { x = 2; } x")).toEqual(ok(2));
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 1; { x = 2; } x"))).toEqual({ ok: true, value: 2 });
 });
 
 test("a block statement cannot be followed by a stray semicolon", () => {
@@ -98,7 +99,7 @@ test("a block statement cannot be followed by a stray semicolon", () => {
 
 /** Runs interpretTuff and returns the message of the error it fails with. */
 function messageOf(input: string): string {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   if (result.ok) throw new Error(`expected ${JSON.stringify(input)} to fail`);
 
   return result.error.message;
@@ -124,16 +125,16 @@ test("a program with 100 let statements evaluates the last name", () => {
   const lets = Array.from({ length: 100 }, (_, i) => `let ${name(i)}=1;`);
   const source = `${lets.join(" ")} ${name(99)}`;
   expect(source.length).toBeLessThanOrEqual(1024);
-  expect(interpretAndCompileTuff(source)).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value: 1 });
 });
 
 test("a shared reference reads the value of the name it borrows", () => {
-  expect(interpretAndCompileTuff("let x = 1; let y = &x; *y")).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff("let x = 1; let y = &x; *y"))).toEqual({ ok: true, value: 1 });
 });
 
 test("a mutable reference writes through to the name it borrows", () => {
-  expect(interpretAndCompileTuff("let mut x = 1; let y = &mut x; *y = 2; x")).toEqual(
-    ok(2),
+  expect(outcomeOf(interpretAndCompileTuff("let mut x = 1; let y = &mut x; *y = 2; x"))).toEqual(
+    { ok: true, value: 2 },
   );
 });
 
@@ -142,7 +143,7 @@ test("a write to a name conflicts with a shared reference that is used later", (
 });
 
 test("a reference can be used in arithmetic after dereferencing", () => {
-  expect(interpretAndCompileTuff("let x = 2; let y = &x; *y * 3")).toEqual(ok(6));
+  expect(outcomeOf(interpretAndCompileTuff("let x = 2; let y = &x; *y * 3"))).toEqual({ ok: true, value: 6 });
 });
 
 test("&mut of an immutable name is rejected", () => {
@@ -165,15 +166,15 @@ test("reading a reference as a number is rejected", () => {
 });
 
 test("a pointer to a pointer reads the number at the end of the chain", () => {
-  expect(interpretAndCompileTuff("let x = 1; let y = &x; let z = &y; **z")).toEqual(
-    ok(1),
+  expect(outcomeOf(interpretAndCompileTuff("let x = 1; let y = &x; let z = &y; **z"))).toEqual(
+    { ok: true, value: 1 },
   );
 });
 
 test("a pointer to a pointer writes through a mutable reference", () => {
   expect(
-    interpretAndCompileTuff("let mut x = 1; let mut y = &mut x; let z = &y; **z = 2; x"),
-  ).toEqual(ok(2));
+    outcomeOf(interpretAndCompileTuff("let mut x = 1; let mut y = &mut x; let z = &y; **z = 2; x")),
+  ).toEqual({ ok: true, value: 2 });
 });
 
 test("a pointer to a pointer cannot write through a shared reference", () => {
@@ -185,8 +186,8 @@ test("a pointer to a pointer cannot write through a shared reference", () => {
 
 test("a shared reference later in a pointer chain does not block a write", () => {
   expect(
-    interpretAndCompileTuff("let mut x = 1; let mut y = &mut x; let z = &y; let w = &z; ***w = 5; x"),
-  ).toEqual(ok(5));
+    outcomeOf(interpretAndCompileTuff("let mut x = 1; let mut y = &mut x; let z = &y; let w = &z; ***w = 5; x")),
+  ).toEqual({ ok: true, value: 5 });
 });
 
 test("a pointer to a pointer cannot be dereferenced past its value", () => {
@@ -194,7 +195,7 @@ test("a pointer to a pointer cannot be dereferenced past its value", () => {
 });
 
 test("a pointer chain that stops at a reference reads that reference, as in Rust", () => {
-  expect(interpretAndCompileTuff("let x = 1; let y = &x; let z = &y; let v = *z; 0")).toMatchObject({ ok: true, value: 0 });
+  expect(outcomeOf(interpretAndCompileTuff("let x = 1; let y = &x; let z = &y; let v = *z; 0"))).toMatchObject({ ok: true, value: 0 });
 });
 
 test("a pointer chain cannot write a reference", () => {

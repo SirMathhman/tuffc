@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const POINT = "struct P { x : U8, y : U8 } let p = P { x : 1U8, y : 2U8 }; ";
 
@@ -16,7 +17,7 @@ test.each<[string, number]>([
   ["let v = [1U8, 2U8]; let r = v is [a, b]; v[0]", 1],
   ["let v = [1U8, 2U8]; let w: [U8; 2] = v; w[0]", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -27,7 +28,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let v = 1U8; v is [a, b]", InterpretTuffReason.TypeMismatch, "takes the parts of an array"],
   [`${POINT}p is [a, b]`, InterpretTuffReason.TypeMismatch, "takes the parts of an array"],
 ])("interpretTuff(%p) fails with %p whose cause mentions %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
 
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(result.ok ? "" : result.error.cause).toContain(cause);
@@ -39,5 +40,5 @@ test.each<[string, number]>([
   ["let mut v = [1U8, 2U8]; let t = if (v is [mut a, b]) { a = 9U8; a } else 0U8; plusU8(v[0], t)", 10],
   ["let mut v = [1U8, 2U8]; let t = if (v is [mut a, b]) { a = 9U8; a } else 0U8; v[0]", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });

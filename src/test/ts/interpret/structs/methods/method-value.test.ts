@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 test.each<[string, number]>([
   ["fn Point(x : I32, y : I32) => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out fn manhattan() => plusI32(x, y); this } let rawFunction : (&Point.this) => I32 = Point::manhattan; let pt = Point(3, 4); rawFunction(&pt)", 7],
@@ -18,7 +19,7 @@ test.each<[string, number]>([
   // A method value inside a namespace, read by its path.
   ["namespace N { fn P(x : I32) => { out fn g() => x; this } out fn h() => { let p = P(3I32); let f = P::g; f(&p) + 0I32 }; } N::h()", 3],
 ])("interpretTuff(%p) returns %p (a method as a function value)", (input, value) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: value });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -28,16 +29,16 @@ test.each<[string, InterpretTuffReason]>([
   ["fn P(x : I32) => { out let mut n = x; out fn inc() : Void => { n += 1; }; this } let f : (&P.this) => I32 = P::inc; 1", InterpretTuffReason.MalformedExpression],
   // An out fn reads the array as a field, so the array cannot be moved out of its name.
 ])("interpretTuff(%p) is rejected with %p (a method as a function value)", (input, reason) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test("a method that changes its struct says so in its path error", () => {
-  const result = interpretAndCompileTuff("fn P(x : I32) => { out let mut n = x; out fn inc() : Void => { n += 1; }; this } let f : (&P.this) => I32 = P::inc; 1");
+  const result = outcomeOf(interpretAndCompileTuff("fn P(x : I32) => { out let mut n = x; out fn inc() : Void => { n += 1; }; this } let f : (&P.this) => I32 = P::inc; 1"));
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("changes") } });
 });
 
 test("a moved name that an out fn reads says that it is a field", () => {
-  const result = interpretAndCompileTuff("struct Q { x : I32 } fn P(a : [Q; 2]) => { out fn g() => a[0].x; let b = a; this } 1");
+  const result = outcomeOf(interpretAndCompileTuff("struct Q { x : I32 } fn P(a : [Q; 2]) => { out fn g() => a[0].x; let b = a; this } 1"));
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("field") } });
 });
 
@@ -46,10 +47,10 @@ test.each<[string, number]>([
   ["fn A() => { fn B() => { out fn g() => 1I32; this } this } 1", 1],
   ["fn A() => { fn B() => { out fn g() => 2I32; this }; let b = B(); let f = B::g; out let v = f(&b) + 0I32; this } A().v", 2],
 ])("interpretTuff(%p) returns %p (a method value of a nested struct fn)", (input, value) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: value });
 });
 
 test("a nested struct fn keeps a method that has the name of an outer one", () => {
   const source = "fn A() => { fn plusI32(a : I32, b : I32) : I32 => { if (b >= 0I32 && a <= I32::MAX - b) { return a + b; } if (b <= 0I32 && a >= I32::MIN - b) { return a + b; } 0I32 } out let x = 1I32; out fn g(&this) => A.this.x; fn B() => { out let x = 2I32; out fn g(&this) => B.this.x; this }; let b = B(); out let y = plusI32(b.g(), 0I32); this }; let a = A(); plusI32(a.y, a.g())";
-  expect(interpretAndCompileTuff(guarded(source))).toEqual(ok(3));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(source)))).toEqual({ ok: true, value: 3 });
 });

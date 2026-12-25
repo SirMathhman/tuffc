@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const HOLDER = "struct P { mut r : &I32 } ";
 
@@ -29,7 +30,7 @@ test.each<[string, number]>([
   ["let x = 5; let y = { &x }; *y", 5],
   ["struct Q { mut v : I32 } struct H { q : &mut Q } let mut q = Q { v : 1 }; let h = H { q : &mut q }; h.q.v = 8I32; q.v", 8],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -56,9 +57,9 @@ test.each<[string, InterpretTuffReason]>([
   ["let x = 1; let r = &x; match (r) { case _ => 1; }", InterpretTuffReason.ReferenceMisuse],
   ["let x = 1; &x", InterpretTuffReason.TypeMismatch],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test("a reference inside an array reads the array it points to, and a copy of the array stays usable", () => {
-  expect(interpretAndCompileTuff("let a = [1]; let r = [&a]; let b = a; let v = *r[0]; 0")).toMatchObject({ ok: true, value: 0 });
+  expect(outcomeOf(interpretAndCompileTuff("let a = [1]; let r = [&a]; let b = a; let v = *r[0]; 0"))).toMatchObject({ ok: true, value: 0 });
 });

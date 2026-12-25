@@ -3,14 +3,15 @@ import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 import { emitProgram } from "../../../main/ts/compile/js/emit.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
+import { outcomeOf } from "../outcome.ts";
 
 /** The compiled JavaScript of a program that the checker accepts. */
 function compiled(source: string): string {
   const types = new Map();
-  const tree = frontEnd(source, [], undefined, types);
+  const tree = outcomeOf(frontEnd(source, [], undefined, types));
   if (!tree.ok) throw new Error(`the checker refused ${source}`);
 
-  const body = emitProgram(tree.value, types);
+  const body = outcomeOf(emitProgram(tree.value, types));
   if (!body.ok) throw new Error(`the compiler refused ${source}`);
 
   return body.value;
@@ -38,12 +39,12 @@ test.each<string>([
   "fn f(s : [I32; 3]) : I32 => { let [u, v] = s; u }; f([1I32, 2I32, 3I32])",
   "fn f(v : I32) : I32 => { let [u, w] = v; u }; f(1I32)",
 ])("the checker refuses a match or a let pattern that does not cover its value, so %s is refused before the run", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { file: "src/main/ts/core/semantics/checking/check.ts" } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { file: "src/main/ts/core/semantics/checking/check.ts" } });
 });
 
 test("the checker refuses a let in a nested fn that names an enclosing type parameter, before any code is compiled", () => {
   const types = new Map();
-  const tree = frontEnd("fn outer<T : Int>(v : T) : I32 => { fn inner(x : I32) : I32 => { let y : T = v; 1I32 } inner(1I32) }; outer(1I32)", [], undefined, types);
+  const tree = outcomeOf(frontEnd("fn outer<T : Int>(v : T) : I32 => { fn inner(x : I32) : I32 => { let y : T = v; 1I32 } inner(1I32) }; outer(1I32)", [], undefined, types));
   expect(tree).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, file: "src/main/ts/core/semantics/checking/check.ts" } });
 });
 
@@ -51,7 +52,7 @@ test("the checker refuses a let in a nested fn that names an enclosing type para
 test("the compiled code of an assignment of arrays of known lengths has no length guard", () => {
   const source = "fn set<L : USize>(a : &mut [I32; L], b : &[I32; L]) => { *a = *b; }; let mut x = [1I32, 2I32]; let y = [3I32, 4I32]; set(&mut x, &y); x[0]";
   expect(compiled(source)).not.toContain("sameLengths");
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 3 });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value: 3 });
 });
 
 test("the compiled code of a match or a let of a pattern has no run-time match guard", () => {
@@ -67,14 +68,14 @@ test.each<string>([
   "fn f(x : [I32; 1]) : I32 => x[0]; let c = true; let b = if (c) [1I32] else [1I32, 2I32]; f(b)",
   "fn f(x : &[I32; 1]) : I32 => x[0]; let c = true; let b = if (c) [1I32] else [1I32, 2I32]; f(&b)",
 ])("a value whose array length the checker cannot see is refused where a length is fixed, so %s is refused", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
 });
 
 test.each<[string, number]>([
   ["let c = true; let a : [I32; 2] = if (c) [1I32, 2I32] else [3I32, 4I32]; a[0]", 1],
   ["fn f(x : [I32; 2]) : I32 => x[1]; let c = true; let b = if (c) [1I32, 2I32] else [3I32, 4I32]; f(b)", 2],
 ])("an array of a known length is accepted where a length is fixed, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 // A match over a union of generic structs, in an instance of the generic fn, takes the arm that holds the value. The compiled
@@ -104,7 +105,7 @@ test.each<[string, number]>([
   [`${OPTION} getSomeValue().orElse(0)`, 1],
   [`${OPTION} fn getNone() : Option<I32> => None<I32>; getNone().orElse(7)`, 7],
 ])("a match over generic union instances takes the arm that holds the value, so %s gives %p", (source, value) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 // An if that proves an index below the length of a slice that is not mut, with the index not mut, lets the compiled code read the
@@ -112,13 +113,13 @@ test.each<[string, number]>([
 test("the motivating case reads a slice inside an if that proves the index, with no run-time check", () => {
   const source = "let array = [1, 2, 3]; let slice : &[I32] = &array[..]; let index = 0USize; if (index < slice.length) slice[index] else 0";
   expect(compiled(source)).not.toContain("$.at(");
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value: 1 });
 });
 
 test("a parameter slice proven by an if reads with no run-time check", () => {
   const source = "fn f(s : &[I32], index : USize) : I32 => if (index < s.length) s[index] else 0I32; let array = [1I32, 2I32, 3I32]; f(&array[..], 1USize)";
   expect(compiled(source)).not.toContain("$.at(");
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 2 });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value: 2 });
 });
 
 // A slice has no length in its type, so each access is proven by a test of its length, by the length seen at its let, or by an if on
@@ -140,7 +141,7 @@ test.each<[string, number]>([
   [`let g = [[1I32, 2I32]]; let s = &g[0][1..]; s[0]`, 2],
 ])("a slice access proven before the run gives its element: %p", (source, value) => {
   expect(compiled(source)).not.toContain("$.at(");
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 test.each<[string]>([
@@ -156,7 +157,7 @@ test.each<[string]>([
   [`fn f(s : &mut &[I32], t : &[I32]) : I32 => if (s.length > 0USize) { *s = t; s[0] } else 0I32; 0`],
   [`fn f(s : &mut &[I32], t : &[I32], i : USize) : I32 => if (i < s.length) { *s = t; s[i] } else 0I32; 0`],
 ])("a slice access that is not proven is refused before the run: %p", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, cause: expect.stringContaining("not proven") } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.IndexOutOfRange, cause: expect.stringContaining("not proven") } });
 });
 
 const MAX_SAFE = "9007199254740991";
@@ -172,7 +173,7 @@ test.each<[string]>([
   ["fn f(x : U8 | Bool) => x is U8; f(1)"],
 ])("a plain number with one member to take it goes to the union with no run-time choice: %p", (source) => {
   expect(compiled(source)).not.toContain("$.member(");
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value: 1 });
 });
 
 test.each<[string]>([
@@ -190,7 +191,7 @@ test.each<[string]>([
   ["let mut n = 1; let mut x : U8 | Bool = true; x = n; 0"],
   ["let mut x : U8 | U16 = 1U8; x = 1; 0"],
 ])("a plain number with no known member is refused before the run: %p", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
 });
 
 test.each<[string]>([
@@ -198,7 +199,7 @@ test.each<[string]>([
   [`let a = ${MAX_SAFE}; let b = a + 1; 0`],
   [`if (false) { let y = ${MAX_SAFE} * 2; } 0`],
 ])("plain arithmetic known to leave the safe integer range is refused before the run: %p", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge, cause: expect.stringContaining("a plain ") } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge, cause: expect.stringContaining("a plain ") } });
 });
 
 test.each<[string, number]>([
@@ -207,7 +208,7 @@ test.each<[string, number]>([
   ["let a = 0; a * (0 - 1)", 0],
 ])("plain arithmetic proven in range is written with no run-time check: %p", (source, value) => {
   expect(compiled(source)).not.toContain("$.safe(");
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value });
 });
 
 // The value of a mut name is not known, so the run still checks it.
@@ -218,22 +219,22 @@ test.each<[string]>([
   ["let a = 9007199254740993; a - a"],
 ])("plain arithmetic not proven in range keeps its run-time check: %p", (source) => {
   expect(compiled(source)).toContain("$.safe(");
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TooLarge } });
 });
 
 test("a struct-fn with an out fn inside a value block is not taken for deep nesting", () => {
-  expect(interpretAndCompileTuff("let x = { fn P() => { out fn me(&this) => 1; this } 1 }; x")).toEqual({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff("let x = { fn P() => { out fn me(&this) => 1; this } 1 }; x"))).toEqual({ ok: true, value: 1 });
 });
 
 test.each<string>([
   "let a = 300; let r = a - 100U8; 0",
   "let a = -1; let r = a + 5U8; 0",
 ])("a plain number outside a sized type proves nothing of arithmetic in that type, so %s is refused", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow, file: "src/main/ts/core/semantics/checking/check.ts" } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.Overflow, file: "src/main/ts/core/semantics/checking/check.ts" } });
 });
 
 test("a closure whose declared union result has no single member for its plain number is refused by the checker", () => {
-  expect(interpretAndCompileTuff("let n = 5; let f = () : U8 | U16 => n; 1")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
+  expect(outcomeOf(interpretAndCompileTuff("let n = 5; let f = () : U8 | U16 => n; 1"))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
 });
 
 test.each<string>([
@@ -244,12 +245,12 @@ test.each<string>([
   "fn g(h : () => U8 | U16) => 1; g(() => 5)",
   "let mut y : [U8 | U16; 1] = [1U8]; y[0] = 5; 0",
 ])("plain numbers that the compiled code cannot make members of a union are refused by the checker: %p", (source) => {
-  expect(interpretAndCompileTuff(source)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, file: "src/main/ts/core/semantics/checking/check.ts" } });
 });
 
 test.each<string>([
   "let mut x : U8 | Bool = true; x = 1; x is U8",
   "let mut a : [U8 | Bool; 1] = [true]; a[0] = 1; let e = a[0]; e is U8",
 ])("a plain number with one member to take it is assigned into a union: %p", (source) => {
-  expect(interpretAndCompileTuff(source)).toEqual({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff(source))).toEqual({ ok: true, value: 1 });
 });

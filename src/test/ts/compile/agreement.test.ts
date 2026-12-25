@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 import type { HostFns } from "../../../main/ts/core/semantics/state/scope.ts";
 import { guarded } from "../guards.ts";
+import { outcomeOf } from "../outcome.ts";
 
 /** What both sides give: the number they agree on, or the reason of the error. */
 function run(source: string, hosts: HostFns = {}): number | string {
-  const result = interpretAndCompileTuff(guarded(source), hosts);
+  const result = outcomeOf(interpretAndCompileTuff(guarded(source), hosts));
   return result.ok ? result.value : result.error.reason;
 }
 

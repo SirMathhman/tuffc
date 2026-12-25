@@ -5,6 +5,7 @@ import type { TypeTable } from "../../../main/ts/core/semantics/state/query.ts";
 import { ExprKind, type Expr } from "../../../main/ts/core/syntax/base/ast.ts";
 import { frontEnd } from "../../../main/ts/interpret/front-end.ts";
 import { guarded } from "../guards.ts";
+import { outcomeOf } from "../outcome.ts";
 
 const EXPRESSIONS: ReadonlySet<unknown> = new Set(Object.values(ExprKind));
 
@@ -44,7 +45,7 @@ test.each([
   "struct Some<T> { field : T } struct None<T> {} type O = Some<I32> | None<I32>; let o : O = Some<I32> { field : 2I32 }; match (o) { case Some<I32> { field } => field; case None<I32> {} => 0I32; }",
 ])("every expression of %s has a type", (source) => {
   const types: TypeTable = new Map();
-  const tree = frontEnd(guarded(source), [], undefined, types);
+  const tree = outcomeOf(frontEnd(guarded(source), [], undefined, types));
 
   expect(tree.ok ? untyped(tree.value, types) : tree.error.message).toEqual([]);
 });

@@ -4,6 +4,7 @@ import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagno
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import type { HostFns } from "../../../../main/ts/core/semantics/state/scope.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, HostFns, number]>([
   ["extern fn get() : I32;\nget()", { get: () => 100 }, 100],
@@ -15,13 +16,13 @@ test.each<[string, HostFns, number]>([
   ["struct P { x : I32, y : I32 } extern fn mk() : P;\nmk().y", { mk: () => ({ x: 1, y: 9 }) }, 9],
   ["extern fn sum(a : [I32; 2]) : I32;\nlet a = [4I32, 5I32]; sum(a)", { sum: (xs) => (Array.isArray(xs) ? Number(xs[0]) + Number(xs[1]) : 0) }, 9],
 ])("interpretTuff(%p) with host functions returns %p", (input, hosts, expected) => {
-  expect(interpretAndCompileTuff(guarded(input), hosts)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input), hosts))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, HostFns, InterpretTuffReason, string]>([
   ["extern fn get() : I32;\nget()", {}, InterpretTuffReason.HostFailure, "no host function is registered for the extern fn \"get\""],
 ])("interpretTuff(%p) with bad host %p fails with %p", (input, hosts, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input), hosts);
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input), hosts));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -38,7 +39,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["module N { extern fn get() : I32; } 1", InterpretTuffReason.MalformedExpression, "is written in a module"],
   ["module N { out let a = 1; } extern fn N() : I32; 1", InterpretTuffReason.MalformedExpression, "is named as a module"],
 ])("interpretTuff(%p) fails to parse with %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input), {});
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input), {}));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -51,13 +52,13 @@ test.each<[string, HostFns, number]>([
   [PAIR, { mk: () => ({ x: 1, y: 2 }) }, 1],
   [PAIR, { mk: (): unknown => Object.create({ get x(): number { return 3; } }) }, 3],
 ])("interpretTuff(%p) accepts the host result of %p as %p", (input, hosts, expected) => {
-  expect(interpretAndCompileTuff(guarded(input), hosts)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input), hosts))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, HostFns, InterpretTuffReason, string]>([
   ["extern fn toString() : I32;\ntoString()", {}, InterpretTuffReason.HostFailure, "no host function is registered"],
 ])("interpretTuff(%p) with host %p fails with %p", (input, hosts, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input), hosts);
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input), hosts));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -70,14 +71,14 @@ test("a host that reuses one object is replayed as it was at each call", () => {
     return box;
   };
 
-  expect(interpretAndCompileTuff(source, { next })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff(source, { next }))).toEqual({ ok: true, value: 1 });
 });
 
 test.each<[string, HostFns]>([
   ["struct Q { m : Bool } struct P { q : Q } extern fn get() : P; let a = get(); if (a.q.m) 1 else 2", { get: () => ({}) }],
   ["struct P { m : I32 } extern fn get() : P; get().m", { get: () => ({}) }],
 ])("%s with a host that breaks its signature does not throw", (source, hosts) => {
-  expect(interpretAndCompileTuff(source, hosts)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.InternalError } });
+  expect(outcomeOf(interpretAndCompileTuff(source, hosts))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.InternalError } });
 });
 
 test("what a host throws reaches the caller", () => {
@@ -93,7 +94,7 @@ test.each<[string, HostFns, number]>([
   ['extern fn same(s : &Str) : I32;\nsame("\u00e9\u4e2d")', { same: (s) => (s === "\u00e9\u4e2d" ? 1 : 0) }, 1],
   ['extern fn same(s : &Str) : I32;\nlet t = "ab"; same(t)', { same: (s) => (s === "ab" ? 1 : 0) }, 1],
 ])("interpretTuff(%p) gives a &Str parameter to the host as a JS string", (input, hosts, expected) => {
-  expect(interpretAndCompileTuff(guarded(input), hosts)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input), hosts))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string]>([
@@ -101,7 +102,7 @@ test.each<[string]>([
   ["extern fn text(s : Str[2]) : I32;\n1"],
   ["extern fn text(s : &mut Str) : I32;\n1"],
 ])("interpretTuff(%p) is refused: a host cannot return text, or take it by value", (input) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
 });
 
 test.each<[string, string[], string]>([
@@ -116,7 +117,7 @@ test.each<[string, string[], string]>([
     return 1;
   };
 
-  expect(interpretAndCompileTuff(guarded(input), { f }, args)).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input), { f }, args))).toEqual({ ok: true, value: 1 });
   expect(seen).toEqual([expected]);
 });
 
@@ -124,21 +125,21 @@ test("a module passes a &Str to an imported native function", () => {
   const main = 'module M { let { extern f } = extern lib; extern fn f(s : &Str) : I32; out fn g() => f("in"); } M.g()';
   const lib = "export function f(s: string) { return s.length; }";
 
-  expect(interpretAndCompileTuffModules("Main", { Main: main }, { lib })).toEqual(ok(2));
+  expect(outcomeOf(interpretAndCompileTuffModules("Main", { Main: main }, { lib }))).toEqual({ ok: true, value: 2 });
 });
 
 test.each<[string, HostFns, number]>([
   ["extern fn name() : &global Str;\nextern fn count(s : &Str) : I32;\ncount(name())", { name: () => "\u00e9\u4e2d", count: (s) => (s === "\u00e9\u4e2d" ? 1 : 0) }, 1],
   ["extern fn name() : &global Str;\nextern fn count(s : &Str) : I32;\nlet t = name(); count(t)", { name: () => "\u00e9\u4e2d", count: (s) => (s === "\u00e9\u4e2d" ? 1 : 0) }, 1],
 ])("interpretTuff(%p) gives back the text a host returns, exactly", (input, hosts, expected) => {
-  expect(interpretAndCompileTuff(guarded(input), hosts)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input), hosts))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string]>([
   ["extern fn text() : &Str;\n1"],
   ["fn text() : &global Str => \"a\";\n1"],
 ])("interpretTuff(%p) is refused: text is returned only by an extern fn as &global Str", (input) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
 });
 
 test.each<[string]>([
@@ -148,7 +149,7 @@ test.each<[string]>([
   ["extern fn f() : &global Str[2];\n1"],
   ["extern fn f() : &global [I32; 1];\n1"],
 ])("interpretTuff(%p) says where global may be written", (input) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("global is written only in the return type of an extern fn") } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining("global is written only in the return type of an extern fn") } });
 });
 
 test.each<[string, HostFns, number]>([
@@ -156,14 +157,14 @@ test.each<[string, HostFns, number]>([
   ['extern fn echo(s : &Str) : &global Str;\nextern fn count(s : &Str) : I32;\nlet t = { let a = "x"; echo(a) }; count(t)', { echo: (s) => `${String(s)}${String(s)}`, count: (s) => String(s).length }, 2],
   ["extern fn name() : &global Str;\nextern fn count(s : &Str) : I32;\nfn f() : &Str => name(); count(f())", { name: () => "\ud800", count: (s) => (s === "\ufffd" ? 1 : 0) }, 1],
 ])("interpretTuff(%p) holds a global result as its UTF-8 bytes", (input, hosts, expected) => {
-  expect(interpretAndCompileTuff(guarded(input), hosts)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input), hosts))).toEqual({ ok: true, value: expected });
 });
 
 test("an imported native function returns global text", () => {
   const main = "let { extern greet } = extern lib; extern fn greet() : &global Str; let t = greet(); if (t.length == 3USize) 1 else 0";
   const lib = 'export function greet() { return "hey"; }';
 
-  expect(interpretAndCompileTuffModules("Main", { Main: main }, { lib })).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuffModules("Main", { Main: main }, { lib }))).toEqual({ ok: true, value: 1 });
 });
 
 test.each<[string, string]>([
@@ -172,7 +173,7 @@ test.each<[string, string]>([
   ["struct Q { y : &I32 } struct P { x : Q } extern fn f(p : P) : I32; 1", 'the parameter "p" of the extern fn "f" has the type P, whose field "x" is Q, whose field "y" is &I32'],
   ["extern fn g() : [&Str; 1];\n1", 'the extern fn "g" returns [&Str; 1]'],
 ])("interpretTuff(%p) names the type a host cannot pass: %p", (input, named) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   if (!result.ok) expect(result.error.cause).toContain(named);
 });
@@ -182,21 +183,21 @@ test.each<[string, string]>([
   ["extern fn g() : [&Str; 1];\n1", "whose elements are &Str"],
   ["fn P(x : I32) => { this } extern fn mk() : P; 1", "returns P, the struct of a fn"],
 ])("interpretTuff(%p) names the refused part of the type: %p", (input, named) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   if (!result.ok) expect(result.error.cause).toContain(named);
 });
 
 test("a refusal cuts a long name", () => {
   const long = "a".repeat(3000);
-  const result = interpretAndCompileTuff(`struct ${long} { x : &I32 } extern fn mk() : ${long}; 1`);
+  const result = outcomeOf(interpretAndCompileTuff(`struct ${long} { x : &I32 } extern fn mk() : ${long}; 1`));
 
   expect(result).toMatchObject({ ok: false });
   if (!result.ok) expect(result.error.cause.length).toBeLessThan(200);
 });
 
 test("a refusal of a type gives the line and column of the declaration", () => {
-  const result = interpretAndCompileTuff("let a = 1;\nextern fn get(x : &I32) : I32;\na");
+  const result = outcomeOf(interpretAndCompileTuff("let a = 1;\nextern fn get(x : &I32) : I32;\na"));
 
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining("in the declaration at line 2, column 11") } });
 });
@@ -212,7 +213,7 @@ test.each<[string, string[], string[]]>([
     return 1;
   };
 
-  expect(interpretAndCompileTuff(guarded(input), { f }, args)).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input), { f }, args))).toEqual({ ok: true, value: 1 });
   expect(seen).toEqual([expected]);
 });
 
@@ -220,7 +221,7 @@ test.each<[string]>([
   ["extern fn f(a : &mut [&Str]) : I32;\n1"],
   ["extern fn f() : &[&Str];\n1"],
 ])("interpretTuff(%p) is refused: a host cannot write a slice of text, or return one", (input) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
 });
 
 /** Hosts that take and give functions. */
@@ -252,13 +253,13 @@ test.each<[string, number]>([
   ["extern fn store(f : (I32) => I32) : Void; extern fn fire() : I32; store((x) => x); fire()", 5],
   ["extern fn run(f : (I32) => I32) : I32; extern fn twice(f : (I32) => I32) : (I32) => I32; run((x : I32) => twice((y : I32) => y)(x))", 2],
 ])("interpretTuff(%p) passes functions to and from a host, giving %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input), fnHosts())).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input), fnHosts()))).toEqual({ ok: true, value: expected });
 });
 
 test("an error in a function that a host calls is the error of the program", () => {
   const source = "extern fn run(f : (I32) => I32) : I32; extern fn nope() : I32; run((x) => nope())";
 
-  expect(interpretAndCompileTuff(source, fnHosts())).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
+  expect(outcomeOf(interpretAndCompileTuff(source, fnHosts()))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
 });
 
 test.each<[string, string]>([
@@ -266,7 +267,7 @@ test.each<[string, string]>([
   ["extern fn get() : () => &I32; 1", "whose result is &I32"],
   ["struct P { f : () => I32 } extern fn get() : P; 1", 'whose field "f" is () => I32'],
 ])("interpretTuff(%p) names the part of a function type a host cannot pass: %p", (input, named) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   if (!result.ok) expect(result.error.cause).toContain(named);
 });
@@ -280,7 +281,7 @@ test.each([
   "extern type H; extern fn give(f : (H) => I32) : I32; extern fn use(h : H) : I32; give((h) => use(h))",
   "extern type H; extern fn give(f : (H) => H) : H; extern fn use(h : H) : I32; use(give((h) => h))",
 ])("interpretTuff(%p) keeps a handle that a callback is given", (input) => {
-  expect(interpretAndCompileTuff(input, handleHosts)).toEqual(ok(7));
+  expect(outcomeOf(interpretAndCompileTuff(input, handleHosts))).toEqual({ ok: true, value: 7 });
 });
 
 const swallowing: HostFns = {
@@ -290,18 +291,18 @@ const swallowing: HostFns = {
 
 test("a host that catches what its callback throws gives one result in both backends", () => {
   const source = "extern fn swallow(f : (I32) => I32) : I32; extern fn boom() : I32; swallow((x) => boom())";
-  expect(interpretAndCompileTuff(source, swallowing)).toEqual(ok(9));
+  expect(outcomeOf(interpretAndCompileTuff(source, swallowing))).toEqual({ ok: true, value: 9 });
 });
 
 test("a missing host that a callback needs stays a host failure", () => {
   const source = "extern fn swallow(f : (I32) => I32) : I32; extern fn absent() : I32; swallow((x) => absent())";
-  expect(interpretAndCompileTuff(source, swallowing)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
+  expect(outcomeOf(interpretAndCompileTuff(source, swallowing))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
 });
 
 test("a function that fails after the run throws its diagnostic", () => {
   let kept: unknown;
   const hosts: HostFns = { store: (f) => { kept = f; } };
   const source = "extern fn store(f : () => I32) : Void; extern fn absent() : I32; store(() => absent()); 1";
-  expect(interpretAndCompileTuff(source, hosts)).toEqual(ok(1));
+  expect(outcomeOf(interpretAndCompileTuff(source, hosts))).toEqual({ ok: true, value: 1 });
   expect(() => { if (typeof kept === "function") kept(); }).toThrow(expect.objectContaining({ reason: InterpretTuffReason.HostFailure }));
 });

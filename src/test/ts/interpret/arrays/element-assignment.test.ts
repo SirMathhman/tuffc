@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, number]>([
   ["let mut a = [1, 2]; a[0] = 5; a[0]", 5],
@@ -10,7 +11,7 @@ test.each<[string, number]>([
   ["let mut a = [true]; a[0] = false; a[0]", 0],
   ["let mut a = [1]; if (false) a[0] = 2; else a[0] = 3; a[0]", 3],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason]>([
@@ -24,18 +25,18 @@ test.each<[string, InterpretTuffReason]>([
   ["let mut a = [1]; a[true] = 2; a[0]", InterpretTuffReason.TypeMismatch],
   ["b[0] = 1; 0", InterpretTuffReason.UnknownIdentifier],
 ])("interpretTuff(%p) is a %p error", (input, reason) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { reason } });
 });
 
 test("an element assignment without its semicolon is malformed", () => {
-  expect(interpretAndCompileTuff("let mut a = [1]; a[0] = 2")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("let mut a = [1]; a[0] = 2"))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });
 
 test("a compound assignment to an element is a malformed expression", () => {
-  expect(interpretAndCompileTuff("let mut a = [1]; a[0] += 1; a[0]")).toMatchObject({
+  expect(outcomeOf(interpretAndCompileTuff("let mut a = [1]; a[0] += 1; a[0]"))).toMatchObject({
     ok: false,
     error: { reason: InterpretTuffReason.MalformedExpression },
   });

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 // The programs of an architecture review. Each drop adds to n, so n counts the drops.
 const P = "struct B {} let mut n = 0; fn close(b : B) : Void => { n += 1; }; ";
@@ -23,7 +24,7 @@ test.each<[string, InterpretTuffReason]>([
   // A method value takes its receiver as a call by name does.
   [`let mut n = 0; ${METHODS}let q = P(); P::end(q); q.end()`, InterpretTuffReason.UseAfterMove],
 ])("interpretTuff(%p) is rejected with %p", (input, reason) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result.ok ? undefined : result.error.reason).toBe(reason);
 });
 
@@ -45,5 +46,5 @@ test.each<[string, number]>([
   [`${PAIR}let t = one() is B; n`, 1],
   [`${PAIR}fn either() : S | C => mk(); let t = either() is S; n`, 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });

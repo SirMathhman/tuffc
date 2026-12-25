@@ -5,6 +5,7 @@ import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tu
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { declined } from "./declines.ts";
 import { guarded } from "../guards.ts";
+import { outcomeOf } from "../outcome.ts";
 
 const PROGRAMS = 1500;
 /** How many programs one test checks, so that no test nears the time limit of a single test. */
@@ -74,7 +75,7 @@ test.each(STARTS)("the interpreter and the compiler run drops at the same points
   let ran = 0;
   const chunk = SOURCES.slice(start, start + PER_TEST);
   for (const source of chunk) {
-    const result = interpretAndCompileTuff(source);
+    const result = outcomeOf(interpretAndCompileTuff(source));
     if (result.ok) ran += 1;
 
     const mismatched = !result.ok && result.error.reason === InterpretTuffReason.BackendMismatch;

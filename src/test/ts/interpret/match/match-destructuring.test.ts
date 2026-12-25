@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const POINT = "struct P { x : U8, y : U8 } let p = P { x : 1U8, y : 2U8 }; ";
 
@@ -18,7 +19,7 @@ test.each<[string, number]>([
   ["let v = [1U8, 2U8]; match (v) { case [a, b] => a; case _ => 0U8; }", 1],
   ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; n", 1],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -32,11 +33,11 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let v = [1U8, 2U8]; match (v) { case [_, _] => 1U8; case [a, b] => a; }", InterpretTuffReason.MalformedExpression, "can never run"],
   ["let v = [1U8, 2U8]; match (v) { case [a, b] => a; case [c, d] => d; }", InterpretTuffReason.MalformedExpression, "can never run"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
 
 test("a match that binds copy elements leaves the array usable", () => {
-  expect(interpretAndCompileTuff("let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; let c = arr; 0")).toMatchObject({ ok: true, value: 0 });
+  expect(outcomeOf(interpretAndCompileTuff("let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; let c = arr; 0"))).toMatchObject({ ok: true, value: 0 });
 });

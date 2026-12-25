@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 const START = "struct B {} let mut x = 0; ";
 const DA = "fn dropA(b : B) : Void => { x += 1; }; type A = B drop dropA; ";
@@ -21,7 +22,7 @@ test.each<[string]>([
   [`${START}fn take<T>(t : T) : Void => {}; ${PLAIN}let r = &x; { take(B {}); } *r`],
   [`${START}struct C {} type O = B | C; ${PLAIN}let r = &x; { let o : O = B {}; } *r`],
 ])("interpretTuff(%p) reports the write of x", (input) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.ReferenceMisuse } });
   if (!result.ok) expect(result.error.cause).toContain(WRITTEN);
 });
@@ -33,7 +34,7 @@ test.each<[string]>([
   [`${ARRAY}for (e in held) { let c = e; } 0`],
   [`${START}fn first(r : &[B; 1]) => { let c = r[0]; } ${DA}let held : [A; 1] = [B {}]; first(&held); 0`],
 ])("interpretTuff(%p) rejects a second owner", (input) => {
-  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MoveRejected } });
+  expect(outcomeOf(interpretAndCompileTuff(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MoveRejected } });
 });
 
 test.each<[string, number]>([
@@ -42,5 +43,5 @@ test.each<[string, number]>([
   // A value copied out of a reference has no second owner when nothing drops it.
   [`${START}let held = [B {}]; let r = &held; let c = r[0]; let d = r[0]; x`, 0],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });

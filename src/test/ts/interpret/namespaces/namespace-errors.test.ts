@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, InterpretTuffReason, string]>([
   ["let n = 1; namespace Foo { let x = 1; } n", InterpretTuffReason.MalformedExpression, "is required in a namespace"],
@@ -21,7 +22,7 @@ test.each<[string, InterpretTuffReason, string]>([
   ["namespace A { out module M { out let x = 2; } out fn M() => 1; } A::M() + A::M.x", InterpretTuffReason.MalformedExpression, "is named as a module"],
   ["namespace A { out module M { out let x = 2; out fn get() => x; this } } let g : &() => I32 = () => { A::M.get(); 0 }; 1", InterpretTuffReason.TypeMismatch, ""],
 ])("interpretTuff(%p) fails with %p", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
@@ -32,7 +33,7 @@ test.each<[string, string]>([
   ["namespace Foo { out fn a() => 1; } Foo::a + 0", "call it, such as Foo::a(...)"],
   ["namespace Foo { out fn make() => { out let x = 1U8; out fn g() => x; this }; } 1", "such as fn mk() => { out fn g() => 1; this };"],
 ])("interpretTuff(%p) suggests %p in its fix", (input, fix) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.error.fix).toContain(fix);
 });

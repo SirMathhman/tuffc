@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 test.each<[string, number]>([
   ["let x = 1; this.x", 1],
@@ -20,7 +21,7 @@ test.each<[string, number]>([
   ["let r = { fn g() : I32 => 5; this.g() }; r", 5],
   ["fn get() : I32 => 100; fn f() : I32 => { fn h() : I32 => 2; this.h() }; f()", 2],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -39,15 +40,15 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let r = { fn g() : I32 => 5; 1 }; this.g()", InterpretTuffReason.UnknownIdentifier, "g"],
   ["fn g() : I32 => 7; fn f(a: I32) : I32 => { this.g() }; f(1)", InterpretTuffReason.UnknownIdentifier, "g"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(input);
+  const result = outcomeOf(interpretAndCompileTuff(input));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
 
 test("this copies an array of copy elements, which stays usable", () => {
-  expect(interpretAndCompileTuff("let array = [1, 2, 3]; let moved = this; array[0]")).toMatchObject({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff("let array = [1, 2, 3]; let moved = this; array[0]"))).toMatchObject({ ok: true, value: 1 });
 });
 
 test("this in a fn copies an array of copy elements, which stays usable", () => {
-  expect(interpretAndCompileTuff("fn f() : I32 => { let a = [1, 2]; let t = this; a[1] }; f()")).toMatchObject({ ok: true, value: 2 });
+  expect(outcomeOf(interpretAndCompileTuff("fn f() : I32 => { let a = [1, 2]; let t = this; a[1] }; f()"))).toMatchObject({ ok: true, value: 2 });
 });

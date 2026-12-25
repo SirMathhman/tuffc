@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../guards.ts";
+import { outcomeOf } from "../../outcome.ts";
 
 const ARRAY = "let mut a = [1I32, 2I32, 3I32];";
 const G = `fn g(x : &[I32; 3]) : I32 => x[2];`;
@@ -27,7 +28,7 @@ test.each<[string, number]>([
   [`let a = [1I32, 2I32]; let s = &a[1..]; let mut r : &[I32] = &a; r = s; if (r.length == 1USize) 1 else 0`, 1],
   [`let a = [1I32, 2I32, 3I32]; let mut t = 0I32; for (x in &a[1..]) { t = plusI32(t, x); } t`, 5],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -50,5 +51,5 @@ test.each<[string, InterpretTuffReason, string]>([
   [`let mut a = [1I32, 2I32, 3I32]; let s = &mut a[..]; let mut t = 0I32; for (x in s) { s[2] = 9I32; t = plusI32(t, x); } t`, InterpretTuffReason.ReferenceMisuse, "the loop borrows"],
   [`let mut a = [1I32, 2I32, 3I32]; let s = &a[..]; let mut t = 0I32; for (x in s) { a[0] = 9I32; t = plusI32(t, x); } t`, InterpretTuffReason.ReferenceMisuse, "the loop borrows"],
 ])("interpretTuff(%p) is a %s", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });

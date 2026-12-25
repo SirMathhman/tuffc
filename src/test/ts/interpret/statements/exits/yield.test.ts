@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 test.each<[string, number]>([
   ["let x = {\n  if (true) yield 100;\n  0\n};\nx", 100],
@@ -20,7 +21,7 @@ test.each<[string, number]>([
   ["fn g() : I32 => { yield 7; 1 } g()", 7],
   ["fn g(a : &I32) : &I32 => { if (true) yield a; a } let z = 1I32; *g(&z)", 1],
 ])("interpretTuff(%p) returns %p (yield)", (input, value) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: value });
 });
 
 test.each<[string, InterpretTuffReason, string]>([
@@ -40,13 +41,13 @@ test.each<[string, InterpretTuffReason, string]>([
   ["let f = { let mut n = 1; yield () => n; () => 2 }; f()", InterpretTuffReason.ReferenceMisuse, "n"],
   ["fn g(a : &I32) : &I32 => { let y = 7I32; yield &y; a } let z = 1I32; *g(&z)", InterpretTuffReason.ReferenceMisuse, "y"],
 ])("interpretTuff(%p) fails with %p (yield)", (input, reason, cause) => {
-  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toMatchObject({ ok: false, error: { reason, cause: expect.stringContaining(cause) } });
 });
 
 test("a yield of an array copy leaves the array usable after a branch", () => {
-  expect(interpretAndCompileTuff("let p = [1]; let v = { if (true) { let m = p; yield 1; } 0 }; p[0]")).toMatchObject({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff("let p = [1]; let v = { if (true) { let m = p; yield 1; } 0 }; p[0]"))).toMatchObject({ ok: true, value: 1 });
 });
 
 test("a yield of an array copy leaves the array usable after a loop", () => {
-  expect(interpretAndCompileTuff("let p = [1]; let v = { while (true) { let m = p; yield 1; } 0 }; p[0]")).toMatchObject({ ok: true, value: 1 });
+  expect(outcomeOf(interpretAndCompileTuff("let p = [1]; let v = { while (true) { let m = p; yield 1; } 0 }; p[0]"))).toMatchObject({ ok: true, value: 1 });
 });

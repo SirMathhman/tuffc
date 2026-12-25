@@ -3,6 +3,7 @@ import { interpretAndCompileTuff } from "../../../../../main/ts/interpret/interp
 import { InterpretTuffReason } from "../../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../../../guards.ts";
+import { outcomeOf } from "../../../outcome.ts";
 
 const STRUCT = "struct B { x : I32 } let mut n = 0; ";
 const DROP_B = "fn drop(B.this) : Void => { n = plusI32(n, 1); }; ";
@@ -40,7 +41,7 @@ test.each<[string, number]>([
   // drop is a name outside a type declaration.
   ["let drop = 3; drop + 1", 4],
 ])("interpretTuff(%p) returns %p", (input, expected) => {
-  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(expected));
+  expect(outcomeOf(interpretAndCompileTuff(guarded(input)))).toEqual({ ok: true, value: expected });
 });
 
 const BORROWED = "struct B {} let mut x = 0; fn dropA(b : B) : Void => { x = 1; }; type A = B drop dropA; ";
@@ -59,7 +60,7 @@ test.each<[string, InterpretTuffReason, string]>([
   [`${BORROWED}${TAKE}let r = &x; let a : A = B {}; take(a); *r`, InterpretTuffReason.ReferenceMisuse, "x is written"],
   [`${BORROWED}let r = &x; { let a : A = B {}; let b : B = a; } *r`, InterpretTuffReason.ReferenceMisuse, "x is written"],
 ])("interpretTuff(%p) fails", (input, reason, cause) => {
-  const result = interpretAndCompileTuff(guarded(input));
+  const result = outcomeOf(interpretAndCompileTuff(guarded(input)));
   expect(result).toMatchObject({ ok: false, error: { reason } });
   if (!result.ok) expect(result.error.cause).toContain(cause);
 });
