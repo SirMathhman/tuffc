@@ -88,6 +88,12 @@ export interface Writer {
   readonly ownedDrops: Map<string, string>;
   /** The kinds of the fn values whose fn declares no result, which a fn value of the run does not carry. */
   readonly unannotated: WeakSet<object>;
+  /** The fns written already named, because a fn of their run calls them ahead of their place. */
+  readonly namedAhead: Map<Statement, Fn>;
+  /** The generic fns declared ahead of their place, whose own statement declares nothing more. */
+  readonly hoistedGenerics: Set<Statement>;
+  /** For each fn of a run with generic fns declared ahead, the fns those see, which each joins once it is declared. */
+  readonly aheadViews: Map<Statement, Map<string, Fn>>;
   /** The bindings that the type of a let may name, which a fn nested in a generic fn does not have. */
   lets: Bindings;
   /** The names borrowed anywhere, which are boxed. */

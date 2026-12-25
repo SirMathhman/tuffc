@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { FILES, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import type { MatchArm } from "../../syntax/base/ast.ts";
 import { armKind } from "../control/match.ts";
@@ -44,7 +45,7 @@ import {
   walkRef,
 } from "./walk-borrows.ts";
 import { methodRunStarting, runStarting } from "../functions/recursion.ts";
-import { declareEntry } from "./state/flow.ts";
+import { declareEntry, type Summary } from "./state/flow.ts";
 import { signatureKey } from "../calls/signature/signature.ts";
 import { methodEntryKey } from "./methods/walk-method.ts";
 import { walkLambda } from "./walk-lambda.ts";
@@ -252,6 +253,14 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
 /** The result of a block that ends in no value. */
 const VOID_RESULT: Expr = { kind: ExprKind.Void };
 
+/** Whether what a fn does reaches nothing outside its body but other fns, whose ids are given. */
+function isQuiet(summary: Summary | undefined, fns: ReadonlySet<number>): boolean {
+  if (summary === undefined) return true;
+
+  const lists = [summary.accesses, summary.stores, summary.takes, summary.drops, summary.copies, summary.parts, summary.holds];
+  return lists.every((list) => (list?.length ?? 0) === 0) && summary.uses.every((id) => fns.has(id)) && summary.params.every((loans) => loans.size === 0);
+}
+
 /**
  * The flow at the start of a run, in which the fns called ahead of their place have what their bodies do. The run is walked
  * on the side until what each of them does stops changing, since each may do what another does.
@@ -269,7 +278,7 @@ function walkAhead(source: string, first: Statement, flow: Flow): Result<Flow, I
 
     return stmt.kind === StatementKind.Fn ? [signatureKey(stmt.name)] : [];
   });
-  let seen = "";
+  let seen: readonly (Summary | undefined)[] = [];
   let passes = 0;
   return loopResults<Flow, Flow, InterpretTuffError>(flow, (seed) => {
     let trial = seed;
@@ -283,9 +292,11 @@ function walkAhead(source: string, first: Statement, flow: Flow): Result<Flow, I
         const entry = trial.scope.get(key);
         return entry === undefined ? known : declareEntry(known, key, { ...entry, id: known.next }, trial.holders.get(entry.id)?.loans ?? NO_LOANS);
       }, start);
-      const summaries = JSON.stringify(keys.map((key) => next.scope.get(key)?.summary), (_, value: unknown) => (value instanceof Map || value instanceof Set ? [...value] : value));
+      const summaries = keys.map((key) => next.scope.get(key)?.summary);
       passes += 1;
-      if (summaries === seen || passes > members.length + 1) return done(next);
+      const fns = new Set([...trial.scope.values()].flatMap((entry) => (entry.signature === undefined ? [] : [entry.id])));
+      // Fns that reach nothing outside them are settled at once, so that runs nested in runs are not walked over and over.
+      if (summaries.every((summary) => isQuiet(summary, fns)) || isDeepStrictEqual(summaries, seen) || passes > members.length + 1) return done(next);
 
       seen = summaries;
       return goOn(next);

@@ -141,6 +141,14 @@ Lint enforces the last three.
 - For the interpreter, `module.exports` is the host object. Only its own functions are taken, and each is called with it as `this`. A compiled file instead imports each function by name from the library's file, with no loader of its own.
 - A library that the interpreter cannot parse, run, or take an export from is a diagnostic.
 
+### Recursion
+
+- A fn or out fn may call itself. Adjacent fn declarations with different names form a run, in which each fn may call any fn of the run, earlier or later. Any other statement, or a repeated name, ends the run. Out fns that are adjacent form a run the same way, for methods.
+- A fn called ahead of its place, from itself or a later member of its run, must declare its return type. An inferred one is refused with a diagnostic that names the fn and asks for its return type.
+- A fn with a drop, a drop itself, a host body, and a method value do not recur. A `drop` takes its value once, so a recursive one would end it twice.
+- The checker finds each run once and records it. The move check, the interpreter and the compiler look the run up by its first statement, so each sees the same run.
+- Recursion that never ends is not caught. The run ends when the host stack is full, as the host's error.
+
 ### Type declarations
 
 - A declaration is written for each struct that a module the entry reaches declares with `out struct`, and for no other module. The program is checked first, so a declaration describes only a program that checks.
@@ -824,6 +832,12 @@ Two package scripts are limited in time. `bun run test` runs the tests in parall
 
 ## Potential Problems
 
+### Recursion
+
+- **Hidden coupling:** the runs are kept in module-level maps keyed by statement, filled by the checker. A stage that walks statements the checker did not walk, such as a lowered namespace or module body, finds no run and so no recursion, with no error.
+- **Borrow cost:** the move check walks a run until its summaries stop changing, so runs nested in runs whose fns reach outer names multiply the walks.
+- **Stack use:** a source that recurses without end can take the host stack, and the interpreter takes more per call than compiled code. Nothing counts the depth.
+
 ### Type declarations
 
 - **Trusted shapes:** a TypeScript value passed into a program is not checked against its declaration, so a number out of range or a bigint in a number field reaches the program. The target fits each value given across the boundary to its declared type, as compiled code already does for arithmetic.
@@ -1015,6 +1029,14 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let an extern fn leave `: Void` out, and a drop body end in a Void call.
 - Let a program end without a final expression.
 
+#### Recursion
+
+- Allow a fn with a drop, or an owned receiver, to call itself, by ending its value once per call.
+- Let a method call itself through its receiver by name, as `NAME.f()`, which does not resolve inside a method today.
+- Count the depth of recursion and report a fixed limit as a diagnostic, instead of the host's stack error.
+- Allow recursive data through indirection, such as an owned box, so syntax trees can be written.
+- Define the meaning of a name repeated within a run, `fn f ... fn g ... fn f`, and test that it is the same in every pass.
+
 #### Language
 
 - Let `return;` leave a `Void` fn without a value.
@@ -1175,6 +1197,8 @@ The checker should report each of these, with the reason and message the run giv
 
 ##### Types and passes
 
+- Keep the per-statement state of each pass, including the recursion runs, in that pass's own state, not in module-level `WeakMap`s, so each stage's state is visible where it is made.
+
 - Make `InterpretTuffError` a discriminated union on `reason`.
 - Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
@@ -1218,7 +1242,7 @@ The checker should report each of these, with the reason and message the run giv
 
 - **Untrusted input:** source text and arguments can come from files and network clients. Neither is ever executed as code. The arguments are capped in count and total bytes before any is built. The source is capped at 65,536 characters and 1024 levels, and every echoed fragment is cut to 16, the text of a native library's throw included. A snippet is the one longer echo, of at most 80 characters of a line.
 - **Proofs as memory safety:** untrusted source can be compiled to a file that trusts the checker alone for bounds. The target is that every proof is tested adversarially, or that the writer offers a mode that keeps the checks for source from an untrusted origin. Neither exists.
-- **Run time:** a run has no limits by design, so tuffc never stops one. The target is that a caller who runs untrusted source can do so in a separate process or worker with a time and memory budget, without building that itself.
+- **Run time:** a run has no limits by design, so tuffc never stops one. Recursion lets a source run without end and exhaust the host stack, which is the only limit it meets. The target is that a caller who runs untrusted source can do so in a separate process or worker with a time and memory budget, without building that itself.
 - **Checking time:** nothing limits the time a check takes. It doubles with each nested loop, so a small source can hang the caller. The target gives the front end a budget.
 - **Host reach:** a program can call every registered host function with any values of its declared types, under any signature it declares. A host must register only functions that are safe for the source it runs, and check their arguments. Nothing checks what they return, and the size of a returned string is not limited. A `&Str` is text that the source chooses, so a host must not use it as a path, command, query, or markup without checking it.
 - **Module sets:** a set may come from a network client. The total length of the reached modules is capped before each is scanned, which also bounds how deep linking recurses. The number and size of unreached keys are not capped.

@@ -56,9 +56,6 @@ function shapeOf(writer: Writer, stmt: FnStatement): Shape | undefined {
   return result === undefined ? undefined : { params, result };
 }
 
-/** The fns written already named, because a fn of their run calls them ahead of their place. */
-const namedAhead = new WeakMap<FnStatement, Fn>();
-
 /** The env in which the fns that are called ahead of their place have the names that they are then written under. */
 export function nameAhead(writer: Writer, env: Env, ahead: readonly FnStatement[]): Env | undefined {
   const fns = new Map(env.fns);
@@ -67,7 +64,7 @@ export function nameAhead(writer: Writer, env: Env, ahead: readonly FnStatement[
     if (shape === undefined) return undefined;
 
     const fn: Fn = { name: fresh(writer, "f"), params: shape.params, result: shape.result };
-    namedAhead.set(stmt, fn);
+    writer.namedAhead.set(stmt, fn);
     fns.set(stmt.name, fn);
   }
 
@@ -92,7 +89,7 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
     return { ...env, fns: new Map(env.fns).set(stmt.name, { name: bindHost(writer, stmt.body), params, result }) };
   }
 
-  const fn: Fn = namedAhead.get(stmt) ?? { name: fresh(writer, "f"), params, result, inferred: stmt.returnType.kind === TypeKind.Inferred };
+  const fn: Fn = writer.namedAhead.get(stmt) ?? { name: fresh(writer, "f"), params, result, inferred: stmt.returnType.kind === TypeKind.Inferred };
   onNamed?.(fn);
   writer.lines.push(`const ${fn.name} = (${names.join(", ")}) => {`);
   // A fn owns what it takes by value and drops it when it ends. A drop does not: it ends the value it is given.

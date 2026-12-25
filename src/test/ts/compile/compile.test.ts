@@ -107,3 +107,14 @@ test.each<[string, bigint]>([
 ])("%s drops as the interpreter does, giving %p", (source, value) => {
   expect(compiled(source)).toBe(value);
 });
+
+test("the JavaScript of a recursive program is the same each time it is written from one tree", () => {
+  const types: TypeTable = new Map();
+  const source = "fn a<T>(x : T, n : I32) : T => if (n > 0I32) b<T>(x, n - 1I32) else x; fn b<T>(x : T, n : I32) : T => a<T>(x, n); fn c(n : I32) : I32 => if (n > 0I32) c(n - 1I32) else 1I32; a<I32>(c(2I32), 3I32)";
+  const tree = outcomeOf(frontEnd(source, [], undefined, types));
+  if (!tree.ok) throw new Error(tree.error.cause);
+
+  const first = outcomeOf(emitProgram(tree.value, types));
+  expect(first.ok).toBe(true);
+  expect(outcomeOf(emitProgram(tree.value, types))).toEqual(first);
+});

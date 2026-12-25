@@ -101,3 +101,19 @@ test.each<[string, number]>([
 ])("interpretTuff(%p) of a recursive method or member returns %p", (input, expected) => {
   expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
 });
+
+test.each<[string, number]>([
+  ["namespace N { fn f(n : I32) : I32 => if (n > 0I32) f(n - 1I32) else 5I32; out fn g() : I32 => f(3I32); } N::g()", 5],
+  ["module M { out fn f(n : I32) : I32 => if (n > 0I32) f(n - 1I32) else 6I32; out fn g() : I32 => f(3I32); } let { g } = M; g()", 6],
+  // A second fn of one name ends the run, so a fn of the first run calls the first of the two.
+  ["fn f() : I32 => 1I32; fn g() : I32 => f(); fn f() : I32 => 2I32; if (g() == 1I32 && f() == 2I32) 3I32 else 0I32", 3],
+])("interpretTuff(%p) of recursion within modules and repeated names returns %p", (input, expected) => {
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
+});
+
+test.each<[string, InterpretTuffReason]>([
+  // A drop takes its value once, so it does not call itself.
+  ["struct S { v : I32 } fn drop(S.this) : Void => { drop(S.this); }; 1", InterpretTuffReason.UnknownIdentifier],
+])("interpretTuff(%p) of a recursive drop is an error with reason %p", (input, reason) => {
+  expect(interpretAndCompileTuff(input).match(() => undefined, (error) => error.reason)).toBe(reason);
+});

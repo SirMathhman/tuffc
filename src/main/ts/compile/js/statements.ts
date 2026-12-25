@@ -17,6 +17,7 @@ import { emitLetPattern } from "./data/matching.ts";
 import { emitAssignDeref } from "./data/references.ts";
 import { convert } from "./data/numbers.ts";
 import { emitDrop, emitDue, emitLeaving, needsDrop, own } from "./base/drops.ts";
+import { runStarting } from "../../core/semantics/functions/recursion.ts";
 import { declare, fresh, hold, type EmitExpression, type EmitStatements, type Env, type Fn, type Frame, type Writer } from "./base/writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
@@ -32,7 +33,7 @@ export function emitStatements(writer: Writer, env: Env, statements: readonly St
     if (next === undefined) return undefined;
 
     current = next;
-    showToAhead(stmt, current);
+    showToAhead(writer, stmt, current);
     for (const name of declaredNames(stmt)) {
       const local = current.locals.get(name);
       if (local !== undefined) current = { ...current, locals: new Map(current.locals).set(name, own(writer, current.drops, frame, local, lastUse(name, statements, index, result))) };
@@ -43,8 +44,6 @@ export function emitStatements(writer: Writer, env: Env, statements: readonly St
 
   return current;
 }
-
-import { runStarting } from "../../core/semantics/functions/recursion.ts";
 
 const NO_RESULT: Expr = { kind: ExprKind.Void };
 
@@ -117,7 +116,6 @@ function emitDiscarded(writer: Writer, env: Env, expr: Expr, expression: EmitExp
   return env;
 }
 
-/** A namespace runs its statements, and each member it exports is then seen under its path. */
 /** The env at the start of a run, in which the fns called ahead of their place are declared. */
 function emitAhead(writer: Writer, env: Env, first: Statement, expression: EmitExpression): Env | undefined {
   const run = runStarting(first);
@@ -136,29 +134,25 @@ function emitAhead(writer: Writer, env: Env, first: Statement, expression: EmitE
     const declared = declareGeneric(writer, shared, stmt, expression).fns.get(stmt.name);
     if (declared !== undefined) fns.set(stmt.name, declared);
 
-    hoistedGenerics.add(stmt);
+    writer.hoistedGenerics.add(stmt);
   }
-  for (const member of run.members) aheadViews.set(member, fns);
+  for (const member of run.members) writer.aheadViews.set(member, fns);
 
   return shared;
 }
 
 /** Lets the generic fns declared ahead of their place call a fn of their run once it is declared. */
-function showToAhead(stmt: Statement, env: Env): void {
+function showToAhead(writer: Writer, stmt: Statement, env: Env): void {
   if (stmt.kind !== StatementKind.Fn) return;
 
   const fn = env.fns.get(stmt.name);
-  if (fn !== undefined) aheadViews.get(stmt)?.set(stmt.name, fn);
+  if (fn !== undefined) writer.aheadViews.get(stmt)?.set(stmt.name, fn);
 }
-
-const aheadViews = new WeakMap<Statement, Map<string, Fn>>();
-
-const hoistedGenerics = new WeakSet<Statement>();
 
 /** A fn declaration. A generic fn is written when it is used, and so is a method value of a program with drops. */
 function emitDeclared(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
   const dropped = droppedBy(stmt);
-  if (hoistedGenerics.has(stmt)) return env;
+  if (writer.hoistedGenerics.has(stmt)) return env;
   if (stmt.typeParams.length > 0) return dropped === undefined ? declareGeneric(writer, env, stmt, expression) : declareGenericDrop(writer, env, stmt, dropped, expression);
   // A method value is declared with its struct, ahead of any drop of the struct, which its caller sees.
   if (stmt.methodValue === true && writer.hasDrops) return declareGeneric(writer, env, stmt, expression, true);
@@ -166,6 +160,7 @@ function emitDeclared(writer: Writer, env: Env, stmt: FnStatement, expression: E
   return emitFn(writer, env, stmt, expression);
 }
 
+/** A namespace runs its statements, and each member it exports is then seen under its path. */
 function emitNamespace(writer: Writer, env: Env, stmt: NamespaceStatement, expression: EmitExpression): Env | undefined {
   const inner = emitStatements(writer, env, stmt.statements, expression);
   if (inner === undefined) return undefined;
