@@ -372,6 +372,26 @@ match (n) {
 
 The cases must cover every value, `_` comes last, and all results need compatible types.
 
+A case may be a literal or the name of a variable, and it matches as `==` would. So text, chars, and structs work too:
+
+<!-- expect: 12 -->
+```tuff
+struct Point { x : I32, y : I32 }
+let origin = Point { x : 0, y : 0 };
+let p = Point { x : 0, y : 0 };
+let a = match (p) {
+  case origin => 10;
+  case _ => 0;
+};
+let b = match ("up") {
+  case "up" => 2;
+  case _ => 0;
+};
+a + b
+```
+
+As with `==`, a struct is compared only between two variables, using its `eq` when it has one. Text and struct cases never cover every value, so these matches need `_`.
+
 Arrays and structs use **shape cases**:
 
 <!-- expect: 3 -->

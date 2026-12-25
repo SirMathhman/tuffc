@@ -36,7 +36,6 @@ In order of how much they stop.
 Each has a workaround, but would be felt on every file:
 
 - No `return;` in a `Void` function.
-- Text cannot be a `match` case.
 - Every addition needs a proof that it stays in range.
 - Errors do not all carry a position.
 

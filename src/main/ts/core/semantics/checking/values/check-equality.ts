@@ -1,11 +1,11 @@
-import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
-import { ExprKind, type BinaryExpr, type CallExpr, type Expr, type RefExpr, type StructType } from "../../syntax/base/ast.ts";
-import { Operator } from "../../syntax/base/tokenize.ts";
-import { isSignature, signatureKey, type InferKind, type NameKinds } from "../calls/signature/signature.ts";
-import { comparedStruct, recordOperatorExpansion, structEqKey } from "../state/struct-equality.ts";
-import { aKind, isRefKind, isScalarKind, isStructKind, isText, ValueKind, type Kind } from "../types/base/kinds.ts";
-import { kindOfType } from "../types/type-test.ts";
+import { err, ok, type Result } from "../../../diagnostics/result.ts";
+import { FILES, InterpretTuffReason, interpretError, echoInput, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
+import { ExprKind, type BinaryExpr, type CallExpr, type Expr, type RefExpr, type StructType } from "../../../syntax/base/ast.ts";
+import { Operator } from "../../../syntax/base/tokenize.ts";
+import { isSignature, signatureKey, type InferKind, type NameKinds } from "../../calls/signature/signature.ts";
+import { comparedStruct, recordOperatorExpansion, structEqKey } from "../../state/struct-equality.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, isText, ValueKind, type Kind } from "../../types/base/kinds.ts";
+import { kindOfType } from "../../types/type-test.ts";
 
 /** The most fields one comparison may visit, counting the fields of nested structs. */
 const MAX_COMPARED_FIELDS = 256;

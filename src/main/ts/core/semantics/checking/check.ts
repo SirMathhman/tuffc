@@ -19,12 +19,13 @@ import { knownValue } from "../calls/refinement/range.ts";
 import { boundProblem } from "../types/refinement/refinement.ts";
 import { mutableKey, outerTypeKey, refinedKey } from "../calls/signature/name-keys.ts";
 import { paramNames } from "../../syntax/types/same-type.ts";
-import { checkEquality } from "./check-equality.ts";
+import { checkEquality } from "./values/check-equality.ts";
 import { narrowedAssignment } from "./narrow.ts";
 import { outerTypeLet, voidValue } from "../calls/call-errors.ts";
 import { unseenLength, unseenLengthError } from "../arrays/kind-lengths.ts";
 import { checkCallExpr, checkValueCall } from "./void-call.ts";
 import { checkArms, matchProblem } from "../control/match.ts";
+import { checkComparedCases } from "./values/check-cases.ts";
 import { checkCondition, checkIf, checkStatementIf, kindsAfterIf } from "./check-if.ts";
 import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../state/adoption.ts";
@@ -398,7 +399,7 @@ function checkMatch(
     const problem = matchProblem(source, scrutinee, expr.arms);
     if (problem !== undefined) return err(problem);
 
-    const result = checkArms(source, expr.arms, scrutinee, kinds, inferKind);
+    const result = checkComparedCases(source, expr, scrutinee, kinds, inferKind).andThen(() => checkArms(source, expr.arms, scrutinee, kinds, inferKind));
     return result.andThen((resultValue) => {
       const sizedProblem = recordSized(expr, resultValue, expr.arms.map((arm) => arm.value), source);
       return sizedProblem === undefined ? result : err(sizedProblem);

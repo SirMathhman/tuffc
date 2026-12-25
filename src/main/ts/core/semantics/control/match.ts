@@ -13,6 +13,9 @@ import {
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, PatternKind, type Expr, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../syntax/base/ast.ts";
+import { Operator } from "../../syntax/base/tokenize.ts";
+import { compareText } from "../arrays/text.ts";
+import { operatorExpansion } from "../state/struct-equality.ts";
 import { sameStruct } from "../../syntax/types/same-type.ts";
 import type { Bindings } from "../../syntax/types/instantiate.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
@@ -21,7 +24,7 @@ import type { Scope } from "../state/scope.ts";
 import { bindName } from "../functions/functions.ts";
 import { type InferKind, type NameKinds } from "../calls/signature/signature.ts";
 import { borrowBound, boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
-import { aKind, isRefKind, isScalarKind, isStructKind, isUnionKind, literalKind, joinKind, structUnion, ValueKind, type Kind, type StructKind } from "../types/base/kinds.ts";
+import { aKind, isRefKind, isScalarKind, isStructKind, isText, isUnionKind, literalKind, joinKind, structUnion, ValueKind, type Kind, type StructKind } from "../types/base/kinds.ts";
 import { fitKind, isTyped, type Typed, type Value } from "../types/base/operate.ts";
 import { eachResult } from "../../diagnostics/result-loops.ts";
 
@@ -86,19 +89,21 @@ export function matchProblem(
   scrutinee: Kind | undefined,
   arms: readonly MatchArm[],
 ): InterpretTuffError | undefined {
-  if (scrutinee !== undefined && isRefKind(scrutinee)) {
+  const shaped = arms.some((arm) => arm.shape !== undefined);
+  // Text compares by its bytes through any reference, so a reference to text is a value a case can equal.
+  if (scrutinee !== undefined && isRefKind(scrutinee) && (shaped || !isText(scrutinee))) {
     return interpretError(
       InterpretTuffReason.ReferenceMisuse,
       FILES.check,
       echoInput(source),
       `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
-      "match compares a number or a boolean, and a reference is neither.",
+      "match compares a number, a boolean, or text, and this reference is to none of these.",
       "match on the value it refers to, such as match (*r) { case _ => 1; }.",
     );
   }
 
-  const shaped = arms.some((arm) => arm.shape !== undefined);
-  if (scrutinee !== undefined && !isScalarKind(scrutinee) && !shaped) {
+  const compared = isText(scrutinee) || (scrutinee !== undefined && isStructKind(scrutinee) && arms.some((arm) => arm.pattern?.kind === ExprKind.Identifier));
+  if (scrutinee !== undefined && !isScalarKind(scrutinee) && !shaped && !compared) {
     return typeMismatch(
       source,
       `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
@@ -224,6 +229,11 @@ function withShape(source: string, shape: Pattern | undefined, scrutinee: Kind |
   });
 }
 
+/** Whether a case compares the matched value with a variable or a string, as == does. */
+export function isComparedCase(pattern: Expr): boolean {
+  return pattern.kind === ExprKind.Identifier || pattern.kind === ExprKind.Text;
+}
+
 /**
  * The kind of a match's cases, each checked with the names its shape binds. Every case value is
  * checked, since only one runs, and the values must agree in type.
@@ -313,13 +323,33 @@ export function notCovered(source: string): InterpretTuffError {
 
 /**
  * Whether a value matches a case. A shape case matches an array or struct of its shape, a case _
- * matches any value, and a literal case matches a typed value equal to its literal.
+ * matches any value, a literal case matches a typed value equal to its literal, and a case that names a
+ * variable or a string matches as == would.
  */
-function armMatches(value: Value, arm: MatchArm, typeArgs: Bindings): boolean {
-  if (arm.shape !== undefined) return matchesPattern(arm.shape, value, typeArgs);
-  if (arm.pattern === undefined) return true;
+function armMatches(source: string, value: Value, arm: MatchArm, scope: Scope, evaluateExpr: EvaluateExpr): Result<boolean, InterpretTuffError> {
+  if (arm.shape !== undefined) return ok(matchesPattern(arm.shape, value, scope.typeArgs));
 
-  return isTyped(value) && caseMatches(value, arm.pattern);
+  const { pattern } = arm;
+  if (pattern === undefined) return ok(true);
+  if (!isComparedCase(pattern)) return ok(isTyped(value) && caseMatches(value, pattern));
+
+  const expansion = operatorExpansion(pattern);
+  if (expansion !== undefined) return evaluateExpr(source, expansion, scope).map((same) => isTyped(same) && same.value === 1n);
+
+  return evaluateExpr(source, pattern, scope).andThen((given) => {
+    const text = compareText(source, Operator.Equal, value, given);
+    if (text !== undefined) return text.map((same) => same.value === 1n);
+
+    return ok(isTyped(value) && isTyped(given) && value.value === given.value);
+  });
+}
+
+/** The first case from index on that the value matches. A later case is not tried, so it compares nothing. */
+function findArm(source: string, value: Value, arms: readonly MatchArm[], index: number, scope: Scope, evaluateExpr: EvaluateExpr): Result<MatchArm | undefined, InterpretTuffError> {
+  const arm = arms[index];
+  if (arm === undefined) return ok(undefined);
+
+  return armMatches(source, value, arm, scope, evaluateExpr).andThen((matched) => (matched ? ok(arm) : findArm(source, value, arms, index + 1, scope, evaluateExpr)));
 }
 
 /** Whether a typed value equals a case pattern. */
@@ -342,7 +372,7 @@ export function evaluateMatch(
 ): Result<Value, InterpretTuffError> {
   const scrutinee = evaluateExpr(source, expr.scrutinee, scope);
   return scrutinee.andThen((value) => {
-    if (!isTyped(value) && !("elements" in value)) {
+    if (!isTyped(value) && !("elements" in value) && !isText(value.kind)) {
       return err(
         interpretError(
           InterpretTuffReason.TypeMismatch,
@@ -355,7 +385,12 @@ export function evaluateMatch(
       );
     }
 
-    const arm = expr.arms.find((candidate) => armMatches(value, candidate, scope.typeArgs));
+    return findArm(source, value, expr.arms, 0, scope, evaluateExpr).andThen((arm) => runArm(source, expr, value, arm, scope, evaluateExpr));
+  });
+}
+
+/** Runs the value of the case that matched, ending what the case does not take of the matched value. */
+function runArm(source: string, expr: MatchExpr, value: Value, arm: MatchArm | undefined, scope: Scope, evaluateExpr: EvaluateExpr): Result<Value, InterpretTuffError> {
     if (arm === undefined) {
       return err(
         interpretError(
@@ -393,5 +428,4 @@ export function evaluateMatch(
         }).andThen(() => result);
       });
     });
-  });
 }

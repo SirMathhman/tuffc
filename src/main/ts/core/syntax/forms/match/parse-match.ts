@@ -1,7 +1,7 @@
 import { err } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../base/tokenize.ts";
 import { ExprKind, type Expr, type MatchArm, type Pattern } from "../../base/ast.ts";
-import { describe, malformed, parsed, isNameToken, type Context, type Step } from "../../base/parse-base.ts";
+import { describe, malformed, parsed, isAlias, isNameToken, RESERVED, type Context, type Step } from "../../base/parse-base.ts";
 import { namedPattern, parseAnyPattern, unitPattern } from "./parse-pattern.ts";
 
 /** The pattern or shape that starts a case, before the case's value. */
@@ -21,6 +21,9 @@ export interface MatchParsers {
   readonly operand: OperandParser;
   readonly expression: ExpressionParser;
 }
+
+/** The expressions a case may compare the matched value with. */
+const CASE_VALUES: ReadonlySet<ExprKind> = new Set([ExprKind.Literal, ExprKind.Boolean, ExprKind.Text]);
 
 /** The fix for a match whose value is not in parentheses. */
 const MATCH_PAREN_FIX = `wrap the value in parentheses, such as match (x) { case true => 1; case _ => 2; }`;
@@ -99,8 +102,8 @@ function isCatchAll(arm: MatchArm): boolean {
 }
 
 /**
- * Parses one case that starts at pos with the word "case". The pattern is a number or boolean
- * literal, an array or struct shape such as [a, b] or { x, y }, or _.
+ * Parses one case that starts at pos with the word "case". The pattern is a number, boolean, char, or
+ * string literal, a variable name, an array or struct shape such as [a, b] or { x, y }, or _.
  */
 function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchArm> {
   const caseWord = ctx.tokens[pos];
@@ -132,6 +135,11 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
   }
 
   const after = ctx.tokens[pos + 2];
+  // A name before => would read as the parameter of a closure, so it is taken here as the variable the case compares with.
+  if (first?.kind === TokenKind.Identifier && after?.kind === TokenKind.FatArrow && !RESERVED.has(first.text)) {
+    return parseCaseValue(ctx, pos + 2, { pattern: { kind: ExprKind.Identifier, name: first.text, alias: isAlias(ctx, first.text) } }, parsers);
+  }
+
   if (isNameToken(first) && (after?.kind === TokenKind.OpenBrace || (after?.kind === TokenKind.Operator && after.op === Operator.Less))) {
     return err(
       malformed(
@@ -145,13 +153,13 @@ function parseArm(ctx: Context, pos: number, parsers: MatchParsers): Step<MatchA
 
   const pattern = parsers.operand(ctx, pos + 1, false);
   return pattern.andThen((patternValue) => {
-    if (patternValue.node.kind !== ExprKind.Literal && patternValue.node.kind !== ExprKind.Boolean) {
+    if (!CASE_VALUES.has(patternValue.node.kind)) {
       return err(
         malformed(
           ctx.source,
           `${describe(ctx.source, first)}, where a case pattern is required`,
-          "a case starts with a literal pattern or _, and the next token is neither.",
-          `write a number or boolean literal such as 1, 2U8, or true, or _ to match any value.`,
+          "a case starts with a literal, a variable name, a shape, or _, and the next token starts none of these.",
+          `write a literal such as 1, true, 'a', or "text", the name of a variable to compare with, or _ to match any value.`,
         ),
       );
     }

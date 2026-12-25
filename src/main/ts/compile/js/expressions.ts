@@ -15,11 +15,11 @@ import { emitContractCall, emitContractObject, isContractCall } from "./items/co
 import { emitHost } from "./items/externs.ts";
 import { emitDrop, emitLeaving } from "./base/drops.ts";
 import { isCopied, isHeld } from "./base/kinds.ts";
-import { emitIsPattern, emitMatch } from "./data/matching.ts";
+import { compareText, emitIsPattern, emitMatch } from "./data/matching.ts";
 import { typedLiteralKind } from "../../core/semantics/types/type-test.ts";
 import { binary, convert, literal } from "./data/numbers.ts";
 import { isTest, narrowed } from "./data/unions.ts";
-import { emitDeref, emitRef, followed } from "./data/references.ts";
+import { emitDeref, emitRef } from "./data/references.ts";
 import { referenceJs, CHECKED_DEREF, CHECKED_NOT, fresh, hold, type EmitExpression, type Emitted, type EmitStatements, type Env, type Writer } from "./base/writer.ts";
 
 export function emitExpression(writer: Writer, env: Env, expr: Expr, statements: EmitStatements): Emitted | undefined {
@@ -135,19 +135,6 @@ function emitBinary(writer: Writer, expr: BinaryExpr, emit: Emit): Emitted | und
 
   writer.lines.push(`${result} = ${right.js};`, "}");
   return { js: result, kind: ValueKind.Boolean };
-}
-
-/** == and != of two strings compare their bytes, seen through any references. */
-function compareText(writer: Writer, op: Operator, left: Emitted, right: Emitted): Emitted | undefined {
-  if ((op !== Operator.Equal && op !== Operator.NotEqual) || !isText(right.kind)) return undefined;
-
-  const bytes = [left, right].map((side) => {
-    let value: Emitted | undefined = side;
-    while (value !== undefined && typeof value.kind !== "string" && isRefKind(value.kind)) value = followed(writer, value);
-
-    return value?.js;
-  });
-  return bytes.includes(undefined) ? undefined : hold(writer, `${op === Operator.Equal ? "" : "!"}$.sameText(${bytes.join(", ")})`, ValueKind.Boolean);
 }
 
 function emitBlock(writer: Writer, env: Env, expr: BlockExpr, statements: EmitStatements): Emitted | undefined {

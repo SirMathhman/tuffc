@@ -1,7 +1,11 @@
 // Writes match, the let of a pattern, and the test of a pattern.
-import { isArrayKind, isStructKind, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
+import { isArrayKind, isRefKind, isStructKind, isText, isUnionKind, ValueKind, literalKind, type Kind } from "../../../core/semantics/types/base/kinds.ts";
 import { kindOfType } from "../../../core/semantics/types/type-test.ts";
 import { ExprKind, PatternKind, type Expr, type IsPatternExpr, type LetPatternStatement, type MatchArm, type MatchExpr, type Pattern, type StructType } from "../../../core/syntax/base/ast.ts";
+import { Operator } from "../../../core/syntax/base/tokenize.ts";
+import { isComparedCase } from "../../../core/semantics/control/match.ts";
+import { operatorExpansion } from "../../../core/semantics/state/struct-equality.ts";
+import { followed } from "./references.ts";
 import { isFresh } from "../../../core/syntax/base/access.ts";
 import { substituteStruct } from "../../../core/syntax/types/instantiate.ts";
 import { sameStruct } from "../../../core/syntax/types/same-type.ts";
@@ -112,18 +116,19 @@ export function emitIsPattern(writer: Writer, env: Env, expr: IsPatternExpr, exp
 }
 
 /** The test of whether a case matches the value, which a case _ always does. */
-function armTest(writer: Writer, arm: MatchArm, value: Emitted): string | undefined {
+function armTest(writer: Writer, env: Env, arm: MatchArm, value: Emitted, expression: EmitExpression): string | undefined {
   if (arm.shape !== undefined) return shapeTest(writer, arm.shape, value);
 
   const { pattern } = arm;
   const { kind } = value;
   if (pattern === undefined) return "true";
+  if (isComparedCase(pattern)) return comparedTest(writer, env, pattern, value, expression);
   if (typeof kind !== "string") {
     if (!isUnionKind(kind)) return "false";
 
     // A case takes a union value when its literal equals the value of some member.
     const tests = kind.members.flatMap((member) => {
-      const test = armTest(writer, arm, { js: `${value.js}.v`, kind: member });
+      const test = armTest(writer, env, arm, { js: `${value.js}.v`, kind: member }, expression);
       return test === undefined || test === "false" ? [] : [`${value.js}.t === ${tagOf(writer, member)} && ${test}`];
     });
     return tests.length === 0 ? "false" : tests.map((test) => `(${test})`).join(" || ");
@@ -137,6 +142,30 @@ function armTest(writer: Writer, arm: MatchArm, value: Emitted): string | undefi
   return js === undefined ? "false" : `${value.js} === ${js}`;
 }
 
+/** The test of a case that names a variable or a string, which compares as == does. */
+function comparedTest(writer: Writer, env: Env, pattern: Expr, value: Emitted, expression: EmitExpression): string | undefined {
+  const expansion = operatorExpansion(pattern);
+  if (expansion !== undefined) return expression(writer, env, expansion)?.js;
+
+  const given = expression(writer, env, pattern);
+  if (given === undefined) return undefined;
+
+  return isText(value.kind) ? compareText(writer, Operator.Equal, value, given)?.js : `${value.js} === ${given.js}`;
+}
+
+/** == and != of two strings compare their bytes, seen through any references. */
+export function compareText(writer: Writer, op: Operator, left: Emitted, right: Emitted): Emitted | undefined {
+  if ((op !== Operator.Equal && op !== Operator.NotEqual) || !isText(right.kind)) return undefined;
+
+  const bytes = [left, right].map((side) => {
+    let value: Emitted | undefined = side;
+    while (value !== undefined && typeof value.kind !== "string" && isRefKind(value.kind)) value = followed(writer, value);
+
+    return value?.js;
+  });
+  return bytes.includes(undefined) ? undefined : hold(writer, `${op === Operator.Equal ? "" : "!"}$.sameText(${bytes.join(", ")})`, ValueKind.Boolean);
+}
+
 /** Writes each case as a test under one label, which the first case that matches leaves with the result. */
 export function emitMatch(writer: Writer, env: Env, expr: MatchExpr, expression: EmitExpression): Emitted | undefined {
   const kind: Kind | undefined = writer.types.get(expr);
@@ -148,7 +177,7 @@ export function emitMatch(writer: Writer, env: Env, expr: MatchExpr, expression:
   const result = fresh(writer, "v");
   writer.lines.push(`let ${result};`, `b${result}: {`);
   for (const arm of expr.arms) {
-    const test = armTest(writer, arm, value);
+    const test = armTest(writer, env, arm, value, expression);
     if (test === undefined) return undefined;
     // A case that can match no value of this type is not written.
     if (test === "false") continue;

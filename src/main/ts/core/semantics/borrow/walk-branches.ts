@@ -14,6 +14,7 @@ import { joinExits, joinPaths } from "./state/walk-exits.ts";
 import type { LoopWalk } from "./walk-loops.ts";
 import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type MatchArm, type MatchExpr } from "../../syntax/base/ast.ts";
 import type { Kind } from "../types/base/kinds.ts";
+import { operatorExpansion } from "../state/struct-equality.ts";
 import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** The walks a branch needs. They are passed in, so this module does not import the move check. */
@@ -50,7 +51,11 @@ export function walkIfStatement(walk: BranchWalk, source: string, stmt: IfStatem
  */
 export function walkMatch(walk: BranchWalk, source: string, expr: MatchExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   const moves = expr.arms.some((arm) => arm.shape !== undefined && arm.shape.borrowed !== true);
-  const value = walk.expr(source, expr.scrutinee, flow, moves);
+  // The cases compare the value before any case takes it, so their names are read where the value has not moved yet.
+  const compared = walk.expr(source, expr.scrutinee, flow, false).andThen((read) => eachResult(expr.arms, ({ pattern }) => {
+    return pattern === undefined ? ok(undefined) : walk.expr(source, operatorExpansion(pattern) ?? pattern, read, false).map(() => undefined);
+  }));
+  const value = compared.andThen(() => walk.expr(source, expr.scrutinee, flow, moves));
   return value.andThen((valueValue) => walk.kindOf(source, expr.scrutinee, flow).andThen((scrutinee) => {
     let joined: Flow | undefined;
     return eachResult(expr.arms, (arm) => {
