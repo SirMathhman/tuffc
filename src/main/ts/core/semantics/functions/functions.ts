@@ -13,11 +13,12 @@ import { PATH_SEPARATOR } from "../../syntax/nodes/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/base/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "../types/base/kinds.ts";
 import { labelResult, resolveStruct, setResult } from "../types/this-result.ts";
-import { capturedKey, METHOD_KEY, mutableKey, narrowedKey, OUTER_TYPE_PREFIX, outerTypeKey, outFieldKey, plainKey, privateKey, refinedKey, TYPE_PARAM_PREFIX, typeParamKey } from "../calls/signature/name-keys.ts";
+import { capturedKey, METHOD_KEY, mutableKey, narrowedKey, OUTER_TYPE_PREFIX, outerTypeKey, outFieldKey, plainKey, privateKey, refinedKey, TYPE_PARAM_PREFIX, typeParamKey, recursionKey } from "../calls/signature/name-keys.ts";
 import {
   argumentLengthMismatch,
   typeMismatch,
 } from "../arrays/kind-lengths.ts";
+import { findRun } from "./recursion.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
 import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { parameterBoundProblem } from "../calls/refinement/problem.ts";
@@ -196,6 +197,23 @@ export function bindParams(source: string, kinds: NameKinds, params: readonly Fn
   }
 
   return ok(bound);
+}
+
+/**
+ * The names at a statement of a list: when a run of fns starts there, the fns that are called ahead of their place have their
+ * signatures already.
+ */
+export function declareAhead(statements: readonly Statement[], index: number, kinds: NameKinds): NameKinds {
+  const run = findRun(statements, index);
+  if (run === undefined || (run.ahead.length === 0 && run.untyped.length === 0)) return kinds;
+
+  let next: NameKinds = kinds;
+  // A signature holds what its callees assign, so it is made again until that has passed through each fn of the run.
+  for (let pass = 0; pass < run.members.length && run.ahead.length > 0; pass += 1) {
+    for (const stmt of run.ahead) next = bindName(next, signatureKey(stmt.name), signatureOf(stmt, next));
+  }
+
+  return run.untyped.reduce((marked, name) => bindName(marked, recursionKey(name), undefined), next);
 }
 
 /**

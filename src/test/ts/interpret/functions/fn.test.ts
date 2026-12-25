@@ -23,7 +23,6 @@ test.each<[string, number]>([
 
 test.each<[string, InterpretTuffReason]>([
   ["add(1)", InterpretTuffReason.UnknownIdentifier],
-  ["fn f() : I32 => f(); f()", InterpretTuffReason.UnknownIdentifier],
   ["fn f(x: I32) : I32 => y; let y = 1I32; f(1)", InterpretTuffReason.UnknownIdentifier],
   ["{ fn f() : I32 => 1; f() } + f()", InterpretTuffReason.UnknownIdentifier],
   ["fn f(x: I32) : I32 => x; f()", InterpretTuffReason.TypeMismatch],
@@ -64,4 +63,30 @@ test("an array of copy elements passed to a fn is copied, so its name stays usab
 
 test("a fn that returns a copy array leaves the array it returned usable", () => {
   expect(outcomeOf(interpretAndCompileTuff("fn p() : [I32; 1] => [1]; let a = p(); let b = a; a[0]"))).toMatchObject({ ok: true, value: 1 });
+});
+
+test.each<[string, number]>([
+  ["fn f(n : I32) : I32 => if (n > 0I32) f(n - 1I32) else 3I32; f(5I32)", 3],
+  ["fn even(n : I32) : Bool => if (n > 0I32) odd(n - 1I32) else true; fn odd(n : I32) : Bool => if (n > 0I32) even(n - 1I32) else false; if (even(10I32)) 1 else 0", 1],
+  ["fn outer() : I32 => { fn g(n : I32) : I32 => if (n > 0I32) g(n - 1I32) else 4I32; g(2I32) }; outer()", 4],
+  ["fn a(n : I32) : I32 => if (n > 0I32) { let f = a; f(n - 1I32) } else 3I32; a(2I32)", 3],
+  ["fn last<T>(x : T, n : I32) : T => if (n > 0I32) last<T>(x, n - 1I32) else x; last<I32>(7I32, 3I32)", 7],
+  ["fn a<T>(x : T, n : I32) : T => if (n > 0I32) b<T>(x, n - 1I32) else x; fn b<T>(x : T, n : I32) : T => a<T>(x, n); a<I32>(9I32, 4I32)", 9],
+  // A write that a later fn of the run makes is one that the fn calling it makes.
+  ["let mut c = 0I32; fn a(n : I32) : Void => { if (n > 0I32) { b(n - 1I32); } }; fn b(n : I32) : Void => { c = 7I32; a(n); }; a(3I32); c", 7],
+  // An inner fn that calls itself hides an outer fn of its name.
+  ["fn f(n : I32) : I32 => 1I32; { fn f(n : I32) : I32 => if (n > 0I32) f(n - 1I32) else 2I32; f(1I32) }", 2],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(outcomeOf(interpretAndCompileTuff(input))).toEqual({ ok: true, value: expected });
+});
+
+test.each<[string, InterpretTuffReason]>([
+  // A call at or before the place of a fn needs its return type.
+  ["fn f(n : I32) => f(n); 1", InterpretTuffReason.UnknownIdentifier],
+  ["fn a() : I32 => b(); fn b() => 1I32; a()", InterpretTuffReason.UnknownIdentifier],
+  // Any other statement ends the run, as does a second fn of one name.
+  ["fn a() : I32 => b(); let x = 1I32; fn b() : I32 => x; a()", InterpretTuffReason.UnknownIdentifier],
+  ["fn a() : I32 => b(); fn c() : I32 => 1I32; fn c() : I32 => 2I32; fn b() : I32 => 1I32; a()", InterpretTuffReason.UnknownIdentifier],
+])("interpretTuff(%p) is an error with reason %p", (input, reason) => {
+  expect(interpretAndCompileTuff(input).match(() => undefined, (error) => error.reason)).toBe(reason);
 });

@@ -8,7 +8,7 @@ import { sameChain, storedChain } from "../../core/syntax/types/owned-chain.ts";
 import { declaredNames, lastUse } from "../../core/semantics/drop/last-use.ts";
 import { ExprKind, StatementKind, type Expr, type FnStatement, type IfStatement, type LetStatement, type NamespaceStatement, type Statement, type WhileStatement } from "../../core/syntax/base/ast.ts";
 import { emitAssignElement, emitFor, typed } from "./data/aggregates.ts";
-import { emitFn } from "./items/functions.ts";
+import { emitFn, nameAhead } from "./items/functions.ts";
 import { declareGeneric, declareGenericDrop } from "./items/generics.ts";
 import { emitModuleLet } from "./items/modules.ts";
 import { annotated } from "./base/kinds.ts";
@@ -17,7 +17,7 @@ import { emitLetPattern } from "./data/matching.ts";
 import { emitAssignDeref } from "./data/references.ts";
 import { convert } from "./data/numbers.ts";
 import { emitDrop, emitDue, emitLeaving, needsDrop, own } from "./base/drops.ts";
-import { declare, fresh, hold, type EmitExpression, type EmitStatements, type Env, type Frame, type Writer } from "./base/writer.ts";
+import { declare, fresh, hold, type EmitExpression, type EmitStatements, type Env, type Fn, type Frame, type Writer } from "./base/writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
 export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression, result: Expr = NO_RESULT): Env | undefined {
@@ -25,10 +25,14 @@ export function emitStatements(writer: Writer, env: Env, statements: readonly St
   const frame: Frame = [];
   let current: Env = { ...env, frames: [...env.frames, frame] };
   for (const [index, stmt] of statements.entries()) {
-    const next = emitStatement(writer, current, stmt, expression);
+    const hoisted = emitAhead(writer, current, stmt, expression);
+    if (hoisted === undefined) return undefined;
+
+    const next = emitStatement(writer, hoisted, stmt, expression);
     if (next === undefined) return undefined;
 
     current = next;
+    showToAhead(stmt, current);
     for (const name of declaredNames(stmt)) {
       const local = current.locals.get(name);
       if (local !== undefined) current = { ...current, locals: new Map(current.locals).set(name, own(writer, current.drops, frame, local, lastUse(name, statements, index, result))) };
@@ -39,6 +43,8 @@ export function emitStatements(writer: Writer, env: Env, statements: readonly St
 
   return current;
 }
+
+import { runStarting } from "../../core/semantics/functions/recursion.ts";
 
 const NO_RESULT: Expr = { kind: ExprKind.Void };
 
@@ -112,9 +118,47 @@ function emitDiscarded(writer: Writer, env: Env, expr: Expr, expression: EmitExp
 }
 
 /** A namespace runs its statements, and each member it exports is then seen under its path. */
+/** The env at the start of a run, in which the fns called ahead of their place are declared. */
+function emitAhead(writer: Writer, env: Env, first: Statement, expression: EmitExpression): Env | undefined {
+  const run = runStarting(first);
+  if (run === undefined || run.ahead.length === 0) return env;
+
+  const plain = run.ahead.filter((stmt) => stmt.typeParams.length === 0);
+  const named = nameAhead(writer, env, plain);
+  if (named === undefined) return undefined;
+
+  // The generic ones share one map, so an instance of one can ask for an instance of any.
+  const fns = new Map(named.fns);
+  const shared: Env = { ...named, fns };
+  for (const stmt of run.ahead) {
+    if (stmt.typeParams.length === 0) continue;
+
+    const declared = declareGeneric(writer, shared, stmt, expression).fns.get(stmt.name);
+    if (declared !== undefined) fns.set(stmt.name, declared);
+
+    hoistedGenerics.add(stmt);
+  }
+  for (const member of run.members) aheadViews.set(member, fns);
+
+  return shared;
+}
+
+/** Lets the generic fns declared ahead of their place call a fn of their run once it is declared. */
+function showToAhead(stmt: Statement, env: Env): void {
+  if (stmt.kind !== StatementKind.Fn) return;
+
+  const fn = env.fns.get(stmt.name);
+  if (fn !== undefined) aheadViews.get(stmt)?.set(stmt.name, fn);
+}
+
+const aheadViews = new WeakMap<Statement, Map<string, Fn>>();
+
+const hoistedGenerics = new WeakSet<Statement>();
+
 /** A fn declaration. A generic fn is written when it is used, and so is a method value of a program with drops. */
 function emitDeclared(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
   const dropped = droppedBy(stmt);
+  if (hoistedGenerics.has(stmt)) return env;
   if (stmt.typeParams.length > 0) return dropped === undefined ? declareGeneric(writer, env, stmt, expression) : declareGenericDrop(writer, env, stmt, dropped, expression);
   // A method value is declared with its struct, ahead of any drop of the struct, which its caller sees.
   if (stmt.methodValue === true && writer.hasDrops) return declareGeneric(writer, env, stmt, expression, true);

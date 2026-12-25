@@ -43,6 +43,9 @@ import {
   walkIndexes,
   walkRef,
 } from "./walk-borrows.ts";
+import { runStarting } from "../functions/recursion.ts";
+import { declareEntry } from "./state/flow.ts";
+import { signatureKey } from "../calls/signature/signature.ts";
 import { walkLambda } from "./walk-lambda.ts";
 import { walkOutFn } from "./methods/walk-method.ts";
 import { isRefKind, type Kind } from "../types/base/kinds.ts";
@@ -249,6 +252,38 @@ function walkAccess(source: string, expr: IndexExpr | FieldExpr, flow: Flow, mov
 const VOID_RESULT: Expr = { kind: ExprKind.Void };
 
 /**
+ * The flow at the start of a run, in which the fns called ahead of their place have what their bodies do. The run is walked
+ * on the side until what each of them does stops changing, since each may do what another does.
+ */
+function walkAhead(source: string, first: Statement, flow: Flow): Result<Flow, InterpretTuffError> {
+  const run = runStarting(first);
+  if (run === undefined || run.ahead.length === 0) return ok(flow);
+
+  const keys = run.ahead.map((stmt) => signatureKey(stmt.name));
+  let seen = "";
+  let passes = 0;
+  return loopResults<Flow, Flow, InterpretTuffError>(flow, (seed) => {
+        let trial = seed;
+    return eachResult(run.members, (member) =>
+      walkStatement(source, member, trial).map((next) => {
+        trial = next;
+      }),
+    ).map(() => {
+      const next = keys.reduce((known, key) => {
+        const entry = trial.scope.get(key);
+        return entry === undefined ? known : declareEntry(known, key, { ...entry, id: known.next }, trial.holders.get(entry.id)?.loans ?? NO_LOANS);
+      }, flow);
+      const summaries = JSON.stringify(keys.map((key) => next.scope.get(key)?.summary), (_, value: unknown) => (value instanceof Map || value instanceof Set ? [...value] : value));
+      passes += 1;
+      if (summaries === seen || passes > run.members.length + 1) return done(next);
+
+      seen = summaries;
+      return goOn(next);
+    });
+  });
+}
+
+/**
  * Walks statements in order. Each let adds its name for the statements after it, and a let of a struct with a drop makes
  * that drop due after its last use, which is replayed at that point. result is the value of the block, which is read last.
  */
@@ -259,7 +294,11 @@ function walkStatements(source: string, statements: readonly Statement[], flow: 
     const stmt = statements[index];
     if (stmt === undefined) return replayDrops(source, pending, statements.length, current).map((ended) => done(ended));
 
-    return walkStatement(source, stmt, current)
+    return walkAhead(source, stmt, current)
+      .andThen((ahead) => {
+        current = ahead;
+        return walkStatement(source, stmt, current);
+      })
       .andThen((next) => replayOnExits(source, pending, index, current, next))
       .andThen((left): Result<Turn<number, Flow>, InterpretTuffError> => {
         current = left;

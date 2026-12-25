@@ -417,14 +417,8 @@ function registerOwnedDrop(scope: Scope, owned: string, body: Expr, definition: 
   if (called !== undefined) scope.run.consumers.add(called.body);
 }
 
-/**
- * The scope after a declaration. The function keeps the scope from before the declaration,
- * so its body sees the names declared earlier and never itself.
- */
-export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
-  const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
-  const dropped = droppedBy(stmt);
-  const definition = {
+function definitionOf(stmt: FnStatement, scope: Scope): FunctionDef {
+  return {
     typeParams: stmt.typeParams,
     params: stmt.params,
     returnType: stmt.returnType,
@@ -433,6 +427,38 @@ export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
     thisResult: stmt.thisResult === true,
     methodValue: stmt.methodValue,
   };
+}
+
+/**
+ * The scope in which the fns of a run that are called ahead of their place are already declared. The body of each fn of the
+ * run sees the fns before it, and all of those.
+ */
+export function declareRunAhead(members: readonly FnStatement[], early: readonly FnStatement[], scope: Scope): Scope {
+  const views: Map<string, FunctionDef>[] = [];
+  const ahead = new Map<string, FunctionDef>();
+  let earlier = scope.functions;
+  for (const stmt of members) {
+    const functions = new Map(earlier);
+    views.push(functions);
+    earlier = declareFunction(stmt, { ...scope, functions }).functions;
+    const definition = earlier.get(stmt.name);
+    if (definition !== undefined && early.includes(stmt)) ahead.set(stmt.name, definition);
+  }
+  for (const view of views) {
+    for (const [name, definition] of ahead) view.set(name, definition);
+  }
+
+  return { ...scope, functions: new Map([...scope.functions, ...ahead]) };
+}
+
+/**
+ * The scope after a declaration. The function keeps the scope from before the declaration,
+ * so its body sees the names declared earlier, and itself only when it was declared ahead.
+ */
+export function declareFunction(stmt: FnStatement, scope: Scope): Scope {
+  const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+  const dropped = droppedBy(stmt);
+  const definition = definitionOf(stmt, scope);
   const functions = new Map(scope.functions).set(stmt.name, definition);
   if (struct !== undefined) functions.set(structEqKey(struct), definition);
   if (dropped !== undefined && stmt.drops === undefined) functions.set(structDropKey(dropped), definition);

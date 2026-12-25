@@ -15,6 +15,12 @@ import { convert } from "../data/numbers.ts";
 import { emitDue, holding, needsDrop, own, structKey } from "../base/drops.ts";
 import { declare, fresh, hold, type EmitExpression, type Emitted, type Env, type Fn, type Frame, type Writer } from "../base/writer.ts";
 
+/** The kinds that a call of a fn takes and gives. */
+interface Shape {
+  readonly params: readonly Kind[];
+  readonly result: Kind;
+}
+
 /** A struct that a struct-fn builds, under the name of the type the fn declares. */
 function named(built: Kind, declared: Kind | undefined): Kind {
   if (declared === undefined || typeof built === "string" || typeof declared === "string" || !isStructKind(built) || !isStructKind(declared)) return built;
@@ -23,36 +29,61 @@ function named(built: Kind, declared: Kind | undefined): Kind {
 }
 
 /**
- * Emits a fn as a JavaScript function, whose body sees the names declared before it and never itself. A method, a generic
+ * Emits a fn as a JavaScript function, whose body sees the names declared before it, and its run when it is called ahead. A method, a generic
  * fn, and a fn that drops are not written yet.
  */
-export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression, instance = false): Env | undefined {
+export function emitFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression, instance = false, named?: (fn: Fn) => void): Env | undefined {
   const held = writer.lets;
   writer.lets = instance ? writer.bindings : new Map();
-  const written = writeFn(writer, env, stmt, expression);
+  const written = writeFn(writer, env, stmt, expression, named);
   writer.lets = held;
   return written;
 }
 
-function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression): Env | undefined {
-  if (stmt.typeParams.length > 0) return undefined;
-
-  const dropped = droppedBy(stmt);
-
+/** What a call of a fn needs: the kinds of its parameters and of its result. Undefined when one is not written yet. */
+function shapeOf(writer: Writer, stmt: FnStatement): Shape | undefined {
   // A generic struct-fn gives the struct its body builds, which is the struct of this instance.
   const built = stmt.thisResult === true && writer.bindings.size > 0 ? writer.types.get(stmt.body) : undefined;
   const result = isHeld(built) ? named(built, resultKind(writer, stmt)) : resultKind(writer, stmt);
-  const locals = new Map(env.locals);
   const params: Kind[] = [];
-  const names: string[] = [];
   for (const param of stmt.params) {
     const kind = annotated(typeIn(writer, param.type));
     if (kind === undefined) return undefined;
 
     params.push(kind);
-    names.push(fresh(writer, "a"));
   }
-  if (result === undefined) return undefined;
+
+  return result === undefined ? undefined : { params, result };
+}
+
+/** The fns written already named, because a fn of their run calls them ahead of their place. */
+const namedAhead = new WeakMap<FnStatement, Fn>();
+
+/** The env in which the fns that are called ahead of their place have the names that they are then written under. */
+export function nameAhead(writer: Writer, env: Env, ahead: readonly FnStatement[]): Env | undefined {
+  const fns = new Map(env.fns);
+  for (const stmt of ahead) {
+    const shape = shapeOf(writer, stmt);
+    if (shape === undefined) return undefined;
+
+    const fn: Fn = { name: fresh(writer, "f"), params: shape.params, result: shape.result };
+    namedAhead.set(stmt, fn);
+    fns.set(stmt.name, fn);
+  }
+
+  return { ...env, fns };
+}
+
+function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitExpression, onNamed?: (fn: Fn) => void): Env | undefined {
+  if (stmt.typeParams.length > 0) return undefined;
+
+  const dropped = droppedBy(stmt);
+  const shape = shapeOf(writer, stmt);
+  if (shape === undefined) return undefined;
+
+  const { params, result } = shape;
+  const locals = new Map(env.locals);
+  const names = stmt.params.map(() => fresh(writer, "a"));
 
   // An extern fn is the host function itself, unless it has a value to drop after the call.
   // A &Str is converted to a JS string on the way, and a &global Str result is converted back, so an extern fn with either is a fn
@@ -61,7 +92,8 @@ function writeFn(writer: Writer, env: Env, stmt: FnStatement, expression: EmitEx
     return { ...env, fns: new Map(env.fns).set(stmt.name, { name: bindHost(writer, stmt.body), params, result }) };
   }
 
-  const fn: Fn = { name: fresh(writer, "f"), params, result, inferred: stmt.returnType.kind === TypeKind.Inferred };
+  const fn: Fn = namedAhead.get(stmt) ?? { name: fresh(writer, "f"), params, result, inferred: stmt.returnType.kind === TypeKind.Inferred };
+  onNamed?.(fn);
   writer.lines.push(`const ${fn.name} = (${names.join(", ")}) => {`);
   // A fn owns what it takes by value and drops it when it ends. A drop does not: it ends the value it is given.
   const frame: Frame = [];

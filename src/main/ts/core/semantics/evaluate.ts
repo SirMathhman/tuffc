@@ -30,6 +30,7 @@ import {
   type Scope,
   childScope,
   declareFunction,
+  declareRunAhead,
   lookupFunction,
 } from "./state/scope.ts";
 import { evaluateAccess, evaluateAnnotatedArray, evaluateArray, evaluateRepeat, type DropReplaced, type EvaluateExpr } from "./arrays/evaluate-array.ts";
@@ -102,6 +103,8 @@ function adoptLet(source: string, stmt: LetStatement, value: Value, scope: Scope
   return fitKind(sized, value.value, source).map((fit) => ({ kind: sized, value: fit }));
 }
 
+import { runStarting } from "./functions/recursion.ts";
+
 /** Runs one statement and gives how it completed: carried on in a scope, or yielded, which leaves the block that holds it. */
 function runStatement(source: string, stmt: Statement, scope: Scope): Result<Completion, InterpretTuffError> {
   if (stmt.kind === StatementKind.Yield) return runYield(source, stmt, scope, evaluate);
@@ -156,7 +159,10 @@ function runCarried(
     }));
   }
   if (stmt.kind === StatementKind.LetPattern) return runLetPattern(source, stmt, scope, evaluate);
-  if (stmt.kind === StatementKind.Fn) return ok(declareFunction(stmt, scope));
+  if (stmt.kind === StatementKind.Fn) {
+    const run = runStarting(stmt);
+    return ok(declareFunction(stmt, run === undefined || run.ahead.length === 0 ? scope : declareRunAhead(run.members, run.ahead, scope)));
+  }
   // An out fn is a method of the struct its fn returns, so it is not a function of the scope.
   if (stmt.kind === StatementKind.OutFn || stmt.kind === StatementKind.Satisfies) return ok(scope);
   if (stmt.kind === StatementKind.AssignDeref) {

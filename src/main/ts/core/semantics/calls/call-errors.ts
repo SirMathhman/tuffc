@@ -325,3 +325,15 @@ export function writtenDrop(source: string): InterpretTuffError {
     "remove the call, and let the value be dropped after its last use.",
   );
 }
+
+/** The error for a call at or before the place of a fn that declares no return type. */
+export function untypedRecursion(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.UnknownIdentifier,
+    FILES.check,
+    echoInput(source),
+    `"${echoInput(name)}" is called before its return type is known`,
+    "a fn that calls itself, or is called by an earlier fn of its run, is checked after the call, so the call needs a declared return type.",
+    `declare the return type, such as fn ${echoInput(name)}() : I32 => ...;, or declare the fn before the call without recursion.`,
+  );
+}

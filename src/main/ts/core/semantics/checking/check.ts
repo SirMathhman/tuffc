@@ -38,7 +38,7 @@ import { checkOutFn, fieldWriteProblem } from "./out-fn.ts";
 import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../control/patterns.ts";
 import { checkSatisfies } from "../structs/check-satisfies.ts";
-import { bindName, checkFn, resolveName, writtenName } from "../functions/functions.ts";
+import { bindName, checkFn, declareAhead, resolveName, writtenName } from "../functions/functions.ts";
 import { capturedKey } from "../calls/signature/name-keys.ts";
 import { isSignature, signatureKey, variableKind } from "../calls/signature/signature.ts";
 import { checkCall, fnValueKind } from "../calls/check-call.ts";
@@ -92,7 +92,8 @@ function checkStatements(
   kinds: Kinds,
 ): Result<Kinds, InterpretTuffError> {
   let current = kinds;
-  return eachResult(statements, (stmt) => {
+  return eachResult(statements.entries(), ([index, stmt]) => {
+    current = declareAhead(statements, index, current);
     return checkStatement(source, stmt, current).andThen((next) => {
       current = next;
       return ok(undefined);

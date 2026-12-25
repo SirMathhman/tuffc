@@ -48,7 +48,7 @@ export function declareGeneric(writer: Writer, env: Env, stmt: FnStatement, expr
     const held = writer.bindings;
     writer.bindings = new Map([...outer, ...bindTypes(stmt.typeParams, typeArgs)]);
     const start = writer.lines.length;
-    const fn = emitFn(writer, deferred ? { ...env, drops } : env, { ...stmt, typeParams: [] }, expression, true)?.fns.get(stmt.name);
+    const fn = emitFn(writer, deferred ? { ...env, drops } : env, { ...stmt, typeParams: [] }, expression, true, (named) => written.set(key, named))?.fns.get(stmt.name);
     writer.bindings = held;
     if (fn === undefined) return undefined;
 

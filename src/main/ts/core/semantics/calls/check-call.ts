@@ -10,7 +10,7 @@ import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./signature/name-keys.ts";
 import { argumentLengthMismatch, typeMismatch, unseenLength, unseenLengthError } from "../arrays/kind-lengths.ts";
 import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
 import { PASSABLE_WHY, hostText, hostTextList, refusedPart } from "../../syntax/types/host-types.ts";
-import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, writtenDrop, typeArityMismatch, unknownFunction } from "./call-errors.ts";
+import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, writtenDrop, typeArityMismatch, untypedRecursion, unknownFunction } from "./call-errors.ts";
 import { typeOfKind } from "../types/kind-type.ts";
 import { modeOfWrites } from "../state/writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
@@ -23,6 +23,8 @@ import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature/signature.ts";
 import { refinementProblem } from "./refinement/problem.ts";
 import { done, goOn, loopResults, eachResult } from "../../diagnostics/result-loops.ts";
+
+import { recursionKey } from "./signature/name-keys.ts";
 
 /** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
 function localFunction(kinds: NameKinds, name: string): NameKind {
@@ -84,6 +86,8 @@ export function checkCall(
     const held = expr.local === true ? undefined : variableKind(kinds, expr.name);
     if (isFnKind(held)) return checkFnValueCall(source, expr, held, kinds, inferKind);
     if (held !== undefined) return err(notAFunction(source, expr.name, held));
+
+    if (kinds.has(recursionKey(expr.name))) return err(untypedRecursion(source, expr.name));
 
     return err(kinds.has(MEMBER_KEY) ? unseenSibling(source, expr.name) : unknownFunction(FILES.check, source, expr.name));
   }
