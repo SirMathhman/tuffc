@@ -80,6 +80,7 @@ import { checkAssignDeref, inferDeref, inferReached, inferRef } from "./check-re
 import { inferContractObject } from "../structs/check-contract-object.ts";
 import { assignableKinds, compatibleKinds, aKind, isArrayKind, isRefKind, isScalarKind, isSizedKind, isUnionKind, literalKind, sameKind, ValueKind, type Kind, joinKind, movesOnRead, isText, textKind } from "../types/base/kinds.ts";
 import { ARITHMETIC, arithmeticKind, fitKind, intParamArithmetic, operandProblem } from "../types/base/operate.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** The kind of each name visible at one point. undefined means the kind is not known before running. */
 type Kinds = NameKinds;
@@ -91,14 +92,12 @@ function checkStatements(
   kinds: Kinds,
 ): Result<Kinds, InterpretTuffError> {
   let current = kinds;
-  for (const stmt of statements) {
-    const next = checkStatement(source, stmt, current);
-    if (!next.ok) return next;
-
-    current = next.value;
-  }
-
-  return ok(current);
+  return eachResult(statements, (stmt) => {
+    return checkStatement(source, stmt, current).andThen((next) => {
+      current = next;
+      return ok(undefined);
+    });
+  }).map(() => current);
 }
 
 /** Checks one statement and returns the kinds the statements after it see. */

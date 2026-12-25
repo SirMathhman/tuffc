@@ -24,6 +24,7 @@ import { ExprKind, TypeKind, type Accessor, type ArrayExpr, type ArrayType, type
 import { kindOfType } from "../types/type-test.ts";
 import { accessChain, isFresh } from "../../syntax/base/access.ts";
 import { fieldCell } from "./field-cell.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** Drops what a cell holds as its value ends, such as one that an assignment replaces. Passed in so this module does not import the drops. */
 export type DropReplaced = (cell: MutableCell) => Result<undefined, InterpretTuffError>;
@@ -35,12 +36,9 @@ export type DropReplaced = (cell: MutableCell) => Result<undefined, InterpretTuf
 export function abandon(failure: InterpretTuffError, taken: readonly Value[], drop: DropReplaced): Result<never, InterpretTuffError> {
   if (failure !== RETURNING) return err(failure);
 
-  for (const value of [...taken].reverse()) {
-    const dropped = drop(toCell(value));
-    if (!dropped.ok) return dropped;
-  }
-
-  return err(failure);
+  return eachResult([...taken].reverse(), (value) => {
+    return drop(toCell(value)).map(() => undefined);
+  }).andThen(() => err(failure));
 }
 
 /** Evaluates one expression in a scope. Passed in because evaluate calls this module, and this module needs evaluate for its parts. */
@@ -68,16 +66,18 @@ export function evaluateAnnotatedArray(
   drop: DropReplaced,
 ): Result<Value, InterpretTuffError> {
   const values: Value[] = [];
-  for (const element of elements) {
+  return eachResult(elements, (element) => {
     const value = element.kind === ExprKind.Array && element.repeat === undefined && type.element.kind === TypeKind.Array
       ? evaluateAnnotatedArray(source, element.elements, type.element, scope, evaluateExpr, drop)
       : evaluateExpr(source, element, scope);
-    if (!value.ok) return abandon(value.error, values, drop);
-
-    values.push(value.value);
-  }
-
-  return ok({ kind: { element: kindOfType(type.element), length: Number(type.length) }, elements: values });
+    return value.match<Result<undefined, InterpretTuffError>>(
+      (valueValue) => {
+        values.push(valueValue);
+        return ok(undefined);
+      },
+      (error) => abandon(error, values, drop),
+    );
+  }).map(() => ({ kind: { element: kindOfType(type.element), length: Number(type.length) }, elements: values }));
 }
 
 /** Evaluates [value; length]. The value runs once. */

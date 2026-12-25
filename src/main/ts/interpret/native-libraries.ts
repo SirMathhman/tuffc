@@ -6,6 +6,7 @@ import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import type { HostFns } from "../core/semantics/state/scope.ts";
 import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
 import type { NativeImport } from "../core/syntax/base/parse-base.ts";
+import { whenResult } from "../core/diagnostics/result-loops.ts";
 
 /** The object a CommonJS module puts what it exports on. */
 interface CommonJsModule {
@@ -87,15 +88,13 @@ export function loadNatives(imports: readonly NativeImport[], natives: Natives, 
       return err(noLibrary(library));
     }
 
-    if (!loaded.has(library)) {
-      const script = scriptOf(library, source);
-      if (!script.ok) return script;
-
-      const ran = run(library, script.value);
-      if (!ran.ok) return ran;
-
-      loaded.set(library, ran.value);
-    }
+    const checked = whenResult(!loaded.has(library), () => {
+      return scriptOf(library, source).andThen((script) => run(library, script).andThen((ran) => {
+        loaded.set(library, ran);
+        return ok(undefined);
+      }));
+    });
+    if (!checked.ok) return checked;
 
     const fn = hostOf(library, loaded.get(library), name);
     if (!fn.ok) return fn;

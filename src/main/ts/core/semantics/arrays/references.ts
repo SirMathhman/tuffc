@@ -27,6 +27,7 @@ import {
 import type { AssignDerefStatement, DerefExpr, Expr, RefExpr, SliceRange } from "../../syntax/base/ast.ts";
 import { placeText } from "../../syntax/base/access.ts";
 import { isReceiverName } from "../../syntax/nodes/ast-kinds.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** A cell and whether it may be written through the way it was reached. */
 interface Place {
@@ -44,19 +45,17 @@ function placeOf(source: string, expr: RefExpr, scope: Scope, evaluateExpr: Eval
 
   let cell = binding.cell;
   let writable = binding.mutable;
-  for (const index of expr.indexes) {
+  return eachResult(expr.indexes, (index) => {
     while (isRefCell(cell)) {
       writable = cell.kind.writable;
       cell = cell.target;
     }
 
-    const element = elementCell(source, cell, [{ index }], scope, evaluateExpr);
-    if (!element.ok) return element;
-
-    cell = element.value;
-  }
-
-  return ok({ cell, writable });
+    return elementCell(source, cell, [{ index }], scope, evaluateExpr).andThen((element) => {
+      cell = element;
+      return ok(undefined);
+    });
+  }).map(() => ({ cell, writable }));
 }
 
 /**

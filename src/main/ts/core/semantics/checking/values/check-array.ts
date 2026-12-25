@@ -9,6 +9,7 @@ import { Bound, arrayNameOf, indexProblem } from "../../calls/refinement/index-p
 import { aKind, compatibleKinds, isArrayKind, isRefKind, joinKind, movesOnRead, ValueKind, type Kind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { annotationMismatch, referentOf, sameLengths, typeMismatch, withoutLengths } from "../../arrays/kind-lengths.ts";
+import { eachResult } from "../../../diagnostics/result-loops.ts";
 
 /** The kind of [value; length]: the value is read once and copied, so its type must be one that is copied. */
 export function inferRepeat(source: string, expr: ArrayExpr, repeat: RepeatCount, kinds: NameKinds, inferKind: InferKind): Result<Kind | undefined, InterpretTuffError> {
@@ -69,34 +70,34 @@ export function inferArray(
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
   const parts = elements.map((expr) => inferKind(source, expr, kinds));
-  for (const part of parts) {
-    if (!part.ok) return part;
-  }
+  return eachResult(parts, (part) => {
+    return part.map(() => undefined);
+  }).andThen(() => {
+    const known = parts.flatMap((part) => (part.ok && part.value !== undefined ? [part.value] : []));
+    const element = known[0];
+    if (element === undefined) return ok(undefined);
 
-  const known = parts.flatMap((part) => (part.ok && part.value !== undefined ? [part.value] : []));
-  const element = known[0];
-  if (element === undefined) return ok(undefined);
+    let joined: Kind = element;
+    for (const kind of known) {
+      const next = joinKind(joined, kind);
+      if (next === undefined) {
+        return err(
+          typeMismatch(
+            source,
+            `the elements of an array must all have the same type, but one element is ${aKind(kind)} and another is ${aKind(joined)}`,
+            "an array holds elements of one type, and this element has another.",
+            "make every element the same type, such as [1, 2, 3].",
+          ),
+        );
+      }
 
-  let joined: Kind = element;
-  for (const kind of known) {
-    const next = joinKind(joined, kind);
-    if (next === undefined) {
-      return err(
-        typeMismatch(
-          source,
-          `the elements of an array must all have the same type, but one element is ${aKind(kind)} and another is ${aKind(joined)}`,
-          "an array holds elements of one type, and this element has another.",
-          "make every element the same type, such as [1, 2, 3].",
-        ),
-      );
+      joined = next;
     }
 
-    joined = next;
-  }
-
-  // The element kind keeps its lengths only when every element has the same lengths.
-  const uniform = parts.every((part) => part.ok && part.value !== undefined && sameLengths(part.value, element));
-  return ok({ element: uniform ? joined : withoutLengths(joined), length: elements.length });
+    // The element kind keeps its lengths only when every element has the same lengths.
+    const uniform = parts.every((part) => part.ok && part.value !== undefined && sameLengths(part.value, element));
+    return ok({ element: uniform ? joined : withoutLengths(joined), length: elements.length });
+  });
 }
 
 /** The kind of target[index]: the element kind of an array, when the array's kind is known. */

@@ -17,6 +17,7 @@ import { sameChain, storedChain } from "../../syntax/types/owned-chain.ts";
 import { acceptsKind, aKind, isFnKind, isUnionKind, kindName, isArrayKind, isRefKind, isScalarKind, isStructKind, literalKind, inRange, ValueKind, type Kind } from "./base/kinds.ts";
 import { LET_HOLDER, refinementHolds, runtimeRefinement, type Holder } from "./refinement/refinement.ts";
 import { fitKind, isElements, isFnValue, isRefValue, isTyped, type MutableCell, type Value } from "./base/operate.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /**
  * Whether a value has the type named after "is". A suffixed value has only its own sized
@@ -254,24 +255,18 @@ export function checkLiteralFits(source: string, expr: Expr, type: TypeExpr): Re
     });
   }
   if (expr.kind === ExprKind.Array && type.kind === TypeKind.Array) {
-    for (const element of expr.elements) {
-      const checked = checkLiteralFits(source, element, type.element);
-      if (!checked.ok) return checked;
-    }
-
-    return ok(undefined);
+    return eachResult(expr.elements, (element) => {
+      return checkLiteralFits(source, element, type.element).map(() => undefined);
+    }).map(() => undefined);
   }
   if (expr.kind === ExprKind.If) {
     return checkLiteralFits(source, expr.thenBranch, type).andThen(() => checkLiteralFits(source, expr.elseBranch, type));
   }
   if (expr.kind === ExprKind.Block) return checkLiteralFits(source, expr.result, type);
   if (expr.kind === ExprKind.Match) {
-    for (const arm of expr.arms) {
-      const checked = checkLiteralFits(source, arm.value, type);
-      if (!checked.ok) return checked;
-    }
-
-    return ok(undefined);
+    return eachResult(expr.arms, (arm) => {
+      return checkLiteralFits(source, arm.value, type).map(() => undefined);
+    }).map(() => undefined);
   }
 
   return ok(undefined);

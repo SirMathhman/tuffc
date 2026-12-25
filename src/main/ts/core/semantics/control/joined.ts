@@ -22,8 +22,8 @@ export function recordSized(expr: Expr, joined: Kind | undefined, branches: read
     const literal = plainLiteral(branch);
     if (literal === undefined) continue;
 
-    const fit = fitKind(joined, literal.value, source);
-    if (!fit.ok) return fit.error;
+    const failed = fitKind(joined, literal.value, source).match(() => undefined, (error) => error);
+    if (failed !== undefined) return failed;
   }
 
   if (!isQuery()) sizedResults.set(expr, joined);

@@ -10,6 +10,7 @@ import { kindOfType } from "../../types/type-test.ts";
 import { EventKind, useAfterMove } from "../state/borrow-conflicts.ts";
 import { accessAt, declareEntry, storedIn, usable, withEvent, withResult, type Entry, type Effects, type Flow, type Summary, type Take, withMoved, withTake } from "../state/flow.ts";
 import { unionLoans, type Loans } from "../state/loans.ts";
+import { eachResult } from "../../../diagnostics/result-loops.ts";
 
 /** The drop families of a value of this kind: its own, or one for each member of a union. */
 /** The path that marks a whole value as moved, and the one that marks an element at an index not known before running. */
@@ -152,12 +153,13 @@ export function endValue(source: string, flow: Flow, family: string, seen: Set<s
       loans.push(new Map([[access.owner, access.write]]));
     }
     for (const [id, stored] of summary.stores) current = storedIn(current, [id], stored);
-    for (const nested of summary.drops ?? []) {
-      const ended = endValue(source, current, nested, seen);
-      if (!ended.ok) return ended;
-
-      current = ended.value;
-    }
+    const looped = eachResult(summary.drops ?? [], (nested) => {
+      return endValue(source, current, nested, seen).andThen((ended) => {
+        current = ended;
+        return ok(undefined);
+      });
+    });
+    if (!looped.ok) return looped;
   }
 
   return ok(withResult(current, unionLoans(loans)));
@@ -166,14 +168,12 @@ export function endValue(source: string, flow: Flow, family: string, seen: Set<s
 /** The flow after a value of each family ends, in order. The result of the flow stays what it was. */
 export function endValues(source: string, flow: Flow, families: Iterable<string>): Result<Flow, InterpretTuffError> {
   let current = flow;
-  for (const family of families) {
-    const ended = endValue(source, current, family);
-    if (!ended.ok) return ended;
-
-    current = withResult(ended.value, current.result);
-  }
-
-  return ok(current);
+  return eachResult(families, (family) => {
+    return endValue(source, current, family).andThen((ended) => {
+      current = withResult(ended, current.result);
+      return ok(undefined);
+    });
+  }).map(() => current);
 }
 
 /**

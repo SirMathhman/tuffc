@@ -5,6 +5,7 @@ import { err, ok, type Result } from "../core/diagnostics/result.ts";
 import { MAX_SOURCE_LENGTH } from "./front-end.ts";
 import { MODULE_MARK } from "../core/diagnostics/locate.ts";
 import { TokenKind, tokenize, type PathToken, type Token } from "../core/syntax/base/tokenize.ts";
+import { eachResult, whenResult } from "../core/diagnostics/result-loops.ts";
 
 /** The separator of the parts of a module name, as in lib::Main. */
 const SEPARATOR = "::";
@@ -270,14 +271,12 @@ function linkedSource(name: string, source: string, names: ModuleNames): Result<
 /** The linked source of each reached module, by name. */
 function linkedSources(order: readonly string[], modules: Readonly<Record<string, string>>, names: ModuleNames): Result<Record<string, string>, InterpretTuffError> {
   const entries: [string, string][] = [];
-  for (const name of order) {
-    const linked = linkedSource(name, modules[name] ?? "", names);
-    if (!linked.ok) return linked;
-
-    entries.push([name, linked.value]);
-  }
-
-  return ok(Object.fromEntries(entries));
+  return eachResult(order, (name) => {
+    return linkedSource(name, modules[name] ?? "", names).andThen((linked) => {
+      entries.push([name, linked]);
+      return ok(undefined);
+    });
+  }).map(() => Object.fromEntries(entries));
 }
 
 /** Declares each reached module at its folder's place in a tree, in the order the modules were reached. */
@@ -346,10 +345,10 @@ function orderSiblings(names: readonly string[], edges: readonly SiblingEdge[]):
     for (const edge of edges.filter((candidate) => candidate.from === name)) {
       const status = state.get(edge.to);
       if (status === Visit.Open) return err(orderError(edge.fromName, edge.toName));
-      if (status === undefined) {
-        const visited = visit(edge.to);
-        if (!visited.ok) return visited;
-      }
+      const checked = whenResult(status === undefined, () => {
+        return visit(edge.to).map(() => undefined);
+      });
+      if (!checked.ok) return checked;
     }
 
     state.set(name, Visit.Done);
@@ -358,37 +357,31 @@ function orderSiblings(names: readonly string[], edges: readonly SiblingEdge[]):
     return ok(undefined);
   };
 
-  for (const name of names) {
-    if (state.get(name) === undefined) {
-      const visited = visit(name);
-      if (!visited.ok) return visited;
-    }
-  }
-
-  return ok(order);
+  return eachResult(names, (name) => {
+    return whenResult(state.get(name) === undefined, () => {
+      return visit(name).map(() => undefined);
+    }).map(() => undefined);
+  }).map(() => order);
 }
 
 /** The members of a namespace, and of the namespaces in it, in an order where each follows the names it depends on. */
 function orderMembers(members: ReadonlyMap<string, Member>, prefix: string, edges: ReadonlyMap<string, readonly SiblingEdge[]>): Result<Map<string, Member>, InterpretTuffError> {
-  const order = orderSiblings([...members.keys()], edges.get(prefix) ?? []);
-  if (!order.ok) return order;
+  return orderSiblings([...members.keys()], edges.get(prefix) ?? []).andThen((order) => {
+    const ordered = new Map<string, Member>();
+    return eachResult(order, (name) => {
+      const member = members.get(name);
+      if (member === undefined) return ok(undefined);
+      if (member.kind === MemberKind.Module) {
+        ordered.set(name, member);
+        return ok(undefined);
+      }
 
-  const ordered = new Map<string, Member>();
-  for (const name of order.value) {
-    const member = members.get(name);
-    if (member === undefined) continue;
-    if (member.kind === MemberKind.Module) {
-      ordered.set(name, member);
-      continue;
-    }
-
-    const inner = orderMembers(member.members, prefix === "" ? name : `${prefix}${SEPARATOR}${name}`, edges);
-    if (!inner.ok) return inner;
-
-    ordered.set(name, { kind: MemberKind.Namespace, members: inner.value });
-  }
-
-  return ok(ordered);
+      return orderMembers(member.members, prefix === "" ? name : `${prefix}${SEPARATOR}${name}`, edges).andThen((inner) => {
+        ordered.set(name, { kind: MemberKind.Namespace, members: inner });
+        return ok(undefined);
+      });
+    }).map(() => ordered);
+  });
 }
 
 /** The text of the members of a level. A member of the top level is not out, and a member below it is. */

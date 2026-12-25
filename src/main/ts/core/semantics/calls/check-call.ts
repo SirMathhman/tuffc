@@ -22,6 +22,7 @@ import { aKind, type Kind } from "../types/base/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { SCOPE_MARK, variableKind, type FnSignature, type NameKind, type NameKinds, type InferKind, signatureKey, isKindEntry, isSignature } from "./signature/signature.ts";
 import { refinementProblem } from "./refinement/problem.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** The signature this.f() finds: a fn declared after the last scope marker, or any fn at the top level. */
 function localFunction(kinds: NameKinds, name: string): NameKind {
@@ -174,53 +175,55 @@ function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds
 
   // A closure with unwritten parameter types is read after the other arguments, which may give the types it takes.
   const given: (Kind | undefined)[] = [];
-  for (const argument of expr.args) {
+  const looped = eachResult(expr.args, (argument) => {
     if (isUntypedClosure(argument)) {
       given.push(undefined);
-      continue;
+      return ok(undefined);
     }
 
-    const kind = inferKind(source, argument, kinds);
-    if (!kind.ok) return kind;
-
-    given.push(kind.value);
-  }
+    return inferKind(source, argument, kinds).andThen((kind) => {
+      given.push(kind);
+      return ok(undefined);
+    });
+  });
+  if (!looped.ok) return looped;
 
   // Reading one closure can give the types another takes, so the rest are tried again while one is read.
   const waiting = new Map([...expr.args.entries()].filter(([index, argument]) => isUntypedClosure(argument) && signature.params[index] !== undefined));
   let read = true;
   while (read) {
     read = false;
-    for (const [index, argument] of waiting) {
+    const looped = eachResult(waiting, ([index, argument]) => {
       const parameter = signature.params[index];
-      if (parameter === undefined || argument.kind !== ExprKind.Lambda) continue;
+      if (parameter === undefined || argument.kind !== ExprKind.Lambda) return ok(undefined);
 
       const bound = inferBindings(signature.typeParams, signature.params, given);
       typeClosure(argument, substitute(parameter, bound), new Set(signature.typeParams.filter((name) => !bound.has(name))));
-      if (lambdaParams(argument) === undefined) continue;
+      if (lambdaParams(argument) === undefined) return ok(undefined);
 
-      const kind = inferKind(source, argument, kinds);
-      if (!kind.ok) return kind;
-
-      given[index] = kind.value;
-      waiting.delete(index);
-      read = true;
-    }
+      return inferKind(source, argument, kinds).andThen((kind) => {
+        given[index] = kind;
+        waiting.delete(index);
+        read = true;
+        return ok(undefined);
+      });
+    });
+    if (!looped.ok) return looped;
   }
 
   // Nothing gives these their types, and reading one says so.
-  for (const [index, argument] of waiting) {
-    const kind = inferKind(source, argument, kinds);
-    if (!kind.ok) return kind;
+  return eachResult(waiting, ([index, argument]) => {
+    return inferKind(source, argument, kinds).andThen((kind) => {
+      given[index] = kind;
+      return ok(undefined);
+    });
+  }).andThen(() => {
+    const found = inferBindings(signature.typeParams, signature.params, given);
+    const args = signature.typeParams.flatMap((name) => found.get(name) ?? []);
+    if (args.length === signature.typeParams.length) recordTypeArgs(expr, args);
 
-    given[index] = kind.value;
-  }
-
-  const found = inferBindings(signature.typeParams, signature.params, given);
-  const args = signature.typeParams.flatMap((name) => found.get(name) ?? []);
-  if (args.length === signature.typeParams.length) recordTypeArgs(expr, args);
-
-  return ok(given);
+    return ok(given);
+  });
 }
 
 /** The error for a call of a generic extern fn whose type arguments give a parameter or result a type that a host cannot pass. */

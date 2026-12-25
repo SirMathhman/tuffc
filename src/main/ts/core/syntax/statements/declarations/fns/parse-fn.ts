@@ -14,6 +14,7 @@ import { expectSemicolon } from "../../simple/parse-assign.ts";
 import { parseBoundedTypeParams, withTypeParams } from "../generics/parse-type-params.ts";
 import { structMembers } from "./members.ts";
 import { parseOutReceiver } from "./parse-out-receiver.ts";
+import { whenResult } from "../../../../diagnostics/result-loops.ts";
 
 /** The fix for a function declaration that is not written in full. */
 const FN_FIX = `write a function as fn name(x: I32) : I32 => x;`;
@@ -95,14 +96,12 @@ export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<S
           let end = bodyValue.next;
           // The braces are read from the tokens, since a braced body with no statements is kept as its bare expression.
           const braced = ctx.tokens[returnTypeValue.next + 1]?.kind === TokenKind.OpenBrace && ctx.tokens[end - 1]?.kind === TokenKind.CloseBrace;
-          if (!braced || ctx.tokens[end]?.kind === TokenKind.Semicolon) {
-            const semi = expectSemicolon(ctx, end);
-            if (!semi.ok) return semi;
-
-            end = semi.value;
-          }
-
-          return parsed(
+          return whenResult(!braced || ctx.tokens[end]?.kind === TokenKind.Semicolon, () => {
+            return expectSemicolon(ctx, end).andThen((semi) => {
+              end = semi;
+              return ok(undefined);
+            });
+          }).andThen(() => parsed(
             {
               kind: StatementKind.Fn,
               name: name.text,
@@ -113,7 +112,7 @@ export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<S
               body: bodyValue.node,
             },
             end,
-          );
+          ));
         });
       });
     });
@@ -170,16 +169,16 @@ function parseMethodFn(ctx: Context, name: string, typeParams: readonly string[]
     let next = bodyValue.next;
     // The braces are read from the tokens, since a braced body with no statements is kept as its bare expression.
     const closed = braced && ctx.tokens[next - 1]?.kind === TokenKind.CloseBrace;
-    if (!closed || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
-      const semi = expectSemicolon(ctx, next);
-      if (!semi.ok) return semi;
-
-      next = semi.value;
-    }
-
-    const endsInNothing = bodyValue.node.kind === ExprKind.Block && bodyValue.node.result.kind === ExprKind.Void;
-    const returnType: ReturnTypeExpr = endsInNothing ? { kind: TypeKind.Void } : { kind: TypeKind.Inferred };
-    return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: outResults(bodyValue.node) }, next);
+    return whenResult(!closed || ctx.tokens[next]?.kind === TokenKind.Semicolon, () => {
+      return expectSemicolon(ctx, next).andThen((semi) => {
+        next = semi;
+        return ok(undefined);
+      });
+    }).andThen(() => {
+      const endsInNothing = bodyValue.node.kind === ExprKind.Block && bodyValue.node.result.kind === ExprKind.Void;
+      const returnType: ReturnTypeExpr = endsInNothing ? { kind: TypeKind.Void } : { kind: TypeKind.Inferred };
+      return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: outResults(bodyValue.node) }, next);
+    });
   });
 }
 
@@ -213,14 +212,12 @@ export function parseThisFn(ctx: Context, name: Token, typeParams: readonly stri
     // A block body ends the fn without a semicolon, as a block ends an if.
     let next = bodyValue.next;
     const braced = opened !== undefined && ctx.tokens[next - 1]?.kind === TokenKind.CloseBrace;
-    if (!braced || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
-      const semi = expectSemicolon(ctx, next);
-      if (!semi.ok) return semi;
-
-      next = semi.value;
-    }
-
-    return parsed({ kind: StatementKind.Fn, name: name.text, typeParams, params, returnType: placeholder, body: result, thisResult: true }, next);
+    return whenResult(!braced || ctx.tokens[next]?.kind === TokenKind.Semicolon, () => {
+      return expectSemicolon(ctx, next).andThen((semi) => {
+        next = semi;
+        return ok(undefined);
+      });
+    }).andThen(() => parsed({ kind: StatementKind.Fn, name: name.text, typeParams, params, returnType: placeholder, body: result, thisResult: true }, next));
   });
 }
 
@@ -235,17 +232,17 @@ function parseValueFn(ctx: Context, name: string, typeParams: readonly string[],
     // A braced body ends the fn without a semicolon, as a block ends an if.
     let next = bodyValue.next;
     const braced = opened && ctx.tokens[next - 1]?.kind === TokenKind.CloseBrace;
-    if (!braced || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
-      const semi = expectSemicolon(ctx, next);
-      if (!semi.ok) return semi;
-
-      next = semi.value;
-    }
-
-    // A body that ends in a statement gives no value.
-    const endsInNothing = bodyValue.node.kind === ExprKind.Block && bodyValue.node.result.kind === ExprKind.Void;
-    const returnType: ReturnTypeExpr = endsInNothing ? { kind: TypeKind.Void } : { kind: TypeKind.Inferred };
-    return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: outResults(bodyValue.node) }, next);
+    return whenResult(!braced || ctx.tokens[next]?.kind === TokenKind.Semicolon, () => {
+      return expectSemicolon(ctx, next).andThen((semi) => {
+        next = semi;
+        return ok(undefined);
+      });
+    }).andThen(() => {
+      // A body that ends in a statement gives no value.
+      const endsInNothing = bodyValue.node.kind === ExprKind.Block && bodyValue.node.result.kind === ExprKind.Void;
+      const returnType: ReturnTypeExpr = endsInNothing ? { kind: TypeKind.Void } : { kind: TypeKind.Inferred };
+      return parsed({ kind: StatementKind.Fn, name, typeParams, params, returnType, body: outResults(bodyValue.node) }, next);
+    });
   });
 }
 

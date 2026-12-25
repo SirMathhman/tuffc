@@ -10,6 +10,7 @@ import { dropNames, structDropKey } from "../types/drop-keys.ts";
 import { sameKind, ownedChainOf, withOwnedChain, type Kind } from "../types/base/kinds.ts";
 import { isElements, type Value } from "../types/base/operate.ts";
 import { kindOfType } from "../types/type-test.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** Runs a fn's body with evaluated arguments, as runFn in calls/evaluate-call.ts does. Passed in so this module does not import the calls. */
 export type RunFunction = (
@@ -80,10 +81,7 @@ export function dropCell(source: string, cell: MutableCell, scope: Scope, runner
     if (chain !== undefined) return ok(undefined);
   }
 
-  for (const element of [...cell.elements].reverse()) {
-    const dropped = dropCell(source, element, scope, runner);
-    if (!dropped.ok) return dropped;
-  }
-
-  return ok(undefined);
+  return eachResult([...cell.elements].reverse(), (element) => {
+    return dropCell(source, element, scope, runner).map(() => undefined);
+  }).map(() => undefined);
 }

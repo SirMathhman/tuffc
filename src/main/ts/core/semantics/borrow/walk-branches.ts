@@ -14,6 +14,7 @@ import { joinExits, joinPaths } from "./state/walk-yield.ts";
 import type { LoopWalk } from "./walk-loops.ts";
 import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type MatchArm, type MatchExpr } from "../../syntax/base/ast.ts";
 import type { Kind } from "../types/base/kinds.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** The walks a branch needs. They are passed in, so this module does not import the move check. */
 export type BranchWalk = LoopWalk;
@@ -53,14 +54,12 @@ export function walkMatch(walk: BranchWalk, source: string, expr: MatchExpr, flo
   return value.andThen((valueValue) => {
     const scrutinee = walk.kindOf(source, expr.scrutinee, flow);
     let joined: Flow | undefined;
-    for (const arm of expr.arms) {
-      const armFlow = walkArm(walk, source, arm, expr.scrutinee, scrutinee, valueValue, sibling(valueValue, joined), moving, moves);
-      if (!armFlow.ok) return armFlow;
-
-      joined = joined === undefined ? armFlow.value : merge(valueValue, joined, armFlow.value);
-    }
-
-    return ok(joined ?? valueValue);
+    return eachResult(expr.arms, (arm) => {
+      return walkArm(walk, source, arm, expr.scrutinee, scrutinee, valueValue, sibling(valueValue, joined), moving, moves).andThen((armFlow) => {
+        joined = joined === undefined ? armFlow : merge(valueValue, joined, armFlow);
+        return ok(undefined);
+      });
+    }).map(() => joined ?? valueValue);
   });
 }
 

@@ -86,28 +86,26 @@ export function checkOutFn(
               : typeMismatch(source, `the body of the out fn "${echoInput(stmt.name)}" is ${aKind(body)}, but its return type is ${aKind(wanted)}`, "a method returns the type it declares, and the body has another.", self ? "end the body with a reference to the receiver, such as Counter.this, or change the return type." : "change the body or the return type, so they have one type."),
           );
           if (taken !== undefined) return err(taken);
-          if (declared !== undefined && !self && declared.kind !== TypeKind.Void) {
-            const fits = checkLiteralFits(source, stmt.body, declared);
-            if (!fits.ok) return fits;
-          }
+          const fits = declared !== undefined && !self && declared.kind !== TypeKind.Void ? checkLiteralFits(source, stmt.body, declared) : ok(undefined);
+          return fits.andThen(() => {
+            const result: TypeExpr | undefined = declared ?? typeOfKind(body);
+            if (result === undefined) {
+              return err(
+                interpretError(
+                  InterpretTuffReason.TypeMismatch,
+                  FILES.check,
+                  echoInput(source),
+                  `the body of the out fn "${echoInput(stmt.name)}" has a type that is not known before running`,
+                  "an out fn has no return type, so its type is the type of its body, and that type must be known before running.",
+                  `give the body a type that is known before running, such as 100U8 instead of 100, or declare a type for the value it uses.`,
+                ),
+              );
+            }
 
-          const result: TypeExpr | undefined = declared ?? typeOfKind(body);
-          if (result === undefined) {
-            return err(
-              interpretError(
-                InterpretTuffReason.TypeMismatch,
-                FILES.check,
-                echoInput(source),
-                `the body of the out fn "${echoInput(stmt.name)}" has a type that is not known before running`,
-                "an out fn has no return type, so its type is the type of its body, and that type must be known before running.",
-                `give the body a type that is known before running, such as 100U8 instead of 100, or declare a type for the value it uses.`,
-              ),
-            );
-          }
+            if (result.kind === TypeKind.Ref && declared === undefined) return err(referenceResult(source, stmt.name));
 
-          if (result.kind === TypeKind.Ref && declared === undefined) return err(referenceResult(source, stmt.name));
-
-          return ok(withMethod(kinds, stmt, result));
+            return ok(withMethod(kinds, stmt, result));
+          });
         });
     });
   });

@@ -14,6 +14,7 @@ import { EventKind } from "./state/borrow-conflicts.ts";
 import { type Entry, type Flow, accessAt, asViews, declare, withEffects, withEvent, withResult, FN_VALUE, takenBefore } from "./state/flow.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./state/loans.ts";
 import { walkBody, type Walk } from "./state/walk-yield.ts";
+import { eachResult, whenResult } from "../../diagnostics/result-loops.ts";
 
 /** The walks of the move check that a closure uses. They are passed in, so this module does not import the move check. */
 export interface LambdaWalks {
@@ -37,13 +38,14 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, parts: 
     if (entry === undefined) {
       // A returned closure that calls a local declared fn carries out what that fn borrows, as the fn used as a value would.
       const declared = current.scope.get(signatureKey(name));
-      if (isReturned(expr) && declared !== undefined && declared.id >= (flow.fnStart ?? 0)) {
-        const named = parts.walkFnName(source, name, current);
-        if (!named.ok) return named;
-
-        current = named.value;
-        loans.push(current.result);
-      }
+      const checked = whenResult(isReturned(expr) && declared !== undefined && declared.id >= (flow.fnStart ?? 0), () => {
+        return parts.walkFnName(source, name, current).andThen((named) => {
+          current = named;
+          loans.push(current.result);
+          return ok(undefined);
+        });
+      });
+      if (!checked.ok) return checked;
 
       continue;
     }
@@ -65,24 +67,22 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, parts: 
 
   return walkClosureBody(source, expr, current, parts.walk).andThen((checked) => {
     current = checked;
-    for (const name of taken) {
-      const moved = parts.walk(source, { kind: ExprKind.Identifier, name, alias: false }, current, true);
-      if (!moved.ok) return moved;
-
-      current = holdKind(moved.value, current.scope.get(name)?.kind);
-      loans.push(moved.value.result);
-    }
-
-    // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
-    for (const family of (lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type)))) {
-      const dropped = endValue(source, current, family);
-      if (!dropped.ok) return dropped;
-
-      current = dropped.value;
-      loans.push(current.result);
-    }
-
-    return ok(withResult(current, unionLoans(loans)));
+    return eachResult(taken, (name) => {
+      return parts.walk(source, { kind: ExprKind.Identifier, name, alias: false }, current, true).andThen((moved) => {
+        current = holdKind(moved, current.scope.get(name)?.kind);
+        loans.push(moved.result);
+        return ok(undefined);
+      });
+    }).andThen(() => {
+      // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
+      return eachResult((lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type))), (family) => {
+        return endValue(source, current, family).andThen((dropped) => {
+          current = dropped;
+          loans.push(current.result);
+          return ok(undefined);
+        });
+      }).map(() => withResult(current, unionLoans(loans)));
+    });
   });
 }
 

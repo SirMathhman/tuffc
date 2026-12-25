@@ -11,6 +11,7 @@ import { RESERVED, describe, parseExpression, parsed, type Context, type Step } 
 import { expectSemicolon } from "../../simple/parse-assign.ts";
 import { isReceiver, parseParams, parseThisFn, problem } from "./parse-fn.ts";
 import { changesStruct } from "./members.ts";
+import { whenResult } from "../../../../diagnostics/result-loops.ts";
 
 /**
  * Parses "fn NAME ( PARAM : TYPE, ... ) [: TYPE] => expression ;" as an out fn. The "fn" is at pos.
@@ -102,17 +103,17 @@ function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], 
     return body.andThen((bodyValue) => {
       // A braced body ends the fn without a semicolon, as a block ends an if.
       let next = bodyValue.next;
-      if (bodyValue.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon) {
-        const semi = expectSemicolon(ctx, next);
-        if (!semi.ok) return semi;
-
-        next = semi.value;
-      }
-
-      const rest = receiver === undefined ? params : params.slice(1);
-      // A Void or chaining method changes the struct, and so does one that takes it by &mut.
-      const type = returned.node;
-      return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: bodyValue.node, mutates: changesStruct(receiver, type), returnType: returned.node }, next);
+      return whenResult(bodyValue.node.kind !== ExprKind.Block || ctx.tokens[next]?.kind === TokenKind.Semicolon, () => {
+        return expectSemicolon(ctx, next).andThen((semi) => {
+          next = semi;
+          return ok(undefined);
+        });
+      }).andThen(() => {
+        const rest = receiver === undefined ? params : params.slice(1);
+        // A Void or chaining method changes the struct, and so does one that takes it by &mut.
+        const type = returned.node;
+        return parsed({ kind: StatementKind.OutFn, name, receiver, params: rest, body: bodyValue.node, mutates: changesStruct(receiver, type), returnType: returned.node }, next);
+      });
     });
   });
 }

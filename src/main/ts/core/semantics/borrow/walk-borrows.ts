@@ -28,6 +28,7 @@ import { writesThrough } from "../state/writes.ts";
 import { movedReads } from "../types/move-reads.ts";
 import { writableOwners, mayHoldRef, storedByMethod, writtenByMethodValues, receiverMoves, methodResultLoans, writtenReceiver, calledMethod } from "./methods/method-loans.ts";
 import { ExprKind, TypeKind, type CallExpr, type Expr, type FnStatement, type LambdaExpr, type RefExpr } from "../../syntax/base/ast.ts";
+import { eachResult, whenResult } from "../../diagnostics/result-loops.ts";
 
 export type { Walk };
 
@@ -57,14 +58,12 @@ export function accessProblem(source: string, name: string, entry: Entry, flow: 
 /** Walks the index expressions of a target, which are read and not moved. */
 export function walkIndexes(source: string, indexes: readonly Expr[], flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
   let current = flow;
-  for (const index of indexes) {
-    const next = walk(source, index, current, false);
-    if (!next.ok) return next;
-
-    current = next.value;
-  }
-
-  return ok(current);
+  return eachResult(indexes, (index) => {
+    return walk(source, index, current, false).andThen((next) => {
+      current = next;
+      return ok(undefined);
+    });
+  }).map(() => current);
 }
 
 /**
@@ -132,21 +131,22 @@ function walkParts(source: string, parts: readonly Expr[], flow: Flow, walk: Wal
   let current = flow;
   let loans: readonly Loans[] = [];
   let held: readonly number[] = [];
-  for (const part of parts) {
+  return eachResult(parts, (part) => {
     const next = walk(source, part, current, true);
-    if (!next.ok) return next;
+    return next.andThen((nextValue) => {
+      current = nextValue;
+      loans = [...loans, current.result];
+      if (current.result.size === 0) return ok(undefined);
 
-    current = next.value;
-    loans = [...loans, current.result];
-    if (current.result.size === 0) continue;
+      held = [...held, current.next];
+      current = { ...withHolder(current, current.next, "a temporary value", current.result), next: current.next + 1 };
+      return ok(undefined);
+    });
+  }).andThen(() => {
+    for (const id of held) current = withEvent(current, { kind: EventKind.Use, id });
 
-    held = [...held, current.next];
-    current = { ...withHolder(current, current.next, "a temporary value", current.result), next: current.next + 1 };
-  }
-
-  for (const id of held) current = withEvent(current, { kind: EventKind.Use, id });
-
-  return ok({ flow: current, loans });
+    return ok({ flow: current, loans });
+  });
 }
 
 /** Walks the elements of an array or the fields of a struct. The value borrows what any of them does. */
@@ -180,50 +180,51 @@ export function walkCall(source: string, expr: CallExpr, flow: Flow, walk: Walk)
     return walkParts(source, expr.args, receiverValue, walk).andThen((parts) => {
       let current = writtenByMethodValues(expr, storedByMethod(expr, parts.flow, unionLoans(parts.loans)));
       const declared = expr.receiver === undefined ? current.scope.get(signatureKey(expr.name)) : undefined;
-      if (declared?.signature === undefined && expr.receiver === undefined) {
+      return whenResult(declared?.signature === undefined && expr.receiver === undefined, () => {
         // Calling a function value reads it, which keeps its loans alive, and a FnOnce one is moved by the call.
         const value = current.scope.get(expr.name);
-        if (isFnKind(value?.kind)) {
-          const used = walk(source, { kind: ExprKind.Identifier, name: expr.name, alias: false }, current, value.kind.mode === FnMode.FnOnce);
-          if (!used.ok) return used;
+        const kind = value?.kind;
+        return whenResult(isFnKind(kind), () => {
+          return walk(source, { kind: ExprKind.Identifier, name: expr.name, alias: false }, current, isFnKind(kind) && kind.mode === FnMode.FnOnce).andThen((used) => {
+            current = used;
+            return ok(undefined);
+          });
+        }).map(() => undefined);
+      }).andThen(() => {
+        const holding = declared?.signature !== undefined && declared.summary?.holds !== undefined ? { typeParams: declared.signature.typeParams, holds: declared.summary.holds } : undefined;
+        const afterHold = holding === undefined ? ok(current) : holdAtCall(source, current, expr, holding.typeParams, holding.holds);
+        return afterHold.andThen((held) => {
+          current = held;
+          if (declared?.signature === undefined || declared.summary === undefined) {
+            // A function value keeps the loans of the names its body captured, so a reference it returns keeps them too.
+            const callee = expr.receiver === undefined ? current.scope.get(expr.name) : undefined;
+            const calleeLoans = callee === undefined || !isFnKind(callee.kind) ? NO_LOANS : loansOfKind(callee.kind.result, loansOf(current, callee.id));
+            return replayValues(source, current, effectsOfCall(expr, current)).map((ended) => withResult(ended, unionLoans([...parts.loans, calleeLoans, methodResultLoans(expr, ended)])));
+          }
 
-          current = used.value;
-        }
-      }
-      if (declared?.signature !== undefined && declared.summary?.holds !== undefined) {
-        const held = holdAtCall(source, current, expr, declared.signature.typeParams, declared.summary.holds);
-        if (!held.ok) return held;
+          const { summary, signature } = declared;
+          const given = forCall(summary, bindTypes(signature.typeParams, typeArgsOf(expr)));
+          return replayValues(source, replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary), given).andThen((replayed) => {
+            // A generic parameter hides what its value is from the body, so what the value holds may end in the call.
+            const generic = genericFamilies(signature, expr);
+            return endValues(source, replayed, generic).andThen((ended) => {
+              return takeOuter(source, ended, summary.takes ?? []).andThen((taken) => {
+                current = taken;
+                const captured = loansOf(current, declared.id);
+                const reached = [...captured.keys(), ...summary.uses].map((id) => loansOf(current, id));
+                const all = unionLoans([...parts.loans, captured, ...reached]);
+                // The parameters and the result are seen with the call's type arguments in place of the type parameters.
+                const typeArgs = bindTypes(signature.typeParams, typeArgsOf(expr));
+                for (const [index, type] of signature.params.entries()) {
+                  const owners = writableOwners(parts.loans[index] ?? NO_LOANS);
+                  current = storedIn(current, owners, summary.params[index] ?? NO_LOANS);
+                  if (holdsMutRef(kindOfType(substitute(type, typeArgs)))) current = storedIn(current, owners.filter((owner) => mayHoldRef(current, owner)), all);
+                }
 
-        current = held.value;
-      }
-      if (declared?.signature === undefined || declared.summary === undefined) {
-        // A function value keeps the loans of the names its body captured, so a reference it returns keeps them too.
-        const callee = expr.receiver === undefined ? current.scope.get(expr.name) : undefined;
-        const calleeLoans = callee === undefined || !isFnKind(callee.kind) ? NO_LOANS : loansOfKind(callee.kind.result, loansOf(current, callee.id));
-        return replayValues(source, current, effectsOfCall(expr, current)).map((ended) => withResult(ended, unionLoans([...parts.loans, calleeLoans, methodResultLoans(expr, ended)])));
-      }
-
-      const { summary, signature } = declared;
-      const given = forCall(summary, bindTypes(signature.typeParams, typeArgsOf(expr)));
-      return replayValues(source, replay(withEvent(current, { kind: EventKind.Use, id: declared.id }), summary), given).andThen((replayed) => {
-        // A generic parameter hides what its value is from the body, so what the value holds may end in the call.
-        const generic = genericFamilies(signature, expr);
-        return endValues(source, replayed, generic).andThen((ended) => {
-          return takeOuter(source, ended, summary.takes ?? []).andThen((taken) => {
-            current = taken;
-            const captured = loansOf(current, declared.id);
-            const reached = [...captured.keys(), ...summary.uses].map((id) => loansOf(current, id));
-            const all = unionLoans([...parts.loans, captured, ...reached]);
-            // The parameters and the result are seen with the call's type arguments in place of the type parameters.
-            const typeArgs = bindTypes(signature.typeParams, typeArgsOf(expr));
-            for (const [index, type] of signature.params.entries()) {
-              const owners = writableOwners(parts.loans[index] ?? NO_LOANS);
-              current = storedIn(current, owners, summary.params[index] ?? NO_LOANS);
-              if (holdsMutRef(kindOfType(substitute(type, typeArgs)))) current = storedIn(current, owners.filter((owner) => mayHoldRef(current, owner)), all);
-            }
-
-            const returned = signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(substitute(signature.result, typeArgs));
-            return ok(withResult(current, loansOfKind(returned, all)));
+                const returned = signature.result.kind === TypeKind.Inferred ? undefined : kindOfType(substitute(signature.result, typeArgs));
+                return ok(withResult(current, loansOfKind(returned, all)));
+              });
+            });
           });
         });
       });

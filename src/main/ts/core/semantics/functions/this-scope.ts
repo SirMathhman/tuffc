@@ -12,6 +12,7 @@ import { isArrayKind, isRefKind, isStructKind, isUnionKind, ValueKind, type Kind
 import { fitKind, isTyped, type Value } from "../types/base/operate.ts";
 import { typeOfKind } from "../types/kind-type.ts";
 import { methodExport } from "../calls/call-errors.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** The struct id of every bare this. No declared struct has a negative id, so the two never match. */
 const THIS_ID = -1;
@@ -153,14 +154,12 @@ function withTypedNumbers(source: string, value: Value): Result<Value, Interpret
   if (!("elements" in value)) return ok(value);
 
   const elements: Value[] = [];
-  for (const element of value.elements) {
-    const typed = withTypedNumbers(source, element);
-    if (!typed.ok) return typed;
-
-    elements.push(typed.value);
-  }
-
-  return ok({ ...value, elements });
+  return eachResult(value.elements, (element) => {
+    return withTypedNumbers(source, element).andThen((typed) => {
+      elements.push(typed);
+      return ok(undefined);
+    });
+  }).map(() => ({ ...value, elements }));
 }
 
 /**

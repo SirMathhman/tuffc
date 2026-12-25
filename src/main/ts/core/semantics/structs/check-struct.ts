@@ -13,6 +13,7 @@ import { privateKey } from "../calls/signature/name-keys.ts";
 import { aKind, isArrayKind, isRefKind, isStructKind, ValueKind, type Kind } from "../types/base/kinds.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { findField, privateField } from "../arrays/field-cell.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** Checks that a value can be stored in a field, when its kind is known. A plain number takes a sized field's type. */
 export function checkFieldValue(
@@ -60,16 +61,12 @@ export function checkStructLiteral(
   kinds: NameKinds,
   inferKind: InferKind,
 ): Result<Kind, InterpretTuffError> {
-  for (const { name, value } of expr.fields) {
-    const kind = inferKind(source, value, kinds);
-    if (!kind.ok) return kind;
-
-    const field = expr.type.fields.find((declared) => declared.name === name);
-    const fits = field === undefined ? ok(undefined) : checkFieldValue(source, field, value, kind.value);
-    if (!fits.ok) return fits;
-  }
-
-  return ok({ struct: expr.type });
+  return eachResult(expr.fields, ({ name, value }) => {
+    return inferKind(source, value, kinds).andThen((kind) => {
+      const field = expr.type.fields.find((declared) => declared.name === name);
+      return (field === undefined ? ok(undefined) : checkFieldValue(source, field, value, kind)).map(() => undefined);
+    });
+  }).map(() => ({ struct: expr.type }));
 }
 
 /** Whether the code with these names may reach the private fields of a value of this kind: it is in a method of its struct. */

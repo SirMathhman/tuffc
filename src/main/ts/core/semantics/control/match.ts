@@ -23,6 +23,7 @@ import { type InferKind, type NameKinds } from "../calls/signature/signature.ts"
 import { borrowBound, boundNames, boundValues, matchesPattern, withBound } from "./patterns.ts";
 import { aKind, isRefKind, isScalarKind, isStructKind, isUnionKind, literalKind, joinKind, structUnion, ValueKind, type Kind, type StructKind } from "../types/base/kinds.ts";
 import { fitKind, isTyped, type Typed, type Value } from "../types/base/operate.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /**
  * Checks one case pattern against the kind of the matched value, when both are known before
@@ -110,10 +111,8 @@ export function matchProblem(
 
   const earlier: MatchArm[] = [];
   for (const arm of arms) {
-    if (arm.pattern !== undefined) {
-      const pattern = patternProblem(source, scrutinee, arm.pattern);
-      if (!pattern.ok) return pattern.error;
-    }
+    const failed = arm.pattern === undefined ? undefined : patternProblem(source, scrutinee, arm.pattern).match(() => undefined, (error) => error);
+    if (failed !== undefined) return failed;
 
     if (arm.shape !== undefined) {
       const problem = shapeProblem(source, scrutinee, arm);
@@ -237,17 +236,15 @@ export function checkArms(
   inferKind: InferKind,
 ): Result<Kind | undefined, InterpretTuffError> {
   const parts: (Kind | undefined)[] = [];
-  for (const arm of arms) {
-    const armKinds = withShape(source, arm.shape, armKind(arm, scrutinee), kinds);
-    if (!armKinds.ok) return armKinds;
-
-    const value = inferKind(source, arm.value, armKinds.value);
-    if (!value.ok) return value;
-
-    parts.push(value.value);
-  }
-
-  return armsKind(source, parts);
+  return eachResult(arms, (arm) => {
+    return withShape(source, arm.shape, armKind(arm, scrutinee), kinds).andThen((armKinds) => {
+      const value = inferKind(source, arm.value, armKinds);
+      return value.andThen((valueValue) => {
+        parts.push(valueValue);
+        return ok(undefined);
+      });
+    });
+  }).andThen(() => armsKind(source, parts));
 }
 
 /**
@@ -390,13 +387,10 @@ export function evaluateMatch(
         if (!result.ok && result.error !== RETURNING) return result;
 
         // The names of the case end with it, last first, unless the case moved them out. A return out of the case ends them too.
-        for (const name of [...bound].reverse()) {
+        return eachResult([...bound].reverse(), (name) => {
           const binding = inside.bindings.get(name.name);
-          const ended = binding === undefined ? ok(undefined) : invokeDrop(source, binding, evaluateExpr, runFn);
-          if (!ended.ok) return ended;
-        }
-
-        return result;
+          return (binding === undefined ? ok(undefined) : invokeDrop(source, binding, evaluateExpr, runFn)).map(() => undefined);
+        }).andThen(() => result);
       });
     });
   });

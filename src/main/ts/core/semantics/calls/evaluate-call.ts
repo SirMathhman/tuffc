@@ -15,6 +15,7 @@ import { type Value } from "../types/base/operate.ts";
 import { movedReads } from "../types/move-reads.ts";
 import { dropOwnerOf, invokeDrop, dropCell } from "../drop/owner.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /**
  * Runs a call. The arguments are evaluated in order in the caller's scope, then the body
@@ -37,15 +38,19 @@ export function evaluateCall(
   // The type arguments are resolved in the caller's scope, since they may name its own type parameters.
   const typeArgs = bindTypes(declared.typeParams, typeArgsOf(expr).map((arg) => substitute(arg, scope.typeArgs)));
   const values: Value[] = [];
-  for (const argument of expr.args) {
+  return eachResult(expr.args, (argument) => {
     const value = evaluateExpr(source, argument, scope);
-    if (!value.ok) return abandon(value.error, values, dropsIn(source, scope, evaluateExpr));
-
-    values.push(value.value);
-  }
-
-  // A method value is declared with its struct, before any drop of it, so what it takes drops as its caller would drop it.
-  return runFn(source, declared, values, typeArgs, evaluateExpr, true, declared.methodValue === true ? scope : declared.scope);
+    return value.match<Result<undefined, InterpretTuffError>>(
+      (valueValue) => {
+        values.push(valueValue);
+        return ok(undefined);
+      },
+      (error) => abandon(error, values, dropsIn(source, scope, evaluateExpr)),
+    );
+  }).andThen(() => {
+    // A method value is declared with its struct, before any drop of it, so what it takes drops as its caller would drop it.
+    return runFn(source, declared, values, typeArgs, evaluateExpr, true, declared.methodValue === true ? scope : declared.scope);
+  });
 }
 
 /**
@@ -88,37 +93,36 @@ export function runFn(
   const bound = ownsArguments ? typeArgs : new Map([...typeArgs, ...inferBindings(def.typeParams, def.params.map((param) => param.type), args.map((arg) => arg.kind))]);
   const bindings = new Map<string, Binding>();
   const owned: Binding[] = [];
-  for (const [index, param] of def.params.entries()) {
+  return eachResult(def.params.entries(), ([index, param]) => {
     const value = args[index];
-    if (value === undefined) continue;
+    if (value === undefined) return ok(undefined);
 
     const type = substitute(param.type, bound);
-    const given = annotateArgument(source, type, value, parameterHolder(param.name));
-    if (!given.ok) return given;
+    return annotateArgument(source, type, value, parameterHolder(param.name)).andThen((given) => {
+      const held = ownsArguments ? dropOwnerOf(owners, given) : undefined;
+      // A fn named after drop ends the value it takes, so only what the value holds is left to drop.
+      const owner = held !== undefined && def.scope.run.consumers.has(def.body) ? { ...held, shallow: true } : held;
+      const binding: Binding = { mutable: false, cell: toCell(given, kindOfType(type)), owner };
+      bindings.set(param.name, binding);
+      if (owner !== undefined) owned.push(binding);
+      return ok(undefined);
+    });
+  }).andThen(() => {
+    const slot: ReturnSlot = { value: undefined };
+    const body = evaluateExpr(source, def.body, { ...childScope(def.scope), bindings, typeArgs: bound, fnScope: true, returns: slot });
+    // A return leaves the body with its value in the slot, and the parameters that the body owns are still dropped.
+    return bodyValue(body, slot).andThen((returned) => {
+      // A parameter that owns its struct value drops it when the body ends, last first, unless the body moved it out.
+      return eachResult(owned.reverse(), (binding) => {
+        return invokeDrop(source, binding, evaluateExpr, runFn).map(() => undefined);
+      }).andThen(() => {
+        // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
+        if (def.returnType.kind === TypeKind.Inferred) return ok(returned);
 
-    const held = ownsArguments ? dropOwnerOf(owners, given.value) : undefined;
-    // A fn named after drop ends the value it takes, so only what the value holds is left to drop.
-    const owner = held !== undefined && def.scope.run.consumers.has(def.body) ? { ...held, shallow: true } : held;
-    const binding: Binding = { mutable: false, cell: toCell(given.value, kindOfType(type)), owner };
-    bindings.set(param.name, binding);
-    if (owner !== undefined) owned.push(binding);
-  }
-
-  const slot: ReturnSlot = { value: undefined };
-  const body = evaluateExpr(source, def.body, { ...childScope(def.scope), bindings, typeArgs: bound, fnScope: true, returns: slot });
-  // A return leaves the body with its value in the slot, and the parameters that the body owns are still dropped.
-  return bodyValue(body, slot).andThen((returned) => {
-    // A parameter that owns its struct value drops it when the body ends, last first, unless the body moved it out.
-    for (const binding of owned.reverse()) {
-      const dropped = invokeDrop(source, binding, evaluateExpr, runFn);
-      if (!dropped.ok) return dropped;
-    }
-
-    // A fn without a return type has the type of its body, which is not checked against a declared type at run time.
-    if (def.returnType.kind === TypeKind.Inferred) return ok(returned);
-
-    const result = def.thisResult === true ? labelResult(returned, substitute(def.returnType, bound)) : returned;
-    return annotate(source, substitute(def.returnType, bound), result);
+        const result = def.thisResult === true ? labelResult(returned, substitute(def.returnType, bound)) : returned;
+        return annotate(source, substitute(def.returnType, bound), result);
+      });
+    });
   });
 }
 
@@ -137,12 +141,14 @@ function callFnValue(source: string, expr: CallExpr, scope: Scope, evaluateExpr:
   }
 
   const args: Value[] = [];
-  for (const argument of expr.args) {
+  return eachResult(expr.args, (argument) => {
     const value = evaluateExpr(source, argument, scope);
-    if (!value.ok) return abandon(value.error, args, dropsIn(source, scope, evaluateExpr));
-
-    args.push(value.value);
-  }
-
-  return cell.call(source, args);
+    return value.match<Result<undefined, InterpretTuffError>>(
+      (valueValue) => {
+        args.push(valueValue);
+        return ok(undefined);
+      },
+      (error) => abandon(error, args, dropsIn(source, scope, evaluateExpr)),
+    );
+  }).andThen(() => cell.call(source, args));
 }

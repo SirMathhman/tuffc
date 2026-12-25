@@ -269,19 +269,18 @@ export function checkFn(
         const taken = declared && stmt.thisResult !== true ? intoProblem(source, stmt.body, wanted, bodyKind, compatibleKinds, () => returnMismatch(source, stmt, wanted, bodyKind)) : undefined;
         if (taken !== undefined) return err(taken);
 
-        if (declared) {
-          const fits = checkLiteralFits(source, stmt.body, stmt.returnType);
-          if (!fits.ok) return fits;
-        }
-
-        // A generic body may have the kind of a type parameter, which is not a kind a call can have, so its result stays unknown.
-        const inferred = declared || stmt.typeParams.length > 0 ? undefined : bodyKind;
-        const signature = signatureOf(stmt, kinds, inferred);
-        const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
-        const dropped = droppedBy(stmt);
-        const bound = bindName(kinds, signatureKey(stmt.name), signature);
-        const withEq = struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature);
-        return ok(dropped === undefined ? withEq : bindDrop(withEq, stmt, dropped, signature));
+        const { returnType } = stmt;
+        const fits = declared && returnType.kind !== TypeKind.Inferred ? checkLiteralFits(source, stmt.body, returnType) : ok(undefined);
+        return fits.andThen(() => {
+          // A generic body may have the kind of a type parameter, which is not a kind a call can have, so its result stays unknown.
+          const inferred = declared || stmt.typeParams.length > 0 ? undefined : bodyKind;
+          const signature = signatureOf(stmt, kinds, inferred);
+          const struct = eqStructOf(stmt.name, stmt.params, stmt.typeParams);
+          const dropped = droppedBy(stmt);
+          const bound = bindName(kinds, signatureKey(stmt.name), signature);
+          const withEq = struct === undefined ? bound : bindName(bound, signatureKey(structEqKey(struct)), signature);
+          return ok(dropped === undefined ? withEq : bindDrop(withEq, stmt, dropped, signature));
+        });
       });
     });
   });

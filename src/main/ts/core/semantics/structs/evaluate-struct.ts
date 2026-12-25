@@ -7,6 +7,7 @@ import { abandon, type DropReplaced, type EvaluateExpr } from "../arrays/evaluat
 import type { Scope } from "../state/scope.ts";
 import type { Value } from "../types/base/operate.ts";
 import { annotate } from "../types/type-test.ts";
+import { eachResult } from "../../diagnostics/result-loops.ts";
 
 /** Evaluates the fields in the order they are written, and stores them in the order they are declared. */
 export function evaluateStruct(
@@ -19,18 +20,21 @@ export function evaluateStruct(
   // The literal's type may name the type parameters of the scope it runs in, so they are put in place first.
   const type = substituteStruct(expr.type, scope.typeArgs);
   const values = new Map<string, Value>();
-  for (const { name, value } of expr.fields) {
+  return eachResult(expr.fields, ({ name, value }) => {
     const found = evaluateExpr(source, value, scope);
-    if (!found.ok) return abandon(found.error, [...values.values()], drop);
+    return found.match(
+      (foundValue) => {
+        const field = type.fields.find((declared) => declared.name === name);
+        return (field === undefined ? found : annotate(source, field.type, foundValue)).andThen((given) => {
+          values.set(name, given);
+          return ok(undefined);
+        });
+      },
+      (error) => abandon(error, [...values.values()], drop),
+    );
+  }).andThen(() => {
+    const elements = type.fields.flatMap((field) => values.get(field.name) ?? []);
 
-    const field = type.fields.find((declared) => declared.name === name);
-    const given = field === undefined ? found : annotate(source, field.type, found.value);
-    if (!given.ok) return given;
-
-    values.set(name, given.value);
-  }
-
-  const elements = type.fields.flatMap((field) => values.get(field.name) ?? []);
-
-  return ok({ kind: { struct: type }, elements });
+    return ok({ kind: { struct: type }, elements });
+  });
 }

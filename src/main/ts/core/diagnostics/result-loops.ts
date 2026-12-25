@@ -68,3 +68,24 @@ export function allResults<T, U, E>(items: Iterable<T>, each: (item: T, index: n
 
   return ok(values);
 }
+
+/** Runs step for each item, for its effects, and stops at the first error. */
+export function eachResult<T, E>(items: Iterable<T>, step: (item: T) => Result<unknown, E>): Result<void, E> {
+  for (const item of items) {
+    const next = step(item);
+    if (!next.ok) return next;
+  }
+
+  return ok(undefined);
+}
+
+/** Runs the step of the side that the condition takes, for its effects, and gives its error. */
+export function whenResult<E>(condition: boolean, then: () => Result<unknown, E>, otherwise?: () => Result<unknown, E>): Result<void, E> {
+  const side = condition ? then : otherwise;
+  if (side === undefined) return ok(undefined);
+
+  const ran = side();
+  if (!ran.ok) return ran;
+
+  return ok(undefined);
+}

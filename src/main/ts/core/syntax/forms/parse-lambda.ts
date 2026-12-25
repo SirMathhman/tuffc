@@ -1,11 +1,12 @@
 // A closure, parsed where a value is expected: (x : T, ...) => body, the untyped (x, y) => body and x => body, and a call argument
 // written with "_", such as _ + 1, which is a closure with one parameter for each "_".
-import { err } from "../../diagnostics/result.ts";
+import { ok, err } from "../../diagnostics/result.ts";
 import { locate } from "../../diagnostics/locate.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type LambdaExpr, type LambdaParam, type TypeExpr } from "../base/ast.ts";
 import { moduleParam, RESERVED, closingBrace, describe, fail, parsed, voidResult, type Context, type Step } from "../base/parse-base.ts";
 import { parseDeclaredType, parseType } from "../types/parsing/parse-type.ts";
+import { whenResult } from "../../diagnostics/result-loops.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
 type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;
@@ -46,23 +47,23 @@ export function parseLambda(ctx: Context, pos: number, parseExpression: Expressi
   return params.andThen((paramsValue) => {
     let next = paramsValue.next;
     let result: TypeExpr | undefined;
-    if (ctx.tokens[next]?.kind === TokenKind.Colon) {
-      const written = voidResult(ctx, next + 1) ?? parseType(ctx, next + 1);
-      if (!written.ok) return written;
+    return whenResult(ctx.tokens[next]?.kind === TokenKind.Colon, () => {
+      return (voidResult(ctx, next + 1) ?? parseType(ctx, next + 1)).andThen((written) => {
+        result = written.node;
+        next = written.next;
+        return ok(undefined);
+      });
+    }).andThen(() => {
+      const arrow = ctx.tokens[next];
+      if (arrow?.kind !== TokenKind.FatArrow) {
+        return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of a closure`, "a closure is its parameters, then =>, then the value of its body.");
+      }
 
-      result = written.value.node;
-      next = written.value.next;
-    }
-
-    const arrow = ctx.tokens[next];
-    if (arrow?.kind !== TokenKind.FatArrow) {
-      return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of a closure`, "a closure is its parameters, then =>, then the value of its body.");
-    }
-
-    const body = parseClosureBody(ctx, next + 1, parseExpression);
-    return body.andThen((bodyValue) => {
-      const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: paramsValue.node, result, body: bodyValue.node };
-      return parsed(lambda, bodyValue.next);
+      const body = parseClosureBody(ctx, next + 1, parseExpression);
+      return body.andThen((bodyValue) => {
+        const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: paramsValue.node, result, body: bodyValue.node };
+        return parsed(lambda, bodyValue.next);
+      });
     });
   });
 }

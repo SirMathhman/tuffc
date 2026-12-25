@@ -46,12 +46,8 @@ export function checkStatementIf(
 ): Result<undefined, InterpretTuffError> {
   const condition = checkCondition(source, stmt.condition, kinds, "if", inferKind);
   return condition.andThen(() => checkStatements(source, stmt.thenBranch, narrowBranch(kinds, stmt.condition, true)).andThen(() => {
-    if (stmt.elseBranch !== undefined) {
-      const elsePart = checkStatements(source, stmt.elseBranch, narrowBranch(kinds, stmt.condition, false));
-      if (!elsePart.ok) return elsePart;
-    }
-
-    return ok(undefined);
+    const { elseBranch } = stmt;
+    return elseBranch === undefined ? ok(undefined) : checkStatements(source, elseBranch, narrowBranch(kinds, stmt.condition, false)).map(() => undefined);
   }));
 }
 

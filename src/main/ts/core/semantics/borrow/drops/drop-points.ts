@@ -5,6 +5,7 @@ import { ok, err, type Result } from "../../../diagnostics/result.ts";
 import type { Expr, FnStatement, Statement } from "../../../syntax/base/ast.ts";
 import type { Flow } from "../state/flow.ts";
 import { endValues, hasDrop, ownFamilies, partTaken, reachableFamilies, SOME_ELEMENT, WHOLE } from "./drop-effects.ts";
+import { eachResult } from "../../../diagnostics/result-loops.ts";
 
 /** A let whose value may have a drop, and the statement position after which its value is dropped. */
 export interface PendingDrop {
@@ -36,14 +37,12 @@ export function replayOnExits(source: string, pending: readonly PendingDrop[], p
 
   const earlier = new Set(before.exits);
   const exits: Flow[] = [];
-  for (const exit of after.exits) {
-    const replayed = earlier.has(exit) ? ok(exit) : replayDrops(source, owned, position, exit);
-    if (!replayed.ok) return replayed;
-
-    exits.push(replayed.value);
-  }
-
-  return ok({ ...after, exits });
+  return eachResult(after.exits, (exit) => {
+    return (earlier.has(exit) ? ok(exit) : replayDrops(source, owned, position, exit)).andThen((replayed) => {
+      exits.push(replayed);
+      return ok(undefined);
+    });
+  }).map(() => ({ ...after, exits }));
 }
 
 /**

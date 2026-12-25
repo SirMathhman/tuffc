@@ -67,6 +67,7 @@ import {
   type MatchExpr,
   type Statement,
 } from "../../syntax/base/ast.ts";
+import { eachResult, whenResult } from "../../diagnostics/result-loops.ts";
 
 /** The moved path of a chain, such as "0.x", or undefined when an index is not a literal. */
 function literalPath(path: readonly Accessor[]): string | undefined {
@@ -148,17 +149,16 @@ function walkName(source: string, name: string, flow: Flow, moving: boolean): Re
 
   const move = moving && movesOnRead(entry.kind);
   if (move && entry.ending === true) return err(receiverMoved(source, name));
-  if (move && entry.view === true) {
-    const copied = copyValues(source, flow, reachableFamilies(entry.kind));
-    if (!copied.ok) return copied;
-  }
+  return whenResult(move && entry.view === true, () => {
+    return copyValues(source, flow, reachableFamilies(entry.kind)).map(() => undefined);
+  }).andThen(() => {
+    const used = withEvent(flow, { kind: EventKind.Use, id: entry.id });
+    const next = withEvent(used, accessAt(used, name, entry.id, move, move));
+    const read = withResult(next, loansOfKind(entry.kind, loansOf(next, entry.id)));
+    if (!move) return ok(read);
 
-  const used = withEvent(flow, { kind: EventKind.Use, id: entry.id });
-  const next = withEvent(used, accessAt(used, name, entry.id, move, move));
-  const read = withResult(next, loansOfKind(entry.kind, loansOf(next, entry.id)));
-  if (!move) return ok(read);
-
-  return ok(withMoved(withTake(read, entry.id), entry.id, new Set([""])));
+    return ok(withMoved(withTake(read, entry.id), entry.id, new Set([""])));
+  });
 }
 
 /**
@@ -173,15 +173,13 @@ function walkThis(source: string, flow: Flow, outOnly: boolean): Result<Flow, In
     .sort();
   let current = flow;
   const loans: Loans[] = [];
-  for (const name of names) {
-    const step = walkName(source, name, current, true);
-    if (!step.ok) return step;
-
-    loans.push(step.value.result);
-    current = step.value;
-  }
-
-  return ok(withResult(current, unionLoans(loans)));
+  return eachResult(names, (name) => {
+    return walkName(source, name, current, true).andThen((step) => {
+      loans.push(step.result);
+      current = step;
+      return ok(undefined);
+    });
+  }).map(() => withResult(current, unionLoans(loans)));
 }
 
 /** Whether a chain of [index] and .field passes through a reference, so what it reads is not part of its name. */
