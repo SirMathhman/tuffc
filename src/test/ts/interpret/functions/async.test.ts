@@ -109,3 +109,47 @@ test("a plain fn between two async fns calls the inner one and returns its resul
 
   expect(interpretAndCompileTuff(program)).toEqual(ok(5));
 });
+
+test("a plain fn sees the result of an async fn that itself awaits (reviewer-provided)", () => {
+  const program = `
+    async fn base() : U8 => 5U8;
+
+    async fn inner() : U8 => {
+      let v = await base();
+      v
+    }
+
+    fn middle() : U8 => {
+      let mut received = 0U8;
+      inner(value => { received = value; });
+      received
+    }
+
+    async fn outer() : U8 => {
+      let a = middle();
+      a
+    }
+
+    let mut result = 0U8;
+    outer(value => { result = value; });
+    result
+  `;
+
+  expect(interpretAndCompileTuff(program)).toEqual(ok(5));
+});
+
+test("a plain fn sees only what the callback wrote before the callee returned (reviewer-provided)", () => {
+  const program = `
+    fn never(k : (U8) => Void) : Void => {};
+
+    fn middle() : U8 => {
+      let mut received = 0U8;
+      never(v => { received = v; });
+      received
+    }
+
+    middle()
+  `;
+
+  expect(interpretAndCompileTuff(program)).toEqual(ok(0));
+});

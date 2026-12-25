@@ -373,11 +373,12 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 #### Async functions
 
 - `async fn` and `await` are syntax over continuation-passing fns. The parser writes them away, and no later pass knows about either word.
-- `async fn f() : T` is a `Void` fn with one more parameter, a continuation that takes a `T` and is called once. `let x = await g(); rest` passes `g` a closure of `x` that runs `rest`. Any fn whose last parameter is a callback can be awaited.
+- `async fn f() : T` is a `Void` fn with one more parameter, a continuation that takes a `T` and runs at most once. `let x = await g(); rest` passes `g` a closure of `x` that runs `rest`. Any fn whose last parameter is a callback can be awaited.
 - The result type is written. `await` is a whole statement of the async body itself, so the parser can split the body there. A body that records an await and cannot be split is refused.
 - A `return` in an async fn is refused by the parser, in its own words.
 - Names the parser makes read as descriptions, such as `async fn f` for the continuation of that fn, since a diagnostic may show them.
 - Plain code calls an async fn with its continuation written out. Nothing runs concurrently.
+- Async does not spread: a plain fn can take a result in a callback and return it, because a continuation that runs does so before its callee returns. Nothing makes a callee run it: one that drops or keeps the callback leaves the caller's local as it was, with no error.
 
 ### Method values
 
@@ -583,8 +584,8 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `statements/simple/`: assignments, `yield`, and `return`.
 - `statements/declarations/`: `fn`, `extern fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
-- `statements/declarations/fns/`: `fn`, `out fn` and its receiver, and `parse-async.ts`, which rewrites an async body into nested closures.
-- `statements/declarations/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
+- `statements/declarations/fns/`: `fn`, `out fn` and its receiver, struct-fn members, and `parse-async.ts`, which rewrites an async body into nested closures.
+- `statements/declarations/fns/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
 
 #### Names and types
 
@@ -766,6 +767,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 - **Statement or expression if:** an `if` that starts a statement is a statement when each branch is one: a block with no final expression, an assignment, `yield`, `return`, an expression ended by `;`, or another such `if`, so `else if` chains. The `;` tells a bare statement from a bare value, so an else branch takes one only after a statement then-branch. A bare expression statement follows the same rules as any other, so it cannot contain a block expression. A `let` in a bare branch is malformed, and an `else` binds to the nearest `if`. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions. The check skips the braces the parser recorded as closure bodies.
 - **Stack depth:** the interpreter takes more stack for each call than compiled code does, so it runs out sooner.
+- **Unrun continuations:** a plain fn that reads what its callback wrote gets its starting value when the callee never ran the callback.
 - **Async bodies are closures:** what follows an `await` is a closure, so capture, borrow, and move rules apply to it. A callee whose callback only reads cannot be awaited before a write of an outer name. A type error at an await is reported in terms of the callback, and each await adds a level of nesting and of stack.
 - **Comment openers:** `/*` and `//` open a comment wherever they stand outside quotes, so a division by a dereference needs a space, `a / *r`. Written `a /*r`, it starts a comment, which a later `*/` can close without any error.
 
@@ -994,6 +996,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Async functions
 
 - Let `return` in an async fn give its value to the continuation.
+- Decide whether the checker requires a callee to run its continuation before it returns.
 - Let a method, an out fn of a namespace or module, and a closure be async, so a module can export one.
 - Allow `await` in a branch, loop, or nested block, by splitting the body there too.
 
@@ -1005,7 +1008,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a host take `Str[L]` by value, once there is an owned `String` to hold it.
 - Declare an extern fn in a namespace, so a host's functions can be grouped by path.
 - Report a missing host function before the program runs.
-- Let a host function be asynchronous.
+- Let a host function be asynchronous. A plain fn could then return before the callback runs, so first decide whether async spreads to every caller of such a host or the runtime waits for it.
 
 #### Loops
 
