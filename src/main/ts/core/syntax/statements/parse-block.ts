@@ -195,7 +195,7 @@ function parseLeadingIf(
   statements: readonly Statement[],
   pos: number,
 ): Step<Body> {
-  const parts = parseIfParts(ctx, pos, parseBody);
+  const parts = parseIfParts(ctx, pos, parseBody, true);
   if (!parts.ok) return parts;
 
   const statement = ifStatement(parts.value);

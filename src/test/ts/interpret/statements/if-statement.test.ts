@@ -73,3 +73,21 @@ test("an unbraced assignment in a branch without its ; suggests adding it", () =
 test("an empty statement-form if branch is valid", () => {
   expect(interpretAndCompileTuff("let mut x = 0; if (true) { } else { x = 1; } x")).toEqual(ok(0));
 });
+
+const BUMP = "let mut x = 0; fn bump() : Void => { x = 1; }; ";
+
+test.each<[string, number]>([
+  [`${BUMP}if (true) bump(); x`, 1],
+  [`${BUMP}if (false) bump(); x`, 0],
+  [`${BUMP}if (false) x = 2; else bump(); x`, 1],
+  [`${BUMP}if (false) bump(); else x = 2; x`, 2],
+])("interpretTuff(%p) runs a bare call branch, giving %p", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test("a bare statement branch beside a value branch is malformed", () => {
+  expect(interpretAndCompileTuff(`${BUMP}if (true) bump(); else 2`)).toMatchObject({
+    ok: false,
+    error: { reason: InterpretTuffReason.MalformedExpression },
+  });
+});

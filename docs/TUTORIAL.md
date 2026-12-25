@@ -176,7 +176,7 @@ if (true) 2 else 3 + 1
 
 The `else` branch is a single operand, so this reads as `(if (true) 2 else 3) + 1` and gives `3`. Use braces for anything bigger. After a condition in parentheses, the first branch may be a whole expression, since `else` ends it: `if (i >= n) i + 1 else n`. Only the chosen branch runs, and both must have compatible types.
 
-`if` can also be a statement. Its branches are braced blocks or single assignments, and `else` is optional. `while` is always a statement:
+`if` can also be a statement. Its branches are braced blocks, single assignments, or single expressions ended by `;`, such as `if (c) log(); else x = 2;`, and `else` is optional. `while` is always a statement:
 
 <!-- expect: 10 -->
 ```tuff

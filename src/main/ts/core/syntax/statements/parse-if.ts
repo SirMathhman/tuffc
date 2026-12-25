@@ -42,7 +42,7 @@ interface BlockBranch {
   readonly next: number;
 }
 
-/** A bare branch that is one statement: an assignment, or a yield. */
+/** A bare branch that is one statement: an assignment, a yield, a return, or, in an if that starts a statement, an expression ended by ";". */
 interface AssignBranch {
   readonly kind: BranchKind.Assign;
   readonly index: number;
@@ -61,11 +61,12 @@ interface ValueBranch {
 /** One parsed branch of an if. Each token is parsed once, whichever form the if takes. */
 type Branch = BlockBranch | AssignBranch | ValueBranch;
 
-/** Parses one branch of an if that starts at pos. */
+/** Parses one branch of an if that starts at pos. When statement is set, an expression followed by ";" is a statement. */
 function parseBranch(
   ctx: Context,
   pos: number,
   parseBlockBody: BlockParser,
+  statement: boolean,
   whole = false,
 ): Result<Branch, InterpretTuffError> {
   const token = ctx.tokens[pos];
@@ -140,6 +141,15 @@ function parseBranch(
     });
   }
 
+  if (statement && ctx.tokens[expr.value.next]?.kind === TokenKind.Semicolon) {
+    return ok({
+      kind: BranchKind.Assign,
+      index: token?.index ?? ctx.source.length,
+      stmt: { kind: StatementKind.Expression, value: expr.value.node },
+      next: expr.value.next + 1,
+    });
+  }
+
   return ok({
     kind: BranchKind.Value,
     index: token?.index ?? ctx.source.length,
@@ -156,14 +166,18 @@ interface IfParts {
   readonly next: number;
 }
 
-/** Parses "if operand branch [else branch]" that starts at pos. Both forms are built from these parts. */
-export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockParser): Result<IfParts, InterpretTuffError> {
+/**
+ * Parses "if operand branch [else branch]" that starts at pos. Both forms are built from these parts. leading is set for an if
+ * that starts a statement. Its else branch may end in ";" only when its then branch is a statement: otherwise the ";" ends the
+ * whole if-expression.
+ */
+export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockParser, leading = false): Result<IfParts, InterpretTuffError> {
   const condition = parseOperand(ctx, pos + 1, false);
   if (!condition.ok) return condition;
 
   // After a condition in parentheses, the then branch is a whole expression, since else ends it.
   const wrapped = ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen;
-  const thenBranch = parseBranch(ctx, condition.value.next, parseBlockBody, wrapped);
+  const thenBranch = parseBranch(ctx, condition.value.next, parseBlockBody, leading, wrapped);
   if (!thenBranch.ok) {
     if (wrapped) return thenBranch;
 
@@ -187,7 +201,7 @@ export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockPar
     });
   }
 
-  const elseBranch = parseBranch(ctx, thenBranch.value.next + 1, parseBlockBody);
+  const elseBranch = parseBranch(ctx, thenBranch.value.next + 1, parseBlockBody, leading && statementsOf(thenBranch.value) !== undefined);
   if (!elseBranch.ok) return elseBranch;
 
   return ok({
@@ -235,6 +249,16 @@ export function ifStatement(parts: IfParts): IfStatement | undefined {
 /** The value of a branch, for the expression form of an if. */
 function branchValue(ctx: Context, branch: Branch): Result<Expr, InterpretTuffError> {
   if (branch.kind === BranchKind.Value) return ok(branch.expr);
+  if (branch.kind === BranchKind.Assign && branch.stmt.kind === StatementKind.Expression) {
+    return err(
+      malformed(
+        ctx.source,
+        `found a statement ending in ";" at ${locate(ctx.source, branch.index)}, where a value is required by the if-expression`,
+        "a bare branch ending in ; is a statement, and the other branch of this if has a value.",
+        `end both branches with ";", such as if (c) f(); else g(); or end neither, such as if (c) 2 else 3`,
+      ),
+    );
+  }
   if (branch.kind === BranchKind.Assign) {
     return err(
       malformed(
