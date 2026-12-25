@@ -79,7 +79,7 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
   const imports = new Map(ctx.imports);
   for (const name of names) {
     if (imports.has(name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported twice`, "a name stands for one function of one library.");
-    if (!declaredAfter(ctx, at + 5, name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported with no extern fn that gives its signature`, "a native function has no Tuff types, so its extern fn must follow the import in the same block.");
+    if (!declaredAfter(ctx, at + 5, name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported with no extern fn that gives its signature`, "a native function has no Tuff types, so its extern fn must follow the import in the same block. A name that needs none is one of an exported interface of the library.");
 
     imports.set(name.text, library.text);
   }

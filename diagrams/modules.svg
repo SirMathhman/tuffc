@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1768" height="9699" viewBox="0 0 1768 9699" font-family="Arial, sans-serif" font-size="14" text-anchor="middle">
+<svg xmlns="http://www.w3.org/2000/svg" width="1768" height="9804" viewBox="0 0 1768 9804" font-family="Arial, sans-serif" font-size="14" text-anchor="middle">
 <rect width="100%" height="100%" fill="#111111"/>
 <g transform="translate(20,20)">
 <rect y="4" width="32" height="14" rx="4" fill="#111111" stroke="#cfffac"/><text x="40" y="16" fill="#cfffac" text-anchor="start">green box: imports nothing outside itself</text>
@@ -7,62 +7,75 @@
 <line x1="0" y1="77" x2="32" y2="77" stroke="#5fafd7"/><text x="40" y="82" fill="#5fafd7" text-anchor="start">into or out of a folder</text>
 <line x1="0" y1="99" x2="32" y2="99" stroke="#8a8a8a"/><text x="40" y="104" fill="#8a8a8a" text-anchor="start">file to file</text>
 <line x1="0" y1="121" x2="32" y2="121" stroke="#8a8a8a" stroke-dasharray="4 3"/><text x="40" y="126" fill="#8a8a8a" text-anchor="start">dashed: imports only types</text>
-<g transform="translate(0,154)"><g transform="translate(0,0)"><rect width="1727.0000000000002" height="9505" rx="4" fill="#111111" stroke="#cfffac"/><text x="863.5000000000001" y="17" fill="#cfffac">src/</text><g transform="translate(12,28)"><path fill="none" stroke="#5fafd7" d="M851.5000000000001,24V40H851.5000000000001V63"/>
+<g transform="translate(0,154)"><g transform="translate(0,0)"><rect width="1727.0000000000002" height="9610" rx="4" fill="#111111" stroke="#cfffac"/><text x="863.5000000000001" y="17" fill="#cfffac">src/</text><g transform="translate(12,28)"><path fill="none" stroke="#5fafd7" d="M851.5000000000001,24V40H851.5000000000001V63"/>
 <path fill="#5fafd7" d="M848.0000000000001,56L851.5000000000001,63L855.0000000000001,56Z"/>
 <g transform="translate(811.9000000000001,0)"><rect width="79.2" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="39.6" y="17" fill="#c6c5fe">index.ts</text></g>
-<g transform="translate(0,63)"><rect width="1703.0000000000002" height="9402" rx="4" fill="#111111" stroke="#cfffac"/><text x="851.5000000000001" y="17" fill="#cfffac">main/</text><g transform="translate(12,28)"><g transform="translate(0,0)"><rect width="1679.0000000000002" height="9362" rx="4" fill="#111111" stroke="#cfffac"/><text x="839.5000000000001" y="17" fill="#cfffac">ts/</text><g transform="translate(12,28)"><path fill="none" stroke="#5fafd7" d="M782.3000000000001,127V143H1149.8000000000002V496"/>
+<g transform="translate(0,63)"><rect width="1703.0000000000002" height="9507" rx="4" fill="#111111" stroke="#cfffac"/><text x="851.5000000000001" y="17" fill="#cfffac">main/</text><g transform="translate(12,28)"><g transform="translate(0,0)"><rect width="1679.0000000000002" height="9467" rx="4" fill="#111111" stroke="#cfffac"/><text x="839.5000000000001" y="17" fill="#cfffac">ts/</text><g transform="translate(12,28)"><path fill="none" stroke="#5fafd7" d="M782.3000000000001,127V143H1159.8000000000002V601"/>
 <path fill="none" stroke="#5fafd7" d="M747.9000000000001,127V150H817.5000000000001V173"/>
 <path fill="#5fafd7" d="M814.0000000000001,166L817.5000000000001,173L821.0000000000001,166Z"/>
-<path fill="none" stroke="#5fafd7" d="M1149.8000000000002,496V519H1210.7000000000003V1508"/>
-<path fill="none" stroke="#5fafd7" d="M660.3500000000001,496V512H666.4000000000001V549"/>
-<path fill="#5fafd7" d="M662.9000000000001,542L666.4000000000001,549L669.9000000000001,542Z"/>
-<path fill="none" stroke="#5fafd7" d="M974.6500000000001,496V519H1210.7000000000003V1508"/>
-<path fill="none" stroke="#5fafd7" d="M817.5000000000001,496V526H1049.6000000000001V549"/>
-<path fill="#5fafd7" d="M1046.1000000000001,542L1049.6000000000001,549L1053.1000000000001,542Z"/>
-<path fill="none" stroke="#5fafd7" d="M1210.7000000000003,1508V1524H827.5000000000001V1547"/>
-<path fill="#5fafd7" d="M824.0000000000001,1540L827.5000000000001,1547L831.0000000000001,1540Z"/>
-<path fill="none" stroke="#5fafd7" d="M666.4000000000001,1508V1524H827.5000000000001V1547"/>
-<path fill="none" stroke="#5fafd7" d="M1049.6000000000001,767V1524H827.5000000000001V1547"/>
+<path fill="none" stroke="#5fafd7" d="M1159.8000000000002,601V624H1210.7000000000003V1613"/>
+<path fill="none" stroke="#5fafd7" d="M655.3500000000001,601V617H666.4000000000001V654"/>
+<path fill="#5fafd7" d="M662.9000000000001,647L666.4000000000001,654L669.9000000000001,647Z"/>
+<path fill="none" stroke="#5fafd7" d="M979.6500000000001,601V624H1210.7000000000003V1613"/>
+<path fill="none" stroke="#5fafd7" d="M817.5000000000001,601V631H1049.6000000000001V654"/>
+<path fill="#5fafd7" d="M1046.1000000000001,647L1049.6000000000001,654L1053.1000000000001,647Z"/>
+<path fill="none" stroke="#5fafd7" d="M1210.7000000000003,1613V1629H827.5000000000001V1652"/>
+<path fill="#5fafd7" d="M824.0000000000001,1645L827.5000000000001,1652L831.0000000000001,1645Z"/>
+<path fill="none" stroke="#5fafd7" d="M666.4000000000001,1613V1629H827.5000000000001V1652"/>
+<path fill="none" stroke="#5fafd7" d="M1049.6000000000001,872V1629H827.5000000000001V1652"/>
 <g transform="translate(713.5000000000001,0)"><rect width="103.2" height="127" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="51.6" y="17" fill="#c6c5fe">cli/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" d="M39.6,24V40H39.6V63"/>
 <path fill="#8a8a8a" d="M36.1,56L39.6,63L43.1,56Z"/>
 <g transform="translate(3.6999999999999957,0)"><rect width="71.80000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="35.900000000000006" y="17" fill="#c6c5fe">main.ts</text></g>
 <g transform="translate(0,63)"><rect width="79.2" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="39.6" y="17" fill="#c6c5fe">tuffc.ts</text></g></g></g>
 <g transform="translate(832.7000000000002,0)"><rect width="108.80000000000001" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="54.400000000000006" y="17" fill="#cfffac">nativeLib.ts</text></g>
-<g transform="translate(503.2000000000001,173)"><rect width="628.6" height="323" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="314.3" y="17" fill="#c6c5fe">interpret/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" d="M302.3,24V40H373.20000000000005V115"/>
-<path fill="none" stroke="#8a8a8a" d="M280.4666666666667,24V47H282.3V91"/>
-<path fill="#8a8a8a" d="M278.8,84L282.3,91L285.8,84Z"/>
-<path fill="none" stroke="#8a8a8a" d="M258.6333333333333,24V54H191.4V115"/>
-<path fill="none" stroke="#8a8a8a" d="M345.9666666666667,24V61H413.20000000000005V115"/>
-<path fill="none" stroke="#8a8a8a" d="M324.1333333333333,24V68H393.20000000000005V115"/>
-<path fill="none" stroke="#8a8a8a" d="M373.20000000000005,115V138H301.2V213"/>
-<path fill="none" stroke="#8a8a8a" d="M191.4,115V131H2V213"/>
-<path fill="none" stroke="#8a8a8a" d="M413.20000000000005,115V159H542.8V189"/>
-<path fill="#8a8a8a" d="M539.3,182L542.8,189L546.3,182Z"/>
-<path fill="none" stroke="#8a8a8a" d="M393.20000000000005,115V166H392.1V189"/>
-<path fill="#8a8a8a" d="M388.6,182L392.1,189L395.6,182Z"/>
-<path fill="none" stroke="#8a8a8a" d="M292.7142857142857,115V138H301.2V213"/>
-<path fill="none" stroke="#8a8a8a" d="M230.22857142857143,115V131H2V213"/>
-<path fill="none" stroke="#8a8a8a" d="M251.05714285714288,115V145H100.3V189"/>
-<path fill="#8a8a8a" d="M96.8,182L100.3,189L103.8,182Z"/>
-<path fill="none" stroke="#8a8a8a" d="M271.8857142857143,115V152H239.9V189"/>
-<path fill="#8a8a8a" d="M236.4,182L239.9,189L243.4,182Z"/>
-<path fill="none" stroke="#8a8a8a" d="M334.37142857142857,115V159H542.8V189"/>
-<path fill="none" stroke="#8a8a8a" d="M313.54285714285714,115V166H392.1V189"/>
-<path fill="none" stroke="#8a8a8a" d="M301.2,213V236H390.6V259"/>
-<path fill="#8a8a8a" d="M387.1,252L390.6,259L394.1,252Z"/>
-<path fill="none" stroke="#8a8a8a" d="M2,213V229H239.90000000000003V259"/>
-<path fill="#8a8a8a" d="M236.40000000000003,252L239.90000000000003,259L243.40000000000003,252Z"/>
-<path fill="none" stroke="#8a8a8a" d="M100.3,213V229H239.90000000000003V259"/>
-<path fill="none" stroke="#8a8a8a" d="M392.1,213V236H390.6V259"/>
-<g transform="translate(236.8,0)"><rect width="131" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="65.5" y="17" fill="#c6c5fe">emit-modules.ts</text></g>
-<g transform="translate(209.4,91)"><rect width="145.8" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="72.9" y="17" fill="#c6c5fe">interpret-tuff.ts</text></g>
-<g transform="translate(20,189)"><rect width="160.6" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="80.3" y="17" fill="#c6c5fe">native-transpile.ts</text></g>
-<g transform="translate(196.6,189)"><rect width="86.60000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="43.300000000000004" y="17" fill="#c6c5fe">replay.ts</text></g>
-<g transform="translate(319.2,189)"><rect width="145.8" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="72.9" y="17" fill="#c6c5fe">source-modules.ts</text></g>
-<g transform="translate(481,189)"><rect width="123.60000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="61.800000000000004" y="17" fill="#c6c5fe">run-program.ts</text></g>
-<g transform="translate(159.60000000000002,259)"><rect width="160.6" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="80.3" y="17" fill="#c6c5fe">native-libraries.ts</text></g>
-<g transform="translate(336.20000000000005,259)"><rect width="108.80000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="54.400000000000006" y="17" fill="#c6c5fe">front-end.ts</text></g></g></g>
-<g transform="translate(442.30000000000007,549)"><rect width="448.20000000000005" height="959" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="224.10000000000002" y="17" fill="#c6c5fe">compile/</text><g transform="translate(12,28)"><g transform="translate(0,0)"><rect width="424.20000000000005" height="919" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="212.10000000000002" y="17" fill="#c6c5fe">js/</text><g transform="translate(12,28)"><path fill="none" stroke="#5fafd7" d="M176.16666666666669,24V40H44.20000000000002V115"/>
+<g transform="translate(493.2000000000001,173)"><rect width="648.6" height="428" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="324.3" y="17" fill="#c6c5fe">interpret/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" d="M328.675,24V40H403.20000000000005V129"/>
+<path fill="none" stroke="#8a8a8a" d="M295.925,24V47H292.3V105"/>
+<path fill="#8a8a8a" d="M288.8,98L292.3,105L295.8,98Z"/>
+<path fill="none" stroke="#8a8a8a" d="M263.175,24V54H181.4V129"/>
+<path fill="none" stroke="#8a8a8a" d="M279.55,24V61H201.4V129"/>
+<path fill="none" stroke="#8a8a8a" d="M312.3,24V68H383.20000000000005V129"/>
+<path fill="none" stroke="#8a8a8a" d="M361.425,24V75H443.20000000000005V129"/>
+<path fill="none" stroke="#8a8a8a" d="M345.05,24V82H423.20000000000005V129"/>
+<path fill="none" stroke="#8a8a8a" d="M403.20000000000005,129V159H321.2V234"/>
+<path fill="none" stroke="#8a8a8a" d="M181.4,129V145H2V234"/>
+<path fill="none" stroke="#8a8a8a" d="M201.4,129V152H100.3V210"/>
+<path fill="#8a8a8a" d="M96.8,203L100.3,210L103.8,203Z"/>
+<path fill="none" stroke="#8a8a8a" d="M383.20000000000005,129V166H301.2V234"/>
+<path fill="none" stroke="#8a8a8a" d="M443.20000000000005,129V180H562.8V210"/>
+<path fill="#8a8a8a" d="M559.3,203L562.8,210L566.3,203Z"/>
+<path fill="none" stroke="#8a8a8a" d="M423.20000000000005,129V187H412.1V210"/>
+<path fill="#8a8a8a" d="M408.6,203L412.1,210L415.6,203Z"/>
+<path fill="none" stroke="#8a8a8a" d="M310.525,129V159H321.2V234"/>
+<path fill="none" stroke="#8a8a8a" d="M237.625,129V145H2V234"/>
+<path fill="none" stroke="#8a8a8a" d="M255.85000000000002,129V152H100.3V210"/>
+<path fill="none" stroke="#8a8a8a" d="M292.3,129V166H301.2V234"/>
+<path fill="none" stroke="#8a8a8a" d="M274.075,129V173H239.9V210"/>
+<path fill="#8a8a8a" d="M236.4,203L239.9,210L243.4,203Z"/>
+<path fill="none" stroke="#8a8a8a" d="M346.975,129V180H562.8V210"/>
+<path fill="none" stroke="#8a8a8a" d="M328.75,129V187H412.1V210"/>
+<path fill="none" stroke="#8a8a8a" d="M321.2,234V271H395.79999999999995V294"/>
+<path fill="#8a8a8a" d="M392.29999999999995,287L395.79999999999995,294L399.29999999999995,287Z"/>
+<path fill="none" stroke="#8a8a8a" d="M2,234V250H176.4V318"/>
+<path fill="none" stroke="#8a8a8a" d="M301.2,234V264H281.73333333333335V294"/>
+<path fill="#8a8a8a" d="M278.23333333333335,287L281.73333333333335,294L285.23333333333335,287Z"/>
+<path fill="none" stroke="#8a8a8a" d="M73.53333333333333,234V250H176.4V318"/>
+<path fill="none" stroke="#8a8a8a" stroke-dasharray="4 3" d="M127.06666666666666,234V257H238.06666666666666V294"/>
+<path fill="#8a8a8a" d="M234.56666666666666,287L238.06666666666666,294L241.56666666666666,287Z"/>
+<path fill="none" stroke="#8a8a8a" d="M412.1,234V271H395.79999999999995V294"/>
+<path fill="none" stroke="#8a8a8a" d="M176.4,318V334H285.5333333333333V364"/>
+<path fill="#8a8a8a" d="M282.0333333333333,357L285.5333333333333,364L289.0333333333333,357Z"/>
+<path fill="none" stroke="#8a8a8a" stroke-dasharray="4 3" d="M259.9,318V341H339.06666666666666V364"/>
+<path fill="#8a8a8a" d="M335.56666666666666,357L339.06666666666666,364L342.56666666666666,357Z"/>
+<g transform="translate(246.8,0)"><rect width="131" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="65.5" y="17" fill="#c6c5fe">emit-modules.ts</text></g>
+<g transform="translate(219.4,105)"><rect width="145.8" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="72.9" y="17" fill="#c6c5fe">interpret-tuff.ts</text></g>
+<g transform="translate(20,210)"><rect width="160.6" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="80.3" y="17" fill="#c6c5fe">native-transpile.ts</text></g>
+<g transform="translate(196.6,210)"><rect width="86.60000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="43.300000000000004" y="17" fill="#c6c5fe">replay.ts</text></g>
+<g transform="translate(339.2,210)"><rect width="145.8" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="72.9" y="17" fill="#c6c5fe">source-modules.ts</text></g>
+<g transform="translate(501,210)"><rect width="123.60000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="61.800000000000004" y="17" fill="#c6c5fe">run-program.ts</text></g>
+<g transform="translate(194.4,294)"><rect width="131" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="65.5" y="17" fill="#c6c5fe">native-types.ts</text></g>
+<g transform="translate(341.4,294)"><rect width="108.80000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="54.400000000000006" y="17" fill="#c6c5fe">front-end.ts</text></g>
+<g transform="translate(232,364)"><rect width="160.6" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="80.3" y="17" fill="#c6c5fe">native-libraries.ts</text></g></g></g>
+<g transform="translate(442.30000000000007,654)"><rect width="448.20000000000005" height="959" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="224.10000000000002" y="17" fill="#c6c5fe">compile/</text><g transform="translate(12,28)"><g transform="translate(0,0)"><rect width="424.20000000000005" height="919" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="212.10000000000002" y="17" fill="#c6c5fe">js/</text><g transform="translate(12,28)"><path fill="none" stroke="#5fafd7" d="M176.16666666666669,24V40H44.20000000000002V115"/>
 <path fill="none" stroke="#5fafd7" d="M224.03333333333336,24V47H356V115"/>
 <path fill="none" stroke="#8a8a8a" d="M188.13333333333335,24V54H124.00000000000003V91"/>
 <path fill="#8a8a8a" d="M120.50000000000003,84L124.00000000000003,91L127.50000000000003,84Z"/>
@@ -136,7 +149,7 @@
 <g transform="translate(0,84)"><rect width="71.80000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="35.900000000000006" y="17" fill="#c6c5fe">tags.ts</text></g>
 <g transform="translate(107.80000000000001,84)"><rect width="79.2" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="39.6" y="17" fill="#c6c5fe">bound.ts</text></g>
 <g transform="translate(60.199999999999996,154)"><rect width="86.60000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="43.300000000000004" y="17" fill="#c6c5fe">writer.ts</text></g></g></g></g></g></g></g>
-<g transform="translate(906.5000000000001,549)"><rect width="286.20000000000005" height="218" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="143.10000000000002" y="17" fill="#c6c5fe">runtime/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" stroke-dasharray="4 3" d="M131.10000000000002,24V40H176.10000000000002V101"/>
+<g transform="translate(906.5000000000001,654)"><rect width="286.20000000000005" height="218" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="143.10000000000002" y="17" fill="#c6c5fe">runtime/</text><g transform="translate(12,28)"><path fill="none" stroke="#8a8a8a" stroke-dasharray="4 3" d="M131.10000000000002,24V40H176.10000000000002V101"/>
 <path fill="none" stroke="#8a8a8a" d="M115.00000000000003,24V47H111.10000000000002V77"/>
 <path fill="#8a8a8a" d="M107.60000000000002,70L111.10000000000002,77L114.60000000000002,70Z"/>
 <path fill="none" stroke="#8a8a8a" d="M147.20000000000002,24V54H196.10000000000002V101"/>
@@ -153,7 +166,7 @@
 <g transform="translate(0,154)"><rect width="79.2" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="39.6" y="17" fill="#cfffac">views.ts</text></g>
 <g transform="translate(95.2,154)"><rect width="79.2" height="24" rx="4" fill="#111111" stroke="#cfffac"/><text x="39.6" y="17" fill="#cfffac">hosts.ts</text></g>
 <g transform="translate(190.4,154)"><rect width="71.80000000000001" height="24" rx="4" fill="#111111" stroke="#c6c5fe"/><text x="35.900000000000006" y="17" fill="#c6c5fe">trap.ts</text></g></g></g>
-<g transform="translate(0,1547)"><rect width="1655.0000000000002" height="7775" rx="4" fill="#111111" stroke="#cfffac"/><text x="827.5000000000001" y="17" fill="#cfffac">core/</text><g transform="translate(12,28)"><path fill="none" stroke="#5fafd7" d="M1087.3333333333335,4354V4370H1358.8000000000002V7562"/>
+<g transform="translate(0,1652)"><rect width="1655.0000000000002" height="7775" rx="4" fill="#111111" stroke="#cfffac"/><text x="827.5000000000001" y="17" fill="#cfffac">core/</text><g transform="translate(12,28)"><path fill="none" stroke="#5fafd7" d="M1087.3333333333335,4354V4370H1358.8000000000002V7562"/>
 <path fill="none" stroke="#5fafd7" d="M543.6666666666667,4354V4377H805.5000000000001V4400"/>
 <path fill="#5fafd7" d="M802.0000000000001,4393L805.5000000000001,4400L809.0000000000001,4393Z"/>
 <path fill="none" stroke="#5fafd7" d="M1358.8000000000002,7562V7578H815.5000000000001V7601"/>

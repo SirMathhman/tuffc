@@ -62,7 +62,7 @@ function writeCompiled(root: string, entry: string, modules: Natives, natives: N
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
   const libraries = Object.fromEntries(Object.keys(natives).map((name) => [name, specifierFrom(dirname(file), join(root, NATIVE_FOLDER, `${name}${NATIVE_EXTENSION}`))]));
-  const code = emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME));
+  const code = emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives);
   if (!code.ok) return code;
 
   return onFiles(path, () => {

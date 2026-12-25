@@ -9,7 +9,9 @@ import type { NativeImport } from "../core/syntax/base/parse-base.ts";
 import { thrownError } from "../core/syntax/base/nesting.ts";
 import { frontEnd } from "./front-end.ts";
 import { restated } from "./interpret-tuff.ts";
-import { noLibrary } from "./native-libraries.ts";
+import { noLibrary, type Natives } from "./native-libraries.ts";
+import { interfacesOf } from "./native-transpile.ts";
+import { importTypes } from "./native-types.ts";
 import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
 import { mismatch, refused } from "./run-program.ts";
 import { linkSourceModules } from "./source-modules.ts";
@@ -41,12 +43,18 @@ function bodyOf(source: string, tree: Expr, types: TypeTable): Result<string, In
 /** The specifier that the compiled file imports each native library by, by the library's name. */
 export type Libraries = Readonly<Record<string, string>>;
 
-/** The text of the JavaScript file for the module that modules holds under the name entry. No native library is read or run. */
-export function emitTuffModules(entry: string, modules: Readonly<Record<string, string>>, libraries: Libraries, runtime: string): Result<string, InterpretTuffError> {
+/**
+ * The text of the JavaScript file for the module that modules holds under the name entry. natives holds the text of the native
+ * libraries, which is read for the types that the program imports. No native library is run.
+ */
+export function emitTuffModules(entry: string, modules: Readonly<Record<string, string>>, libraries: Libraries, runtime: string, natives: Natives = {}): Result<string, InterpretTuffError> {
   const linked = linkSourceModules(entry, modules);
   if (!linked.ok) return linked;
 
-  const source = linked.value;
+  const typed = importTypes(linked.value, natives, interfacesOf);
+  if (!typed.ok) return typed;
+
+  const source = typed.value;
   const imports: NativeImport[] = [];
   const types: TypeTable = new Map();
   const tree = frontEnd(source, [], imports, types);

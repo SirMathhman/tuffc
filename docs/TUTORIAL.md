@@ -1132,6 +1132,26 @@ A value of an extern type moves like a struct, so passing it to a fn leaves its 
 
 An extern fn may have type parameters, as in `extern fn resolve<T>(value : T) : Promise<T>;`. Each call checks that the types it gives them are ones a host can pass. Inside a generic fn, a type parameter of that fn is passed only as an argument of an extern type, such as `Promise<U>`.
 
+### Types from a native library
+
+A module set may import an exported interface of a native library by its name, and use it as a struct without declaring it again:
+
+```ts
+export interface Container<T> {
+  value : T;
+}
+```
+
+```text
+let { extern Container } = extern lib;
+Container<I32> { value : 100 }.value
+```
+
+- A field may be a type parameter, `boolean` (which is `Bool`), another interface of the library, or a function type of these. A function type is `(A) => R`, and `void` is `Void`. Import each interface that a field names, in the same list.
+- `number`, `string`, literal types such as `true`, optional fields, methods, `extends`, and constrained or defaulted type parameters are refused. TypeScript's `number` does not say which Tuff number it is.
+- The fields cannot be assigned, as the fields of any struct that are not `mut`.
+- Only the text of the library is read. It is not run for its types, and a compiled file imports no type from it.
+
 ### Functions across a host
 
 A parameter or return type may be a function type, in any of its three forms: `(A) => R`, `&(A) => R`, and `&mut (A) => R`. Its parameters and result are types that cross by value, or function types again:

@@ -17,7 +17,8 @@ import { linkSourceModules } from "./source-modules.ts";
 import type { NativeImport } from "../core/syntax/base/parse-base.ts";
 import { loadNatives, type Natives } from "./native-libraries.ts";
 import { recording } from "./replay.ts";
-import { transpileNative } from "./native-transpile.ts";
+import { interfacesOf, transpileNative } from "./native-transpile.ts";
+import { importTypes } from "./native-types.ts";
 import { mismatch, runCompiled, toResult } from "./run-program.ts";
 import { exhausted, thrownError } from "../core/syntax/base/nesting.ts";
 import { pass } from "../runtime/trap.ts";
@@ -76,7 +77,10 @@ export function interpretAndCompileTuffModules(
   modules: Readonly<Record<string, string>>,
   natives: Natives = {},
 ): Result<number, TuffError> {
-  const program = linkSourceModules(entry, modules);
+  const linked = linkSourceModules(entry, modules);
+  if (!linked.ok) return linked;
+
+  const program = importTypes(linked.value, natives, interfacesOf);
   if (!program.ok) return program;
 
   // The program is checked before any library is run, so a program that does not compile runs no native code.

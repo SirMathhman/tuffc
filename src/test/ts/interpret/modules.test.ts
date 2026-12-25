@@ -233,3 +233,41 @@ test.each([
 ])("interpretTuff(%p) says the braces hold only declarations (reviewer-provided)", (input) => {
   expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining("only declarations") } });
 });
+
+test("an imported interface of a native library is a struct", () => {
+  const lib = `export interface Container<T> {
+  value : T;
+}`;
+  const index = `let { extern Container } = extern lib;
+
+// Container is not declared again: its types are all ones that Tuff has.
+let myInstance = Container<I32> {
+  value : 100
+};
+myInstance.value`;
+
+  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(100));
+});
+
+test("an import takes interfaces and functions together, whatever order it lists them in", () => {
+  const lib = `export interface Ok<T> { value : T }
+export interface Pair<A> { first: Ok<A>; done: boolean; use: (x: A) => void }
+export function make(): number { return 4; }`;
+  const index = "let { extern Pair, extern Ok, extern make } = extern lib; extern fn make() : I32; let p = Pair<I32> { first : Ok<I32> { value : make() }, done : false, use : (x : I32) => {} }; p.first.value";
+
+  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(4));
+});
+
+test.each<[string, string]>([
+  ["export interface Bad { n: number }", 'its field "n" has a type with no Tuff form'],
+  ["export interface Bad { ok: true }", 'its field "ok" has a type with no Tuff form'],
+  ["export interface Bad { n?: boolean }", 'its field "n" is optional'],
+  ["export interface Bad { f(): void }", "a member of it is not a plain field"],
+  ["export interface Bad extends Other {}", "it extends another type"],
+  ["export interface Bad<T = boolean> { v: T }", "a type parameter of it has a constraint or a default"],
+])("an import of %p is refused", (lib, part) => {
+  const result = interpretAndCompileTuffModules("Index", { Index: "let { extern Bad } = extern lib; 1" }, { lib });
+
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
+  if (!result.ok) expect(result.error.cause).toContain(part);
+});
