@@ -10,12 +10,18 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "./tokenize.ts";
 import { PATH_SEPARATOR, Suffix } from "../nodes/ast-kinds.ts";
-import { ExprKind, TypeKind, type Expr, type Statement, type StructType, type TypeExpr } from "./ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type LambdaParam, type Statement, type StructType, type TypeExpr } from "./ast.ts";
 
 /** One function that a source imports from a native library. */
 export interface NativeImport {
   readonly name: string;
   readonly library: string;
+}
+
+/** The call that an await statement waits for, and the parameter that binds its value, if it binds one. */
+export interface Awaited {
+  readonly call: CallExpr;
+  readonly param: LambdaParam | undefined;
 }
 
 /**
@@ -48,6 +54,10 @@ export interface Context {
   readonly voidBody?: number;
   /** The token position of each "{" that opens the whole body of a closure, which the parser adds to as it reads closures. */
   readonly closureBodies: Set<number>;
+  /** Each await statement read so far, with its call and the parameter its value is bound to. */
+  readonly awaits: Map<Statement, Awaited>;
+  /** The token position of the "{" that opens the body of the async fn being read, whose own statements may await. */
+  readonly asyncBlock?: number;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
   readonly moduleBody?: boolean;
   /**

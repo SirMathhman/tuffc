@@ -33,6 +33,7 @@ import { placeholderName } from "../nodes/ast-kinds.ts";
 import { opensLambda, opensNamedLambda, parseLambda, parseNamedLambda } from "./parse-lambda.ts";
 import { opensPattern, parseIsPattern, withTestValue } from "./match/parse-pattern.ts";
 import { parseIf } from "./parse-if.ts";
+import { misplacedAwait, opensAwaited } from "./parse-async.ts";
 import { parseArray } from "./parse-array.ts";
 import { contractObjectOperand } from "./parse-contract-object.ts";
 
@@ -183,6 +184,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
   if (token.kind === TokenKind.OpenBracket) return typeReceiverOperand(ctx, pos) ?? parseArray(ctx, token, pos, parseExpression);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Path) return parsePathOperand(ctx, token, pos);
+  if (opensAwaited(ctx, pos)) return misplacedAwait(ctx, pos);
   if (opensNamedLambda(ctx, pos)) return parseNamedLambda(ctx, pos, parseExpression);
   if (token.kind === TokenKind.Identifier) {
     // A "_" value is a parameter of the call argument that holds it, read under a name no source can write.

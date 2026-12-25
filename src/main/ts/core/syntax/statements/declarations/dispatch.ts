@@ -66,12 +66,13 @@ export function parseAfterFn(
   pos: number,
   statements: readonly Statement[],
   parseBody: BodyParser,
+  asynchronous = false,
 ): Step<Body> {
   if (ctx.moduleBody === true) {
     return err(malformed(ctx.source, `the fn at ${locateToken(ctx, pos)} is written in a module, where every member must be out fn`, "a module's members are the out fns that its value reaches, and a plain fn is not one of them.", "write the member as out fn, such as out fn name() => ...;"));
   }
 
-  const declared = parseFn(ctx, pos);
+  const declared = parseFn(ctx, pos, asynchronous);
   if (!declared.ok) return declared;
 
   // The receiver-less out fns of a struct-fn follow it, each as a function value named by its path.

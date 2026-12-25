@@ -9,6 +9,7 @@ import { parseType } from "../../types/parse-type.ts";
 import { parseRefinement } from "../../types/parse-refinement.ts";
 import { receiverNameOf } from "../../forms/receiver-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
+import { parseAsyncBody } from "../../forms/parse-async.ts";
 import { expectSemicolon } from "../simple/parse-assign.ts";
 import { parseBoundedTypeParams } from "./generics/parse-type-params.ts";
 import { structMembers } from "./members.ts";
@@ -25,7 +26,7 @@ export function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
  * Parses "fn NAME [<T, ...>] ( [NAME : TYPE, ...] ) : TYPE => expression ;". The "fn" is at pos. Each
  * type parameter is opaque inside the signature and the body: the body is checked once, for every argument.
  */
-export function parseFn(ctx: Context, pos: number): Step<Statement> {
+export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<Statement> {
   const name = ctx.tokens[pos + 1];
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "fn"`, "a function is declared by a plain name, and the token after fn is not one.");
@@ -52,6 +53,10 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   if (!params.ok) return params;
 
   const colon = ctx.tokens[params.value.next];
+  if (asynchronous && (colon?.kind !== TokenKind.Colon || isReceiver(params.value.node))) {
+    return err(malformed(ctx.source, `the async fn "${echoInput(name.text)}" at ${locate(ctx.source, name.index)} has no written result type, or takes a receiver`, "the continuation of an async fn takes its result, so the type must be written, and a method cannot be async yet.", "write a plain fn with its result type, such as async fn f() : U8 => 1U8;"));
+  }
+
   const exported = params.value.node.some((param) => param.out === true);
   if (colon?.kind === TokenKind.Colon && exported) return outOutside(ctx);
   if (colon?.kind === TokenKind.FatArrow && isReceiver(params.value.node)) return withBounds(ctx, parseMethodFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next), typeParams.value.node.bounds);
@@ -63,6 +68,15 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
   }
   if (colon?.kind !== TokenKind.Colon) {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
+  }
+
+  if (asynchronous) {
+    const nothing = voidResult(inside, params.value.next + 1);
+    const result = nothing ?? parseType(inside, params.value.next + 1);
+    if (!result.ok) return result;
+
+    const header = { name, typeParams: typeParams.value.node.names, params: params.value.node, result: result.value.node, arrow: result.value.next };
+    return withBounds(ctx, parseAsyncBody(inside, header, parseExpression), typeParams.value.node.bounds);
   }
 
   if (voidResult(ctx, params.value.next + 1) !== undefined) {

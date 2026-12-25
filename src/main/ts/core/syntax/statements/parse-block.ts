@@ -8,6 +8,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../base/ast.ts";
 import { parseType } from "../types/parse-type.ts";
+import { opensAwaitStatement, parseAfterAwait } from "../forms/parse-async.ts";
 import { finishBody } from "./finish-body.ts";
 import { parseRefinement } from "../types/parse-refinement.ts";
 import {
@@ -264,10 +265,10 @@ export function parseBody(
     return parseLeadingKeyword(ctx, opener, statements, pos);
   }
   if (token.kind === TokenKind.Identifier && token.text === "fn") return parseAfterFn(ctx, opener, pos, statements, parseBody);
+  if (token.kind === TokenKind.Identifier && token.text === "async" && isFnWord(ctx.tokens[pos + 1])) return parseAfterFn(ctx, opener, pos + 1, statements, parseBody, true);
+  if (opensAwaitStatement(ctx, pos)) return parseAfterAwait(ctx, opener, pos, statements, parseExpression, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isFnWord(ctx.tokens[pos + 1])) return parseAfterOutFn(ctx, opener, pos, statements, parseBody);
-  if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) {
-    return parseOutLet(ctx, opener, pos, statements);
-  }
+  if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) return parseOutLet(ctx, opener, pos, statements);
   if (token.kind === TokenKind.Identifier && token.text === "let") {
     const stmt = parseLet(ctx, pos);
     if (!stmt.ok) return stmt;

@@ -946,6 +946,33 @@ let func : &(I32, I32) => I32 = add;
 func(3, 4)
 ```
 
+### Async functions
+
+`async` and `await` are a shorter way to write callbacks. An `async fn` takes one more argument, a callback, which receives its result. Plain code calls it with that callback:
+
+```
+async fn one() : U8 => 1U8;
+
+async fn next() : U8 => {
+  let x : U8 = await one();
+  if (x <= U8::MAX - 1U8) { x + 1U8 } else { x }
+}
+
+let mut result : U8 = 0U8;
+next(value => {
+  result = value;
+});
+result
+```
+
+`async fn next() : U8` means `fn next(callback : (U8) => Void) : Void`, and `let x = await one(); rest` means `one(x => { rest })`. Nothing runs at the same time as anything else: the callback runs when the function it was given to calls it, and code after the call to an async function runs after that.
+
+- The result type must be written. An async `Void` function takes a `() => Void` callback and has a braced body.
+- `await` is a whole statement of the async function's own body, `let x = await f();` or `await f();`. It cannot stand inside an expression, an `if`, a loop, or a closure.
+- `await f();` is for a `Void` result. To ignore a value, bind it to a name.
+- Any function whose last parameter is a callback can be awaited.
+- A `return` cannot be used in an async function, and a method cannot be async.
+
 ### Methods as values
 
 An `out fn` with no receiver is a method of the struct its fn returns. It may read the parameters of that fn, which are kept as fields of the struct, and its path is a function value whose first argument is the receiver:
