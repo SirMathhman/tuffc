@@ -37,7 +37,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Module set:** the map from names to source texts that the caller gives.
 - **Folder:** each part of a module name before the last. It is linked as a namespace, so `a::b::C` is the module `C` in `b` in `a`.
 - **Entry module:** the source module a run starts from, named by the caller. Its source is the program that ends the linked text.
-- **Export:** an `out` member of a source module, written bare, without a `module` or `namespace` around it. Another module reads or calls it by path and member, as in `src::Lib.x` or `src::Lib.get()`.
+- **Export:** an `out` member of a source module, written bare, without a `module` or `namespace` around it. Another module reads or calls it by path and member, as in `src::Lib.x` or `src::Lib.get()`. An exported type is named by path alone, as in `src::Lib::Item`.
 - **Reach:** a source module reaches another when it names it, itself or through others.
 - **Linked program:** the one source text made of the reached modules and then the entry's source.
 - **Native library:** TypeScript the caller gives under a name, run as a CommonJS module. Its `module.exports` is the host object of its functions.
@@ -71,6 +71,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Contract object:** `List<I32>(&x)` or `List<I32>(&mut x)`, a reference to a value whose type satisfies the contract, with the type forgotten. It borrows and never owns. It is written `List<I32>` when made from `&`, and `mut List<I32>` from `&mut`.
 - **Slice:** `&[T]` or `&mut [T]`, a reference to part of an array, or to a whole array of any length. A range borrow, `&a[1..3]`, makes one, with the end excluded and either end optional.
 - **Module:** a singleton. `module M { ... this }` builds one struct value, held under the name `M`.
+- **Exported type:** `out struct`, `out copy struct`, or `out type` written directly in a module's body. It is named `M::Name`, or taken by a pattern, as in `let { Name } = M;`.
 
 ## Invariants
 
@@ -157,6 +158,9 @@ Lint enforces the last three.
 
 - A namespace holds declarations only, is not a value, and lets code outside reach only its `out` members. Member names clash exactly where they would at the top level. The parser resolves paths to types, and each semantic pass checks or runs the body in its own scope. One helper builds a path, and one lists the members a pass exports under it, so no pass can miss a kind of member.
 - A module is built exactly once: no source can call its constructor, rebind its name, or move its value out of it. Its functions are `out fn`s, each with an implicit `&mut` receiver, and any other `fn` is rejected. The parser lowers a module to a hidden constructor and one binding. A let pattern whose value is a module is marked as one, so the checks read its fields and methods in place and never move it. This holds wherever it is declared, and a path reaches an `out` module exactly as a name reaches a top-level one: the same reads, writes, calls, and diagnostics.
+- A module's exported types are names only: they add no field to its value. A pattern takes just the names it lists, and its `&` or `&mut` applies to the values alone. A module passes its types on through a namespace that exports it. An owned type with a `drop` is not exported.
+- A struct taken under another name is the same type, and a diagnostic about it suggests only a name that is in scope.
+- No `let`, parameter, or other binding takes the name of a module in scope, so a name the parser reads as a module is never a local value.
 
 #### Generics and soundness
 
@@ -538,7 +542,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 
 Linking is textual today. The front end and both backends see one program, and learn nothing about source modules.
 
-1. Tokenize each reached module to find the names it reaches, starting at the entry.
+1. Tokenize each reached module to find the names it reaches, starting at the entry: a path, a name before a dot, and the value of a `let` pattern with braces and no struct name.
 2. Declare each folder as one namespace block and each module as a `module` at its leaf, ending in `this`. A namespace cannot be named from inside itself, so a module's path is written without the folders it shares with the module it names.
 3. Order the blocks of every folder so that each follows those its modules reach. A namespace is declared once and reaches only what precedes it, so some sets have no order.
 4. Append the entry's source.
@@ -612,7 +616,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 - `statements/`: blocks, `if`, `while`, and `for`. `finish-body.ts` ends a sequence at an expression, as a statement or the final value, and holds the rule that a statement cannot contain a block, which bare `if` branches share.
 - `statements/simple/`: assignments, `yield`, and `return`.
-- `statements/declarations/`: `fn`, `extern fn`, `extern type`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
+- `statements/declarations/`: `fn`, `extern fn`, `extern type`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. `module-types.ts` holds a module's exported types: reading `out struct` and `out type`, publishing them under paths for modules and namespaces alike, and taking them by a pattern. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
 - `statements/declarations/fns/`: `fn`, `out fn` and its receiver, struct-fn members, and `parse-async.ts`, which rewrites an async body into nested closures.
 - `statements/declarations/fns/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
@@ -1107,13 +1111,14 @@ The checker should report each of these, with the reason and message the run giv
 - Let a native library import other libraries the caller gives.
 - Name the source module in every diagnostic that arises in one.
 - Decide whether one namespace can span several source modules.
-- Let a source module name a type that another one declares.
 
 #### Modules
 
 - Let a method call a later sibling, another module, and a namespace member.
 - Name a module's struct in a type outside its body, or decide that it has no type name.
 - Export a module from a module, so one singleton can offer another.
+- Export a contract, an extern type, or an owned type with its `drop` from a module.
+- Build a struct literal through the other name a pattern gave the struct.
 - Borrow one field of a module while a method changes another.
 - Count a method value's call as a write of its module when it runs through a closure, a fn result, or a field.
 - Count a mutating method call on a reference or inside a closure as a write of the struct.

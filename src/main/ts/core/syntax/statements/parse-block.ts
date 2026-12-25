@@ -231,6 +231,26 @@ function parseLeadingIf(
   );
 }
 
+/** The error for braces, closed at pos, that have no statement and no value. They may still hold declarations. */
+function noValue(ctx: Context, opener: Token, pos: number): Step<Body> {
+  if (ctx.tokens[pos - 1] !== opener) {
+    return err(
+      malformed(
+        ctx.source,
+        `the braces starting at ${locate(ctx.source, opener.index)} hold only declarations, where an expression is required`,
+        "a braced expression yields a value, and a declaration gives none.",
+        "add an expression after the declarations, or remove the braces and keep the declarations.",
+      ),
+    );
+  }
+
+  return fail(
+    ctx,
+    `empty braces starting at ${locate(ctx.source, opener.index)}, where an expression is required inside "{}"`,
+    "a braced expression yields a value, and nothing is between the braces.",
+  );
+}
+
 /** The body of a block that ends in no expression. A fn body may end in a return, whose value is then its final value. */
 function closedBody(ctx: Context, opener: Token | undefined, statements: readonly Statement[]): Body {
   const last = statements.at(-1);
@@ -263,13 +283,7 @@ export function parseBody(
     }
 
     // The braces of a Void fn's body may hold no statement: the body then gives the Void value.
-    if (statements.length === 0 && opener !== undefined && ctx.tokens[ctx.voidBody ?? -1] !== opener) {
-      return fail(
-        ctx,
-        `empty braces starting at ${locate(ctx.source, opener.index)}, where an expression is required inside "{}"`,
-        "a braced expression yields a value, and nothing is between the braces.",
-      );
-    }
+    if (statements.length === 0 && opener !== undefined && ctx.tokens[ctx.voidBody ?? -1] !== opener) return noValue(ctx, opener, pos);
 
     return parsed(closedBody(ctx, opener, statements), pos);
   }

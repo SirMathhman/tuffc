@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuffModules, interpretTuff } from "../../../index.ts";
+import { interpretAndCompileTuff } from "../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../main/ts/core/diagnostics/result.ts";
 import { guarded } from "../guards.ts";
@@ -205,4 +206,30 @@ test.each<[string, string]>([
 test("a module cannot declare one name as a type and an out fn", () => {
   const result = interpretAndCompileTuffModules("Main", { Types: `${TYPES}out fn Id() => 1;`, Main: "let { Id } = Types; 1" }, {});
   expect(result.ok).toBe(false);
+});
+
+test.each([
+  "module R { out let v = 1; this } struct S { v : I32 } fn h(R : S) : I32 => R.v; h(S { v : 7 })",
+  "module R { out let v = 1; this } struct S { v : I32 } let f = (R : S) => R.v; f(S { v : 7 })",
+])("interpretTuff(%p) refuses a parameter named as a module (reviewer-provided)", (input) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining("is a module") } });
+});
+
+test("a renamed taken struct is suggested by its path (reviewer-provided)", () => {
+  const result = interpretAndCompileTuff("module R { out struct Ok { v : I32 } } let { Ok: Good } = R; Good { v : 2 }.v");
+  expect(!result.ok && result.error.fix).toContain("R::Ok {");
+});
+
+test("a struct pattern on a local does not reach a module of the same name (reviewer-provided)", () => {
+  const entry = "struct P { a : I32 } let lib = P { a : 1 }; let P { a } = lib; a";
+  // A let takes no struct name before its pattern, so this is refused for that, and not for reaching the module lib.
+  const result = interpretAndCompileTuffModules("E", { E: entry, lib: "out fn q() => 1;" }, {});
+  expect(result.ok ? "" : result.error.cause).toContain('where "=" is required');
+});
+
+test.each([
+  "module R { out type N = I32; } { let { N } = R; } 1",
+  "if (true) { type A = I32; } 1",
+])("interpretTuff(%p) says the braces hold only declarations (reviewer-provided)", (input) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining("only declarations") } });
 });

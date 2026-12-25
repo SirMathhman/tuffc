@@ -308,3 +308,10 @@ export function blockNode(
 export function isFieldName(word: string): boolean {
   return word === "_" || !RESERVED.has(word);
 }
+
+/** The error for a parameter named at index as a module in scope, or undefined when no module has its name. */
+export function moduleParam(ctx: Context, name: string, index: number): InterpretTuffError | undefined {
+  if (!ctx.modules.has(name)) return undefined;
+
+  return moduleName(ctx, `"${echoInput(name)}" at ${locate(ctx.source, index)} is a module, so a parameter cannot take its name`);
+}

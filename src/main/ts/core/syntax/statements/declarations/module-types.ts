@@ -55,20 +55,30 @@ export function qualified(type: TypeExpr, full: string): TypeExpr {
   return type.kind === TypeKind.Struct ? { ...type, display: full } : type;
 }
 
-/** The context after the module of this name, which reaches each type the module exports by its path, such as M::Name. */
-export function publishTypes(ctx: Context, module: string, exports: ModuleTypes): Context {
-  const types = new Map(ctx.types);
-  const aliasParams = new Map(ctx.aliasParams);
-  const paths = new Set(ctx.paths);
+/** The type names, alias parameters, and paths that exported types are added to. */
+export interface TypeTables {
+  readonly types: Map<string, TypeExpr>;
+  readonly aliasParams: Map<string, readonly string[]>;
+  readonly paths: Set<string>;
+}
+
+/** Adds each type the module exports to the tables under its path, such as M::Name, as shown gives it. */
+export function addExports(tables: TypeTables, module: string, exports: ModuleTypes, shown: (type: TypeExpr, path: string) => TypeExpr): void {
   for (const [name, type] of exports.types) {
     const path = memberPath(module, name);
-    types.set(path, qualified(type, path));
-    paths.add(path);
+    tables.types.set(path, shown(type, path));
+    tables.paths.add(path);
     const params = exports.aliasParams.get(name);
-    if (params !== undefined) aliasParams.set(path, params);
+    if (params !== undefined) tables.aliasParams.set(path, params);
   }
+}
 
-  return { ...ctx, types, aliasParams, paths };
+/** The context after the module of this name, which reaches each type the module exports by its path. */
+export function publishTypes(ctx: Context, module: string, exports: ModuleTypes): Context {
+  const tables: TypeTables = { types: new Map(ctx.types), aliasParams: new Map(ctx.aliasParams), paths: new Set(ctx.paths) };
+  addExports(tables, module, exports, qualified);
+
+  return { ...ctx, ...tables };
 }
 
 /** A let as the rest of its block reads it: the statements it leaves, and the context that holds the types it names. */

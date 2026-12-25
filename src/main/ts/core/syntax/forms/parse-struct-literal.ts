@@ -47,12 +47,20 @@ function argumentsThenBrace(ctx: Context, pos: number): boolean {
   return args.ok && ctx.tokens[args.value.next]?.kind === TokenKind.OpenBrace;
 }
 
+/** The struct under a name a literal can write: its own, or the path it was taken from when its own name is not in scope. */
+function reachable(ctx: Context, declared: StructType): StructType {
+  const own = ctx.types.get(declared.name);
+  if (own?.kind === TypeKind.Struct && own.id === declared.id) return declared;
+
+  return declared.display === undefined ? declared : { ...declared, name: declared.display };
+}
+
 /** The error for a literal that names a type alias, which builds no struct. declared is the type of a plain alias. */
 function aliasLiteral<T>(ctx: Context, name: string, declared: TypeExpr | undefined): Step<T> {
   const fix = declared === undefined
     ? `write the struct's own name with its type arguments, such as Box<U8> { ... }`
     : declared.kind === TypeKind.Struct
-      ? `write the struct's own name, such as ${example(declared)}`
+      ? `write the struct's own name, such as ${example(reachable(ctx, declared))}`
       : `write the name of a struct declared with struct, such as struct P { x : I32 } and P { x : 1 }.`;
 
   return problem(

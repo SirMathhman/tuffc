@@ -50,9 +50,20 @@ interface SiblingEdge {
   readonly toName: string;
 }
 
+/** Whether the token at pos closes the braces of a let pattern: its "{" follows let, mut, or &, and not a struct's name. */
+function closesLetPattern(tokens: readonly Token[], pos: number): boolean {
+  if (tokens[pos]?.kind !== TokenKind.CloseBrace) return false;
+
+  let open = pos - 1;
+  while (open >= 0 && tokens[open]?.kind !== TokenKind.OpenBrace) open -= 1;
+
+  const before = tokens[open - 1];
+  return before?.kind === TokenKind.Ampersand || (before?.kind === TokenKind.Identifier && (before.text === "let" || before.text === "mut"));
+}
+
 /**
  * The names a source text may reach: each path token, each identifier that a dot follows, unless a dot comes before it, and the
- * value of a pattern, after "} =". So a module at the top level is reached by its name, as in Lib.x or let { x } = Lib;.
+ * value of a let pattern. So a module at the top level is reached by its name, as in Lib.x or let { x } = Lib;.
  */
 function namesIn(tokens: readonly Token[]): readonly string[] {
   return tokens.flatMap((token, index) => {
@@ -60,7 +71,7 @@ function namesIn(tokens: readonly Token[]): readonly string[] {
 
     const before = tokens[index - 1];
     const after = tokens[index + 1];
-    const taken = before?.kind === TokenKind.Equals && tokens[index - 2]?.kind === TokenKind.CloseBrace;
+    const taken = before?.kind === TokenKind.Equals && closesLetPattern(tokens, index - 2);
     const reaches = token.kind === TokenKind.Identifier && before?.kind !== TokenKind.Dot && (after?.kind === TokenKind.Dot || taken);
 
     return reaches ? [token.text] : [];

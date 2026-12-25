@@ -1,9 +1,10 @@
 // A closure, parsed where a value is expected: (x : T, ...) => body, the untyped (x, y) => body and x => body, and a call argument
 // written with "_", such as _ + 1, which is a closure with one parameter for each "_".
+import { err } from "../../diagnostics/result.ts";
 import { locate } from "../../diagnostics/locate.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type LambdaExpr, type LambdaParam, type TypeExpr } from "../base/ast.ts";
-import { RESERVED, closingBrace, describe, fail, parsed, voidResult, type Context, type Step } from "../base/parse-base.ts";
+import { moduleParam, RESERVED, closingBrace, describe, fail, parsed, voidResult, type Context, type Step } from "../base/parse-base.ts";
 import { parseDeclaredType, parseType } from "../types/parsing/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
@@ -89,6 +90,9 @@ function parseParams(ctx: Context, pos: number, before: readonly LambdaParam[]):
   if (before.some((param) => param.name === name.text)) {
     return fail(ctx, `the parameter "${name.text}" at ${locate(ctx.source, name.index)} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
   }
+
+  const taken = moduleParam(ctx, name.text, name.index);
+  if (taken !== undefined) return err(taken);
 
   if (untyped) return afterParam(ctx, pos + 1, [...before, { name: name.text }]);
 

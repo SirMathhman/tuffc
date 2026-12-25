@@ -12,7 +12,7 @@ import { parseOutFn } from "./fns/parse-out-fn.ts";
 import { declareMethods } from "./fns/members.ts";
 import { opensStruct, parseStructDeclaration } from "./parse-struct.ts";
 import { parseAlias } from "./parse-alias.ts";
-import { publishTypes, qualified } from "./module-types.ts";
+import { addExports, publishTypes, qualified, type TypeTables } from "./module-types.ts";
 import { opensModule, parseModuleDeclaration } from "./parse-module.ts";
 
 /** The fix for a namespace that is not written as declarations in braces. */
@@ -223,18 +223,11 @@ function parseModuleMember(members: Members, pos: number, out: boolean): Step<Me
   if (!out) return parsed(next, declared.value.next);
 
   // The module's types are reached through it, so the namespace exports them with the module.
-  const types = new Map(members.types);
-  const aliasParams = new Map(members.aliasParams);
-  const paths = new Set([...members.paths, name]);
-  for (const [member, type] of exports.types) {
-    const path = memberPath(name, member);
-    types.set(path, type);
-    paths.add(path);
-    const params = exports.aliasParams.get(member);
-    if (params !== undefined) aliasParams.set(path, params);
-  }
+  const tables: TypeTables = { types: new Map(members.types), aliasParams: new Map(members.aliasParams), paths: new Set([...members.paths, name]) };
+  // The namespace gives each its full path as it publishes the module.
+  addExports(tables, name, exports, (type) => type);
 
-  return parsed({ ...next, modules: [...members.modules, name], types, aliasParams, paths }, declared.value.next);
+  return parsed({ ...next, modules: [...members.modules, name], ...tables }, declared.value.next);
 }
 
 /** Parses a namespace inside a namespace. Its out members are reached from outside only when it is marked out. */

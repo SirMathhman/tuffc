@@ -1,6 +1,6 @@
 import { locate } from "../../../../diagnostics/locate.ts";
 import { echoInput } from "../../../../diagnostics/diagnostic.ts";
-import { blockNode, memberNameProblem, moduleName, voidResult } from "../../../base/parse-base.ts";
+import { moduleParam, blockNode, memberNameProblem, moduleName, voidResult } from "../../../base/parse-base.ts";
 import { err, ok } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../../base/ast.ts";
@@ -312,6 +312,9 @@ function parseParamsFrom(ctx: Context, pos: number, before: readonly FnParam[], 
   if (before.some((param) => param.name === name.text)) {
     return problem(ctx, `the parameter "${name.text}" at ${locate(ctx.source, name.index)} is declared twice`, "a parameter name can be used once in a parameter list, and this one already is.");
   }
+
+  const taken = moduleParam(ctx, name.text, name.index);
+  if (taken !== undefined) return err(taken);
 
   const colon = ctx.tokens[at + 1];
   if (colon?.kind !== TokenKind.Colon) {
