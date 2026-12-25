@@ -7,6 +7,8 @@ import { declined } from "./declines.ts";
 import { guarded } from "../guards.ts";
 
 const PROGRAMS = 800;
+/** How many programs one test checks, so that no test nears the time limit of a single test. */
+const PER_TEST = 200;
 
 /** What every program declares first. */
 const STATE =
@@ -113,13 +115,17 @@ function statement(gen: Generator, depth: number): string {
   ]);
 }
 
-test("the interpreter and the compiler agree on programs that use arrays, references, structs and strings", () => {
-  const gen: Generator = { state: 4321 };
+const gen: Generator = { state: 4321 };
+const SOURCES = Array.from({ length: PROGRAMS }, () => {
+  const statements = Array.from({ length: Number(pick(gen, ["1", "2", "3", "4"])) }, () => statement(gen, 2)).join(" ");
+  return program(`${statements} plusI32(plusI32(plusI32(plusI32(n, a[0]), a[2]), g[1][1]), p.x)`);
+});
+const STARTS = Array.from({ length: PROGRAMS / PER_TEST }, (_, part) => part * PER_TEST);
+
+test.each(STARTS)("the interpreter and the compiler agree on programs that use arrays, references, structs and strings, from %i", (start) => {
   const failures: string[] = [];
   let ran = 0;
-  for (let number = 0; number < PROGRAMS; number += 1) {
-    const statements = Array.from({ length: Number(pick(gen, ["1", "2", "3", "4"])) }, () => statement(gen, 2)).join(" ");
-    const source = program(`${statements} plusI32(plusI32(plusI32(plusI32(n, a[0]), a[2]), g[1][1]), p.x)`);
+  for (const source of SOURCES.slice(start, start + PER_TEST)) {
     const result = interpretAndCompileTuff(source, {}, ["ab", "c"]);
     if (result.ok) ran += 1;
 
@@ -128,5 +134,5 @@ test("the interpreter and the compiler agree on programs that use arrays, refere
   }
 
   expect(failures.slice(0, 3)).toEqual([]);
-  expect(ran / PROGRAMS).toBeGreaterThan(0.2);
+  expect(ran / PER_TEST).toBeGreaterThan(0.2);
 });

@@ -24,4 +24,6 @@ bun check
 
 Run `bun run lint` to find problems in the code. It runs `bun run lint:eslint`, which uses `tuffc.eslint.config.js`, and `bun run lint:circular`, which fails on any import cycle. Run `bun fmt` to format it.
 
+Run `bun run test` to run the tests with coverage. It fails if the run takes 10 seconds or more, and the cycle check in `bun run lint:circular` fails at 5 seconds. Plain `bun test` has no such limit.
+
 This project was created using `bun init` in bun v1.5.0. [Bun](https://bun.com) is a fast all-in-one JavaScript runtime.

@@ -7,6 +7,8 @@ import { declined } from "./declines.ts";
 import { guarded } from "../guards.ts";
 
 const PROGRAMS = 1500;
+/** How many programs one test checks, so that no test nears the time limit of a single test. */
+const PER_TEST = 500;
 
 /** Every drop of a D writes its id after the digits of the drops before it. */
 const PRELUDE =
@@ -59,14 +61,18 @@ function statement(gen: Generator, held: string[], depth: number): string {
   return chosen === undefined ? "" : chosen();
 }
 
-test("the interpreter and the compiler run drops at the same points", () => {
-  const gen: Generator = { state: 97, names: 0 };
+const gen: Generator = { state: 97, names: 0 };
+const SOURCES = Array.from({ length: PROGRAMS }, () => {
+  const held: string[] = [];
+  const body = Array.from({ length: Number(pick(gen, ["1", "2", "3", "4"])) }, () => statement(gen, held, 2)).join(" ");
+  return guarded(`${PRELUDE} fn run() : I32 => { ${body} n } let r = run(); plusI32(timesI32(r, 1000I32), n)`);
+});
+const STARTS = Array.from({ length: PROGRAMS / PER_TEST }, (_, part) => part * PER_TEST);
+
+test.each(STARTS)("the interpreter and the compiler run drops at the same points, from %i", (start) => {
   const failures: string[] = [];
   let ran = 0;
-  for (let number = 0; number < PROGRAMS; number += 1) {
-    const held: string[] = [];
-    const body = Array.from({ length: Number(pick(gen, ["1", "2", "3", "4"])) }, () => statement(gen, held, 2)).join(" ");
-    const source = guarded(`${PRELUDE} fn run() : I32 => { ${body} n } let r = run(); plusI32(timesI32(r, 1000I32), n)`);
+  for (const source of SOURCES.slice(start, start + PER_TEST)) {
     const result = interpretAndCompileTuff(source);
     if (result.ok) ran += 1;
 
@@ -75,5 +81,5 @@ test("the interpreter and the compiler run drops at the same points", () => {
   }
 
   expect(failures.slice(0, 2)).toEqual([]);
-  expect(ran / PROGRAMS).toBeGreaterThan(0.2);
+  expect(ran / PER_TEST).toBeGreaterThan(0.2);
 });
