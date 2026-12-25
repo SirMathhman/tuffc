@@ -1,0 +1,125 @@
+// The move check's walk of a closure: what it borrows from around it, what a returned one owns, and what its body does.
+import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
+import { err, ok, type Result } from "../../diagnostics/result.ts";
+import { ExprKind, type Expr, type LambdaExpr } from "../../syntax/base/ast.ts";
+import { lambdaParams } from "../calls/lambda-params.ts";
+import { signatureKey } from "../calls/signature/signature.ts";
+import { captures } from "../functions/fn-mode.ts";
+import { isReturned, markReturned } from "../functions/returned-closures.ts";
+import { writesThrough } from "../state/writes.ts";
+import { kindOfType } from "../types/type-test.ts";
+import { endValue, reachableFamilies, takenWithDrop, takenFamilies, takesOutside } from "./drops/drop-effects.ts";
+import { holdKind } from "./held-params.ts";
+import { EventKind } from "./state/borrow-conflicts.ts";
+import { type Entry, type Flow, accessAt, asViews, declare, withEffects, withEvent, withResult, FN_VALUE, takenBefore } from "./state/flow.ts";
+import { NO_LOANS, unionLoans, type Loans } from "./state/loans.ts";
+import { walkBody, type Walk } from "./state/walk-yield.ts";
+
+/** The walks of the move check that a closure uses. They are passed in, so this module does not import the move check. */
+export interface LambdaWalks {
+  readonly walk: Walk;
+  readonly walkFnName: (source: string, name: string, flow: Flow) => Result<Flow, InterpretTuffError>;
+  readonly accessProblem: (source: string, name: string, entry: Entry, flow: Flow) => InterpretTuffError | undefined;
+}
+
+/**
+ * Walks a closure where it is written. Each name it sees from outside is accessed now, as a reference to it would be, and
+ * the closure keeps a loan on each one until its last use. A name that was moved is an error here.
+ */
+export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, parts: LambdaWalks): Result<Flow, InterpretTuffError> {
+  const writes = writesThrough(expr.body, (callee) => flow.scope.get(signatureKey(callee))?.signature?.assigns);
+  let current = flow;
+  const loans: Loans[] = [];
+  // A returned closure takes the names of the body it is returned from. They move into it once its body is walked.
+  const taken: string[] = [];
+  for (const [name, writable] of captures(expr.params.map((param) => param.name), expr.body, writes)) {
+    const entry = current.scope.get(name);
+    if (entry === undefined) {
+      // A returned closure that calls a local declared fn carries out what that fn borrows, as the fn used as a value would.
+      const declared = current.scope.get(signatureKey(name));
+      if (isReturned(expr) && declared !== undefined && declared.id >= (flow.fnStart ?? 0)) {
+        const named = parts.walkFnName(source, name, current);
+        if (!named.ok) return named;
+
+        current = named.value;
+        loans.push(current.result);
+      }
+
+      continue;
+    }
+
+    const problem = parts.accessProblem(source, name, entry, current);
+    if (problem !== undefined) return err(problem);
+
+    if (isReturned(expr) && entry.id >= (flow.fnStart ?? 0)) {
+      if (takenWithDrop(flow, [{ id: entry.id, surely: true }]) !== undefined) return err(heldDrop(source, name));
+
+      taken.push(name);
+      continue;
+    }
+
+    current = withEvent(current, { kind: EventKind.Use, id: entry.id });
+    current = withEvent(current, accessAt(current, name, entry.id, writable, false, false));
+    loans.push(new Map([[entry.id, writable]]));
+  }
+
+  const checked = walkClosureBody(source, expr, current, parts.walk);
+  if (!checked.ok) return checked;
+
+  current = checked.value;
+  for (const name of taken) {
+    const moved = parts.walk(source, { kind: ExprKind.Identifier, name, alias: false }, current, true);
+    if (!moved.ok) return moved;
+
+    current = holdKind(moved.value, current.scope.get(name)?.kind);
+    loans.push(moved.value.result);
+  }
+
+  // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
+  for (const family of (lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type)))) {
+    const dropped = endValue(source, current, family);
+    if (!dropped.ok) return dropped;
+
+    current = dropped.value;
+    loans.push(current.result);
+  }
+
+  return ok(withResult(current, unionLoans(loans)));
+}
+
+/**
+ * Walks the body of a closure, which may run any number of times. What it sees from outside is a view, so it cannot move a
+ * value with a drop. What it does to values is kept for the calls of function values, since a drop may be declared later.
+ */
+function walkClosureBody(source: string, expr: LambdaExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
+  const mark = flow.next;
+  markReturned(expr.body);
+  let inside = asViews(flow, [...flow.scope.keys()]);
+  for (const param of lambdaParams(expr) ?? []) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
+
+  const body = walkBody(source, expr.body, { ...inside, fnStart: mark }, walk);
+  if (!body.ok) return body;
+
+  const families = (kind: EventKind): readonly string[] =>
+    body.value.events.slice(flow.events.length).flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : []));
+  // A closure may run any number of times, so what it takes from outside gets a second owner.
+  const taken = takenBefore(body.value.events.slice(flow.events.length), mark);
+  const name = takenWithDrop(flow, taken);
+  if (name !== undefined) return err(takesOutside(source, "a closure", name));
+
+  const effects = { drops: families(EventKind.Ends), copies: [...families(EventKind.Copies), ...takenFamilies(flow, taken)], parts: families(EventKind.Parts) };
+
+  return ok(withEffects(flow, FN_VALUE, effects));
+}
+
+/** The error for a returned closure that uses a name whose value has a drop, which it cannot own yet. */
+function heldDrop(source: string, name: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.MoveRejected,
+    FILES.moves,
+    echoInput(source),
+    `a returned closure uses ${echoInput(name)}, whose value has a drop`,
+    "a returned closure owns what it uses, and nothing runs the drop of a value that a closure owns yet.",
+    `return a part of ${echoInput(name)} that has no drop, or pass the value to the function that the closure is given.`,
+  );
+}

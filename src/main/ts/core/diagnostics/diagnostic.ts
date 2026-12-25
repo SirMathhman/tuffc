@@ -39,6 +39,9 @@ export interface InterpretTuffError {
   readonly message: string;
 }
 
+/** What each kind of temporary holds, by the word its name starts with. */
+const TEMPORARIES: Record<string, string> = { called: "the result of a call", awaited: "the awaited future" };
+
 /**
  * Builds an InterpretTuffError from its parts. cause says what failed, why says
  * what made it fail, and fix says how to correct it. The message joins them. Each
@@ -53,7 +56,9 @@ export function interpretError(
   fix: string,
 ): InterpretTuffError {
   // The parser reads each "_" value under a name no source can write, such as "_@5". A message writes it as it was written.
-  const written = (text: string): string => text.replace(/_@\d+/g, "_");
+  // It also holds some values in temporaries, under names with a space, such as " called 3". A message says what they hold.
+  const written = (text: string): string =>
+    text.replace(/_@\d+/g, "_").replace(/(^| |") (called|awaited) \d+"?/g, (_match, before: string, word: string) => `${before === '"' ? "" : before}${TEMPORARIES[word] ?? ""}`);
   const found = detach(written(cause));
   cause = found.text;
   const snippet = found.snippet;

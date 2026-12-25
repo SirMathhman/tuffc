@@ -361,7 +361,8 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 
 - A declared fn and a closure are values of one kind: parameter types, result, and mode. One code path runs both, with the type arguments of the scope that defined them, which replace parameters in a closure's parameter and result types too.
 - The mode comes from what the body does, including through the fns it calls. A declared fn that writes an outer name is `&mut`.
-- A function value borrows the outer names it uses for as long as it lives, so the borrow checker sees the loans at every holder, whatever path the call takes.
+- A function value borrows the outer names it uses for as long as it lives, so the borrow checker sees the loans at every holder, whatever path the call takes. One that escapes owns instead, see Returned closures.
+- A function type with one parameter may be written `T => R`. An alias may name one, `type Future<T> = (T => Void) => Void;`. The result of a call can be called, `f(a)(b)`.
 - A function type may give `Void`, as `() => Void` does. A function value whose annotated result is a sized type has each result fitted to that type by the checker's decision, so both backends refuse or accept the same results.
 
 #### Closures
@@ -371,19 +372,26 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - A closure parameter written without a type takes it from the function type of the parameter the closure is passed to. The call check reads such arguments after the others, so these may give the callee's type parameters first, repeating while a closure gives a type another one needs, and records the types for the run. Where nothing gives a type, the check rejects the closure.
 - `_` as a value is a placeholder. The innermost call argument that holds one, and is more than the `_` itself, is a closure with one parameter for each, so `f(o.map(_ + 1))` maps inside `f`. The parser decides this from the parsed tree, so a `_` that is a wildcard, a field, or a declared name is not one. The parameters have names no source can write, and messages call them `_`. No later pass knows about the form.
 
+#### Returned closures
+
+- A closure that escapes the body that makes it owns what it uses of that body: numbers and booleans are copied, and other values move in. This holds however the closure reaches the result: written there, bound by a `let`, chosen by a branch, or held in a struct or array.
+- What it cannot own, it refuses: a reference to a local, a loan held by a value it takes, and a value with a drop, which nothing would run. The same holds through a type parameter, checked at each call that gives it a type.
+- A name of an enclosing body, or a reference a parameter holds, stays borrowed, and the loan lasts while the closure does.
+
 #### Async functions
 
 - `async fn` and `.await` are syntax over continuation-passing fns. The parser writes them away, and no later pass knows about either word.
-- `async fn f() : T` is a `Void` fn with one more parameter, a continuation that takes a `T` and runs at most once. `let x = g().await; rest` passes `g` a closure of `x` that runs `rest`. Any fn whose last parameter is a callback can be awaited.
+- `async fn f() : T` is `fn f() : ((T) => Void) => Void`. It returns a future: a returned closure that takes a continuation, which runs at most once. `let x = g().await; rest` calls the future `g()` with a closure of `x` that runs `rest`. A call or a name may be awaited.
+- A future is an ordinary function value, so it is called once, can be stored and passed, and follows the rules of returned closures.
 - The result type of an async fn is written, since its continuation takes it.
 - A `return` in an async fn is refused by the parser, in its own words.
-- Names the parser makes read as descriptions, such as `async fn f` for the continuation of that fn, since a diagnostic may show them.
-- Plain code calls an async fn with its continuation written out. Nothing runs concurrently.
+- Plain code calls a future with its continuation written out, `f(a)(done)`. Nothing runs concurrently.
+- Names the parser makes for temporaries are shown in diagnostics as descriptions of what they hold.
 - Async does not spread: a plain fn can take a result in a callback and return it, because a continuation that runs does so before its callee returns. Nothing makes a callee run it: one that drops or keeps the callback leaves the caller's local as it was, with no error.
 
 #### Await placement
 
-- `.await` ends a whole statement of the async body itself, `let x = f().await;` or `f().await;`, so the parser can split the body there. Any call may be awaited, a method call on a temporary included.
+- `.await` ends a whole statement of the async body itself, `let x = f().await;` or `fut.await;`, so the parser can split the body there. The future may come from any call, a method call on a temporary included.
 - The expression parser reads `.await` as a suffix and records its call. A statement takes the record of its own value, and a record no statement takes is a misplaced await. No rule finds an await by scanning tokens ahead.
 - `.await` is always the keyword, so no member of any kind is named `await`: not a field, a `this`-fn parameter or local, or a method.
 
@@ -591,7 +599,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 `syntax/forms/` holds the forms that an expression is built from, and `parse-expr.ts`, which dispatches to them.
 
 - `match/parse-match.ts`, `parse-struct-literal.ts`: match and struct literals.
-- `parse-call.ts`: calls, with optional type arguments, their arguments and the `_` form of one, comma-separated lists, method calls on a value that is not a name, values reached by a path, and `TYPE::MAX` or `TYPE::MIN`, which become literals.
+- `parse-call.ts`: calls, with optional type arguments, their arguments and the `_` form of one, comma-separated lists, method calls on a value that is not a name, values reached by a path, calls of a call's result, and `TYPE::MAX` or `TYPE::MIN`, which become literals.
 - `match/parse-pattern.ts`: let patterns, the `is` test, and their name checks.
 - `parse-ref.ts`: `&[mut] NAME[index]...`, where the last index may be a range.
 - `parse-array.ts`: `[element, ...]` and `[value; length]`.
@@ -614,7 +622,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
 - `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.
 - `statements/declarations/fns/parse-out-receiver.ts`: the receiver of an `out fn`.
-- `types/parse-type.ts`: every type form.
+- `types/parse-type.ts`: every type form. `types/fn-type.ts`: function types.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/object-type.ts`: the type of a contract object.
 - `types/array-type.ts`: builds one array type from another, keeping the marks such as text.
@@ -730,6 +738,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 - `fn-mode.ts`: the mode of a declared fn or closure.
 - `check-lambda.ts`: checks a closure.
+- `returned-closures.ts`: which closures escape as the result of a body.
 - `fn-value.ts`: builds a function value from a declaration or a closure, and runs it.
 
 ### Semantics: types and parts
@@ -760,6 +769,8 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 - `moves.ts`: walks statements and expressions.
 - `walk-borrows.ts`: references, containers, and calls.
+- `walk-lambda.ts`: closures, what they borrow, and what an escaping one takes.
+- `held-params.ts`: the type parameters whose values a returned closure owns.
 - `walk-loops.ts`: `while` and `for`, over one shared fixed point.
 - `walk-branches.ts`: `if` and `match`, with the walks of the move check passed in, as loops receive them.
 - `walk-yield.ts`: a `yield` or `return` on the move check's paths, the join of paths that one may leave, and the walk of a fn body to its end.
@@ -791,7 +802,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions. The check skips the braces the parser recorded as closure bodies.
 - **Stack depth:** the interpreter takes more stack for each call than compiled code does, so it runs out sooner.
 - **Unrun continuations:** a plain fn that reads what its callback wrote gets its starting value when the callee never ran the callback.
-- **Async bodies are closures:** what follows an `await` is a closure, so capture, borrow, and move rules apply to it. A callee whose callback only reads cannot be awaited before a write of an outer name. A type error at an await is reported in terms of the callback, and each await adds a level of nesting and of stack.
+- **Async bodies are closures:** what follows an `await` is a closure, so capture, borrow, and move rules apply to it, and a parameter with a drop cannot be taken into a future. A type error at an await is reported in terms of the callback, and each await adds a level of nesting and of stack.
 - **Comment openers:** `/*` and `//` open a comment wherever they stand outside quotes, so a division by a dereference needs a space, `a / *r`. Written `a /*r`, it starts a comment, which a later `*/` can close without any error.
 
 ### Source modules
@@ -939,8 +950,9 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Give an untyped closure in a branch or block of an argument its type, `f(if (c) x => x else y => y)`.
 - Let a closure use `return`, and let a body that ends in `this` return early with a struct.
 - Fit each result of a fn or closure to its annotated sized result in the checker, so `fn g() => 300; let h : &() => U8 = g; h()` is refused by a diagnostic, not a backend-mismatch.
-- Make a closure that moves a captured array or struct a FnOnce value, and stop a closure from outliving the names it borrows, since it can be returned now.
-- Call any expression that gives a function, such as `pick()()`, `(f)(1)`, and `a[0](x)`.
+- Own what an escaping closure uses when it escapes through a `let`, a struct, an array, or an argument, not only when written as the result, and drop an owned value when the closure ends.
+- Make a closure that moves a captured array or struct a FnOnce value.
+- Call any expression that gives a function, such as `(f)(1)` and `a[0](x)`.
 - Use a generic or receiver fn as a value, with its type arguments or receiver given.
 - Give a mutating method a value that takes `&mut` of the receiver first.
 - Give the methods of each instance of a generic struct-fn their paths.
@@ -972,7 +984,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Accept decimal numbers, the part of the full Tuff grammar still missing.
 - Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
 - Let a loop stop early with `break` and `continue`, as further ways a statement completes.
-- Let a block end without a final value when every path yields, `{ yield 1; }`.
+- Let a block end without a final value when every path yields or returns, `{ yield 1; }`.
 - Let a method that builds a struct name the type parameters of its struct-fn.
 - Let a contract method say that it takes `this` by value.
 - Accept a struct-fn's name as a type anywhere in its own body, as after `is` today.

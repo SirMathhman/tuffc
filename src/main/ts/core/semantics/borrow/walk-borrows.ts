@@ -92,84 +92,6 @@ export function walkRef(source: string, expr: RefExpr, flow: Flow, walk: Walk): 
 }
 
 /**
- * Walks a closure where it is written. Each name it sees from outside is accessed now, as a reference to it would be, and
- * the closure keeps a loan on each one until its last use. A name that was moved is an error here.
- */
-export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
-  const writes = writesThrough(expr.body, (callee) => flow.scope.get(signatureKey(callee))?.signature?.assigns);
-  let current = flow;
-  const loans: Loans[] = [];
-  // A returned closure takes the names of the body it is returned from. They move into it once its body is walked.
-  const taken: string[] = [];
-  for (const [name, writable] of captures(expr.params.map((param) => param.name), expr.body, writes)) {
-    const entry = current.scope.get(name);
-    if (entry === undefined) continue;
-
-    const problem = accessProblem(source, name, entry, current);
-    if (problem !== undefined) return err(problem);
-
-    if (isReturned(expr) && entry.id >= (flow.fnStart ?? 0)) {
-      if (takenWithDrop(flow, [{ id: entry.id, surely: true }]) !== undefined) return err(heldDrop(source, name));
-
-      taken.push(name);
-      continue;
-    }
-
-    current = withEvent(current, { kind: EventKind.Use, id: entry.id });
-    current = withEvent(current, accessAt(current, name, entry.id, writable, false, false));
-    loans.push(new Map([[entry.id, writable]]));
-  }
-
-  const checked = walkClosureBody(source, expr, current, walk);
-  if (!checked.ok) return checked;
-
-  current = checked.value;
-  for (const name of taken) {
-    const moved = walk(source, { kind: ExprKind.Identifier, name, alias: false }, current, true);
-    if (!moved.ok) return moved;
-
-    current = holdKind(moved.value, current.scope.get(name)?.kind);
-    loans.push(moved.value.result);
-  }
-
-  // A parameter that takes a struct by value drops it in each call, so the closure does what that drop does.
-  for (const family of (lambdaParams(expr) ?? []).flatMap((param) => reachableFamilies(kindOfType(param.type)))) {
-    const dropped = endValue(source, current, family);
-    if (!dropped.ok) return dropped;
-
-    current = dropped.value;
-    loans.push(current.result);
-  }
-
-  return ok(withResult(current, unionLoans(loans)));
-}
-
-/**
- * Walks the body of a closure, which may run any number of times. What it sees from outside is a view, so it cannot move a
- * value with a drop. What it does to values is kept for the calls of function values, since a drop may be declared later.
- */
-function walkClosureBody(source: string, expr: LambdaExpr, flow: Flow, walk: Walk): Result<Flow, InterpretTuffError> {
-  const mark = flow.next;
-  markReturned(expr.body);
-  let inside = asViews(flow, [...flow.scope.keys()]);
-  for (const param of lambdaParams(expr) ?? []) inside = declare(inside, param.name, kindOfType(param.type), NO_LOANS);
-
-  const body = walkBody(source, expr.body, { ...inside, fnStart: mark }, walk);
-  if (!body.ok) return body;
-
-  const families = (kind: EventKind): readonly string[] =>
-    body.value.events.slice(flow.events.length).flatMap((event) => (event.kind === kind && "family" in event ? [event.family] : []));
-  // A closure may run any number of times, so what it takes from outside gets a second owner.
-  const taken = takenBefore(body.value.events.slice(flow.events.length), mark);
-  const name = takenWithDrop(flow, taken);
-  if (name !== undefined) return err(takesOutside(source, "a closure", name));
-
-  const effects = { drops: families(EventKind.Ends), copies: [...families(EventKind.Copies), ...takenFamilies(flow, taken)], parts: families(EventKind.Parts) };
-
-  return ok(withEffects(flow, FN_VALUE, effects));
-}
-
-/**
  * Walks a declared fn used as a value. The value keeps the loans that the fn body makes on the names outside it, as a
  * closure does, so each of those names is accessed now.
  */
@@ -463,16 +385,4 @@ function effectsOfCall(expr: CallExpr, flow: Flow): Effects {
 
   const body = flow.effects?.get(FN_VALUE);
   return { ...body, drops: [...value.params.flatMap((param) => reachableFamilies(param)), ...(body?.drops ?? []), ...(flow.ownedDrops?.keys() ?? [])] };
-}
-
-/** The error for a returned closure that uses a name whose value has a drop, which it cannot own yet. */
-function heldDrop(source: string, name: string): InterpretTuffError {
-  return interpretError(
-    InterpretTuffReason.MoveRejected,
-    FILES.moves,
-    echoInput(source),
-    `a returned closure uses ${echoInput(name)}, whose value has a drop`,
-    "a returned closure owns what it uses, and nothing runs the drop of a value that a closure owns yet.",
-    `return a part of ${echoInput(name)} that has no drop, or pass the value to the function that the closure is given.`,
-  );
 }

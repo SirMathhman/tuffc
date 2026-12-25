@@ -39,11 +39,11 @@ import {
   walkCall,
   walkElements,
   walkFnName,
-  walkLambda,
   walkFn,
   walkIndexes,
   walkRef,
 } from "./walk-borrows.ts";
+import { walkLambda } from "./walk-lambda.ts";
 import { walkOutFn } from "./methods/walk-method.ts";
 import { isRefKind, type Kind } from "../types/base/kinds.ts";
 import { walkDiscarded, walkLetPattern } from "./walk-patterns.ts";
@@ -143,7 +143,7 @@ function walkExpr(source: string, expr: Expr, flow: Flow, moving: boolean): Resu
   if (expr.kind === ExprKind.Match) return walkMatch(NESTED_WALK, source, expr, flow, moving);
   if (expr.kind === ExprKind.Call) return walkCall(source, expr, flow, walkExpr);
   // A closure reads the names it sees by reference, and its body is checked where it is written, so it moves nothing here.
-  if (expr.kind === ExprKind.Lambda) return walkLambda(source, expr, flow, walkExpr);
+  if (expr.kind === ExprKind.Lambda) return walkLambda(source, expr, flow, { walk: walkExpr, accessProblem, walkFnName });
 
   return walkElements(source, expr.elements, flow, walkExpr);
 }
