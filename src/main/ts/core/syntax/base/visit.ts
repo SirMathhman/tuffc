@@ -62,6 +62,7 @@ function statementChildren(statement: Statement): Children {
   switch (statement.kind) {
     case StatementKind.Satisfies:
     case StatementKind.Break:
+    case StatementKind.Continue:
       return NONE;
     case StatementKind.Let:
     case StatementKind.LetPattern:

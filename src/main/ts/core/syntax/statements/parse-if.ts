@@ -15,7 +15,7 @@ import { compoundTargetError, isAssignOperator, parseAssign, parseAssignDeref, p
 import { blockInStatement } from "./finish-body.ts";
 import { parseIfHead } from "../forms/parse-if.ts";
 import { parseYield } from "./simple/parse-yield.ts";
-import { parseBreak } from "./simple/parse-break.ts";
+import { opensLoopExit, parseLoopExit } from "./simple/parse-loop-exit.ts";
 import { parseReturn } from "./simple/parse-return.ts";
 import { withTestBinding, withTestValue } from "../forms/match/parse-pattern.ts";
 
@@ -99,8 +99,8 @@ function parseBranch(
     const stmt = parseReturn(ctx, pos);
     return stmt.map((stmtValue) => ({ kind: BranchKind.Statement, index: token.index, stmt: stmtValue.node, next: stmtValue.next }));
   }
-  if (token?.kind === TokenKind.Identifier && token.text === "break") {
-    const stmt = parseBreak(ctx, pos);
+  if (token !== undefined && opensLoopExit(ctx, pos)) {
+    const stmt = parseLoopExit(ctx, pos);
     return stmt.map((stmtValue) => ({ kind: BranchKind.Statement, index: token.index, stmt: stmtValue.node, next: stmtValue.next }));
   }
   if (token?.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {

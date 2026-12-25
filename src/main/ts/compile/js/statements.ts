@@ -94,11 +94,11 @@ function emitStatement(writer: Writer, env: Env, stmt: Statement, expression: Em
     writer.lines.push("return " + value.js + ";");
     return env;
   }
-  if (stmt.kind === StatementKind.Break) {
+  if (stmt.kind === StatementKind.Break || stmt.kind === StatementKind.Continue) {
     if (env.loop === undefined) return undefined;
 
     emitLeaving(writer, env, env.loop.depth);
-    writer.lines.push(`break ${env.loop.label};`);
+    writer.lines.push(`${stmt.kind} ${env.loop.label};`);
     return env;
   }
   if (stmt.kind === StatementKind.Yield) {

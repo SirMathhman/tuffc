@@ -4,8 +4,8 @@ import type { LiteralExpr, ThisScopeExpr, BooleanExpr, TextExpr, VoidExpr, Ident
 import type { ContractMethodOf, ContractOf, ContractParamOf, SatisfiesStatementOf, TypeBoundOf } from "../nodes/contract-ast.ts";
 import type { SizedType, BoolType, CharType, VoidType, LengthType, InferredType } from "../nodes/type-ast.ts";
 import type { FnParamOf, FnStatementOf, MethodDeclOf, OutFnStatementOf } from "../nodes/fn-ast.ts";
-import type { BreakStatement, ReturnStatementOf, YieldStatementOf } from "../nodes/exit-ast.ts";
-export type { BreakStatement } from "../nodes/exit-ast.ts";
+import type { BreakStatement, ContinueStatement, ReturnStatementOf, YieldStatementOf } from "../nodes/exit-ast.ts";
+export type { BreakStatement, ContinueStatement } from "../nodes/exit-ast.ts";
 export { StatementKind, ExprKind, TypeKind, PatternKind, type PatternPart } from "../nodes/ast-kinds.ts";
 
 export interface LetStatement {
@@ -151,7 +151,8 @@ export type Statement =
   | NamespaceStatement
   | YieldStatement
   | ReturnStatement
-  | BreakStatement;
+  | BreakStatement
+  | ContinueStatement;
 
 /**
  * namespace NAME { declarations }. The statements are its fns and nested namespaces, and functions names the ones that

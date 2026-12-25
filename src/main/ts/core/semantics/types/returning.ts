@@ -21,7 +21,17 @@ export const BREAKING: InterpretTuffError = interpretError(
   "no fix is needed. A break outside a loop is rejected before the program runs.",
 );
 
-/** Whether the error is a return or a break on its way out, so what it passes through drops what it owns. */
+/** The error that a continue gives to end this run of its loop. It is not a failure: the loop takes it, and goes on. */
+export const CONTINUING: InterpretTuffError = interpretError(
+  InterpretTuffReason.MalformedExpression,
+  FILES.evaluate,
+  "",
+  "a continue is ending this run of the loop that holds it",
+  "this is not a failure: a continue ends one run of its loop body, and the loop goes on.",
+  "no fix is needed. A continue outside a loop is rejected before the program runs.",
+);
+
+/** Whether the error is a return, a break, or a continue on its way out, so what it passes through drops what it owns. */
 export function isLeaving(failure: InterpretTuffError): boolean {
-  return failure === RETURNING || failure === BREAKING;
+  return failure === RETURNING || failure === BREAKING || failure === CONTINUING;
 }

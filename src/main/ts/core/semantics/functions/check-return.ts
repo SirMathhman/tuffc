@@ -3,7 +3,7 @@
 import { intoProblem } from "../types/type-test.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { ExprKind, type Expr, type ReturnStatement } from "../../syntax/base/ast.ts";
+import { ExprKind, StatementKind, type Expr, type ReturnStatement } from "../../syntax/base/ast.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
 import type { InferKind, NameKind, NameKinds } from "../calls/signature/signature.ts";
 import { LOOP_KEY } from "../calls/signature/name-keys.ts";
@@ -41,8 +41,8 @@ export function outsideLoop(kinds: NameKinds): Map<string, NameKind> {
   return outside;
 }
 
-/** Checks a break: the body of a loop must hold it. */
-export function checkBreak(source: string, kinds: NameKinds): Result<NameKinds, InterpretTuffError> {
+/** Checks a break or a continue: the body of a loop must hold it. */
+export function checkLoopExit(source: string, word: StatementKind.Break | StatementKind.Continue, kinds: NameKinds): Result<NameKinds, InterpretTuffError> {
   // A query repeats a check that passed, with names that carry no marks, so it accepts what the check accepted.
   if (isQuery() || kinds.has(LOOP_KEY)) return ok(kinds);
 
@@ -51,9 +51,9 @@ export function checkBreak(source: string, kinds: NameKinds): Result<NameKinds, 
       InterpretTuffReason.MalformedExpression,
       FILES.check,
       echoInput(source),
-      `"break" is not inside the body of a loop`,
-      "a break leaves the loop whose body holds it. The condition or iterable of a loop is not its body, and the body of a fn or closure is apart from the loops around it.",
-      "move the break into the body of a while or for loop, such as while (true) { break; }, or remove it.",
+      `"${word}" is not inside the body of a loop`,
+      `a ${word} acts on the loop whose body holds it. The condition or iterable of a loop is not its body, and the body of a fn or closure is apart from the loops around it.`,
+      `move the ${word} into the body of a while or for loop, such as for (x in [1]) { ${word}; }, or remove it.`,
     ),
   );
 }

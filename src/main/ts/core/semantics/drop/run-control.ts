@@ -2,7 +2,7 @@
 // completion. The evaluator and the block runner are passed in, so this module does not import the evaluator.
 import { isTemporary } from "../../syntax/base/access.ts";
 import { dropCell } from "./owner.ts";
-import { BREAKING, isLeaving } from "../types/returning.ts";
+import { BREAKING, CONTINUING, isLeaving } from "../types/returning.ts";
 import type { Kind } from "../types/base/kinds.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
@@ -54,11 +54,15 @@ export function runWhile(run: ControlRun, source: string, stmt: WhileStatement, 
     }));
 }
 
-/** Runs the body of a loop once, in its own scope: a break or a yield ends the loop, and any other end goes on to next. */
+/** Runs the body of a loop once, in its own scope: a break or a yield ends the loop, and any other end, a continue included, goes on to next. */
 function runTurn<S>(run: ControlRun, source: string, body: readonly Statement[], inside: Scope, scope: Scope, next: S): Result<Turn<S, Completion>, InterpretTuffError> {
   return runBlock(source, body, VOID_RESULT, inside, run.blocks).match<Result<Turn<S, Completion>, InterpretTuffError>>(
     (ran) => ok(ran.yielded ? done(completionOf(ran, scope)) : goOn(next)),
-    (error) => (error === BREAKING ? ok(done(carryOn(scope))) : err(error)),
+    (error) => {
+      if (error === CONTINUING) return ok(goOn(next));
+
+      return error === BREAKING ? ok(done(carryOn(scope))) : err(error);
+    },
   );
 }
 

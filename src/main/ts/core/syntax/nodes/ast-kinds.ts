@@ -96,6 +96,7 @@ export enum StatementKind {
   Yield = "yield",
   Return = "return",
   Break = "break",
+  Continue = "continue",
   Satisfies = "satisfies",
 }
 

@@ -272,6 +272,7 @@ export const RESERVED = new Set([
   "if",
   "yield",
   "break",
+  "continue",
   "_",
   "return",
   "else",

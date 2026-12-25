@@ -18,3 +18,8 @@ export interface ReturnStatementOf<Value> {
 export interface BreakStatement {
   readonly kind: StatementKind.Break;
 }
+
+/** "continue;": ends this run of the body of the nearest loop that holds it, from inside any blocks and operands. */
+export interface ContinueStatement {
+  readonly kind: StatementKind.Continue;
+}

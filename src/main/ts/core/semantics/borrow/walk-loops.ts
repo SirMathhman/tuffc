@@ -9,7 +9,7 @@ import { arrayOf, type Kind } from "../types/base/kinds.ts";
 import { EventKind, LOOP_BORROWER } from "./state/borrow-conflicts.ts";
 import { NO_LOANS, loansOfKind } from "./state/loans.ts";
 import { asViews, declare, leave, settled, withEvent, withHolder, withResult, type Flow } from "./state/flow.ts";
-import { joinPaths, withBreaks } from "./state/walk-yield.ts";
+import { joinPaths, withBreaks, withContinues } from "./state/walk-yield.ts";
 import { walkRef, type Walk } from "./walk-borrows.ts";
 import { done, goOn, loopResults } from "../../diagnostics/result-loops.ts";
 
@@ -25,7 +25,7 @@ type Walked = Result<Flow, InterpretTuffError>;
 
 /** Walks one run of a loop body, which is a scope of its own: the names it declares end with the run. */
 function walkBody(source: string, statements: readonly Statement[], flow: Flow, walk: LoopWalk): Walked {
-  return walk.statements(source, statements, flow).andThen((inner) => walk.close(source, flow, withResult(inner, NO_LOANS)));
+  return walk.statements(source, statements, flow).andThen((inner) => walk.close(source, flow, withResult(withContinues(flow, inner), NO_LOANS)));
 }
 
 /**
@@ -76,7 +76,7 @@ export function walkFor(source: string, stmt: ForStatement, flow: Flow, walk: Lo
         const run = (entry: Flow): Walked => {
           const bound = declare(entry, stmt.name, elementKind, elementLoans);
           return walk.statements(source, stmt.body, asViews(bound, [stmt.name])).andThen((inner) => {
-            const used = withEvent(withResult(inner, NO_LOANS), { kind: EventKind.Use, id: holder });
+            const used = withEvent(withResult(withContinues(bound, inner), NO_LOANS), { kind: EventKind.Use, id: holder });
             return walk.close(source, entry, used);
           });
         };

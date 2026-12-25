@@ -30,7 +30,7 @@ import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../state/adoption.ts";
 import { asQuery, recordKind, recordingInto, type TypeTable } from "../state/query.ts";
 import { blockKind, checkYield, inBlock } from "../control/check-yield.ts";
-import { checkReturn, checkBreak, inLoop, outsideLoop } from "../functions/check-return.ts";
+import { checkReturn, checkLoopExit, inLoop, outsideLoop } from "../functions/check-return.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../control/joined.ts";
 import { localKind, outProblem, thisKind } from "../functions/this-scope.ts";
@@ -114,7 +114,7 @@ function checkStatement(
 
   if (stmt.kind === StatementKind.Yield) return checkYield(source, stmt, kinds, inferKind);
   if (stmt.kind === StatementKind.Return) return checkReturn(source, stmt, kinds, inferKind);
-  if (stmt.kind === StatementKind.Break) return checkBreak(source, kinds);
+  if (stmt.kind === StatementKind.Break || stmt.kind === StatementKind.Continue) return checkLoopExit(source, stmt.kind, kinds);
 
   const written = writtenName(stmt);
   const unresolved = written === undefined ? undefined : resolveName(source, kinds, written).match(() => undefined, (error) => error);

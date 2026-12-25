@@ -170,7 +170,7 @@ export interface Target {
   readonly depth: number;
 }
 
-/** The loop a break leaves: its label, and how many frames are outside its body. */
+/** The loop a break or a continue acts on: its label, and how many frames are outside its body. */
 export interface Loop {
   readonly label: string;
   readonly depth: number;
