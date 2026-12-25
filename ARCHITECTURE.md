@@ -536,7 +536,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/compile/js/`: the compiler, which emits typed JavaScript from the tree and the recorded kinds. It imports `core/`, and the reasons from `core/diagnostics/`.
 - `src/main/ts/runtime/`: what a compiled program calls, and its run.
 - `src/main/ts/core/semantics/state/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds.
-- `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it.
+- `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it. `time-limit.ts` runs a command under a limit, stops every process it started once past it, and reports a command it cannot run.
 
 ### Source modules
 
@@ -794,6 +794,8 @@ The example project the command runs is `src/main/tuff/`, with its library in `s
 Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/` grouped by language feature, and a feature with many files split into subfolders, such as `src/test/ts/interpret/structs/methods/`, lint-rule tests in `src/test/ts/config/`, and script tests in `src/test/ts/scripts/`. Production modules never sit beside tests or import from `src/test/ts/`.
 
 `bun run lint` includes the type check, so a change that lints also type-checks.
+
+Two package scripts are limited in time. `bun run test` runs the tests in parallel with coverage and fails at 10 seconds, and `lint:circular` fails at 5. Plain `bun test` has no limit, and no git hook runs either script. A test that runs many generated programs is split into several, so none nears Bun's limit for one test.
 
 ## Potential Problems
 

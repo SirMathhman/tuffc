@@ -120,12 +120,13 @@ const SOURCES = Array.from({ length: PROGRAMS }, () => {
   const statements = Array.from({ length: Number(pick(gen, ["1", "2", "3", "4"])) }, () => statement(gen, 2)).join(" ");
   return program(`${statements} plusI32(plusI32(plusI32(plusI32(n, a[0]), a[2]), g[1][1]), p.x)`);
 });
-const STARTS = Array.from({ length: PROGRAMS / PER_TEST }, (_, part) => part * PER_TEST);
+const STARTS = Array.from({ length: Math.ceil(PROGRAMS / PER_TEST) }, (_, part) => part * PER_TEST);
 
 test.each(STARTS)("the interpreter and the compiler agree on programs that use arrays, references, structs and strings, from %i", (start) => {
   const failures: string[] = [];
   let ran = 0;
-  for (const source of SOURCES.slice(start, start + PER_TEST)) {
+  const chunk = SOURCES.slice(start, start + PER_TEST);
+  for (const source of chunk) {
     const result = interpretAndCompileTuff(source, {}, ["ab", "c"]);
     if (result.ok) ran += 1;
 
@@ -134,5 +135,5 @@ test.each(STARTS)("the interpreter and the compiler agree on programs that use a
   }
 
   expect(failures.slice(0, 3)).toEqual([]);
-  expect(ran / PER_TEST).toBeGreaterThan(0.2);
+  expect(ran / chunk.length).toBeGreaterThan(0.2);
 });
