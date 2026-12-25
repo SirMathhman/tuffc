@@ -87,6 +87,8 @@ export interface Context {
    * Set for a module set, where every extern fn must be imported: each extern fn read is added to it with its library.
    */
   readonly required?: NativeImport[];
+  /** Set to receive the types that each top-level module declares, by the module's name, as the parser reads it. */
+  readonly exported?: Map<string, ModuleTypes>;
   /** The types that the native libraries give, for a module set. */
   readonly imported?: ImportedTypes;
   /** The native library that each imported name comes from, by the name. */

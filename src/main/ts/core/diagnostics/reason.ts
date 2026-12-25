@@ -20,6 +20,7 @@ export enum InterpretTuffReason {
   MoveRejected = "move-rejected",
   HostFailure = "host-failure",
   BackendMismatch = "backend-mismatch",
+  TypeDeclaration = "type-declaration",
   FileFailure = "file-failure",
   InternalError = "internal-error",
   UnknownOption = "unknown-option",

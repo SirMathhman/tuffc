@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
+import { allResults } from "../core/diagnostics/result-loops.ts";
 import { emitTuffModules } from "../interpret/emit-modules.ts";
+import { emitTuffTypes } from "../interpret/emit-types.ts";
 import type { Natives } from "../interpret/native-libraries.ts";
 import { interpretAndCompileTuffModules } from "../interpret/interpret-tuff.ts";
 import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
@@ -13,10 +15,17 @@ import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
 const TUFF_FOLDER = "src/main/tuff";
 const NATIVE_FOLDER = "src/main/ts";
 const OUT_FOLDER = "out";
+/** The folder, under out, that holds the TypeScript declarations of the structs that --types writes. */
+const TYPES_FOLDER = "types";
 
 const TUFF_EXTENSION = ".tuff";
 const NATIVE_EXTENSION = ".ts";
+const TYPES_EXTENSION = ".ts";
 const DEFAULT_ENTRY = "Main";
+
+/** The options that tuffc takes: --bundle writes a bundle, and --types writes the TypeScript declarations of the structs. */
+const BUNDLE_OPTION = "--bundle";
+const TYPES_OPTION = "--types";
 
 /** The runtime that a compiled file imports. */
 const RUNTIME = join(import.meta.dir, "..", "runtime", "run.ts");
@@ -74,6 +83,20 @@ function writeCompiled(root: string, entry: string, modules: Natives, natives: N
   }));
 }
 
+/** Writes the TypeScript declarations of the structs that the entry's modules declare, and gives the path of each file from root. */
+function writeTypes(root: string, entry: string, modules: Natives, natives: Natives): Result<readonly string[], InterpretTuffError> {
+  return emitTuffTypes(entry, modules, natives).andThen((files) =>
+    allResults(Object.entries(files), ([name, text]) => {
+      const path = `${OUT_FOLDER}/${TYPES_FOLDER}/${name.split(PATH_SEPARATOR).join("/")}${TYPES_EXTENSION}`;
+      return onFiles(path, () => {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), text);
+        return path;
+      });
+    }),
+  );
+}
+
 function failed(error: InterpretTuffError, lines: readonly string[] = []): CommandResult {
   return { exitCode: 1, lines: [...lines, error.message] };
 }
@@ -99,10 +122,11 @@ async function bundleCompiled(root: string, path: string): Promise<Result<string
 
 /**
  * Compiles and runs the project at root. args holds the name of the entry module, which is Main when it is absent, and --bundle
- * also writes a bundle of the compiled file that runs without the project.
+ * also writes a bundle of the compiled file that runs without the project, and --types writes a TypeScript declaration of each struct
+ * that the modules of the program declare with out struct.
  */
 export async function tuffc(root: string, args: readonly string[]): Promise<CommandResult> {
-  const unknown = args.find((arg) => arg.startsWith("--") && arg !== "--bundle");
+  const unknown = args.find((arg) => arg.startsWith("--") && arg !== BUNDLE_OPTION && arg !== TYPES_OPTION);
   if (unknown !== undefined) {
     const error = interpretError(
       InterpretTuffReason.UnknownOption,
@@ -136,14 +160,21 @@ async function compileProject(root: string, args: readonly string[], entry: stri
 }
 
 async function writeProject(root: string, args: readonly string[], entry: string, modules: Natives, natives: Natives): Promise<CommandResult> {
-  return writeCompiled(root, entry, modules, natives).match<CommandResult | Promise<CommandResult>>(
-    (written) => (args.includes("--bundle") ? bundleProject(root, written, entry, modules, natives) : finishRun([`wrote ${written}`], entry, modules, natives)),
+  const typed: Result<readonly string[], InterpretTuffError> = args.includes(TYPES_OPTION) ? writeTypes(root, entry, modules, natives) : ok([]);
+  return typed.match<CommandResult | Promise<CommandResult>>(
+    (typeFiles) => {
+      const lines = typeFiles.map((path) => `wrote ${path}`);
+      return writeCompiled(root, entry, modules, natives).match<CommandResult | Promise<CommandResult>>(
+        (written) => (args.includes(BUNDLE_OPTION) ? bundleProject(root, written, entry, modules, natives, [...lines, `wrote ${written}`]) : finishRun([...lines, `wrote ${written}`], entry, modules, natives)),
+        (error) => failed(error, lines),
+      );
+    },
     (error) => failed(error),
   );
 }
 
-async function bundleProject(root: string, written: string, entry: string, modules: Natives, natives: Natives): Promise<CommandResult> {
-  const lines = [`wrote ${written}`];
+/** Bundles the compiled file written at written, after the lines that say what was written so far. */
+async function bundleProject(root: string, written: string, entry: string, modules: Natives, natives: Natives, lines: readonly string[]): Promise<CommandResult> {
   const bundled = await bundleCompiled(root, written);
   return bundled.match<CommandResult>(
     (path) => finishRun([...lines, `wrote ${path}`], entry, modules, natives),

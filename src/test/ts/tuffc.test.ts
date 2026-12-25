@@ -120,3 +120,22 @@ test("a bundle holds no TypeScript transpiler", async () => {
   expect(bundle).not.toContain("transpileModule");
   expect(bundle.length).toBeLessThan(1_000_000);
 });
+
+test("--types writes a TypeScript interface for each struct that a module declares", async () => {
+  const root = project({
+    "src/main/tuff/Geo.tuff": "out struct Pt {\n  x: I32,\n  ok: Bool\n}\n\nout fn origin(): Pt => Pt { x: 4, ok: true };",
+    "src/main/tuff/Main.tuff": "let { Pt, origin } = Geo;\norigin().x",
+  });
+  expect(await tuffc(root, ["--types"])).toEqual({ exitCode: 0, lines: ["wrote out/types/Geo.ts", "wrote out/Main.js", "4"] });
+  expect(readFileSync(join(root, "out/types/Geo.ts"), "utf8")).toContain("export interface Pt {\n  x: number;\n  ok: boolean;\n}");
+});
+
+test("--types refuses a struct field that TypeScript has no declaration for, and names the field", async () => {
+  const root = project({
+    "src/main/tuff/Geo.tuff": 'out struct Pt {\n  label: &Str\n}\n\nout fn origin(): Pt => Pt { label: "o" };',
+    "src/main/tuff/Main.tuff": "let { Pt, origin } = Geo;\n1",
+  });
+  const result = await tuffc(root, ["--types"]);
+  expect(result.exitCode).toBe(1);
+  expect(result.lines[0]).toContain('the field "label" of the struct "Pt" in the module "Geo" has a type that TypeScript has no declaration for');
+});

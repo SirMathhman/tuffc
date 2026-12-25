@@ -120,6 +120,7 @@ export function parseModule(ctx: Context, opener: Token | undefined, pos: number
     // body is allowed, so the body's braces are marked as the Void body of a fn.
     const { name, struct, modules, open } = header.node;
     const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
+    ctx.exported?.set(name, exports);
     return parseBody({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.next }, open, header.next + 1, []).andThen((body) => {
       const { statements: inner, result } = body.node;
       return lowerModule(ctx, name, struct, inner, result, exports).andThen((lowered) => {

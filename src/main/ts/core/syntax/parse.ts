@@ -9,7 +9,7 @@ import { placeholderPosition } from "./nodes/ast-kinds.ts";
 import { freePlaceholders } from "./base/names.ts";
 import type { Expr } from "./base/ast.ts";
 import { malformed, type Context } from "./forms/parse-expr.ts";
-import type { NativeImport, ImportedTypes } from "./base/parse-base.ts";
+import type { NativeImport, ImportedTypes, ModuleTypes } from "./base/parse-base.ts";
 
 export type { Expr, Statement } from "./base/ast.ts";
 
@@ -64,8 +64,9 @@ export function parse(
   tokens: Token[],
   required?: NativeImport[],
   imported?: ImportedTypes,
+  exported?: Map<string, ModuleTypes>,
 ): Result<Expr, InterpretTuffError> {
-  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set(), required, imported, closureBodies: new Set(), awaits: new Map(), suffixAwaits: new Map() };
+  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set(), required, imported, exported, closureBodies: new Set(), awaits: new Map(), suffixAwaits: new Map() };
   return parseBody(ctx, undefined, 0, []).andThen((body) => {
     const [misplaced] = ctx.suffixAwaits.keys();
     const refused = misplaced === undefined ? ok(undefined) : misplacedAwait<Expr>(ctx, misplaced + 1);
