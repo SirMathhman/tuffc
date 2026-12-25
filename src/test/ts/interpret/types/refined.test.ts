@@ -5,6 +5,7 @@ import { annotateArgument } from "../../../../main/ts/core/semantics/state/scope
 import { literalKind } from "../../../../main/ts/core/semantics/types/base/kinds.ts";
 import { parameterHolder } from "../../../../main/ts/core/semantics/types/refinement/refinement.ts";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 import type { HostFns } from "../../../../main/ts/core/semantics/state/scope.ts";
 import { guarded } from "../../guards.ts";
 
@@ -268,3 +269,25 @@ test.each<[string, string]>([
   expect(!result.ok && result.error.message.includes(text)).toBe(true);
 });
 
+
+test.each<[string, number]>([
+  ["fn f(x : U8 < U8::MAX - 1) : U8 => x + 1; f(253)", 254],
+  ["let x : U8 <= U8::MAX = 255; x", 255],
+  ["let x : I32 > I32::MIN + 1 = 0; x", 0],
+  ["let x : I32 > -I32::MAX - 1 = 0; x", 0],
+  ["let x : U8 < 10 - 2 + 1 = 8; x", 8],
+  ["struct S { x : U8 < U8::MAX - 1 } let s = S { x : 3 }; s.x", 3],
+  ["let y = 3U8; if (y is U8 < U8::MAX - 1) { y + 1U8 } else { 0U8 }", 4],
+])("interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test.each<[string, string]>([
+  ["fn f(x : U8 < U8::MAX - 1) : U8 => x + 1; f(254)", "254"],
+  ["let x : U8 < U8::MAX + 1 = 0; x", "outside the range of U8"],
+  ["let x : U8 < I32::MAX = 0; x", "a bound of U8 is required"],
+  ["let y = 1U8; let x : U8 < U8::MAX - y = 0; x", "a number or a bound such as U8::MAX is required"],
+  ["let x : U8 < U8::MAX - 1U8 = 0; x", "without a suffix"],
+])("interpretTuff(%p) is refused", (input, cause) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+});

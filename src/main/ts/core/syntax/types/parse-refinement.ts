@@ -1,8 +1,10 @@
 // Parses the refinement that a let annotation may end with, such as != 0 in I32 != 0. Only a sized type takes one, and only a
-// plain number literal may follow the comparison.
+// constant may follow the comparison: plain numbers and the type's MAX and MIN, joined by + and -, such as U8 < U8::MAX - 1.
 import { TokenKind, Operator, NUMBER_SUFFIXES } from "../base/tokenize.ts";
 import { Relation, TypeKind, type TypeExpr } from "../base/ast.ts";
-import { describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
+import { sizedBound } from "../nodes/ast-kinds.ts";
+import { describe, fail, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
+import { err } from "../../diagnostics/result.ts";
 
 export const RELATIONS: ReadonlyMap<Operator, Relation> = new Map([
   [Operator.Equal, Relation.Equal],
@@ -29,19 +31,56 @@ export function parseRefinement(ctx: Context, pos: number, type: TypeExpr, expec
     return fail(ctx, `${describe(ctx.source, op)}, where ${expected} is required after the type`, "only integer types take a refinement yet, such as I32 != 0, and this type is not one.");
   }
 
-  // A minus before the number makes it negative, as in I32 > -5.
-  const sign = ctx.tokens[pos + 1];
-  const negative = sign?.kind === TokenKind.Operator && sign.op === Operator.Minus;
-  const at = negative ? pos + 2 : pos + 1;
-  const number = ctx.tokens[at];
-  if (number?.kind !== TokenKind.Number && lenient) return parsed(type, pos);
-  if (number?.kind !== TokenKind.Number) {
-    return fail(ctx, `${describe(ctx.source, number)}, where a number is required after the comparison of the refinement`, "a refinement compares the type with a plain number literal, such as I32 != 0.");
-  }
-  if (NUMBER_SUFFIXES.some((suffix) => number.text.endsWith(suffix)) || !/^[0-9]+$/.test(number.text)) {
-    return fail(ctx, `${describe(ctx.source, number)}, where a plain number without a suffix is required in the refinement`, "the refinement takes its number from the type, so the number is written without a suffix, such as 0.");
+  const first = parseTerm(ctx, pos + 1, type.suffix, lenient);
+  if (first === undefined) return parsed(type, pos);
+  if (!first.ok) return first;
+
+  let value = first.value.node;
+  let next = first.value.next;
+  for (let sign = signAt(ctx, next); sign !== undefined; sign = signAt(ctx, next)) {
+    const term = parseTerm(ctx, next + 1, type.suffix, lenient);
+    // In an is test, a + or - before a name is left to the expression around the test.
+    if (term === undefined) break;
+    if (!term.ok) return term;
+
+    value += sign === Operator.Minus ? -term.value.node : term.value.node;
+    next = term.value.next;
   }
 
-  const value = negative ? -BigInt(number.text) : BigInt(number.text);
-  return parsed({ ...type, refinement: { relation, value } }, at + 1);
+  return parsed({ ...type, refinement: { relation, value } }, next);
+}
+
+/** The + or - at pos that joins two terms of a bound, if one is there. */
+function signAt(ctx: Context, pos: number): Operator | undefined {
+  const token = ctx.tokens[pos];
+  return token?.kind === TokenKind.Operator && (token.op === Operator.Plus || token.op === Operator.Minus) ? token.op : undefined;
+}
+
+/**
+ * One term of a bound: a plain number, or a bound of the refined type such as U8::MAX, either one with a minus before it. When
+ * lenient, anything else gives undefined, so that the comparison is read as an ordinary one.
+ */
+function parseTerm(ctx: Context, pos: number, suffix: string, lenient: boolean): Step<bigint> | undefined {
+  // A minus before the term makes it negative, as in I32 > -5.
+  const negative = signAt(ctx, pos) === Operator.Minus;
+  const at = negative ? pos + 1 : pos;
+  const token = ctx.tokens[at];
+  const named = token?.kind === TokenKind.Path ? sizedBound(token.text) : undefined;
+  if (named !== undefined) {
+    if (named.suffix !== suffix) {
+      return err(malformed(ctx.source, `${describe(ctx.source, token)}, where a bound of ${suffix} is required in the refinement of ${suffix}`, "a refinement compares the values of its type, and this bound belongs to another type.", `write ${suffix}::MAX or ${suffix}::MIN, or a plain number.`));
+    }
+
+    return parsed(negative ? -named.value : named.value, at + 1);
+  }
+  if (token?.kind !== TokenKind.Number) {
+    if (lenient) return undefined;
+
+    return fail(ctx, `${describe(ctx.source, token)}, where a number or a bound such as ${suffix}::MAX is required in the refinement`, `a refinement compares the type with a constant: plain numbers, ${suffix}::MAX and ${suffix}::MIN, joined by + and -.`);
+  }
+  if (NUMBER_SUFFIXES.some((written) => token.text.endsWith(written)) || !/^[0-9]+$/.test(token.text)) {
+    return fail(ctx, `${describe(ctx.source, token)}, where a plain number without a suffix is required in the refinement`, "the refinement takes its number from the type, so the number is written without a suffix, such as 0.");
+  }
+
+  return parsed(negative ? -BigInt(token.text) : BigInt(token.text), at + 1);
 }
