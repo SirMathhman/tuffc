@@ -2,14 +2,26 @@
 // function runs once although the program runs twice.
 import type { HostFns } from "../core/semantics/state/scope.ts";
 import { handles } from "../core/semantics/calls/host/convert.ts";
+import { signatures, type FnShape, type Shape } from "../core/semantics/calls/host/shape.ts";
 
 type HostFn = HostFns[string];
 
-/** One call of a host function: the JSON of its arguments, and what it returned. */
+/** One call of a function of the host: an extern fn's, or one that a host gave. */
 interface Call {
+  /** Where the functions are among the arguments and in the result, or undefined when none cross. */
+  readonly shape: FnShape | undefined;
   readonly args: string;
+  /** The calls that the host made, during this one, of the functions that it was given. */
+  readonly callbacks: Callback[];
   /** What the call returned: the value itself until it is copied, which the next call or the replay does. */
   returned: unknown;
+}
+
+/** One call that a host made of a Tuff function: which function, what it gave, and what it got. */
+interface Callback {
+  readonly id: number;
+  readonly args: readonly unknown[];
+  returned: string;
 }
 
 /** The hosts of the two runs. */
@@ -79,47 +91,180 @@ function snapshot(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, snapshot(part)]));
 }
 
-export function recording(given: HostFns): Recording {
+/** The value as it is compared and kept: a function and Void say nothing by their value. */
+function data(value: unknown, shape: Shape): unknown {
+  return shape === undefined ? value : undefined;
+}
+
+function dataOf(args: readonly unknown[], shape: FnShape | undefined): readonly unknown[] {
+  return args.map((arg, index) => data(arg, shape?.params[index]));
+}
+
+/** Whether a value crosses as a function. */
+function crosses(value: unknown, shape: Shape): shape is FnShape {
+  return typeof shape === "object" && typeof value === "function";
+}
+
+/** Calls a function that crossed, whose shape says it is one. */
+function apply(fn: unknown, args: readonly unknown[]): unknown {
+  return typeof fn === "function" ? Reflect.apply(fn, undefined, args) : undefined;
+}
+
+/** The calls that the interpreter's run has made of each function of the host, in order, for the compiled run to read. */
+interface Log {
+  of(key: string): Call[];
+  /** Copies the last result, before the host runs again and may change it. */
+  copy(): void;
+  /** Notes the call whose result is copied next: after the interpreter has read it, which says which of its parts are handles. */
+  returned(call: Call): void;
+}
+
+function newLog(): Log {
   const logs = new Map<string, Call[]>();
-  const taken = new Map<string, number>();
+  let uncopied: Call | undefined;
+  return {
+    of(key) {
+      const found = logs.get(key) ?? [];
+      logs.set(key, found);
+      return found;
+    },
+    copy() {
+      if (uncopied !== undefined) uncopied.returned = snapshot(uncopied.returned);
+
+      uncopied = undefined;
+    },
+    returned(call) {
+      uncopied = call;
+    },
+  };
+}
+
+/** The side of the interpreter's run: it records each call that crosses, in either direction. */
+interface Recorder {
+  /** The recorded form of the host function of an extern fn. */
+  extern(name: string, host: HostFn): HostFn;
+  readonly order: readonly string[];
+  threw(): boolean;
+}
+
+// Each function that crosses takes the next number. The two runs cross the same ones in the same order, so a number names the
+// same function in both.
+function recorder(log: Log): Recorder {
   const order: string[] = [];
+  // The host calls that have not returned, the innermost last.
+  const running: Call[] = [];
+  let crossed = 0;
+
+  /** The recorded form of a function of the host. */
+  const hostSide = (key: string, fn: HostFn, shape: () => FnShape | undefined): HostFn => (...args) => {
+    const signature = shape();
+    log.copy();
+    order.push(key);
+    const passed = args.map((arg, index) => tuffSide(arg, signature?.params[index]));
+    const call: Call = { shape: signature, args: written(dataOf(args, signature)), callbacks: [], returned: undefined };
+    log.of(key).push(call);
+    running.push(call);
+    const returned = fn(...passed);
+    running.pop();
+    const result = signature?.result;
+    if (crosses(returned, result)) return hostSide(`#${++crossed}`, (...next) => apply(returned, next), () => result);
+
+    // A host may change what it returned later, so the compiled run is given what it returned at this call.
+    call.returned = returned;
+    log.returned(call);
+    return returned;
+  };
+
+  /** The recorded form of a value that goes to the host: a Tuff function records each call that the host makes of it. */
+  const tuffSide = (value: unknown, shape: Shape): unknown => {
+    if (!crosses(value, shape)) return value;
+
+    const id = ++crossed;
+    return (...args: readonly unknown[]): unknown => {
+      log.copy();
+      const passed = args.map((arg, index) => {
+        const param = shape.params[index];
+        return crosses(arg, param) ? hostSide(`#${++crossed}`, (...next) => apply(arg, next), () => param) : arg;
+      });
+      const event: Callback = { id, args: dataOf(args, shape).map(snapshot), returned: "" };
+      running.at(-1)?.callbacks.push(event);
+      const returned = apply(value, passed);
+      event.returned = written([data(returned, shape.result)]);
+      return tuffSide(returned, shape.result);
+    };
+  };
+
+  return {
+    extern(name, host) {
+      const wrapper: HostFn = (...args) => hostSide(name, host, () => signatures.get(wrapper))(...args);
+      return wrapper;
+    },
+    order,
+    threw: () => running.length > 0,
+  };
+}
+
+/** The side of the compiled run: stand-ins that give what was recorded, and call what they are given as the host did. */
+interface Replayer {
+  /** The stand-in for a function of the host, which gives what its recorded calls gave. */
+  standIn(key: string): HostFn;
+  readonly made: readonly string[];
+  diverged(): boolean;
+}
+
+/** A function of the compiled run that was given to a host. */
+interface Given {
+  readonly fn: unknown;
+  readonly shape: FnShape;
+}
+
+function replayer(log: Log): Replayer {
+  const taken = new Map<string, number>();
   const made: string[] = [];
   let diverged = false;
-  let running = false;
-  const logOf = (name: string): Call[] => {
-    const found = logs.get(name) ?? [];
-    logs.set(name, found);
-    return found;
+  // The compiled run's functions that were given to a host, by their numbers.
+  const registry = new Map<number, Given>();
+  let crossed = 0;
+  const register = (value: unknown, shape: Shape): void => {
+    if (crosses(value, shape)) registry.set(++crossed, { fn: value, shape });
   };
-  // A result is copied after the interpreter has read it, which says which of its parts are handles, and before the host runs
-  // again and may change it.
-  let uncopied: Call | undefined;
-  const copy = (): void => {
-    if (uncopied !== undefined) uncopied.returned = snapshot(uncopied.returned);
 
-    uncopied = undefined;
+  const standIn = (key: string): HostFn => (...args) => {
+    const index = taken.get(key) ?? 0;
+    taken.set(key, index + 1);
+    made.push(key);
+    log.copy();
+    const call = log.of(key)[index];
+    args.forEach((arg, at) => register(arg, call?.shape?.params[at]));
+    diverged ||= call === undefined || call.args !== written(dataOf(args, call.shape));
+    for (const event of call?.callbacks ?? []) replayCallback(event);
+
+    return typeof call?.shape?.result === "object" ? standIn(`#${++crossed}`) : call?.returned;
   };
-  const recorded = wrapped(given, (name, host) => (...args) => {
-    order.push(name);
-    const taking = written(args);
-    copy();
-    running = true;
-    const returned = host(...args);
-    running = false;
-    // A host may change what it returned later, so the compiled run is given what it returned at this call.
-    uncopied = { args: taking, returned };
-    logOf(name).push(uncopied);
-    return returned;
-  });
-  const replayed = wrapped(given, (name) => (...args) => {
-    const index = taken.get(name) ?? 0;
-    taken.set(name, index + 1);
-    made.push(name);
-    copy();
-    const call = logOf(name)[index];
-    diverged ||= call === undefined || call.args !== written(args);
-    return call?.returned;
-  });
 
-  return { recorded, replayed, matched: () => !diverged && made.join() === order.join(), threw: () => running };
+  /** Calls the compiled run's function as the host called the interpreter's. */
+  const replayCallback = (event: Callback): void => {
+    const target = registry.get(event.id);
+    if (target === undefined) {
+      diverged = true;
+      return;
+    }
+
+    const args = event.args.map((arg, index) => (typeof target.shape.params[index] === "object" ? standIn(`#${++crossed}`) : snapshot(arg)));
+    const returned = apply(target.fn, args);
+    diverged ||= event.returned !== written([data(returned, target.shape.result)]);
+    register(returned, target.shape.result);
+  };
+
+  return { standIn, made, diverged: () => diverged };
+}
+
+export function recording(given: HostFns): Recording {
+  const log = newLog();
+  const run = recorder(log);
+  const replay = replayer(log);
+  const recorded = wrapped(given, (name, host) => run.extern(name, host));
+  const replayed = wrapped(given, (name) => replay.standIn(name));
+
+  return { recorded, replayed, matched: () => !replay.diverged() && replay.made.join() === run.order.join(), threw: () => run.threw() };
 }

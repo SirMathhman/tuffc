@@ -6,7 +6,8 @@ import { lookup, valueOf, type Scope } from "../../state/scope.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { substitute } from "../../../syntax/types/instantiate.ts";
 import { isTyped, type Value } from "../../types/base/values.ts";
-import { fromJs, toJs } from "./convert.ts";
+import { fromJs, isCallbackFailure, toHost } from "./convert.ts";
+import { fnShape, signatures } from "./shape.ts";
 
 /** The failure of a host call that has no host function to run. */
 function hostFailure(source: string, cause: string, fix: string): InterpretTuffError {
@@ -45,16 +46,27 @@ export function evaluateHost(source: string, expr: HostExpr, scope: Scope): Resu
     return err(hostFailure(source, `no host function is registered for the extern fn "${name}"`, `pass a function named "${name}" as the second argument of interpretTuff, such as interpretTuff(source, { ${name}: () => 0 }).`));
   }
 
+  const boundary = { source, unwind: scope.run.unwind };
   const args: unknown[] = [];
-  for (const param of expr.params) {
+  const kinds = expr.paramTypes.map((type) => kindOfType(substitute(type, scope.typeArgs)));
+  const result = kindOfType(substitute(expr.returnType, scope.typeArgs));
+  for (const [index, param] of expr.params.entries()) {
     const binding = lookup(scope, param);
     if (binding === undefined) return err(hostFailure(source, `the parameter "${param}" of the extern fn "${name}" has no value`, "this is a bug in the interpreter: each parameter of an extern fn is bound when its call runs."));
 
     const value = valueOf(binding.cell);
     if (expr.texts.includes(param)) args.push(textOf(value));
-    else args.push(expr.lists.includes(param) ? listOf(value) : toJs(value));
+    else args.push(expr.lists.includes(param) ? listOf(value) : toHost(boundary, kinds[index], value));
   }
 
-  const returned: unknown = Reflect.apply(host, undefined, args);
-  return ok(expr.global ? hostedText(returned) : fromJs(kindOfType(substitute(expr.returnType, scope.typeArgs)), returned));
+  signatures.set(host, fnShape(kinds, result));
+  try {
+    const returned: unknown = Reflect.apply(host, undefined, args);
+    return ok(expr.global ? hostedText(returned) : fromJs(boundary, result, returned));
+  } catch (thrown) {
+    // A function that the host was given failed, and its error came out through the host.
+    if (isCallbackFailure(thrown)) return err(thrown.callback);
+
+    return boundary.unwind === undefined ? err(hostFailure(source, `the host function of the extern fn "${name}" threw`, "give the run a way to pass on what a host throws, as interpretTuff does.")) : boundary.unwind(thrown);
+  }
 }

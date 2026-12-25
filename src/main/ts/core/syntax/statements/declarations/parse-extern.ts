@@ -87,7 +87,7 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
   return parseBody({ ...ctx, imports }, opener, at + 5, statements);
 }
 
-const PASSABLE_FIX = "use only those types in the parameters and the return type, write &Str and &[&Str] only as parameters, and write text results as &global Str; a reference, a function type, or the struct of a fn cannot cross to the host.";
+const PASSABLE_FIX = "use only those types in the parameters and the return type, write &Str and &[&Str] only as parameters, and write text results as &global Str; a reference, a function held in a struct or array, or the struct of a fn cannot cross to the host.";
 
 /** The error for an extern fn of a module set that no import gives a library. */
 function unimported(ctx: Context, name: string): InterpretTuffError {
@@ -182,7 +182,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
 
   const texts = params.value.node.filter((param) => hostText(param.type)).map((param) => param.name);
   const lists = params.value.node.filter((param) => hostTextList(param.type)).map((param) => param.name);
-  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), texts, lists, global: globalResult !== undefined, returnType: returned.value.node };
+  const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), paramTypes: params.value.node.map((param) => param.type), texts, lists, global: globalResult !== undefined, returnType: returned.value.node };
   const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams, typeBounds, params: params.value.node, returnType: returned.value.node, body };
 
   return parseBody(ctx, opener, returned.value.next + 1, [...statements, fn]);

@@ -100,7 +100,7 @@ function runWithNatives(source: string, tree: Expr, types: TypeTable, imports: r
 }
 
 function interpret(tuffSourceCode: string, tree: Expr, hosts: HostFns, args: readonly string[]): Result<number, TuffError> {
-  const scope = { ...rootScope(hosts), bindings: new Map([[ARGS, { mutable: false, cell: toCell(argsValue(args)) }]]) };
+  const scope = { ...rootScope(hosts, pass), bindings: new Map([[ARGS, { mutable: false, cell: toCell(argsValue(args)) }]]) };
   const value = evaluate(tuffSourceCode, tree, scope);
 
   return value.ok ? toResult(tuffSourceCode, value.value) : value;

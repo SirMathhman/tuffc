@@ -222,3 +222,51 @@ test.each<[string]>([
 ])("interpretTuff(%p) is refused: a host cannot write a slice of text, or return one", (input) => {
   expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
 });
+
+/** Hosts that take and give functions. */
+function fnHosts(): HostFns {
+  let kept: unknown;
+  const call = (fn: unknown, ...args: readonly unknown[]): unknown => (typeof fn === "function" ? Reflect.apply(fn, undefined, args) : undefined);
+  return {
+    run: (f) => call(f, 2),
+    twice: (f) => (x: unknown) => call(f, call(f, x)),
+    later: (x) => (k: unknown) => {
+      call(k, x);
+    },
+    compose: (g) => call(g, (y: unknown) => Number(y) * 10),
+    store: (f) => {
+      kept = f;
+    },
+    fire: () => call(kept, 5),
+  };
+}
+
+test.each<[string, number]>([
+  ["extern fn run(f : (I32) => I32) : I32; run((x) => x)", 2],
+  ["extern fn run(f : &(I32) => I32) : I32; let k = 5; run((x : I32) => k)", 5],
+  ["extern fn run(f : &mut (I32) => I32) : I32; let mut s = 0; let a = run((x : I32) => { s = x; x }); if (a == s) a else 0I32", 2],
+  ["extern fn run(f : (I32) => I32) : I32; fn id(x : I32) => x; run(id)", 2],
+  ["extern fn twice(f : (I32) => I32) : (I32) => I32; let g = twice((x : I32) => if (x >= 0I32 && x < 100I32) x * 3I32 else 0I32); g(2)", 18],
+  ["type Future<T> = (T => Void) => Void; extern fn later(x : I32) : Future<I32>; let mut r = 0; later(7)((v) => { r = v; }); r", 7],
+  ["extern fn compose(g : ((I32) => I32) => I32) : I32; compose((h) => h(4))", 40],
+  ["extern fn store(f : (I32) => I32) : Void; extern fn fire() : I32; store((x) => x); fire()", 5],
+  ["extern fn run(f : (I32) => I32) : I32; extern fn twice(f : (I32) => I32) : (I32) => I32; run((x : I32) => twice((y : I32) => y)(x))", 2],
+])("interpretTuff(%p) passes functions to and from a host, giving %p", (input, expected) => {
+  expect(interpretAndCompileTuff(guarded(input), fnHosts())).toEqual(ok(expected));
+});
+
+test("an error in a function that a host calls is the error of the program", () => {
+  const source = "extern fn run(f : (I32) => I32) : I32; extern fn nope() : I32; run((x) => nope())";
+
+  expect(interpretAndCompileTuff(source, fnHosts())).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
+});
+
+test.each<[string, string]>([
+  ["extern fn run(f : (&I32) => I32) : I32; 1", "whose parameter is &I32"],
+  ["extern fn get() : () => &I32; 1", "whose result is &I32"],
+  ["struct P { f : () => I32 } extern fn get() : P; 1", 'whose field "f" is () => I32'],
+])("interpretTuff(%p) names the part of a function type a host cannot pass: %p", (input, named) => {
+  const result = interpretAndCompileTuff(guarded(input));
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+  if (!result.ok) expect(result.error.cause).toContain(named);
+});

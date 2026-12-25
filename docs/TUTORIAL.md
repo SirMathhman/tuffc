@@ -1113,7 +1113,7 @@ add(2I32, 3I32)
 interpretTuff(source, { add: (a, b) => Number(a) + Number(b) }) // gives the value 5
 ```
 
-- Parameters and the return type are numbers, booleans, extern types, and structs and arrays of these, all passed by value. A parameter may also be `&Str`, which the host receives as a JS string, or `&[&Str]`, which the host receives as a JS array of strings. Any other reference, a function type, or the struct of a fn is an error, also as a field of a struct. Text is returned only as `&global Str`, which lives for the whole run: `extern fn name() : &global Str;`. Any other text result is an error.
+- Parameters and the return type are numbers, booleans, extern types, and structs and arrays of these, all passed by value. A parameter may also be `&Str`, which the host receives as a JS string, or `&[&Str]`, which the host receives as a JS array of strings. A parameter or return type may also be a function type, as described below. Any other reference or the struct of a fn is an error, also as a field of a struct, and so is a function type as a field or an element. Text is returned only as `&global Str`, which lives for the whole run: `extern fn name() : &global Str;`. Any other text result is an error.
 - `Void` is written only as the return type, such as `extern fn log() : Void;`. What the host returns is ignored.
 - A module cannot declare an extern fn. Declare it outside the module.
 
@@ -1131,6 +1131,24 @@ read(open())
 A value of an extern type moves like a struct, so passing it to a fn leaves its name empty. It has no fields, no literal, and no drop, and `==` refuses it unless you write `fn eq` for it.
 
 An extern fn may have type parameters, as in `extern fn resolve<T>(value : T) : Promise<T>;`. Each call checks that the types it gives them are ones a host can pass. Inside a generic fn, a type parameter of that fn is passed only as an argument of an extern type, such as `Promise<U>`.
+
+### Functions across a host
+
+A parameter or return type may be a function type, in any of its three forms: `(A) => R`, `&(A) => R`, and `&mut (A) => R`. Its parameters and result are types that cross by value, or function types again:
+
+```text
+type Future<T> = (T => Void) => Void;
+extern fn later(x : I32) : Future<I32>;
+
+let mut got = 0;
+later(7)((value) => { got = value; });
+got
+```
+
+- A Tuff closure reaches the host as a JS function, and a JS function that the host gives is called like any fn.
+- A host may call a function it was given at any time, such as when a promise settles. A function of a `&` or `&mut` type is only borrowed, so the host must not keep it past the call. Nothing checks this.
+- A closure given to a host borrows the names it uses, as any argument closure does. A host that calls it after the block of such a name has ended still reads the value, but its drop has already run.
+- `interpretTuff` compares the two backends only for calls made before the program ends. A later call runs, unchecked.
 
 ### The signature is trusted
 
