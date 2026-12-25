@@ -1,36 +1,41 @@
 let { extern toFuture } = extern nativeLib;
-let &{ Result } = Results;
+let { extern tuffc } = extern cli::tuffc;
 
 extern type Promise<T>;
+
+// The entry point of the tuffc command, run in the root of a project.
+struct CommandResult {
+  exitCode: I32,
+  lines: &[&Str]
+}
+
+extern fn tuffc(root: &Str, args: &[&Str]): Promise<CommandResult>;
+
+extern type Result<T, X>;
 extern type JSError;
 
 type Future<T> = (T => Void) => Void;
 extern fn toFuture<T>(Promise<T>.this) : Future<Result<T, JSError>>;
 
-// The entry point of the tuffc command, run in the root of a project.
-let { extern tuffc } = extern tuffc;
-struct CommandResult {
-  exitCode: I32,
-  lines: &global [&global Str]
-}
-
-export function tuffc(root: &global Str, args: &global [&global Str]): Promise<CommandResult>;
-
-let executed = tuffc(process.cwd(), process.argv.slice(2))
+async fn main() : Void => {
+  let executed = tuffc(process.cwd(), process.argv.slice(2))
   .toFuture()
   .await;
 
-match (executed) {
-  case Ok<CommandResult> { exitCode, lines } => {
-    for (const line of lines) {
-      if (exitCode === 0) console.log(line);
-      else console.error(line);
-    }
+  match (executed) {
+    case Ok<CommandResult> { exitCode, lines } => {
+      for (const line of lines) {
+        if (exitCode === 0) console.log(line);
+        else console.error(line);
+      }
 
-    process.exitCode = exitCode;
-  }
-  case Err { error } => {
-    // TODO:
+      process.exitCode = exitCode;
+    }
+    case Err { error } => {
+      // TODO:
+    }
   }
 }
+
+main()
 

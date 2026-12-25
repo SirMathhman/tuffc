@@ -26,7 +26,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 ### The command
 
 - **Command:** `tuffc`, run at a project root with the name of an entry module, `Main` when none is given.
-- **Project:** Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and native libraries as the `.ts` files directly in `src/main/ts`.
+- **Project:** Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and native libraries as the `.ts` files anywhere under `src/main/ts`, where `cli/tuffc.ts` is the library `cli::tuffc`.
 - **Compiled file:** the JavaScript the command writes under `out/`. It holds the compiled program and the scripts of the libraries it imports.
 - **Bundle:** what `--bundle` writes beside a compiled file: that file and everything it imports, so it runs without the project.
 - **Runtime:** `runtime/`, the only part of tuffc a compiled file imports: the checks the program calls and its run.
@@ -41,7 +41,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Reach:** a source module reaches another when it names it, itself or through others.
 - **Linked program:** the one source text made of the reached modules and then the entry's source.
 - **Native library:** TypeScript the caller gives under a name, run as a CommonJS module. Its `module.exports` is the host object of its functions.
-- **Native import:** `let { extern get } = extern nativeLib;`, which takes the function `get` from a library. An `extern fn get` after it in the same block gives the Tuff signature. The host name is `nativeLib::get`.
+- **Native import:** `let { extern get } = extern nativeLib;`, which takes the function `get` from a library. An `extern fn get` after it in the same block gives the Tuff signature. The host name is `nativeLib::get`. A library's name may be a path, as in `extern cli::tuffc`, and a path after `extern` never names a source module.
 - **Imported type:** `let { extern Container } = extern nativeLib;`, where `Container` is an exported interface of the library. It is a struct with the interface's fields, and needs no declaration. A field of the type `true` or `false` is a `Bool` that takes only that value.
 
 ### Values
@@ -802,7 +802,7 @@ Loans form a graph, so a change to what a holder borrows reaches everyone who bo
 
 Syntax modules live in `src/main/ts/core/syntax/` and semantic modules in `src/main/ts/core/semantics/`, grouped by responsibility. A folder holds at most 10 files and 10 subfolders. The root holds only configuration and documents, and the public entry is `src/index.ts`. A folder never imports a file directly in its parent while that file imports back into it; `bun run lint:circular` checks this. Each subdirectory holds at least 2 `.ts` files, counting those in its own subfolders; `bun run lint:folders` checks this. Diagrams live in `diagrams/`, and the language tutorial in `docs/`.
 
-The example project the command runs is `src/main/tuff/`, with its library in `src/main/ts/nativeLib.ts`. A library beside the compiler's folders belongs to that example, not to the compiler.
+The example project the command runs is `src/main/tuff/`, with its library in `src/main/ts/nativeLib.ts`. A library beside the compiler's folders belongs to that example, not to the compiler. The command offers every `.ts` file there as a library, the compiler's own included, and only the imported ones are run or imported by the compiled file.
 
 Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/` grouped by language feature, and a feature with many files split into subfolders, such as `src/test/ts/interpret/structs/methods/`, lint-rule tests in `src/test/ts/config/`, and script tests in `src/test/ts/scripts/`. Production modules never sit beside tests or import from `src/test/ts/`.
 
@@ -1125,7 +1125,7 @@ The checker should report each of these, with the reason and message the run giv
 - Let folders that depend on each other be linked, as long as their modules form no cycle.
 - Let a source module name a sibling without its folders, or decide that full paths are required.
 - Give `interpretAndCompileTuffModules` the arguments that `interpretTuff` takes.
-- Let a native library import other libraries the caller gives.
+- Let a native library import other libraries the caller gives, and use `import.meta`. Until then the command compiles a program that imports such a file, such as `cli::tuffc`, but cannot then run it in the interpreter.
 - Import a type alias and a union, so `Ok` and `Err` of a library can be one `Result`, told apart by the value of their `ok` field.
 - Import an interface that a library exports by an `export { ... }` statement.
 - Name the source module in every diagnostic that arises in one.
