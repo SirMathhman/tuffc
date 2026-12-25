@@ -63,7 +63,7 @@ export function parseNamespace(ctx: Context, pos: number): Step<Namespace> {
   }
 
   const start: Members = {
-    inside: { ...ctx, enclosing: undefined, voidBody: undefined },
+    inside: { ...ctx, enclosing: undefined, voidBody: undefined, namespacePath: ctx.namespacePath === undefined ? name.text : memberPath(ctx.namespacePath, name.text) },
     statements: [],
     functions: [],
     modules: [],

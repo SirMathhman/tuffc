@@ -10,6 +10,7 @@ import { emitTuffTypes } from "../interpret/emit-types.ts";
 import type { Natives } from "../interpret/native-libraries.ts";
 import { interpretAndCompileTuffModules } from "../interpret/interpret-tuff.ts";
 import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
+import type { ModuleTypes } from "../core/syntax/base/parse-base.ts";
 
 /** The folders of a project, from its root. */
 const TUFF_FOLDER = "src/main/tuff";
@@ -71,30 +72,35 @@ function specifierFrom(folder: string, target: string): string {
   return isAbsolute(path) || path.startsWith(".") ? path : `./${path}`;
 }
 
-/** Writes the compiled JavaScript of the entry module, and gives the path of the file from root. */
-function writeCompiled(root: string, entry: string, modules: Natives, natives: Natives): Result<string, InterpretTuffError> {
+/** A file that tuffc writes: its path from root, and its text. */
+interface Written {
+  readonly path: string;
+  readonly text: string;
+}
+
+/**
+ * The compiled JavaScript of the entry module, with the path it is written to from root. exported receives the types that each module
+ * the entry reaches declares, from the same pass that compiles it.
+ */
+function compileEntry(root: string, entry: string, modules: Natives, natives: Natives, exported: Map<string, ModuleTypes>): Result<Written, InterpretTuffError> {
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
   const libraries = Object.fromEntries(Object.keys(natives).map((name) => [name, specifierFrom(dirname(file), join(root, NATIVE_FOLDER, `${name.split(PATH_SEPARATOR).join("/")}${NATIVE_EXTENSION}`))]));
-  return emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives).andThen((code) => onFiles(path, () => {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, code);
-    return path;
-  }));
+  return emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives, exported).map((text) => ({ path, text }));
 }
 
-/** Writes the TypeScript declarations of the structs that the entry's modules declare, and gives the path of each file from root. */
-function writeTypes(root: string, entry: string, modules: Natives, natives: Natives): Result<readonly string[], InterpretTuffError> {
-  return emitTuffTypes(entry, modules, natives).andThen((files) =>
-    allResults(Object.entries(files), ([name, text]) => {
-      const path = `${OUT_FOLDER}/${TYPES_FOLDER}/${name.split(PATH_SEPARATOR).join("/")}${TYPES_EXTENSION}`;
-      return onFiles(path, () => {
-        mkdirSync(dirname(join(root, path)), { recursive: true });
-        writeFileSync(join(root, path), text);
-        return path;
-      });
-    }),
-  );
+/** The path, from root, of the TypeScript declarations of the module of this name. */
+function typesPath(name: string): string {
+  return `${OUT_FOLDER}/${TYPES_FOLDER}/${name.split(PATH_SEPARATOR).join("/")}${TYPES_EXTENSION}`;
+}
+
+/** Writes the text to the path from root, and gives the path back. */
+function writeText(root: string, { path, text }: Written): Result<string, InterpretTuffError> {
+  return onFiles(path, () => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+    return path;
+  });
 }
 
 function failed(error: InterpretTuffError, lines: readonly string[] = []): CommandResult {
@@ -159,15 +165,21 @@ async function compileProject(root: string, args: readonly string[], entry: stri
   );
 }
 
+/**
+ * Compiles the entry, then writes its files: the declarations of the structs, when --types asks, and the compiled file. Every text is
+ * made before any file is written, so a failure leaves no file behind from the same run.
+ */
 async function writeProject(root: string, args: readonly string[], entry: string, modules: Natives, natives: Natives): Promise<CommandResult> {
-  const typed: Result<readonly string[], InterpretTuffError> = args.includes(TYPES_OPTION) ? writeTypes(root, entry, modules, natives) : ok([]);
-  return typed.match<CommandResult | Promise<CommandResult>>(
-    (typeFiles) => {
-      const lines = typeFiles.map((path) => `wrote ${path}`);
-      return writeCompiled(root, entry, modules, natives).match<CommandResult | Promise<CommandResult>>(
-        (written) => (args.includes(BUNDLE_OPTION) ? bundleProject(root, written, entry, modules, natives, [...lines, `wrote ${written}`]) : finishRun([...lines, `wrote ${written}`], entry, modules, natives)),
-        (error) => failed(error, lines),
-      );
+  const exported = new Map<string, ModuleTypes>();
+  const compiled = compileEntry(root, entry, modules, natives, exported);
+  const declared: Result<readonly Written[], InterpretTuffError> = args.includes(TYPES_OPTION)
+    ? compiled.andThen(() => emitTuffTypes(exported)).map((files) => Object.entries(files).map(([name, text]) => ({ path: typesPath(name), text })))
+    : ok([]);
+  const written = declared.andThen((typeFiles) => allResults(typeFiles, (file) => writeText(root, file)).andThen((typePaths) => compiled.andThen((program) => writeText(root, program).map((path) => ({ path, typePaths })))));
+  return written.match<CommandResult | Promise<CommandResult>>(
+    ({ path, typePaths }) => {
+      const lines = [...typePaths, path].map((file) => `wrote ${file}`);
+      return args.includes(BUNDLE_OPTION) ? bundleProject(root, path, entry, modules, natives, lines) : finishRun(lines, entry, modules, natives);
     },
     (error) => failed(error),
   );

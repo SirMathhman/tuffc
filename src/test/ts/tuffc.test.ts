@@ -139,3 +139,55 @@ test("--types refuses a struct field that TypeScript has no declaration for, and
   expect(result.exitCode).toBe(1);
   expect(result.lines[0]).toContain('the field "label" of the struct "Pt" in the module "Geo" has a type that TypeScript has no declaration for');
 });
+
+test("--types writes the declarations of a module in a folder under its path", async () => {
+  const root = project({
+    "src/main/tuff/lib/Geo.tuff": "out struct Pt {\n  x: I32\n}\n\nout fn origin(): Pt => Pt { x: 4 };",
+    "src/main/tuff/Main.tuff": "lib::Geo.origin().x",
+  });
+  expect(await tuffc(root, ["--types"])).toEqual({ exitCode: 0, lines: ["wrote out/types/lib/Geo.ts", "wrote out/Main.js", "4"] });
+  expect(readFileSync(join(root, "out/types/lib/Geo.ts"), "utf8")).toContain("export interface Pt {\n  x: number;\n}");
+});
+
+test("--types keeps two modules of one name in different folders apart", async () => {
+  const root = project({
+    "src/main/tuff/a/B.tuff": "out struct Pt {\n  x: I32\n}\n\nout fn make(): Pt => Pt { x: 1 };",
+    "src/main/tuff/b/B.tuff": "out struct Pt {\n  x: I32\n}\n\nout fn make(): Pt => Pt { x: 2 };",
+    "src/main/tuff/Main.tuff": "let { Pt } = b::B;\na::B.make().x",
+  });
+  const result = await tuffc(root, ["--types"]);
+  expect(result.exitCode).toBe(0);
+  expect(result.lines.slice(-1)).toEqual(["1"]);
+  expect(readFileSync(join(root, "out/types/a/B.ts"), "utf8")).toContain("export interface Pt");
+  expect(readFileSync(join(root, "out/types/b/B.ts"), "utf8")).toContain("export interface Pt");
+});
+
+test("--types refuses a field whose struct another module declares under the same name", async () => {
+  const root = project({
+    "src/main/tuff/A.tuff": "out struct Pt {\n  x: I32\n}",
+    "src/main/tuff/Geo.tuff": "out struct Pt {\n  y: I32\n}\n\nout struct Box {\n  p: A::Pt\n}",
+    "src/main/tuff/Main.tuff": "let { Pt } = A;\nlet { Box } = Geo;\n1",
+  });
+  const result = await tuffc(root, ["--types"]);
+  expect(result.exitCode).toBe(1);
+  expect(result.lines[0]).toContain('the field "p" of the struct "Box" in the module "Geo" has a type that TypeScript has no declaration for');
+});
+
+test("--types declares 64-bit fields as bigint and an owned array as an array of its element", async () => {
+  const root = project({
+    "src/main/tuff/Geo.tuff": "out struct Big {\n  a: U64,\n  b: USize,\n  c: [I32; 2]\n}",
+    "src/main/tuff/Main.tuff": "let { Big } = Geo;\n1",
+  });
+  expect(await tuffc(root, ["--types"])).toEqual({ exitCode: 0, lines: ["wrote out/types/Geo.ts", "wrote out/Main.js", "1"] });
+  expect(readFileSync(join(root, "out/types/Geo.ts"), "utf8")).toContain("export interface Big {\n  a: bigint;\n  b: bigint;\n  c: number[];\n}");
+});
+
+test("--types refuses a generic struct, which a declaration does not take yet", async () => {
+  const root = project({
+    "src/main/tuff/Geo.tuff": "out struct Box<T> {\n  v: T\n}",
+    "src/main/tuff/Main.tuff": "let { Box } = Geo;\n1",
+  });
+  const result = await tuffc(root, ["--types"]);
+  expect(result.exitCode).toBe(1);
+  expect(result.lines[0]).toContain('the struct "Box" in the module "Geo" has type parameters');
+});

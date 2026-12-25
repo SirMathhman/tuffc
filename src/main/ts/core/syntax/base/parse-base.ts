@@ -89,6 +89,8 @@ export interface Context {
   readonly required?: NativeImport[];
   /** Set to receive the types that each top-level module declares, by the module's name, as the parser reads it. */
   readonly exported?: Map<string, ModuleTypes>;
+  /** The path of the namespace whose declarations are read, such as lib::inner, or undefined at the top level. */
+  readonly namespacePath?: string;
   /** The types that the native libraries give, for a module set. */
   readonly imported?: ImportedTypes;
   /** The native library that each imported name comes from, by the name. */

@@ -6,6 +6,7 @@ import { TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../base/ast.ts";
 import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
 import type { ModuleTypes } from "../../base/parse-base.ts";
+import { memberPath } from "../../nodes/ast-kinds.ts";
 import { markOut } from "./fns/parse-fn.ts";
 import { withPrivateMethods } from "./fns/members.ts";
 import { publishTypes } from "./module-types.ts";
@@ -100,6 +101,8 @@ export function parseModuleDeclaration(ctx: Context, pos: number): Step<ModuleDe
   return moduleHeader(ctx, pos).andThen((header) => {
     const { name, struct, modules, open } = header.node;
     const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
+    // A module in a namespace is recorded by its path, such as lib::Geo, so two modules of one name in different namespaces stay apart.
+    ctx.exported?.set(ctx.namespacePath === undefined ? name : memberPath(ctx.namespacePath, name), exports);
     return parseExpression({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.next }, header.next).andThen((block) => {
       // A body with no statements, such as one that declares only types, reads as its bare result.
       const body = block.node;
@@ -120,7 +123,7 @@ export function parseModule(ctx: Context, opener: Token | undefined, pos: number
     // body is allowed, so the body's braces are marked as the Void body of a fn.
     const { name, struct, modules, open } = header.node;
     const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
-    ctx.exported?.set(name, exports);
+    ctx.exported?.set(ctx.namespacePath === undefined ? name : memberPath(ctx.namespacePath, name), exports);
     return parseBody({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.next }, open, header.next + 1, []).andThen((body) => {
       const { statements: inner, result } = body.node;
       return lowerModule(ctx, name, struct, inner, result, exports).andThen((lowered) => {

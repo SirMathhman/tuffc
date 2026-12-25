@@ -5,6 +5,7 @@ import { emitProgram } from "../compile/js/emit.ts";
 import { hostName } from "../compile/js/items/externs.ts";
 import type { TypeTable } from "../core/semantics/state/query.ts";
 import type { Expr } from "../core/syntax/base/ast.ts";
+import type { ModuleTypes } from "../core/syntax/base/parse-base.ts";
 import type { NativeImport } from "../core/syntax/base/parse-base.ts";
 import { thrownError } from "../core/syntax/base/nesting.ts";
 import { frontEnd } from "./front-end.ts";
@@ -45,13 +46,14 @@ export type Libraries = Readonly<Record<string, string>>;
 
 /**
  * The text of the JavaScript file for the module that modules holds under the name entry. natives holds the text of the native
- * libraries, which is read for the types that the program imports. No native library is run.
+ * libraries, which is read for the types that the program imports. No native library is run. exported, when given, receives the types
+ * that each module the program reaches declares, by the module's name, so the same pass can also declare them.
  */
-export function emitTuffModules(entry: string, modules: Readonly<Record<string, string>>, libraries: Libraries, runtime: string, natives: Natives = {}): Result<string, InterpretTuffError> {
+export function emitTuffModules(entry: string, modules: Readonly<Record<string, string>>, libraries: Libraries, runtime: string, natives: Natives = {}, exported?: Map<string, ModuleTypes>): Result<string, InterpretTuffError> {
   return linkSourceModules(entry, modules).andThen((source) => {
     const imports: NativeImport[] = [];
     const types: TypeTable = new Map();
-    const tree = frontEnd(source, [], imports, types, importedTypes(natives, interfacesOf));
+    const tree = frontEnd(source, [], imports, types, importedTypes(natives, interfacesOf), exported);
     return tree.match<Result<string, InterpretTuffError>>(
       (treeValue) => {
         const missing = imports.find(({ library }) => !Object.hasOwn(libraries, library));

@@ -30,6 +30,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Compiled file:** the JavaScript the command writes under `out/`. It holds the compiled program and the scripts of the libraries it imports.
 - **Bundle:** what `--bundle` writes beside a compiled file: that file and everything it imports, so it runs without the project.
 - **Runtime:** `runtime/`, the only part of tuffc a compiled file imports: the checks the program calls and its run.
+- **Declaration:** the TypeScript file that `--types` writes under `out/types/` for the structs a module declares with `out struct`, as `out/types/Geo.ts` for `Geo` and `out/types/a/B.ts` for `a::B`. Each struct is an `export interface`. See [Type declarations](#type-declarations).
 
 ### Source modules
 
@@ -139,6 +140,15 @@ Lint enforces the last three.
 - Reading a library for its types runs none of it.
 - For the interpreter, `module.exports` is the host object. Only its own functions are taken, and each is called with it as `this`. A compiled file instead imports each function by name from the library's file, with no loader of its own.
 - A library that the interpreter cannot parse, run, or take an export from is a diagnostic.
+
+### Type declarations
+
+- A declaration is written for each struct that a module the entry reaches declares with `out struct`, and for no other module. The program is checked first, so a declaration describes only a program that checks.
+- A struct is identified by its declaration, never by its name. A field whose struct another module declares is refused, even when that module's struct has the same name.
+- A field takes the TypeScript type of its checked kind: a number of up to 32 bits or a plain number as `number`, a 64-bit sized type as `bigint`, a `Bool` as `boolean`, an owned array as `T[]`, and a struct the same module declares by its interface name.
+- Any other field, such as a reference, slice, union, char, fn, or a struct of another module, is refused by a `type-declaration` diagnostic that names the module, the struct, and the field. A generic struct is refused as a whole. No file is written for a refused module.
+- A declared number is a JavaScript number at run time, and a declared bigint a bigint, because compiled code keeps each sized value in range with the same kind the declaration names.
+- A struct with a private field is refused, since a TypeScript value built to the interface would lack a field that the struct's methods read.
 
 ### Limits
 
@@ -534,6 +544,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/index.ts`: public entry. Re-exports only.
 - `src/main/ts/cli/`: the command. `main.ts` prints and exits, and `tuffc.ts` reads the project, writes the compiled file, and runs the program. A project with no native libraries needs no folder for them.
 - `src/main/ts/interpret/emit-modules.ts`: writes the text of a compiled file.
+- `src/main/ts/interpret/emit-types.ts`: writes the declarations of the structs of the modules a run reaches. It links and checks the program with a collector of each module's exports, reads the kinds the check records, and imports only the sized-type sets from `core/`. It runs no program.
 - `src/main/ts/interpret/replay.ts`: records each call that crosses in the interpreter's run, to a host and back, and replays them to the compiled run.
 - `src/main/ts/interpret/run-program.ts`: the number the interpreter's final value gives, and the compiling and running of the JavaScript.
 - `src/main/ts/interpret/native-transpile.ts`: turns a library's TypeScript into its script, and reads its exported interfaces. It alone imports the TypeScript compiler, and the runtime never imports it.
@@ -546,7 +557,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
 - `src/main/ts/compile/js/`: the compiler, which emits typed JavaScript from the tree and the recorded kinds. It imports `core/`, and the reasons from `core/diagnostics/`.
 - `src/main/ts/runtime/`: what a compiled program calls, and its run.
-- `src/main/ts/core/semantics/state/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds.
+- `src/main/ts/core/semantics/state/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds; only the compiler and the declarations of `emit-types.ts` do.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it. `time-limit.ts` runs a command under a limit, stops every process it started once past it, and reports a command it cannot run.
 
 ### Source modules
@@ -811,6 +822,11 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 Two package scripts are limited in time. `bun run test` runs the tests in parallel with coverage and fails at 10 seconds, and `lint:circular` fails at 5. Plain `bun test` has no limit, and no git hook runs either script. A test that runs many generated programs is split into several, so none nears Bun's limit for one test.
 
 ## Potential Problems
+
+### Type declarations
+
+- **Trusted shapes:** a TypeScript value passed into a program is not checked against its declaration, so a number out of range or a bigint in a number field reaches the program. The target fits each value given across the boundary to its declared type, as compiled code already does for arithmetic.
+- **Private fields:** a struct with a private field has no declaration yet, so it is refused rather than declared without the field.
 
 ### Statements and blocks
 
@@ -1118,6 +1134,7 @@ The checker should report each of these, with the reason and message the run giv
 - Compile and run a project without the interpreter, once the compiler is trusted alone.
 - Let the project name its folders, entry module, and libraries in a configuration file.
 - Report every module's errors with its file path and line.
+- Write the declarations of the generic struct instances that a module names.
 
 #### Source modules
 
@@ -1213,6 +1230,7 @@ The checker should report each of these, with the reason and message the run giv
 - **Projects and compiled files:** running the command in a project, or running a compiled file, is running that author's TypeScript. Treat either from someone else as a program, not as data.
 - **Reach from source:** a module set can call any function it imports from a given library, with any values of the signature it declares. A library given to untrusted modules must export only what is safe for them.
 - **Missing controls:** there is no isolation, time limit, memory limit, or size limit, and the public entry takes libraries without a separate opt-in. The target runs them in a separate process or worker, with only the rights and time the caller grants.
+- **Declared shapes:** a declaration is a promise to TypeScript callers, and a value they pass in is not checked against it. A caller that builds a struct from a declaration can pass any value its fields name. The target checks each value at the boundary, as in the trusted-shape note above.
 
 ##### Diagnostics and tests
 

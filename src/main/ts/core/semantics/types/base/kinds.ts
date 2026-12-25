@@ -490,3 +490,6 @@ export function ownedChainOf(kind: Kind): readonly string[] | undefined {
 export function withOwnedChain<Aggregate extends ArrayKind | StructKind>(kind: Aggregate, chain: readonly string[] | undefined): ArrayKind | StructKind {
   return isStructKind(kind) ? { struct: { ...kind.struct, owned: chain } } : { ...kind, owned: chain };
 }
+
+/** The 64-bit kinds, whose values are bigint in JavaScript. */
+export const BIG: ReadonlySet<ValueKind> = new Set([ValueKind.U64, ValueKind.I64, ValueKind.USize, ValueKind.ISize]);
