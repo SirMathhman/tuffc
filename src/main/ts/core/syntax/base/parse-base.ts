@@ -60,8 +60,11 @@ export interface Context {
   readonly awaits: Map<Statement, Awaited>;
   /** The token position of the "{" that opens the body of the async fn being read, whose own statements may await. */
   readonly asyncBlock?: number;
-  /** The token position of the "." of the ".await" that ends the await statement being read, the one place it may stand. */
-  readonly awaitAt?: number;
+  /**
+   * Each ".await" read that no statement has taken yet: the value it follows, by the token position of its ".". One left when its
+   * async body or the program ends is misplaced.
+   */
+  readonly suffixAwaits: Map<number, Expr>;
   /** The name of the async fn whose body is being read, outside the fns and closures inside it. */
   readonly asyncName?: string;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
@@ -190,18 +193,16 @@ export function opensAwaitSuffix(ctx: Context, pos: number): boolean {
   return ctx.tokens[pos]?.kind === TokenKind.Dot && wordAt(ctx, pos + 1) === "await";
 }
 
-/** The position of the "." of the first ".await" outside any brackets, from pos to the ";" or the bracket that ends what starts there. */
-export function awaitSuffix(ctx: Context, pos: number): number | undefined {
-  let depth = 0;
-  for (let at = pos; at < ctx.tokens.length; at += 1) {
-    const kind = ctx.tokens[at]?.kind;
-    if (kind === TokenKind.OpenParen || kind === TokenKind.OpenBracket || kind === TokenKind.OpenBrace) depth += 1;
-    if (kind === TokenKind.CloseParen || kind === TokenKind.CloseBracket || kind === TokenKind.CloseBrace) depth -= 1;
-    if (depth < 0 || (depth === 0 && kind === TokenKind.Semicolon)) return undefined;
-    if (depth === 0 && opensAwaitSuffix(ctx, at)) return at;
-  }
+/** The error for "await" used as the name of a member, which only token may name. The member could never be read. */
+export function memberNameProblem(ctx: Context, token: Token | undefined, name: string | undefined = token?.kind === TokenKind.Identifier ? token.text : undefined, noun = "member"): InterpretTuffError | undefined {
+  if (name !== "await") return undefined;
 
-  return undefined;
+  return malformed(
+    ctx.source,
+    `the ${noun} "await" is declared at ${locate(ctx.source, token?.index ?? ctx.source.length)}`,
+    ".await after a value waits for it, so a field or method of that name could never be read.",
+    "give it another name, such as value.",
+  );
 }
 
 /** The Void result written at pos, if any. Void is a word of a result, not a type name, so parseType does not read it. */

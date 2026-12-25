@@ -100,6 +100,9 @@ export function parseAssignDeref(
   const value = parseExpression(ctx, target.next + 1);
   if (!value.ok) return value;
 
+  const awaited = awaitedAssignment(ctx, value.value);
+  if (awaited !== undefined) return err(awaited);
+
   const semi = expectSemicolon(ctx, value.value.next, fix);
   if (!semi.ok) return semi;
 
@@ -111,6 +114,18 @@ export function parseAssignDeref(
       value: storedValue(operator, target.node, value.value.node),
     },
     semi.value,
+  );
+}
+
+/** The error for an assignment whose value ends in ".await", or undefined when it does not. */
+function awaitedAssignment(ctx: Context, value: Parsed<Expr>): InterpretTuffError | undefined {
+  if (!ctx.suffixAwaits.has(value.next - 2)) return undefined;
+
+  return malformed(
+    ctx.source,
+    `the await at ${locateToken(ctx, value.next - 1)} is the value of an assignment`,
+    "await binds the value it waits for to a new name, and an assignment writes one that already exists.",
+    "bind it first, then assign it, such as let y = f().await; x = y;",
   );
 }
 
@@ -134,6 +149,9 @@ export function parseAssign(
 
   const value = parseExpression(ctx, pos + 2);
   if (!value.ok) return value;
+
+  const awaited = awaitedAssignment(ctx, value.value);
+  if (awaited !== undefined) return err(awaited);
 
   const semi = expectSemicolon(ctx, value.value.next, fix);
   if (!semi.ok) return semi;
@@ -170,6 +188,9 @@ export function parseAssignElement(
 
   const value = parseExpression(ctx, target.next + 1);
   if (!value.ok) return value;
+
+  const awaited = awaitedAssignment(ctx, value.value);
+  if (awaited !== undefined) return err(awaited);
 
   const semi = expectSemicolon(ctx, value.value.next, fix);
   if (!semi.ok) return semi;

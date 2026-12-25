@@ -1,3 +1,4 @@
+import { awaitDot, awaitStatement } from "./declarations/fns/parse-async.ts";
 // Ends a sequence of statements at an expression, which a ";" makes a statement of its own.
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err } from "../../diagnostics/result.ts";
@@ -54,6 +55,13 @@ export function finishBody(
   parseBody: BodyParser,
 ): Step<Body> {
   if (!expr.ok) return expr;
+
+  if (awaitDot(ctx, expr.value) !== undefined) {
+    const awaited = awaitStatement(ctx, opener, expr.value, undefined);
+    if (!awaited.ok) return awaited;
+
+    return parseBody(ctx, opener, awaited.value.next, [...statements, ...awaited.value.node]);
+  }
 
   const next = ctx.tokens[expr.value.next];
   if (next?.kind === TokenKind.Semicolon) {

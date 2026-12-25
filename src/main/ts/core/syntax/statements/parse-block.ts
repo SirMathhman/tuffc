@@ -1,4 +1,4 @@
-import { awaitSuffix, locateToken } from "../base/parse-base.ts";
+import { locateToken, memberNameProblem } from "../base/parse-base.ts";
 import { locate } from "../../diagnostics/locate.ts";
 import { typeReceiverOperand } from "../forms/receiver-name.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
@@ -8,7 +8,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../base/ast.ts";
 import { parseType } from "../types/parse-type.ts";
-import { opensAwaitStatement, opensFnWord, parseAfterAwait, parseAwait, parseFnWord } from "./declarations/fns/parse-async.ts";
+import { awaitDot, awaitStatement, opensFnWord, parseFnWord } from "./declarations/fns/parse-async.ts";
 import { finishBody } from "./finish-body.ts";
 import { parseRefinement } from "../types/parse-refinement.ts";
 import {
@@ -68,13 +68,13 @@ function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Stat
     return parsed({ kind: StatementKind.LetPattern, pattern: module, value: { kind: ExprKind.Identifier, name: named.text, alias: false } }, moduleSemi.value);
   }
 
-  const destructured = awaitSuffix(ctx, pattern.value.next + 1);
+  const value = parseExpression(ctx, pattern.value.next + 1);
+  if (!value.ok) return value;
+
+  const destructured = awaitDot(ctx, value.value);
   if (destructured !== undefined) {
     return err(malformed(ctx.source, `the await at ${locateToken(ctx, destructured + 1)} is bound by a pattern, where a name is required`, "the awaited value is the parameter of a closure, which takes one plain name.", "bind a name, and take it apart in the next statement, such as let x = f().await; let [a, b] = x;"));
   }
-
-  const value = parseExpression(ctx, pattern.value.next + 1);
-  if (!value.ok) return value;
 
   if (pattern.value.node.borrowed === true && value.value.node.kind !== ExprKind.Identifier) {
     return fail(ctx, "the value of a borrowing let is not a name, where a name is required", "a borrowing pattern borrows the parts of a name, and this value is not one; bind the value to a name first.");
@@ -87,7 +87,7 @@ function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Stat
 }
 
 /** Parses "let [mut] NAME [: TYPE] = expression ;". The "let" is at pos. */
-function parseLet(ctx: Context, pos: number, blockOpener?: Token): Step<Statement> {
+function parseLet(ctx: Context, pos: number, blockOpener?: Token): Step<Statement | readonly Statement[]> {
   let p = pos + 1;
   let mutable = false;
   const maybeMut = ctx.tokens[p];
@@ -137,18 +137,17 @@ function parseLet(ctx: Context, pos: number, blockOpener?: Token): Step<Statemen
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`, "a let binds its value with =, and the = is missing after the name or the type.");
   }
 
-  const dot = awaitSuffix(ctx, eqPos + 1);
-  if (dot !== undefined) {
+  const value = parseExpression(ctx, eqPos + 1);
+  if (!value.ok) return value;
+
+  if (awaitDot(ctx, value.value) !== undefined) {
     const refinement = annotation?.kind === TypeKind.Sized && annotation.refinement !== undefined;
     if (mutable || refinement) {
       return err(malformed(ctx.source, `the await bound to "${echoInput(nameTok.text)}" at ${locate(ctx.source, nameTok.index)} is ${mutable ? "declared mut" : "given a refinement"}, where a name is required without either`, "the awaited value is the parameter of a closure, which cannot be mut or refined.", "bind a plain name, and copy it into a mut or refined let after it, such as let x = f().await; let mut y = x;"));
     }
 
-    return parseAwait(ctx, blockOpener, { start: eqPos + 1, dot }, { name: nameTok.text, type: annotation }, parseExpression);
+    return awaitStatement(ctx, blockOpener, value.value, { name: nameTok.text, type: annotation });
   }
-
-  const value = parseExpression(ctx, eqPos + 1);
-  if (!value.ok) return value;
 
   const semi = expectSemicolon(ctx, value.value.next);
   if (!semi.ok) return semi;
@@ -280,17 +279,13 @@ export function parseBody(
     return parseLeadingKeyword(ctx, opener, statements, pos);
   }
   if (opensFnWord(ctx, pos)) return parseFnWord(ctx, opener, pos, statements, parseAfterFn, parseBody);
-  if (opensAwaitStatement(ctx, pos)) return parseAfterAwait(ctx, opener, pos, statements, parseExpression, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isFnWord(ctx.tokens[pos + 1])) return parseAfterOutFn(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) return parseOutLet(ctx, opener, pos, statements);
   if (token.kind === TokenKind.Identifier && token.text === "let") {
     const stmt = parseLet(ctx, pos, opener);
     if (!stmt.ok) return stmt;
 
-    return parseBody(ctx, opener, stmt.value.next, [
-      ...statements,
-      stmt.value.node,
-    ]);
+    return parseBody(ctx, opener, stmt.value.next, [...statements, ...[stmt.value.node].flat()]);
   }
   if (token.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
     const stmt = parseAssign(ctx, pos, STATEMENT_SEMICOLON_FIX);
@@ -354,9 +349,12 @@ function parseOutLet(ctx: Context, opener: Token | undefined, pos: number, state
   if (!stmt.ok) return stmt;
 
   const node = stmt.value.node;
-  if (node.kind !== StatementKind.Let) {
+  if (!("kind" in node) || node.kind !== StatementKind.Let) {
     return fail(ctx, `"out" is written before a let of a pattern, and out takes one name`, "out marks one name as a field of the struct a fn returns, and a pattern binds several names.");
   }
+
+  const refused = memberNameProblem(ctx, ctx.tokens[pos + 2], node.name);
+  if (refused !== undefined) return err(refused);
 
   return parseBody(ctx, opener, stmt.value.next, [...statements, { ...node, out: true }]);
 }

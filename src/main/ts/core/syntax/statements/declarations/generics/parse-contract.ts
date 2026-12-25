@@ -5,7 +5,7 @@ import { StatementKind, TypeKind, type Contract, type ContractMethod, type Contr
 import { parseContractRef, parseType } from "../../../types/parse-type.ts";
 import { bindTypes, substitute, type Bindings } from "../../../types/instantiate.ts";
 import { sameType } from "../../../types/same-type.ts";
-import { RESERVED, describe, malformed, parsed, voidResult, type Context, type Step } from "../../../base/parse-base.ts";
+import { RESERVED, describe, malformed, memberNameProblem, parsed, voidResult, type Context, type Step } from "../../../base/parse-base.ts";
 import { parseBoundedTypeParams, parseTypeParams } from "./parse-type-params.ts";
 
 const CONTRACT_FIX = `write a contract as contract List<T> { fn add(&mut this, element : T) : Bool; fn size() : USize; }`;
@@ -59,6 +59,9 @@ function parseMethod(ctx: Context, pos: number): Step<ContractMethod> {
   if (wordAt(ctx, pos) !== "fn" || name === undefined || RESERVED.has(name) || ctx.tokens[pos + 2]?.kind !== TokenKind.OpenParen) {
     return problem(ctx, `${describe(ctx.source, ctx.tokens[pos])}, where a method written fn NAME(...) : TYPE; is required`, "a contract lists the methods a type must have, and each starts with fn and its name.");
   }
+
+  const refused = memberNameProblem(ctx, ctx.tokens[pos + 1]);
+  if (refused !== undefined) return err(refused);
 
   const receiver = receiverAt(ctx, pos + 3);
   const after = receiver === undefined ? pos + 3 : receiver.next;

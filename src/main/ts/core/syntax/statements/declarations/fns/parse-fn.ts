@@ -1,6 +1,6 @@
 import { locate } from "../../../../diagnostics/locate.ts";
 import { echoInput } from "../../../../diagnostics/diagnostic.ts";
-import { blockNode, moduleName, voidResult } from "../../../base/parse-base.ts";
+import { blockNode, memberNameProblem, moduleName, voidResult } from "../../../base/parse-base.ts";
 import { err, ok } from "../../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../../base/ast.ts";
@@ -59,6 +59,9 @@ export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<S
 
   const exported = params.value.node.some((param) => param.out === true);
   if (colon?.kind === TokenKind.Colon && exported) return outOutside(ctx);
+
+  const unreadable = isReceiver(params.value.node) ? memberNameProblem(ctx, name) : undefined;
+  if (unreadable !== undefined) return err(unreadable);
   if (colon?.kind === TokenKind.FatArrow && isReceiver(params.value.node)) return withBounds(ctx, parseMethodFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next), typeParams.value.node.bounds);
   if (colon?.kind === TokenKind.FatArrow) {
     const fn = parseThisFn(inside, name, typeParams.value.node.names, params.value.node, params.value.next);
@@ -206,6 +209,11 @@ export function parseThisFn(ctx: Context, name: Token, typeParams: readonly stri
   const bodyWithCaptures = members.length === 0 ? block : blockNode([...members], block.kind === ExprKind.Block ? block.result : block);
   const result = markOut(bodyWithCaptures);
   if (result === undefined) return parseValueFn(ctx, name.text, typeParams, params, pos);
+
+  // The params, lets, and fns of a struct-fn are its members.
+  const names = [...params.map((param) => param.name), ...statements.flatMap((stmt) => (stmt.kind === StatementKind.Let || stmt.kind === StatementKind.Fn ? [stmt.name] : []))];
+  const refused = memberNameProblem(ctx, name, names.find((member) => member === "await"));
+  if (refused !== undefined) return err(refused);
 
   // A block body ends the fn without a semicolon, as a block ends an if.
   let next = body.value.next;

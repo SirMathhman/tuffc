@@ -6,7 +6,7 @@ import { TokenKind, type Token } from "../../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type TypeExpr } from "../../../base/ast.ts";
 import { parseType } from "../../../types/parse-type.ts";
 import { isObjectType } from "../../../types/object-type.ts";
-import { closingBrace, moduleName, voidResult } from "../../../base/parse-base.ts";
+import { closingBrace, memberNameProblem, moduleName, voidResult } from "../../../base/parse-base.ts";
 import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../../forms/parse-expr.ts";
 import { expectSemicolon } from "../../simple/parse-assign.ts";
 import { isReceiver, parseParams, parseThisFn, problem } from "./parse-fn.ts";
@@ -20,6 +20,9 @@ export function parseOutFn(ctx: Context, pos: number): Step<Statement> {
   if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a name is required after "out fn"`, "an out fn is declared by a plain name, and the token after fn is not one.");
   }
+
+  const refused = memberNameProblem(ctx, name);
+  if (refused !== undefined) return err(refused);
   if (ctx.modules.has(name.text)) {
     return err(moduleName(ctx, `the out fn "${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is named as a module, so it cannot be declared`));
   }

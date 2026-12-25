@@ -1,3 +1,4 @@
+import { memberNameProblem } from "../../base/parse-base.ts";
 import { locate } from "../../../diagnostics/locate.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../base/tokenize.ts";
@@ -96,9 +97,8 @@ function parseFields(ctx: Context, pos: number, before: readonly FieldDecl[]): S
   const mutable = first?.kind === TokenKind.Identifier && first.text === "mut";
   const at = mutable ? pos + 1 : pos;
   const name = ctx.tokens[at];
-  if (name?.kind === TokenKind.Identifier && name.text === "await") {
-    return err(malformed(ctx.source, `the field "await" is declared at ${locate(ctx.source, name.index)}`, ".await after a value waits for it, so a field of that name could never be read.", "give the field another name, such as value."));
-  }
+  const refused = memberNameProblem(ctx, name, undefined, "field");
+  if (refused !== undefined) return err(refused);
   if (name?.kind !== TokenKind.Identifier || !isFieldName(name.text)) {
     return problem(ctx, `${describe(ctx.source, name)}, where a field name is required`, "each field starts with its name, and the token here is not a name.");
   }

@@ -24,7 +24,6 @@ import {
   moduleName,
   RESERVED,
   isFieldName,
-  misplacedAwait,
   opensAwaitSuffix,
   opensPrefixAwait,
   prefixAwait,
@@ -77,10 +76,11 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   let next = first.next;
   const holds: Statement[] = [];
   while (ctx.tokens[next]?.kind === TokenKind.OpenBracket || ctx.tokens[next]?.kind === TokenKind.Dot) {
+    // Only the statement that ends in this suffix may take it, so it is recorded here and read there.
     if (opensAwaitSuffix(ctx, next)) {
-      if (next === ctx.awaitAt) break;
-
-      return misplacedAwait(ctx, next + 1);
+      ctx.suffixAwaits.set(next, node);
+      next += 2;
+      continue;
     }
 
     if (ctx.tokens[next]?.kind === TokenKind.Dot) {

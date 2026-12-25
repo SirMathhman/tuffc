@@ -372,13 +372,19 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 
 #### Async functions
 
-- `async fn` and `await` are syntax over continuation-passing fns. The parser writes them away, and no later pass knows about either word.
-- `async fn f() : T` is a `Void` fn with one more parameter, a continuation that takes a `T` and runs at most once. `let x = await g(); rest` passes `g` a closure of `x` that runs `rest`. Any fn whose last parameter is a callback can be awaited.
-- The result type is written. `await` is a whole statement of the async body itself, so the parser can split the body there. A body that records an await and cannot be split is refused.
+- `async fn` and `.await` are syntax over continuation-passing fns. The parser writes them away, and no later pass knows about either word.
+- `async fn f() : T` is a `Void` fn with one more parameter, a continuation that takes a `T` and runs at most once. `let x = g().await; rest` passes `g` a closure of `x` that runs `rest`. Any fn whose last parameter is a callback can be awaited.
+- The result type of an async fn is written, since its continuation takes it.
 - A `return` in an async fn is refused by the parser, in its own words.
 - Names the parser makes read as descriptions, such as `async fn f` for the continuation of that fn, since a diagnostic may show them.
 - Plain code calls an async fn with its continuation written out. Nothing runs concurrently.
 - Async does not spread: a plain fn can take a result in a callback and return it, because a continuation that runs does so before its callee returns. Nothing makes a callee run it: one that drops or keeps the callback leaves the caller's local as it was, with no error.
+
+#### Await placement
+
+- `.await` ends a whole statement of the async body itself, `let x = f().await;` or `f().await;`, so the parser can split the body there. Any call may be awaited, a method call on a temporary included.
+- The expression parser reads `.await` as a suffix and records its call. A statement takes the record of its own value, and a record no statement takes is a misplaced await. No rule finds an await by scanning tokens ahead.
+- `.await` is always the keyword, so no member of any kind is named `await`: not a field, a `this`-fn parameter or local, or a method.
 
 ### Method values
 
@@ -560,7 +566,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types with their ranges (`SUFFIX_RANGES`), `sizedBound` for `TYPE::MAX` and `TYPE::MIN`, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
 - `forms/parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Suffixes live here.
-- `parse-base.ts`: parser context, error helpers, the test for an `await` word and the error for a misplaced one, and the token tests that several rules share: the `Void` result word, which every fn, out fn, extern fn, contract method, function type, and closure result reads through it, and the brace that closes another. A diagnostic spells the type `Void`, as source does.
+- `parse-base.ts`: parser context, error helpers, the error for a misplaced `await`, and the token tests that several rules share: the `Void` result word, which every fn, out fn, extern fn, contract method, function type, and closure result reads through it, and the brace that closes another. A diagnostic spells the type `Void`, as source does.
 - `nesting.ts`: the nesting limit, on tokens and on the tree, without recursion.
 - `access.ts`: the path of an assignment or read, shared with the checks.
 

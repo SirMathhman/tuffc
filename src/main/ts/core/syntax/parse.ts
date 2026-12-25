@@ -1,3 +1,4 @@
+import { misplacedAwait } from "./base/parse-base.ts";
 import { locate } from "../diagnostics/locate.ts";
 import type { InterpretTuffError } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
@@ -63,9 +64,15 @@ export function parse(
   tokens: Token[],
   required?: NativeImport[],
 ): Result<Expr, InterpretTuffError> {
-  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set(), required, closureBodies: new Set(), awaits: new Map() };
+  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set(), required, closureBodies: new Set(), awaits: new Map(), suffixAwaits: new Map() };
   const body = parseBody(ctx, undefined, 0, []);
   if (!body.ok) return err(body.error);
+
+  const [misplaced] = ctx.suffixAwaits.keys();
+  if (misplaced !== undefined) {
+    const refused = misplacedAwait<Expr>(ctx, misplaced + 1);
+    if (!refused.ok) return err(refused.error);
+  }
 
   const { statements, result } = body.value.node;
   if (result === undefined) {

@@ -160,3 +160,41 @@ test.each<[string, string]>([
 ])("interpretTuff(%p) is refused with %p", (input, cause) => {
   expect(messageOf(input)).toContain(cause);
 });
+
+test.each<[string, number]>([
+  ["async fn f() : U8 => { (hi()).await; 1U8 } let mut r : U8 = 0U8; f(x => { r = x; }); r", 1],
+  ["let await = 1U8; await", 1],
+])("interpretTuff(%#) reads .await as a suffix (reviewer-provided)", (input, value) => {
+  expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
+});
+
+test.each<[string, string]>([
+  ["async fn f() : U8 => { let mut x = 0U8; x = one().await; x } 1", "let y = f().await; x = y;"],
+  ["async fn f() : U8 => { let a = 1U8 + one().await; a } 1", "not a statement of an async fn's body"],
+  ["fn g(v : U8) : U8 => v; async fn f() : U8 => { let a = g(one().await); a } 1", "not a statement of an async fn's body"],
+  ["async fn f() : U8 => { let a = one().await.x; a } 1", "not a statement of an async fn's body"],
+  ["fn S(await : U8) => { this } 1", 'the member "await"'],
+  ["fn S(x : U8) => { fn await() : U8 => 1U8; this } 1", 'the member "await"'],
+  ["fn S(x : U8) => { let await = 1U8; this } 1", 'the member "await"'],
+  ["out fn await() : U8 => 1U8; 1", 'the member "await"'],
+  ["contract C { fn await(&this) : U8; } 1", 'the member "await"'],
+])("interpretTuff(%#) is refused with %p (reviewer-provided)", (input, part) => {
+  expect(messageOf(input)).toContain(part);
+});
+
+test("a method call on a temporary can be awaited (reviewer-provided)", () => {
+  const program = `
+    struct S { x : U8 }
+    fn make() : S => S { x : 7U8 };
+    fn get(&S.this, k : (U8) => Void) : Void => { k(S.this.x); };
+    async fn f() : U8 => {
+      let a = make().get().await;
+      a
+    }
+    let mut r = 0U8;
+    f(v => { r = v; });
+    r
+  `;
+
+  expect(interpretAndCompileTuff(program)).toEqual(ok(7));
+});
