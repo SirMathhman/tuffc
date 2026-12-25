@@ -586,6 +586,17 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - The expansion is bounded, since nested structs multiply it at every level.
 - A struct operand the operator cannot use gets a diagnostic that says why, with a fix that would be accepted.
 
+### Match cases that compare
+
+A `match` case that is a literal or a variable name matches when `value == case` would. Shape cases keep their own meaning.
+
+- A literal may be a number, boolean, char, or text. A struct is compared only with a variable, and the value matched must be a variable too.
+- The checker alone decides what a struct comparison stands for, and records it on the arm. It is never recorded on a node that the expansion itself contains, since every walk that follows the record would then never end.
+- Cases are tried in order, only until one matches.
+- The borrow checker treats each comparison as a call that may or may not run. It walks them in order, each joined with the path that skips it, and takes the value and walks the arms from the flow that results. So a move, write, or borrow that an `eq` makes, and the use of a case variable, count as they do for `==`.
+- Text and struct cases never cover every value, so such a `match` needs `_`.
+- A refused case is reported as a case, not as an `==` that the program does not contain. A value that cannot be matched gets a message listing every kind that can.
+
 ## Structure
 
 ![Dependency direction between layers](diagrams/architecture-layers.svg)
@@ -750,7 +761,6 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `structs/proven-path.ts`: walks a path of index and field steps, so nested indexes are each proven.
 - `calls/refinement/problem.ts`: the static check of the values of a refined let, of refined fields, and of arguments to refined parameters, and the refusal of a refined fn as a value.
 - `calls/refinement/narrow.ts`: the refinements that the condition of an `if` gives a name in each branch.
-- `check-equality.ts`: decides and records which `==` and `!=` are calls.
 - `check-ref.ts`: static rules for making, reading, and writing through references.
 - `narrow.ts`: kinds inside each branch of an `if`, union members and refinements, and assignment to narrowed names.
 
@@ -763,6 +773,8 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `scoped.ts`: blocks and namespaces, whose names end with them.
 - `checking/values/check-array.ts`: array literals, repeated arrays, and indexes.
 - `checking/values/check-not.ts`: the rule that `!` takes a boolean.
+- `checking/values/check-equality.ts`: decides and records which `==` and `!=` are calls.
+- `checking/values/check-cases.ts`: applies the rules of `==` to the compared cases of a `match`.
 
 `semantics/control/` holds the matching of cases, shared by checking and running.
 
@@ -1112,7 +1124,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 #### Text
 
 - Add an owned `String` in a library, a struct over a growable list of bytes made by `String::from(slice : &Str)`.
-- Let text be a `match` case, `case "a"`, and let a Char be a union member.
+- Let a Char be a union member.
 
 #### Copy types
 
@@ -1197,7 +1209,8 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 - Compare array fields element by element, and union fields by member and then value.
 - Let a field comparison call the `eq` of a nested struct.
-- Compare any two struct expressions, holding each in a hidden temporary as a method chain does.
+- Compare any two struct expressions, holding each in a hidden temporary as a method chain does. The same lets a `match` compare a field or call result with a struct case.
+- Let a `match` compare a union or a value of a type parameter with literal and variable cases.
 
 #### Namespaces
 

@@ -1,4 +1,4 @@
-import { TypeKind, type Expr, type FnParam, type TypeExpr } from "../../syntax/base/ast.ts";
+import { TypeKind, type Expr, type MatchArm, type FnParam, type TypeExpr } from "../../syntax/base/ast.ts";
 
 /**
  * The record of the == and != and match cases that the checker reads as another expression, and the names of the eq fn of each struct.
@@ -7,8 +7,12 @@ import { TypeKind, type Expr, type FnParam, type TypeExpr } from "../../syntax/b
 
 const expansions = new WeakMap<object, Expr>();
 
-/** Records what the checker read the operator, or the case of a match, as. The first record stands, so a later pass cannot change it. */
-export function recordOperatorExpansion(expr: Expr, expansion: Expr): void {
+/**
+ * Records what the checker read the operator, or the case of a match, as. The key is never a node that the expansion holds,
+ * since a walk that follows the record would then never end. So a case is recorded on its arm, not on its pattern.
+ * The first record stands, so a later pass cannot change it.
+ */
+export function recordOperatorExpansion(expr: Expr | MatchArm, expansion: Expr): void {
   if (!expansions.has(expr)) expansions.set(expr, expansion);
 }
 

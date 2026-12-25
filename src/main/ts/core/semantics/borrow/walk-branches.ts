@@ -51,11 +51,12 @@ export function walkIfStatement(walk: BranchWalk, source: string, stmt: IfStatem
  */
 export function walkMatch(walk: BranchWalk, source: string, expr: MatchExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   const moves = expr.arms.some((arm) => arm.shape !== undefined && arm.shape.borrowed !== true);
-  // The cases compare the value before any case takes it, so their names are read where the value has not moved yet.
-  const compared = walk.expr(source, expr.scrutinee, flow, false).andThen((read) => eachResult(expr.arms, ({ pattern }) => {
-    return pattern === undefined ? ok(undefined) : walk.expr(source, operatorExpansion(pattern) ?? pattern, read, false).map(() => undefined);
-  }));
-  const value = compared.andThen(() => walk.expr(source, expr.scrutinee, flow, moves));
+  // The cases compare the value before any case takes it. A name is taken by the walk of the value, so the comparisons are
+  // walked before it. Any other value is new, so it is walked once and then compared.
+  const walked = (from: Flow): Result<Flow, InterpretTuffError> => walk.expr(source, expr.scrutinee, from, moves);
+  const value = expr.scrutinee.kind === ExprKind.Identifier
+    ? walkComparisons(walk, source, expr, flow).andThen(walked)
+    : walked(flow).andThen((taken) => walkComparisons(walk, source, expr, taken));
   return value.andThen((valueValue) => walk.kindOf(source, expr.scrutinee, flow).andThen((scrutinee) => {
     let joined: Flow | undefined;
     return eachResult(expr.arms, (arm) => {
@@ -65,6 +66,22 @@ export function walkMatch(walk: BranchWalk, source: string, expr: MatchExpr, flo
       });
     }).map(() => joined ?? valueValue);
   }));
+}
+
+/**
+ * Walks the comparisons of the cases in order. Each runs only when no earlier case matched, so its path is joined with the
+ * path that skips it. The result of the flow stays that of the value of match.
+ */
+function walkComparisons(walk: BranchWalk, source: string, expr: MatchExpr, flow: Flow): Result<Flow, InterpretTuffError> {
+  let current = flow;
+  return eachResult(expr.arms, (arm) => {
+    if (arm.pattern === undefined) return ok(undefined);
+
+    return walk.expr(source, operatorExpansion(arm) ?? arm.pattern, current, false).map((compared) => {
+      current = joinPaths(current, compared, sibling(current, compared));
+      return undefined;
+    });
+  }).map(() => withResult(current, flow.result));
 }
 
 /**

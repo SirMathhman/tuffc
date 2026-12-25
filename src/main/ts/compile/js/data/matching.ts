@@ -122,7 +122,7 @@ function armTest(writer: Writer, env: Env, arm: MatchArm, value: Emitted, expres
   const { pattern } = arm;
   const { kind } = value;
   if (pattern === undefined) return "true";
-  if (isComparedCase(pattern)) return comparedTest(writer, env, pattern, value, expression);
+  if (isComparedCase(pattern)) return comparedTest(writer, env, arm, pattern, value, expression);
   if (typeof kind !== "string") {
     if (!isUnionKind(kind)) return "false";
 
@@ -143,8 +143,8 @@ function armTest(writer: Writer, env: Env, arm: MatchArm, value: Emitted, expres
 }
 
 /** The test of a case that names a variable or a string, which compares as == does. */
-function comparedTest(writer: Writer, env: Env, pattern: Expr, value: Emitted, expression: EmitExpression): string | undefined {
-  const expansion = operatorExpansion(pattern);
+function comparedTest(writer: Writer, env: Env, arm: MatchArm, pattern: Expr, value: Emitted, expression: EmitExpression): string | undefined {
+  const expansion = operatorExpansion(arm);
   if (expansion !== undefined) return expression(writer, env, expansion)?.js;
 
   const given = expression(writer, env, pattern);

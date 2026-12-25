@@ -28,6 +28,9 @@ import { aKind, isRefKind, isScalarKind, isStructKind, isText, isUnionKind, lite
 import { fitKind, isTyped, type Typed, type Value } from "../types/base/operate.ts";
 import { eachResult } from "../../diagnostics/result-loops.ts";
 
+/** The values a match can take. */
+const MATCHABLE = "a number, boolean, char, text, array, or struct";
+
 /**
  * Checks one case pattern against the kind of the matched value, when both are known before
  * running. A boolean case needs a boolean value. A number case needs a number value, with the
@@ -96,8 +99,8 @@ export function matchProblem(
       InterpretTuffReason.ReferenceMisuse,
       FILES.check,
       echoInput(source),
-      `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
-      "match compares a number, a boolean, or text, and this reference is to none of these.",
+      `the value of match is ${aKind(scrutinee)}, but match needs ${MATCHABLE}`,
+      "match compares a value or takes its shape, and a reference is followed only to text.",
       "match on the value it refers to, such as match (*r) { case _ => 1; }.",
     );
   }
@@ -106,8 +109,8 @@ export function matchProblem(
   if (scrutinee !== undefined && !isScalarKind(scrutinee) && !shaped && !compared) {
     return typeMismatch(
       source,
-      `the value of match is ${aKind(scrutinee)}, but a number or boolean is required`,
-      "match compares a number or a boolean, and a struct or an array is neither unless a case takes its shape.",
+      `the value of match is ${aKind(scrutinee)}, but match needs ${MATCHABLE}`,
+      "a struct is matched by a case that takes its shape or names a variable, and an array by one that takes its shape.",
       isStructKind(scrutinee)
         ? `match on one field of the struct, such as match (p.x) { case _ => 1; }, or add a case shape such as case { x, y } => 1;.`
         : `match on one element of the array, such as match (a[0]) { case _ => 1; }, or add a case shape such as case [a, b] => 1;.`,
@@ -333,7 +336,7 @@ function armMatches(source: string, value: Value, arm: MatchArm, scope: Scope, e
   if (pattern === undefined) return ok(true);
   if (!isComparedCase(pattern)) return ok(isTyped(value) && caseMatches(value, pattern));
 
-  const expansion = operatorExpansion(pattern);
+  const expansion = operatorExpansion(arm);
   if (expansion !== undefined) return evaluateExpr(source, expansion, scope).map((same) => isTyped(same) && same.value === 1n);
 
   return evaluateExpr(source, pattern, scope).andThen((given) => {
@@ -378,8 +381,8 @@ export function evaluateMatch(
           InterpretTuffReason.TypeMismatch,
           FILES.evaluate,
           echoInput(source),
-          `the value of match is ${aKind(value.kind)}, but match needs a number, boolean, array, or struct`,
-          "match compares a number, a boolean, or the shape of an array or struct, and a reference is none of these.",
+          `the value of match is ${aKind(value.kind)}, but match needs ${MATCHABLE}`,
+          "match compares a value or takes its shape, and a reference is followed only to text.",
           `match on the value it refers to, such as match (*r) { case _ => 1; }.`,
         ),
       );

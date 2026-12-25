@@ -25,7 +25,7 @@ test.each<[string, number]>([
 test.each<[string, InterpretTuffReason, string]>([
   ["let n = 1U8; match (n) { case 1U8 => 1U8; }", InterpretTuffReason.MalformedExpression, "do not cover every value"],
   ["let arr = [1U8, 2U8]; match (arr) { case [a, b, c] => a; case _ => 0U8; }", InterpretTuffReason.TypeMismatch, "3 parts"],
-  ["let arr = [1U8, 2U8]; match (arr) { case 1 => 1; case _ => 0; }", InterpretTuffReason.TypeMismatch, "a number or boolean is required"],
+  ["let arr = [1U8, 2U8]; match (arr) { case 1 => 1; case _ => 0; }", InterpretTuffReason.TypeMismatch, "match needs a number, boolean, char, text, array, or struct"],
   ["let arr = [1U8, 2U8, 3U8]; match (arr) { case [a, b] => a; case _ => 9U8; }", InterpretTuffReason.TypeMismatch, "2 parts"],
   ["let n = 1U8; match (n) { case [a, b] => a; case _ => 0U8; }", InterpretTuffReason.TypeMismatch, "array or struct shape"],
   ["let arr = [1U8, 2U8]; let n = match (arr) { case [a, b] => a; case _ => 0U8; }; a", InterpretTuffReason.UnknownIdentifier, "named \"a\""],
