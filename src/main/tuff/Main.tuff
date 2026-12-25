@@ -1,41 +1,35 @@
-/*
-async fn doSomething() => 1U8;
-async fn doSomethingElse() => 2U8;
+let { extern toFuture } = extern nativeLib;
 
-async fn getSum() => {
-  let doSomethingResult = await doSomething();
-  let doSomethingElseResult = await doSomethingElse();
-  doSomethingResult + doSomethingElse;
+extern type Promise<T>;
+extern type JSError;
+
+type Future<T> = (T => Void) => Void;
+extern fn toFuture<T>(Promise<T>.this) : Future<Result<T, JSError>>;
+
+// The entry point of the tuffc command, run in the root of a project.
+let { extern tuffc } = extern tuffc;
+struct CommandResult {
+  exitCode: I32,
+  lines: &global [&global Str]
 }
 
-let mut result : U32 = 0;
-getSum(param => {
-  result = param;
-});
+export function tuffc(root: &global Str, args: &global [&global Str]): Promise<CommandResult>;
 
-result
-*/
+let executed = tuffc(process.cwd(), process.argv.slice(2))
+  .toFuture()
+  .await;
 
-fn doSomething(onReturn : (U32) => Void) => {
-  onReturn(1);
+match (executed) {
+  case Ok<CommandResult> { exitCode, lines } => {
+    for (const line of lines) {
+      if (exitCode === 0) console.log(line);
+      else console.error(line);
+    }
+
+    process.exitCode = exitCode;
+  }
+  case Err { error } => {
+    // TODO:
+  }
 }
 
-fn doSomethingElse(onReturn : (U32) => Void) => {
-  onReturn(2);
-}
-
-fn getSum(onReturn : (U32) => Void) => {
-  doSomething(doSomethingResult => {
-    doSomethingElse((doSomethingElseResult : U32) : Void => {
-      if (doSomethingResult <= U32::MAX - doSomethingElseResult)
-        onReturn(doSomethingResult + doSomethingElseResult);
-    });
-  });
-}
-
-let mut result : U32 = 0;
-getSum(param => {
-  result = param;
-});
-
-result

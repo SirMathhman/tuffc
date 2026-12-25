@@ -1,4 +1,15 @@
-// A native library of the example program in src/main/tuff, which imports it with extern nativeLib.
-export function base(): number {
-  return 58;
+import { err, ok, type Result } from "./core/diagnostics/result";
+
+type Future<T> = (accepts: (param: T) => void) => void;
+
+export function toFuture<T>(promise: Promise<T>): Future<Result<T, X>> {
+  return (accept) => {
+    promise
+      .then((value) => {
+        accept(ok(value));
+      })
+      .catch((e) => {
+        accept(err(e));
+      });
+  };
 }

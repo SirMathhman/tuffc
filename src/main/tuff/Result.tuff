@@ -1,0 +1,9 @@
+out struct Ok<T> {
+  value : T
+}
+
+out struct Err<X> {
+  error : X
+}
+
+out type Result<T, X> = Ok<T> | Err<X>;
