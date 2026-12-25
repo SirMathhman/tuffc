@@ -260,7 +260,6 @@ export function make(): number { return 4; }`;
 
 test.each<[string, string]>([
   ["export interface Bad { n: number }", 'its field "n" has a type with no Tuff form'],
-  ["export interface Bad { ok: true }", 'its field "ok" has a type with no Tuff form'],
   ["export interface Bad { n?: boolean }", 'its field "n" is optional'],
   ["export interface Bad { f(): void }", "a member of it is not a plain field"],
   ["export interface Bad extends Other {}", "it extends another type"],
@@ -270,6 +269,22 @@ test.each<[string, string]>([
 
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
   if (!result.ok) expect(result.error.cause).toContain(part);
+});
+
+test("a field of the type true or false holds that value", () => {
+  const lib = `export interface Ok<T> { readonly ok: true; readonly value: T }
+export interface Err { readonly ok: false; readonly code: boolean }`;
+  const index = "let { extern Ok, extern Err } = extern lib; let a = Ok<I32> { ok : true, value : 42 }; let b = Err { ok : false, code : true }; if (a.ok && !b.ok) { a.value } else { 0 }";
+
+  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(42));
+});
+
+test.each<[string]>([["false"], ["yes"]])("a field of the type true is not given %s", (value) => {
+  const index = `let { extern Flag } = extern lib; let yes = true; Flag { ok : ${value} }; 1`;
+  const result = interpretAndCompileTuffModules("Index", { Index: index }, { lib: "export interface Flag { ok: true }" });
+
+  expect(result).toMatchObject({ ok: false });
+  if (!result.ok) expect(result.error.cause).toContain('the field "ok" must be true');
 });
 
 const lib = "export interface Ok<T> { value : T }";

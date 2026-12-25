@@ -1148,7 +1148,8 @@ Container<I32> { value : 100 }.value
 ```
 
 - A field may be a type parameter, `boolean` (which is `Bool`), another interface of the library, or a function type of these. A function type is `(A) => R`, and `void` is `Void`. Import each interface that a field names, in the same list.
-- `number`, `string`, literal types such as `true`, optional fields, methods, `extends`, and constrained or defaulted type parameters are refused. TypeScript's `number` does not say which Tuff number it is.
+- A field of the type `true` or `false` is a `Bool` that holds that value. A struct literal writes it, as in `Ok<I32> { ok : true, value : 1 }`, and any other value is refused, including a name that holds it.
+- `number`, `string`, other literal types such as `1`, optional fields, methods, `extends`, and constrained or defaulted type parameters are refused. TypeScript's `number` does not say which Tuff number it is.
 - The fields cannot be assigned, as the fields of any struct that are not `mut`.
 - Only the text of the library is read. It is not run for its types, and a compiled file imports no type from it.
 

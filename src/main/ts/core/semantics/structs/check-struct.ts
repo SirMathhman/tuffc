@@ -3,7 +3,7 @@ import { intoProblem } from "../types/type-test.ts";
 import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { FILES, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import type { Expr, FieldDecl, StructExpr } from "../../syntax/base/ast.ts";
+import { ExprKind, type Expr, type FieldDecl, type StructExpr } from "../../syntax/base/ast.ts";
 import { compatibleKinds } from "../types/base/kinds.ts";
 import {
   typeMismatch,
@@ -35,7 +35,22 @@ export function checkFieldValue(
   );
   if (taken !== undefined) return err(taken);
 
+  const fixed = fixedProblem(source, field, value);
+  if (fixed !== undefined) return err(fixed);
+
   return checkLiteralFits(source, value, field.type);
+}
+
+/** Refuses a value of a field that takes one value, unless that value is written. */
+function fixedProblem(source: string, field: FieldDecl, value: Expr): InterpretTuffError | undefined {
+  if (field.must === undefined || (value.kind === ExprKind.Boolean && value.value === field.must)) return undefined;
+
+  return typeMismatch(
+    source,
+    `the field "${echoInput(field.name)}" must be ${field.must}, but the value given is not written as ${field.must}`,
+    `the field has the type ${field.must}, so it holds no other value.`,
+    `write ${field.name} : ${field.must}.`,
+  );
 }
 
 /** Checks each field of a struct literal against its declared type. */

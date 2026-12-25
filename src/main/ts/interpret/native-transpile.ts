@@ -101,6 +101,16 @@ function fnType(node: ts.FunctionTypeNode, scope: TypeScope, depth: number): Bui
 interface BuiltField {
   readonly name: string;
   readonly type: Built;
+  /** The one value of a field whose type is true or false. */
+  readonly must?: boolean;
+}
+
+/** The value of the type true or false, or undefined when the type is another. */
+function booleanLiteral(node: ts.TypeNode): boolean | undefined {
+  if (!ts.isLiteralTypeNode(node)) return undefined;
+  if (node.literal.kind === ts.SyntaxKind.TrueKeyword) return true;
+
+  return node.literal.kind === ts.SyntaxKind.FalseKeyword ? false : undefined;
 }
 
 /** The fields that stand for the members of an interface, or the part of one that none stands for. */
@@ -113,6 +123,12 @@ function fieldsOf(node: ts.InterfaceDeclaration, scope: TypeScope): Result<reado
     if (!isName(name)) return err(`its field "${echoInput(name)}" has a name that Tuff cannot use`);
     if (fields.some((field) => field.name === name)) return err(`its field "${echoInput(name)}" is declared more than once`);
     if (member.questionToken !== undefined) return err(`its field "${echoInput(name)}" is optional`);
+
+    const must = member.type === undefined ? undefined : booleanLiteral(member.type);
+    if (must !== undefined) {
+      fields.push({ name, type: () => ({ kind: TypeKind.Bool }), must });
+      continue;
+    }
 
     const type = member.type === undefined ? undefined : tuffType(member.type, scope, 0);
     if (scope.tooDeep) return err(`the type of its field "${echoInput(name)}" nests more than ${MAX_NESTING} levels deep`);
@@ -148,7 +164,7 @@ function typeOf(library: string, node: ts.InterfaceDeclaration, declarations: nu
   const fields = fieldsOf(node, scope);
   if (!fields.ok) return err(refused(fields.error));
 
-  return ok({ params, uses: [...scope.uses], refused, fields: (structs) => fields.value.map((field) => ({ name: field.name, type: field.type(structs), mutable: false })) });
+  return ok({ params, uses: [...scope.uses], refused, fields: (structs) => fields.value.map((field) => ({ name: field.name, type: field.type(structs), mutable: false, must: field.must })) });
 }
 
 /**

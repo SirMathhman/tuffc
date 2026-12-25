@@ -239,6 +239,8 @@ export interface FieldDecl {
   readonly hidden?: boolean;
   readonly type: TypeExpr;
   readonly mutable: boolean;
+  /** The one value that a Bool field takes, as an imported field of the type true or false does. */
+  readonly must?: boolean;
 }
 
 /**
