@@ -118,7 +118,7 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
     const failed = parseIndex(ctx, next + 1).match((index) => {
       const close = ctx.tokens[index.next];
       if (close?.kind !== TokenKind.CloseBracket) {
-        return fail<never>(ctx, `${describe(ctx.source, close)}, where "]" is required to close the index`, "the index opened by \"[\" has no matching \"]\" after its expression.").match(() => undefined, (error) => error);
+        return malformed(ctx.source, `${describe(ctx.source, close)}, where "]" is required to close the index`, "the index opened by \"[\" has no matching \"]\" after its expression.");
       }
 
       node = { kind: ExprKind.Index, target: node, index: index.node };

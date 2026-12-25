@@ -51,6 +51,7 @@ function runBoth(tuffSourceCode: string, tree: Expr, types: TypeTable, hosts: Ho
   // A host may catch the error of a missing host that its callback needed, which the run still fails for.
   const missing = calls.missing();
   if (missing !== undefined) return err(missing);
+
   // A compiled program does not check that it has its hosts, so it is not run without one.
   const reason = interpreted.match(() => undefined, (error) => error.reason);
   if (reason === InterpretTuffReason.HostFailure) return interpreted;

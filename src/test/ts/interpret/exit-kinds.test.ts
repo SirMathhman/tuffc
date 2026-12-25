@@ -54,7 +54,7 @@ test("a compiled boolean exit is written as 1 or 0", () => {
   const types: TypeTable = new Map();
   const tree = outcomeOf(frontEnd("1I32 == 1I32", [], undefined, types));
   expect(tree.ok).toBe(true);
-  const body = tree.ok ? emitProgram(tree.value, types) : undefined;
+  const body = tree.ok ? outcomeOf(emitProgram(tree.value, types)) : undefined;
   expect(body).toMatchObject({ ok: true });
   expect(JSON.stringify(body)).toContain("? 1 : 0");
 });

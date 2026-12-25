@@ -54,5 +54,5 @@ test("loopResults runs a long loop without growing the stack", () => {
   const counted = loopResults(0, (turns: number) => ok(turns === 100000 ? done(turns) : goOn(turns + 1)));
   expect(outcomeOf(counted)).toEqual({ ok: true, value: 100000 });
   const failure = err("no");
-  expect<unknown>(loopResults(0, () => failure)).toBe(failure);
+  expect(outcomeOf(loopResults(0, () => failure))).toEqual({ ok: false, error: "no" });
 });

@@ -18,7 +18,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Entry point:** `interpretTuff` takes the source, the host functions, and the program's arguments. It runs the interpreter and the compiler, and returns a value only when both agree.
 - **Replay:** the compiled run is given what each call of a host function returned during the interpreter's run, as a snapshot taken at the return, so a host function runs once. It also makes the calls of its functions that the host made, in the same order.
 - **Public entry:** the module that exports the public API and nothing else.
-- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and tuffc throws nothing of its own. Only what a host throws, exhaustion of the machine, and the diagnostic of a function that a host calls after the run has ended reach the caller as throws. A boolean value becomes 1 or 0, and a char its byte.
+- **Result:** a value or an error, as one TypeScript interface with no key that tells the two apart, so that a `.tuff` file can name it. It is read through its methods: `andThen`, `map`, `mapErr`, `match`, `ifPresent`, `ifPresentOrElse`, `ifErr`, `orElse`, `isOk` and `isErr`. Every stage and the public entry return one, and tuffc throws nothing of its own. Only what a host throws, exhaustion of the machine, and the diagnostic of a function that a host calls after the run has ended reach the caller as throws. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Position:** where in a source a diagnostic arose, written `line L, column C`, both counted from 1.
 - **Snippet:** the line at a position, with carets under the token there.
@@ -542,7 +542,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
 - `src/main/ts/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
 - `src/main/ts/interpret/native-libraries.ts`: runs the libraries that a checked program imports from, and gives their functions as hosts. It alone runs caller TypeScript. The imports are those the parser read.
-- `src/main/ts/core/`: the code that the interpreter and the compiler share. `core/syntax/` and `core/semantics/` never import either driver, and `core/diagnostics/` holds the diagnostic type, formatting, input truncation, and `locate.ts`, positions and snippets.
+- `src/main/ts/core/`: the code that the interpreter and the compiler share. `core/syntax/` and `core/semantics/` never import either driver, and `core/diagnostics/` holds the diagnostic type, formatting, input truncation, `locate.ts`, positions and snippets, `result.ts`, the Result of every stage, and `result-loops.ts`, loops that stop at the first error.
 - `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
 - `src/main/ts/compile/js/`: the compiler, which emits typed JavaScript from the tree and the recorded kinds. It imports `core/`, and the reasons from `core/diagnostics/`.
 - `src/main/ts/runtime/`: what a compiled program calls, and its run.

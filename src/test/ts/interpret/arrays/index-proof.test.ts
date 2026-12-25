@@ -39,7 +39,7 @@ test("a proven array index is written without a run-time check", () => {
   const types: TypeTable = new Map();
   const tree = outcomeOf(frontEnd("let a = [1I32, 2I32, 3I32]; let i = 2USize; if (i < a.length) { a[i] } else { a[2] }", [], undefined, types));
   expect(tree.ok).toBe(true);
-  const body = tree.ok ? emitProgram(tree.value, types) : undefined;
+  const body = tree.ok ? outcomeOf(emitProgram(tree.value, types)) : undefined;
   expect(body).toMatchObject({ ok: true });
   expect(JSON.stringify(body)).not.toContain("$.index");
 });
@@ -60,7 +60,7 @@ test("a proven slice index is written as an offset from the start of the slice",
   const types: TypeTable = new Map();
   const tree = outcomeOf(frontEnd("let a = [1I32, 2I32, 3I32]; let s = &a[1..]; s[1]", [], undefined, types));
   expect(tree.ok).toBe(true);
-  const body = tree.ok ? emitProgram(tree.value, types) : undefined;
+  const body = tree.ok ? outcomeOf(emitProgram(tree.value, types)) : undefined;
   expect(body).toMatchObject({ ok: true });
   expect(JSON.stringify(body)).toContain(".s + ");
   expect(JSON.stringify(body)).not.toContain("$.at(");

@@ -33,6 +33,7 @@ export function parseRefinement(ctx: Context, pos: number, type: TypeExpr, expec
 
   const first = parseTerm(ctx, pos + 1, type.suffix, lenient);
   if (first === undefined) return parsed(type, pos);
+
   return first.andThen((term) => sumFrom(ctx, type, relation, term, lenient));
 }
 

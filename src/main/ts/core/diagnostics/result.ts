@@ -1,5 +1,8 @@
-/** What every Result can do. Callers use these, and never ask which side they hold. */
-export interface ResultMethods<T, E> {
+/**
+ * A value or an error. Stages return this instead of throwing. Callers use these methods, and never ask which side they hold.
+ * It is one interface and no union, so it has no key that tells the sides apart, and a .tuff file can name it.
+ */
+export interface Result<T, E> {
   /** Runs next on the value. An error stays the same object, and next does not run. */
   andThen<U, F>(next: (value: T) => Result<U, F>): Result<U, E | F>;
   /** Changes the value, and keeps an error as the same object. */
@@ -17,53 +20,89 @@ export interface ResultMethods<T, E> {
   isErr(): boolean;
 }
 
-export interface Ok<T> extends ResultMethods<T, never> {
-  readonly ok: true;
+interface Ok<T> extends Result<T, never> {
   readonly value: T;
 }
 
-export interface Err<E> extends ResultMethods<never, E> {
-  readonly ok: false;
+interface Err<E> extends Result<never, E> {
   readonly error: E;
 }
 
-/** A value or an error. Stages return this instead of throwing. */
-export type Result<T, E> = Ok<T> | Err<E>;
+// The methods of each side are shared through a prototype, so that making a Result costs no more than making a plain object.
+const OK_METHODS: Result<unknown, never> & ThisType<Ok<unknown>> = {
+  andThen(next) {
+    return next(this.value);
+  },
+  map(change) {
+    return ok(change(this.value));
+  },
+  mapErr() {
+    return this;
+  },
+  match(onOk) {
+    return onOk(this.value);
+  },
+  ifPresent(use) {
+    use(this.value);
+  },
+  ifPresentOrElse(use) {
+    use(this.value);
+  },
+  ifErr() { },
+  orElse() {
+    return this.value;
+  },
+  isOk: () => true,
+  isErr: () => false,
+};
+
+const ERR_METHODS: Result<never, unknown> & ThisType<Err<unknown>> = {
+  andThen() {
+    return this;
+  },
+  map() {
+    return this;
+  },
+  mapErr(change) {
+    return err(change(this.error));
+  },
+  match(_, onErr) {
+    return onErr(this.error);
+  },
+  ifPresent() { },
+  ifPresentOrElse(_, otherwise) {
+    otherwise(this.error);
+  },
+  ifErr(use) {
+    use(this.error);
+  },
+  orElse(fallback) {
+    return fallback;
+  },
+  isOk: () => false,
+  isErr: () => true,
+};
+
+/** An Ok while it is being made. */
+interface UnbuiltOk<T> extends Result<T, never> {
+  value: T;
+}
+
+/** An Err while it is being made. */
+interface UnbuiltErr<E> extends Result<never, E> {
+  error: E;
+}
 
 export function ok<T>(value: T): Result<T, never> {
-  const self: Ok<T> = {
-    ok: true,
-    value,
-    andThen: (next) => next(value),
-    map: (change) => ok(change(value)),
-    mapErr: () => self,
-    match: (onOk) => onOk(value),
-    ifPresent: (use) => use(value),
-    ifPresentOrElse: (use) => use(value),
-    ifErr: () => {},
-    orElse: () => value,
-    isOk: () => true,
-    isErr: () => false,
-  };
+  const self: UnbuiltOk<T> = Object.create(OK_METHODS);
+  self.value = value;
 
   return self;
 }
 
 export function err<E>(error: E): Result<never, E> {
-  const self: Err<E> = {
-    ok: false,
-    error,
-    andThen: () => self,
-    map: () => self,
-    mapErr: (change) => err(change(error)),
-    match: (_, onErr) => onErr(error),
-    ifPresent: () => {},
-    ifPresentOrElse: (_, otherwise) => otherwise(error),
-    ifErr: (use) => use(error),
-    orElse: (fallback) => fallback,
-    isOk: () => false,
-    isErr: () => true,
-  };
+  const self: UnbuiltErr<E> = Object.create(ERR_METHODS);
+  self.error = error;
 
   return self;
 }
