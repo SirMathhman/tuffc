@@ -1,17 +1,18 @@
 import { expect, test } from "bun:test";
 import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+import type { HostFns } from "../../../../main/ts/core/semantics/state/scope.ts";
 
 const HANDLE = "extern type H; extern fn make() : H; extern fn read(h : H) : I32; ";
 const BOXED = "extern type P<T>; extern fn box<T>(x : T) : P<T>; extern fn open<T>(p : P<T>) : T; ";
 
 /** Hosts whose values are class instances, which only the host can read. */
-const hosts = {
+const hosts: HostFns = {
   make: () => new Map([["v", 7]]),
-  read: (map: Map<string, number>) => map.get("v"),
-  box: (value: unknown) => new Set([value]),
-  open: (set: Set<unknown>) => [...set][0],
-  id: (value: unknown) => value,
+  read: (map) => (map instanceof Map ? map.get("v") : 0),
+  box: (value) => new Set([value]),
+  open: (set) => (set instanceof Set ? [...set][0] : 0),
+  id: (value) => value,
 };
 
 test.each<[string, number]>([
