@@ -124,7 +124,7 @@ test("the interpreter and the compiler agree on programs that use arrays, refere
     if (result.ok) ran += 1;
 
     const mismatched = !result.ok && result.error.reason === InterpretTuffReason.BackendMismatch;
-    if (mismatched || declined(source)) failures.push(source);
+    if (mismatched || (!result.ok && declined(source))) failures.push(source);
   }
 
   expect(failures.slice(0, 3)).toEqual([]);

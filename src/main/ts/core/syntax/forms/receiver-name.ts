@@ -2,7 +2,7 @@
 // same wherever it is written, in a declaration, a reference, or an operand, so every form reads the name through this file.
 import { TokenKind } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type TypeExpr } from "../base/ast.ts";
-import { RESERVED, parsed, type Context, type Step } from "../base/parse-base.ts";
+import { RESERVED, isNameToken, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { parseType } from "../types/parsing/parse-type.ts";
 import { typeName } from "../types/type-name.ts";
 
@@ -21,6 +21,10 @@ export function receiverNameOf(ctx: Context, at: number, value: TypeExpr, next: 
  * are not a type followed by .this, so the caller reads them some other way, such as an array literal.
  */
 export function typeReceiverOperand(ctx: Context, pos: number): Step<Expr> | undefined {
+  // A name that no type in scope has starts no type. Parsing it would build an error only to drop it, for nearly every operand.
+  const head = ctx.tokens[pos];
+  if (isNameToken(head) && !RESERVED.has(head.text) && !ctx.types.has(head.text) && ctx.contracts?.has(head.text) !== true) return undefined;
+
   const typed = parseType(ctx, pos);
   if (!typed.ok) return undefined;
 

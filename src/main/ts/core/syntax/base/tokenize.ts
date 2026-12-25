@@ -163,6 +163,9 @@ const OPERATORS: readonly Operator[] = [
   Operator.Greater,
 ];
 
+/** The characters that an operator starts with, so that the operators are tried only where one can start. */
+const OPERATOR_STARTS: ReadonlySet<string> = new Set(OPERATORS.map((op) => op.charAt(0)));
+
 /** The arithmetic operators that take a "=" to form a compound assignment. */
 const COMPOUND_OPERATORS: readonly Operator[] = [
   Operator.Plus,
@@ -329,8 +332,9 @@ export function tokenize(source: string): Result<Token[], InterpretTuffError> {
   let i = 0;
   while (i < source.length) {
     const c = source.charAt(i);
-    const op = operatorAt(source, i);
-    const compound = compoundAt(source, i);
+    const starts = OPERATOR_STARTS.has(c);
+    const op = starts ? operatorAt(source, i) : undefined;
+    const compound = starts ? compoundAt(source, i) : undefined;
     const punctuation = PUNCTUATION.get(c);
     if (source.startsWith("/*", i)) {
       const end = source.indexOf("*/", i + 2);

@@ -78,9 +78,26 @@ function namesIn(tokens: readonly Token[]): readonly string[] {
   });
 }
 
+/** The names of the source modules, and the length of the longest, past which no part of a path can be one. */
+interface ModuleNames {
+  readonly all: ReadonlySet<string>;
+  readonly longest: number;
+}
+
+function moduleNames(names: readonly string[]): ModuleNames {
+  return { all: new Set(names), longest: names.reduce((longest, name) => Math.max(longest, name.length), 0) };
+}
+
 /** The names a path reaches: each name that the path is, or that a namespace of the path is. */
-function namesReachedBy(path: string, names: readonly string[]): readonly string[] {
-  return names.filter((name) => path === name || path.startsWith(`${name}${SEPARATOR}`));
+function namesReachedBy(path: string, names: ModuleNames): readonly string[] {
+  // Each leading part of the path is looked up, so the cost does not grow with the number of modules.
+  const reached: string[] = [];
+  for (let end = path.indexOf(SEPARATOR); ; end = path.indexOf(SEPARATOR, end + SEPARATOR.length)) {
+    const part = end === -1 ? path : path.slice(0, end);
+    if (part.length > names.longest) return reached;
+    if (names.all.has(part)) reached.push(part);
+    if (end === -1) return reached;
+  }
 }
 
 /** Whether the braces of the tokens pair up, with none closed before it is opened. */
@@ -174,7 +191,7 @@ function relabel(error: InterpretTuffError, name: string): InterpretTuffError {
 
 /** Finds the modules that the entry reaches, each after the modules it reaches. The entry itself is never in the order. */
 function reachFrom(entry: string, modules: Readonly<Record<string, string>>): Result<Reach, InterpretTuffError> {
-  const names = Object.keys(modules);
+  const names = moduleNames(Object.keys(modules));
   const state = new Map<string, Visit>([[entry, Visit.Open]]);
   const reaches = new Map<string, readonly string[]>();
   const order: string[] = [];
@@ -226,7 +243,7 @@ function relativePath(path: string, folders: readonly string[]): string {
 }
 
 /** The source of a reached module, with each path that reaches a module written relative to the folders the module is in. */
-function linkedSource(name: string, source: string, names: readonly string[]): Result<string, InterpretTuffError> {
+function linkedSource(name: string, source: string, names: ModuleNames): Result<string, InterpretTuffError> {
   const folders = name.split(SEPARATOR).slice(0, -1);
   const tokens = tokenize(source);
   if (!tokens.ok) return err(relabel(tokens.error, name));
@@ -243,7 +260,7 @@ function linkedSource(name: string, source: string, names: readonly string[]): R
 }
 
 /** The linked source of each reached module, by name. */
-function linkedSources(order: readonly string[], modules: Readonly<Record<string, string>>, names: readonly string[]): Result<Record<string, string>, InterpretTuffError> {
+function linkedSources(order: readonly string[], modules: Readonly<Record<string, string>>, names: ModuleNames): Result<Record<string, string>, InterpretTuffError> {
   const entries: [string, string][] = [];
   for (const name of order) {
     const linked = linkedSource(name, modules[name] ?? "", names);
@@ -393,7 +410,7 @@ export function linkSourceModules(entry: string, modules: Readonly<Record<string
   const reached = reachFrom(entry, modules);
   if (!reached.ok) return reached;
 
-  const sources = linkedSources(reached.value.order, modules, Object.keys(modules));
+  const sources = linkedSources(reached.value.order, modules, moduleNames(Object.keys(modules)));
   if (!sources.ok) return sources;
 
   const tree = treeOf(reached.value.order, sources.value);
