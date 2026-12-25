@@ -441,16 +441,31 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 ### Extern fns
 
 - An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since a host gets values and copies, never a place, and what it returns is new.
-- Numbers, booleans, Void, and structs and arrays of these cross by value, and a parameter may also be `&Str`. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build. It also rejects `&mut Str`, `Str[L]` by value, and text as a part of a struct or array. A result is text only as `&global Str`, and a plain `&Str` result is refused by a message that names the keyword. `global` written anywhere else is refused by a message that says where it belongs.
-- The refusal of a type names the parameter or the return, follows the type through its elements and fields to the part that cannot cross, says so when that part is the struct of a fn, and gives the declaration's position. One walk of the type both decides and describes, so the two cannot disagree. Names and types in it are cut as every echoed text is.
 - A module takes only an imported extern fn, which its out fns call as a private method.
 - Host functions come from the map given to `interpretTuff`, or from the native libraries of a module set. The map travels in the run state, so every scope of a run reaches it, method bodies included.
-- The declared signature is trusted. Nothing checks a call, and the only conversions are of text, a `&Str` argument and a `&global Str` result, so compiled code holds each value as JS does: a number, a `bigint`, a boolean, an array, or an object of a struct's fields. A wrong result has no defined behavior.
 - A compiled file binds each host function once, by import, and an extern fn is that function itself. Only one that must drop an argument after the call, or convert text, is written as a fn around it.
-- A `&Str` argument reaches the host as a JS string, which both backends decode by one rule: UTF-8, with U+FFFD for a byte that is not UTF-8, and a leading byte order mark kept as a character.
-- A `&global Str` result is the UTF-8 bytes of the JS string the host returns, with U+FFFD for a lone surrogate. It has no owner and no drop, and borrows nothing, so it may leave any scope that a `&Str` value can be given out of. It lasts as long as something refers to it.
 - What a host throws is not caught, by either backend.
 - The interpreter holds values of its own, so it converts them, and it reports a missing host function. Compiled code is not run for such a program.
+
+#### What crosses to a host
+
+- Numbers, booleans, Void, extern types, and structs and arrays of these cross by value, and a parameter may also be `&Str` or `&[&Str]`. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build. It also rejects `&mut Str`, `Str[L]` by value, and text as a part of a struct or array. A result is text only as `&global Str`, and a plain `&Str` result is refused by a message that names the keyword. `global` written anywhere else is refused by a message that says where it belongs.
+- The refusal of a type names the parameter or the return, follows the type through its elements and fields to the part that cannot cross, says so when that part is the struct of a fn, and gives the declaration's position. One walk of the type both decides and describes, so the two cannot disagree. Names and types in it are cut as every echoed text is.
+- The declared signature is trusted. Nothing checks a call, and the only conversions are of text, a `&Str` argument and a `&global Str` result, so compiled code holds each value as JS does: a number, a `bigint`, a boolean, an array, or an object of a struct's fields. A wrong result has no defined behavior.
+
+#### Text across a host
+
+- A `&Str` argument reaches the host as a JS string, which both backends decode by one rule: UTF-8, with U+FFFD for a byte that is not UTF-8, and a leading byte order mark kept as a character.
+- A `&global Str` result is the UTF-8 bytes of the JS string the host returns, with U+FFFD for a lone surrogate. It has no owner and no drop, and borrows nothing, so it may leave any scope that a `&Str` value can be given out of. It lasts as long as something refers to it.
+
+#### Extern types and generic extern fns
+
+- `extern type N;` or `extern type N<T>;` declares a type whose values only a host builds and reads. It moves as a struct does, and its type arguments only tell instances apart.
+- No pass treats it as a struct with no fields. It has no literal, pattern, drop, or owned type, and no field-wise `==`, at any depth: a struct or array that holds one is compared only by a written `eq`.
+- The interpreter carries the host's JS value unread, and every copy of a cell or value keeps it.
+- An extern fn may take type parameters. Its declaration passes a parameter as it stands, and each call refuses type arguments that give a parameter or result a type that cannot cross. One walk in `types/host-types.ts` answers both.
+- A replay compares a value of an extern type by which one it is, decided by its declared type, never by the shape of its JS value, so a circular or mutated handle is safe.
+- An extern type is a check against mistakes, not a security boundary: source declares the signatures, so it can pass one handle where a host expects another.
 
 ### Static and run-time errors
 
@@ -589,7 +604,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 - `statements/`: blocks, `if`, `while`, and `for`. `finish-body.ts` ends a sequence at an expression, as a statement or the final value, and holds the rule that a statement cannot contain a block, which bare `if` branches share.
 - `statements/simple/`: assignments, `yield`, and `return`.
-- `statements/declarations/`: `fn`, `extern fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
+- `statements/declarations/`: `fn`, `extern fn`, `extern type`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
 - `statements/declarations/fns/`: `fn`, `out fn` and its receiver, struct-fn members, and `parse-async.ts`, which rewrites an async body into nested closures.
 - `statements/declarations/fns/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
@@ -603,6 +618,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/object-type.ts`: the type of a contract object.
 - `types/array-type.ts`: builds one array type from another, keeping the marks such as text.
+- `types/host-types.ts`: which types cross to a host.
 - `types/owned-chain.ts`: the owned chain of a type, and which chain a stored value takes.
 - `types/parse-refinement.ts`: the refinement that may follow the type of a let, field, parameter, or `is` test.
 - `types/same-type.ts`: struct identity. `types/type-name.ts`: type names in messages, qualified by namespace.
@@ -1007,8 +1023,15 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a method, an out fn of a namespace or module, and a closure be async, so a module can export one.
 - Allow `await` in a branch, loop, or nested block, by splitting the body there too.
 
+#### Extern types
+
+- Let a host borrow a value of an extern type, or declare one `copy`, so a handle can be used twice without the host returning it.
+- Give an extern type a drop, so a host value ends with its owner.
+- Let a generic fn pass its own type parameter to a generic extern fn, under a bound that says it can cross.
+
 #### Extern fns
 
+- Pass a function to a host.
 - Pass chars and unions to a host.
 - Make `global` part of a type, written in the result of a fn, method, or out fn and in a struct field, so global text can be passed on wherever it outlives its use.
 - Let a host return global text inside a struct or array.

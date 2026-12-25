@@ -44,3 +44,58 @@ test.each<[string, string]>([
 ])("an extern type: interpretTuff(%p) is refused", (input, cause) => {
   expect(interpretAndCompileTuff(input, hosts)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
 });
+
+const NESTED = HANDLE + "struct S { h : H } struct O { s : S } let a = S { h : make() }; let b = S { h : make() }; ";
+
+test.each<[string, string]>([
+  [NESTED + "a == b", "field h is the extern type H"],
+  [NESTED + "a != b", "field h is the extern type H"],
+  [NESTED + "let c = O { s : a }; let d = O { s : b }; c == d", "field s.h is the extern type H"],
+  ["extern type H; copy struct S { h : H } 1", "is not copied"],
+  [HANDLE + "let h = make(); read(h); read(h)", "was moved"],
+  ["extern fn none<T>() : T; let r = none<&I32>(); 1", "a host cannot pass"],
+])("an extern type, further: interpretTuff(%p) is refused", (input, cause) => {
+  expect(interpretAndCompileTuff(input, hosts)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+});
+
+test.each<[string, number]>([
+  [NESTED + "fn eq(&S.this, other : &S) : Bool => true; if (a == b) 1 else 0", 1],
+  [HANDLE + "let u : H | Bool = make(); if (u is H) { read(u) } else { 0 }", 7],
+  [HANDLE + "let h = make(); let f = () => read(h); f()", 7],
+])("an extern type, further: interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretAndCompileTuff(input, hosts)).toEqual(ok(expected));
+});
+
+/** A handle that is a plain object holding itself. */
+function looped(): unknown {
+  const handle: Record<string, unknown> = { v: 7 };
+  handle.self = handle;
+  return handle;
+}
+
+/** A handle that is an array holding itself. */
+function ringed(): unknown {
+  const handle: unknown[] = [7];
+  handle.push(handle);
+  return handle;
+}
+
+/** A plain-object handle that the host changes at each call. */
+function counted(): HostFns {
+  const handle = { reads: 0 };
+  return {
+    make: () => handle,
+    read: () => {
+      handle.reads += 1;
+      return 7;
+    },
+  };
+}
+
+test.each<[string, HostFns]>([
+  ["a plain object that holds itself", { make: looped, read: () => 7 }],
+  ["an array that holds itself", { make: ringed, read: () => 7 }],
+  ["a plain object that the host changes", counted()],
+])("a handle that is %s replays", (_, given) => {
+  expect(interpretAndCompileTuff(HANDLE + "let x = read(make()); let y = read(make()); y", given)).toEqual(ok(7));
+});

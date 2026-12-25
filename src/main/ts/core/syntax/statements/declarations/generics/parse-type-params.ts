@@ -62,6 +62,17 @@ export function parseBoundedTypeParams(ctx: Context, pos: number, before: TypePa
   return afterParam(ctx, bound?.kind === TokenKind.Identifier ? at + 3 : at + 1, { names, bounds });
 }
 
+/** The context inside a fn's signature and body, where each type parameter names a type, which every call replaces. */
+export function withTypeParams(ctx: Context, names: readonly string[], bounds: readonly TypeBound[]): Context {
+  const types = new Map(ctx.types);
+  for (const name of names) {
+    const bounded = bounds.find((each) => each.name === name);
+    types.set(name, { kind: TypeKind.Param, name, bound: bounded?.bound, contract: bounded?.contract });
+  }
+
+  return { ...ctx, types };
+}
+
 /** Parses what follows a type parameter at end: a comma and the next parameter, or the ">" that closes the list. */
 function afterParam(ctx: Context, end: number, list: TypeParamList): Step<TypeParamList> {
   const next = ctx.tokens[end];

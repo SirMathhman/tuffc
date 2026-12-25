@@ -8,7 +8,7 @@ import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement
 import { PATH_SEPARATOR } from "../../nodes/ast-kinds.ts";
 import { globalTextType, parseType } from "../../types/parse-type.ts";
 import { PASSABLE_WHY, hostText, hostTextList, refusedPart } from "../../types/host-types.ts";
-import { parseBoundedTypeParams, parseTypeParams } from "./generics/parse-type-params.ts";
+import { parseBoundedTypeParams, parseTypeParams, withTypeParams } from "./generics/parse-type-params.ts";
 import { parseParams } from "./fns/parse-fn.ts";
 
 /** The return type of a Void extern fn. */
@@ -135,14 +135,7 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   if (!generic.ok) return generic;
 
   const { names: typeParams, bounds: typeBounds } = generic.value.node;
-  // Inside the signature, each parameter names a type parameter, which every call replaces with its argument.
-  const types = new Map(ctx.types);
-  for (const param of typeParams) {
-    const bounded = typeBounds.find((each) => each.name === param);
-    types.set(param, { kind: TypeKind.Param, name: param, bound: bounded?.bound, contract: bounded?.contract });
-  }
-
-  const signature: Context = { ...ctx, types };
+  const signature = withTypeParams(ctx, typeParams, typeBounds);
   const openAt = generic.value.next;
 
   const open = ctx.tokens[openAt];

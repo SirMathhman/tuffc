@@ -11,7 +11,7 @@ import { receiverNameOf } from "../../../forms/receiver-name.ts";
 import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../../forms/parse-expr.ts";
 import { parseAsyncBody } from "./parse-async.ts";
 import { expectSemicolon } from "../../simple/parse-assign.ts";
-import { parseBoundedTypeParams } from "../generics/parse-type-params.ts";
+import { parseBoundedTypeParams, withTypeParams } from "../generics/parse-type-params.ts";
 import { structMembers } from "./members.ts";
 import { parseOutReceiver } from "./parse-out-receiver.ts";
 
@@ -44,10 +44,7 @@ export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<S
     return problem(ctx, `${describe(ctx.source, open)}, where "(" is required after the name of a function`, "a function's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.");
   }
 
-  const types = new Map(ctx.types);
-  for (const param of typeParams.value.node.names) types.set(param, { kind: TypeKind.Param, name: param, bound: typeParams.value.node.bounds.find((bound) => bound.name === param)?.bound, contract: typeParams.value.node.bounds.find((bound) => bound.name === param)?.contract });
-
-  const inside: Context = { ...ctx, types, asyncName: undefined };
+  const inside: Context = { ...withTypeParams(ctx, typeParams.value.node.names, typeParams.value.node.bounds), asyncName: undefined };
 
   const params = parseParams(inside, typeParams.value.next + 1, false);
   if (!params.ok) return params;

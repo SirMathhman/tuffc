@@ -49,7 +49,7 @@ interface Budget {
 }
 
 /** Compares each field of two struct values with ==, as one && chain. A field must be a number, a boolean, or a struct compared the same way. */
-function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameKinds, budget: Budget): Built {
+function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameKinds, budget: Budget, path = ""): Built {
   const terms: Expr[] = [];
   // A private field cannot be read here, and leaving it out would call two different structs equal.
   if (struct.fields.some((each) => each.hidden === true)) return { reason: "it has a private field, which == cannot read" };
@@ -65,9 +65,11 @@ function compareFields(left: Expr, right: Expr, struct: StructType, kinds: NameK
     const type = kindOfType(field.type);
 
     if (isStructKind(type)) {
+      // An extern type has no fields, so a walk of them would call any two of its values equal.
+      if (type.struct.opaque === true) return { reason: `field ${path}${field.name} is the extern type ${type.struct.name}, whose values only the host knows` };
       if (eqState(kinds, type.struct.name) !== EqState.None) return { reason: `field ${field.name} is a struct with its own eq, which a field cannot call` };
 
-      const inner = compareFields(l, r, type.struct, kinds, budget);
+      const inner = compareFields(l, r, type.struct, kinds, budget, `${path}${field.name}.`);
       if (inner.expr === undefined) return inner;
 
       terms.push(inner.expr);
