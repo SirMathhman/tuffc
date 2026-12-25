@@ -1,6 +1,7 @@
 // What a method call NAME.f(...) does to the loans of NAME and of its arguments, which the move check reads off the method's signature.
-import { ExprKind, TypeKind, type CallExpr } from "../../../syntax/base/ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type ContractMethod, type MethodDecl } from "../../../syntax/base/ast.ts";
 import { FnMode } from "../../../syntax/nodes/ast-kinds.ts";
+import type { ModuleTouch } from "../../../syntax/nodes/fn-ast.ts";
 import { isObjectType } from "../../../syntax/types/object-type.ts";
 import { variableKind } from "../../calls/signature/signature.ts";
 import { isFnKind, isParamKind, isRefKind, isStructKind, reachedKind } from "../../types/base/kinds.ts";
@@ -8,6 +9,11 @@ import { kindOfType } from "../../types/type-test.ts";
 import { EventKind } from "../state/borrow-conflicts.ts";
 import { accessAt, kindsOf, loansOf, storedIn, withEvent, type Flow } from "../state/flow.ts";
 import { holdsRef, loansOfKind, NO_LOANS, type Loans } from "../state/loans.ts";
+
+/** The modules that a method reaches. A contract's signature, which a call through a contract reads, names none. */
+export function modulesOf(method: MethodDecl | ContractMethod): readonly ModuleTouch[] {
+  return "modules" in method ? (method.modules ?? []) : [];
+}
 
 /** The writable owners among the loans: the holders that a write through a &mut reference can reach. */
 export function writableOwners(loans: Loans): readonly number[] {
@@ -103,17 +109,26 @@ export function methodResultLoans(expr: CallExpr, flow: Flow): Loans {
  * written too.
  */
 export function writtenReceiver(expr: CallExpr, flow: Flow): Flow {
-  const name = expr.receiver;
-  const held = name === undefined ? undefined : variableKind(kindsOf(flow), name);
-  const method = held !== undefined && isStructKind(held) ? held.struct.methods?.find((candidate) => candidate.name === expr.name) : undefined;
-  if (name === undefined || method === undefined) return flow;
+  const called = calledMethod(expr, flow);
+  if (called === undefined) return flow;
 
-  const entry = flow.scope.get(name);
-  const written = entry === undefined || method.mutates !== true ? flow : withEvent(flow, accessAt(flow, name, entry.id, true, false));
-  return (method.modules ?? []).reduce((current, touch) => {
+  const { entry, held, method } = called;
+  const written = method.mutates !== true ? flow : isRefKind(held) ? writtenThrough(flow, entry.id, expr.receiver ?? "") : withEvent(flow, accessAt(flow, expr.receiver ?? "", entry.id, true, false));
+  return modulesOf(method).reduce((current, touch) => {
     const found = moduleEntry(current, touch.id);
     return found === undefined ? current : withEvent(current, accessAt(current, found[0], found[1].id, touch.write, false));
   }, written);
+}
+
+/**
+ * The flow after a method changes the struct that the reference in the binding reaches. The reference itself and other &mut
+ * borrowers may see the change, so only the & references to the struct conflict.
+ */
+function writtenThrough(flow: Flow, id: number, name: string): Flow {
+  return [...loansOf(flow, id).keys()].reduce((current, owner) => {
+    const access = accessAt(current, current.holders.get(owner)?.name ?? name, owner, true, false);
+    return withEvent(current, { ...access, borrowers: access.borrowers.filter((borrower) => !borrower.writable && borrower.id !== id) });
+  }, flow);
 }
 
 /** The name and entry of the module whose struct has the id, if the flow declares it. */

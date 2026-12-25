@@ -25,7 +25,7 @@ interface Shape {
 function named(built: Kind, declared: Kind | undefined): Kind {
   if (declared === undefined || typeof built === "string" || typeof declared === "string" || !isStructKind(built) || !isStructKind(declared)) return built;
 
-  return { ...built, struct: { ...built.struct, name: declared.struct.name, id: declared.struct.id } };
+  return { ...built, struct: { ...built.struct, name: declared.struct.name, id: declared.struct.id, module: declared.struct.module } };
 }
 
 /**

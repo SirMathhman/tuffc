@@ -167,8 +167,8 @@ export interface RunState {
   readonly drops: Map<string, FunctionDef>;
   /** The bodies of the fns named after drop. Such a fn ends the value it takes, so its parameters are not dropped. */
   readonly consumers: Set<Expr>;
-  /** The binding of each module built so far, by the id of its struct, which the methods of later modules call into. */
-  readonly modules: Map<number, Binding>;
+  /** For the cell of each module, the bindings of the modules that its methods call, as they were when it was built. */
+  readonly links: WeakMap<MutableCell, ReadonlyMap<string, Binding>>;
 }
 
 /** A declared fn: what a call needs to run its body. scope is the scope the fn was declared in. */
@@ -211,7 +211,7 @@ export function rootScope(boundary?: Boundary): Scope {
     bindings: new Map(),
     functions: new Map(),
     typeArgs: new Map(),
-    run: { boundary, drops: new Map(), consumers: new Set(), modules: new Map() },
+    run: { boundary, drops: new Map(), consumers: new Set(), links: new WeakMap() },
   };
 }
 

@@ -34,6 +34,7 @@ import { checkReturn } from "../functions/check-return.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../control/joined.ts";
 import { localKind, outProblem, thisKind } from "../functions/this-scope.ts";
+import { methodValueProblem } from "../functions/module-calls.ts";
 import { checkOutFn, declareMethodsAhead, fieldWriteProblem } from "./out-fn.ts";
 import { checkScoped } from "./scoped.ts";
 import { checkIsPattern, checkLetPattern } from "../control/patterns.ts";
@@ -214,6 +215,9 @@ function inferName(source: string, expr: IdentifierExpr, kinds: Kinds): Result<K
   // A fn with a refined parameter is not a value: a call through the value would not check its argument.
   const signature = kinds.get(signatureKey(expr.name));
   if (isSignature(signature) && !kinds.has(expr.name) && hasRefinedParam(signature)) return err(refinedFnValue(source, expr.name));
+
+  const untracked = methodValueProblem(source, expr.name, kinds);
+  if (untracked !== undefined) return err(untracked);
 
   const declared = fnValueKind(kinds, expr.name);
   if (declared !== undefined) return ok(declared);

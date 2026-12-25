@@ -108,8 +108,8 @@ export interface Writer {
   /** The methods written so far, and the lines of them, which run before the program. */
   readonly methods: Map<string, Fn>;
   readonly prelude: string[];
-  /** The kind of each module written so far, by the id of its struct, which the methods of later modules call into. */
-  readonly modules: Map<number, Kind>;
+  /** For each module written so far, by the id of its struct, the kind of each module that its methods name. */
+  readonly moduleKinds: Map<number, ReadonlyMap<string, Kind>>;
   names: number;
 }
 

@@ -156,8 +156,7 @@ function runCarried(
         owner: dropOwnerOf(scope, given),
       };
       bindings.set(stmt.name, binding);
-      const { kind } = binding.cell;
-      if (typeof kind !== "string" && isStructKind(kind) && kind.struct.module === true) scope.run.modules.set(kind.struct.id, binding);
+      linkModules(scope, binding.cell);
 
       return ok({ ...scope, bindings });
     }));
@@ -402,4 +401,16 @@ export function evaluate(
       return scalarOperands(source, expr.op, leftValue, right).andThen((operands) => applyBinary(source, expr.op, operands[0], operands[1]));
     });
   });
+}
+
+/** Keeps with a module's cell the modules that its methods call, which are the ones in scope where it is built. */
+function linkModules(scope: Scope, cell: MutableCell): void {
+  const { kind } = cell;
+  if (typeof kind === "string" || !isStructKind(kind) || kind.struct.module !== true) return;
+
+  const links = (kind.struct.methods ?? []).flatMap((method) => (method.modules ?? []).flatMap((touch): [string, Binding][] => {
+    const found = touch.direct ? lookup(scope, touch.name) : undefined;
+    return found === undefined ? [] : [[touch.name, found]];
+  }));
+  scope.run.links.set(cell, new Map(links));
 }

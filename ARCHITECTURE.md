@@ -214,6 +214,16 @@ A compiled file is a program when run and a library when imported. TypeScript is
 - A struct taken under another name is the same type, and a diagnostic about it suggests only a name that is in scope.
 - No `let`, parameter, or other binding takes the name of a module in scope, so a name the parser reads as a module is never a local value.
 
+#### Calls between modules
+
+A module's out fn sees each module declared before its own, only as the receiver of a call. Source modules do the same by path, `lib::A.a()`. Declaration order keeps the calls between modules free of cycles.
+
+- A method uses another module in no other way: it reads no field, takes no reference or value of it, gives it nothing to keep, and calls no method that gives a reference to it.
+- The checker records on each method the modules that a call of it reads and changes, through the methods it calls too. No later pass works this out again.
+- A call applies that record however the method is reached: by name, through a reference, or inside a closure. A way of reaching it that cannot apply the record, such as a function value or a contract, refuses the method.
+- A module takes the modules it calls when it is built, and keeps them. A later build of the same declaration, as in a recursive fn, changes no earlier one.
+- Both backends give a method its modules the same way, in generic bodies too.
+
 #### Generics and soundness
 
 - Generic struct arguments replace parameters before any check runs, and an instance of a generic struct-fn takes its fields and methods from the one check of its body. A generic function body is checked once, with each type parameter opaque.
@@ -577,8 +587,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/index.ts`: public entry. Re-exports only.
 - `src/main/ts/cli/`: the command. `main.ts` prints and exits, and `tuffc.ts` reads the project, writes the compiled file, and runs the program. A project with no native libraries needs no folder for them.
 - `src/main/ts/interpret/emit-modules.ts`: writes the text of a compiled file.
-- `src/main/ts/interpret/exports/`: what crosses to TypeScript. `entry-exports.ts` finds the exported fns of the entry, `declarations.ts` writes the `.d.ts` of a compiled file, and `emit-types.ts` writes those of `--types`. Both writers, and the boundary of a call, read the form of a type from `compile/js/items/shapes.ts`. None runs a program.
-- `exports/emit-types.ts`: writes the declarations of the structs of the modules a run reaches. It links and checks the program with a collector of each module's exports, and takes each field's TypeScript form from the shape of its declared type. It runs no program.
+- `src/main/ts/interpret/exports/`: what crosses to TypeScript. `entry-exports.ts` finds the exported fns of the entry, `declarations.ts` writes the `.d.ts` of a compiled file, and `emit-types.ts` writes those of `--types`, after linking and checking the program with a collector of each module's exports. Both writers, and the boundary of a call, read the form of a type from `compile/js/items/shapes.ts`. None runs a program.
 - `src/main/ts/interpret/replay.ts`: records each call that crosses in the interpreter's run, to a host and back, and replays them to the compiled run.
 - `src/main/ts/interpret/run-program.ts`: the number the interpreter's final value gives, and the compiling and running of the JavaScript.
 - `src/main/ts/interpret/native-transpile.ts`: turns a library's TypeScript into its script, and reads its exported interfaces. It alone imports the TypeScript compiler, and the runtime never imports it.
@@ -680,6 +689,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 #### Names and types
 
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
+- `visit.ts`: the typed walk of a tree of syntax, which fails to type-check until each kind of node lists its children. The passes over calls between modules use it.
 - `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.
 - `statements/declarations/fns/parse-out-receiver.ts`: the receiver of an `out fn`.
 - `types/parsing/`: `parse-type.ts`, every type form, and whether a token can start one, which a caller that only looks ahead asks before it parses; `fn-type.ts`, function types; `parse-refinement.ts`; and `type-errors.ts`, the errors for a name that is no type, which say what it is instead.
@@ -799,6 +809,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 `semantics/functions/` holds fn values and closures, shared by checking and running.
 
 - `fn-mode.ts`: the mode of a declared fn or closure.
+- `module-calls.ts`: the modules a method sees, the uses of them it may not make, and the record of those a call of it reads and changes.
 - `check-lambda.ts`: checks a closure.
 - `returned-closures.ts`: which closures escape as the result of a body.
 - `fn-value.ts`: builds a function value from a declaration or a closure, and runs it.
@@ -888,7 +899,7 @@ Two package scripts are limited in time. `bun run test` runs the tests in parall
 - **Shared limit:** the wrappers count toward the source limit, so a set can be too long although its sources are not.
 - **Folder order:** a namespace cannot be declared twice or refer forward, so folders that depend on each other in turns cannot be linked.
 - **Reach by token:** a module is found from its tokens, not from resolved names. A local name spelled like a top-level module reaches it, and a short name such as `B.b` does not reach a sibling.
-- **Isolated out fns:** a source module's out fn cannot read another module, or a `let` of its own module that is not `out`, and a source module takes no private fn of its own. An imported extern fn is the exception.
+- **Narrow out fns:** a source module's out fn reaches another module only by calling it, cannot read a `let` of its own module that is not `out`, and takes no private fn of its own. An imported extern fn is the exception.
 - **Silent modules:** a module that is not reached is not checked, so its errors go unreported.
 - **Narrower entry:** `interpretAndCompileTuffModules` takes no arguments, and no host functions except through native libraries.
 
@@ -939,9 +950,9 @@ Two package scripts are limited in time. `bun run test` runs the tests in parall
 ### Modules
 
 - **Method value writes:** a method value of a module writes it where it is called or passed by name. A call through a closure that captured it, or through a fn result or field that holds it, is not seen as a write.
-- **Unseen method writes:** a mutating method called on a reference, `r.inc()`, or inside a closure is not a write of the struct for the borrow check, so a `&` reference into it stays usable.
+- **Narrow methods:** a module's method sees its fields, params, earlier methods, and earlier modules. It cannot call a later sibling or an outer fn.
+- **Whole-module effects:** a call reads or writes each module in its record on every path, though a run may take none of them.
 - **Lowering leaks:** a module lowers to a fn and a let, so any rule for either applies to it unless the parser forbids it.
-- **Isolated methods:** like every out fn, a module's method sees only fields, params, and earlier methods. It cannot call a later sibling, an outer fn, or another module.
 - **Whole-value borrows:** a method takes `&mut` of the whole module, so a reference to one field blocks every method call.
 - **Pattern access:** a module pattern reads the module's cell where it lives. A method value is a function value that runs the method on that cell, so it holds a loan on the module for as long as it is used. One that changes the module also writes it at each call: `&` references into the module end there, and `&mut` references and other method values do not.
 
@@ -1213,14 +1224,15 @@ The checker should report each of these, with the reason and message the run giv
 
 #### Modules
 
-- Let a method call a later sibling, another module, and a namespace member.
+- Let a method call a later sibling and a namespace member.
+- Let a method read the `out` fields of an earlier module, and use what such a module gives by reference.
+- Give a method that calls another module a function value, which holds that module.
 - Name a module's struct in a type outside its body, or decide that it has no type name.
 - Export a module from a module, so one singleton can offer another.
 - Export a contract, an extern type, or an owned type with its `drop` from a module.
 - Build a struct literal through the other name a pattern gave the struct.
 - Borrow one field of a module while a method changes another.
 - Count a method value's call as a write of its module when it runs through a closure, a fn result, or a field.
-- Count a mutating method call on a reference or inside a closure as a write of the struct.
 
 #### Checking
 
@@ -1237,6 +1249,8 @@ The checker should report each of these, with the reason and message the run giv
 
 ##### Types and passes
 
+- Walk syntax trees through one typed visitor, so a pass that looks for names or calls cannot enter types or miss a kind of node.
+- Lower the modules a method calls into explicit hidden members of its module, so scopes, emitted code, and the borrow check need no table of modules by id.
 - Keep the per-statement state of each pass, including the recursion runs, in that pass's own state, not in module-level `WeakMap`s, so each stage's state is visible where it is made.
 
 - Make `InterpretTuffError` a discriminated union on `reason`.

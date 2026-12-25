@@ -18,7 +18,7 @@ import { emitAssignDeref } from "./data/references.ts";
 import { convert } from "./data/numbers.ts";
 import { emitDrop, emitDue, emitLeaving, needsDrop, own } from "./base/drops.ts";
 import { runStarting } from "../../core/semantics/functions/recursion.ts";
-import { declare, fresh, hold, type EmitExpression, type EmitStatements, type Env, type Fn, type Frame, type Writer } from "./base/writer.ts";
+import { declare, fresh, hold, type EmitExpression, type EmitStatements, type Env, type Fn, type Frame, type Local, type Writer } from "./base/writer.ts";
 
 /** Emits statements in order. The names they leave are those of env and of the lets and fns among them. */
 export function emitStatements(writer: Writer, env: Env, statements: readonly Statement[], expression: EmitExpression, result: Expr = NO_RESULT, after?: (index: number, env: Env) => void): Env | undefined {
@@ -201,15 +201,28 @@ function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitE
   if (held === undefined) return undefined;
 
   const local = declare(writer, stmt.name, held.js, held.kind, stmt.mutable);
-  if (typeof local.kind !== "string" && isStructKind(local.kind) && local.kind.struct.module === true) {
-    // Kept where the methods, which are written ahead of the program, can reach it.
-    const { id } = local.kind.struct;
-    writer.modules.set(id, local.kind);
-    writer.prelude.push(`const $m${id} = [];`);
-    writer.lines.push(`$m${id}[0] = ${local.name};`);
+  linkModules(writer, env, local);
+  return { ...env, locals: new Map(env.locals).set(stmt.name, local) };
+}
+
+/**
+ * Keeps with a module's value the modules that its methods call, which are the ones in scope where it is built. The key of
+ * each starts with &, which no field's name does.
+ */
+function linkModules(writer: Writer, env: Env, local: Local): void {
+  const { kind } = local;
+  if (typeof kind === "string" || !isStructKind(kind) || kind.struct.module !== true) return;
+
+  const kinds = new Map<string, Kind>();
+  for (const touch of (kind.struct.methods ?? []).flatMap((method) => method.modules ?? [])) {
+    const module = touch.direct && !kinds.has(touch.name) ? env.locals.get(touch.name) : undefined;
+    if (module === undefined) continue;
+
+    kinds.set(touch.name, module.kind);
+    writer.lines.push(`${local.name}[${JSON.stringify(`&${touch.name}`)}] = ${module.name};`);
   }
 
-  return { ...env, locals: new Map(env.locals).set(stmt.name, local) };
+  writer.moduleKinds.set(kind.struct.id, kinds);
 }
 
 /** The type a let gives, with the owned types of its value, which the value keeps. */

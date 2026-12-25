@@ -11,7 +11,7 @@ import { bodyValue } from "../drop/returns.ts";
 import { arityMismatch, mutatingWithoutMut, unknownFunction } from "./call-errors.ts";
 import { receiverArg } from "./receiver-call.ts";
 import { isStructKind } from "../types/base/kinds.ts";
-import { isRefValue, type Value } from "../types/base/operate.ts";
+import { isRefValue, type MutableCell, type Value } from "../types/base/operate.ts";
 import { bindTypes, type Bindings } from "../../syntax/types/instantiate.ts";
 import { annotate, kindOfType } from "../types/type-test.ts";
 import { labelResult } from "../types/this-result.ts";
@@ -114,7 +114,7 @@ export function evaluateMethodCall(
       // A method of a generic struct sees the type arguments of its instance.
       const { template } = struct;
       const typeArgs = template === undefined ? scope.typeArgs : bindTypes(template.params, struct.args);
-      const methodScope: Scope = { parent: memberScope(struct.methods ?? [], fields, typeArgs, scope), bindings, functions: new Map(), typeArgs, run: scope.run, fnScope: true, returns: slot };
+      const methodScope: Scope = { parent: memberScope(struct.methods ?? [], fields, typeArgs, scope, structCell), bindings, functions: new Map(), typeArgs, run: scope.run, fnScope: true, returns: slot };
       return bodyValue(evaluateExpr(source, method.body, methodScope), slot).andThen((body) => dropTaken(source, owned, evaluateExpr, run).andThen(() => annotate(source, method.returnType, method.thisResult === true ? labelResult(body, method.returnType) : body)));
     });
   });
@@ -138,15 +138,11 @@ function dropsSeen(scope: Scope): Map<string, FunctionDef> {
 }
 
 /** The scope of the fields, with each method as a fn in it, so a body calls them by name. The check says which it may call. */
-function memberScope(methods: readonly MethodDecl[], fields: ReadonlyMap<string, Binding>, typeArgs: Bindings, caller: Scope): Scope {
+function memberScope(methods: readonly MethodDecl[], fields: ReadonlyMap<string, Binding>, typeArgs: Bindings, caller: Scope, cell?: MutableCell): Scope {
   // A method body sees no fns from outside, but the values it owns take the drops of their structs.
   const functions = dropsSeen(caller);
-  // Each module that a method names is bound around the fields, so a field or param of the same name comes first.
-  const modules = new Map(methods.flatMap((method) => (method.modules ?? []).flatMap((touch): [string, Binding][] => {
-    const built = touch.direct ? caller.run.modules.get(touch.id) : undefined;
-    return built === undefined ? [] : [[touch.name, built]];
-  })));
-  const around: Scope = { parent: undefined, bindings: modules, functions: new Map(), typeArgs, run: caller.run };
+  // The modules that this module was built with are bound around the fields, so a field or param of the same name comes first.
+  const around: Scope = { parent: undefined, bindings: (cell === undefined ? undefined : caller.run.links.get(cell)) ?? new Map(), functions: new Map(), typeArgs, run: caller.run };
   const members: Scope = { parent: around, bindings: fields, functions, typeArgs, run: caller.run };
   for (const method of methods) {
     functions.set(method.name, { typeParams: [], params: method.params, returnType: method.returnType, body: method.body, scope: members, thisResult: method.thisResult === true });

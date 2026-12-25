@@ -10,6 +10,8 @@ import { writesThrough } from "../state/writes.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { endValue, reachableFamilies, takenWithDrop, takenFamilies, takesOutside } from "./drops/drop-effects.ts";
 import { holdKind } from "./held-params.ts";
+import { calledMethod, moduleEntry, modulesOf } from "./methods/method-loans.ts";
+import { visitExpr } from "../../syntax/base/visit.ts";
 import { EventKind } from "./state/borrow-conflicts.ts";
 import { type Entry, type Flow, accessAt, asViews, declare, withEffects, withEvent, withResult, FN_VALUE, takenBefore } from "./state/flow.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./state/loans.ts";
@@ -33,7 +35,7 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, parts: 
   const loans: Loans[] = [];
   // A returned closure takes the names of the body it is returned from. They move into it once its body is walked.
   const taken: string[] = [];
-  for (const [name, writable] of captures(expr.params.map((param) => param.name), expr.body, writes)) {
+  for (const [name, writable] of withModules(captures(expr.params.map((param) => param.name), expr.body, writes), expr.body, flow)) {
     const entry = current.scope.get(name);
     if (entry === undefined) {
       // A returned closure that calls a local declared fn carries out what that fn borrows, as the fn used as a value would.
@@ -84,6 +86,24 @@ export function walkLambda(source: string, expr: LambdaExpr, flow: Flow, parts: 
       }).map(() => withResult(current, unionLoans(loans)));
     });
   });
+}
+
+/** The names a closure captures, with each module that a method it calls reaches, which it then holds too. */
+function withModules(captured: ReadonlyMap<string, boolean>, body: Expr, flow: Flow): ReadonlyMap<string, boolean> {
+  const all = new Map(captured);
+  visitExpr(body, {
+    expr: (node) => {
+      if (node.kind !== ExprKind.Call || node.receiver === undefined) return;
+
+      const called = calledMethod(node, flow);
+      for (const touch of called === undefined ? [] : modulesOf(called.method)) {
+        const name = moduleEntry(flow, touch.id)?.[0];
+        if (name !== undefined) all.set(name, touch.write || all.get(name) === true);
+      }
+    },
+  });
+
+  return all;
 }
 
 /**
