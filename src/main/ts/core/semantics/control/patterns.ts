@@ -266,6 +266,8 @@ function moduleBound(file: string, source: string, pattern: Pattern, struct: Str
       const bindingKind: Kind = pattern.borrowed === true ? { referent: kind, writable: pattern.writable === true } : kind;
       bound.push({ name: part.name, mutable: part.mutable, kind: bindingKind });
     } else if (method !== undefined) {
+      if ((method.modules?.length ?? 0) > 0) return err(mismatch(file, source, `the out fn "${name}" of the module "${struct.name}" calls another module, so it cannot be taken as a value`, "a function value does not carry the modules it reads and changes, so nothing would track them.", `call it as ${struct.name}.${name}(...) instead.`));
+
       bound.push({ name: part.name, mutable: part.mutable, kind: methodKind(method) });
     }
   }

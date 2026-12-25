@@ -18,6 +18,8 @@ import { recordSized } from "../control/joined.ts";
 import { typeOfKind } from "../types/kind-type.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
 import { methodRunStarting } from "../functions/recursion.ts";
+import { moduleTouches, moduleUseProblem, visibleModules, withModules } from "../functions/module-calls.ts";
+import type { ModuleTouch } from "../../syntax/nodes/fn-ast.ts";
 import { declaredOutFn, outWriteNotMut, outWriteNotVoid } from "../calls/call-errors.ts";
 
 /**
@@ -57,7 +59,14 @@ export function checkOutFn(
     inside = new Map(bindName(inside, name, seen, false, mutable)).set(outFieldKey(name), undefined);
   }
 
-  inside = withSiblings(inside, kinds);
+  // A module declared before is seen too, as the receiver of a call. A name of the method's own takes its place.
+  const own = new Set([...stmt.params.map((param) => param.name), ...outFields(kinds).map(([name]) => name), stmt.receiver?.name ?? ""]);
+  const modules = visibleModules(kinds, own);
+  const misused = moduleUseProblem(source, stmt.name, stmt.body, modules);
+  if (misused !== undefined) return err(misused);
+
+  const touches = moduleTouches([stmt.body], kinds, modules);
+  inside = withSiblings(withModules(inside, modules), kinds);
   inside = new Map([...inside, ...[...kinds].filter(([key]) => key.startsWith(recursionKey("")))]);
   return bindParams(source, inside, stmt.params).andThen((paramKinds) => {
     inside = paramKinds;
@@ -111,7 +120,7 @@ export function checkOutFn(
 
             if (result.kind === TypeKind.Ref && declared === undefined) return err(referenceResult(source, stmt.name));
 
-            return ok(withMethod(kinds, stmt, result));
+            return ok(withMethod(kinds, stmt, result, touches));
           });
         });
     });
@@ -129,7 +138,9 @@ export function declareMethodsAhead(statement: Statement, kinds: NameKinds): Nam
   const keys = [...kinds.keys()];
   const own = new Set(keys.slice(keys.lastIndexOf(SCOPE_MARK) + 1));
   // A name this body has already is declared twice, which the check of the statement that does so reports.
-  const declared = run.ahead.reduce((next, stmt) => (stmt.returnType === undefined || own.has(outFnKey(stmt.name)) ? next : withMethod(next, stmt, stmt.returnType).set(aheadKey(stmt.name), undefined)), kinds);
+  // A call of a method of the run may reach what any of them reaches.
+  const reached = moduleTouches(run.ahead.map((stmt) => stmt.body), kinds, visibleModules(kinds)).map((touch) => ({ ...touch, direct: false }));
+  const declared = run.ahead.reduce((next, stmt) => (stmt.returnType === undefined || own.has(outFnKey(stmt.name)) ? next : withMethod(next, stmt, stmt.returnType, reached).set(aheadKey(stmt.name), undefined)), kinds);
   return run.untyped.reduce((marked, name) => bindName(marked, recursionKey(name), undefined), declared);
 }
 
@@ -139,8 +150,8 @@ function aheadKey(name: string): string {
 }
 
 /** The names after the method of an out fn, whose result is given, is added. */
-function withMethod(kinds: NameKinds, stmt: OutFnStatement, result: TypeExpr): Map<string, NameKind> {
-  const method: MethodDecl = { name: stmt.name, receiver: stmt.receiver, params: stmt.params, returnType: result, body: stmt.body, mutates: stmt.mutates, private: stmt.private, thisResult: stmt.thisResult };
+function withMethod(kinds: NameKinds, stmt: OutFnStatement, result: TypeExpr, modules: readonly ModuleTouch[] = []): Map<string, NameKind> {
+  const method: MethodDecl = { name: stmt.name, receiver: stmt.receiver, params: stmt.params, returnType: result, body: stmt.body, mutates: stmt.mutates, private: stmt.private, thisResult: stmt.thisResult, modules };
   const signature: FnSignature = { typeParams: [], params: stmt.params.map((param) => param.type), receiver: false, result, assigns: new Set<string>(), method };
 
   // Deleted first, so an out fn of the same name in an outer body does not keep its place, which is before this body's mark.

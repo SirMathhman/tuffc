@@ -55,7 +55,7 @@ function exitNumber(writer: Writer, value: Emitted): string {
  * program has none. The body takes each host function from $.hosts, unless linked, where the file around it imports them.
  */
 export function emitProgram(tree: Expr, types: TypeTable, linked = false, library?: Library): Result<string, Refusal> {
-  const writer: Writer = { lines: [], types: { get: (expr) => boundIn(types.get(expr)) }, bindings: new Map(), inserts: new Map(), instances: 0, ownedDrops: new Map(), unannotated: new WeakSet(), namedAhead: new Map(), hoistedGenerics: new Set(), aheadViews: new Map(), lets: new Map(), borrowed: borrowedNames(tree), consumers: consumerNames(tree), hasDrops: declaresDrop(tree), tags: new Map(), structs: new Map(), methods: new Map(), prelude: [], names: 0, hosts: new Set() };
+  const writer: Writer = { lines: [], types: { get: (expr) => boundIn(types.get(expr)) }, bindings: new Map(), inserts: new Map(), instances: 0, ownedDrops: new Map(), unannotated: new WeakSet(), namedAhead: new Map(), hoistedGenerics: new Set(), aheadViews: new Map(), lets: new Map(), borrowed: borrowedNames(tree), consumers: consumerNames(tree), hasDrops: declaresDrop(tree), tags: new Map(), structs: new Map(), methods: new Map(), prelude: [], modules: new Map(), names: 0, hosts: new Set() };
   const boundIn = (kind: Kind | undefined): Kind | undefined => (kind === undefined ? undefined : boundKind(kind, writer.bindings));
   const expression: EmitExpression = (within, env, expr) => emitExpression(within, env, expr, statements);
   const statements: EmitStatements = (within, env, list, result) => emitStatements(within, env, list, expression, result);

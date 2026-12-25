@@ -200,7 +200,16 @@ function emitLet(writer: Writer, env: Env, stmt: LetStatement, expression: EmitE
   const held = wanted === undefined ? undefined : convert(writer, value, keptOwned(wanted, value.kind));
   if (held === undefined) return undefined;
 
-  return { ...env, locals: new Map(env.locals).set(stmt.name, declare(writer, stmt.name, held.js, held.kind, stmt.mutable)) };
+  const local = declare(writer, stmt.name, held.js, held.kind, stmt.mutable);
+  if (typeof local.kind !== "string" && isStructKind(local.kind) && local.kind.struct.module === true) {
+    // Kept where the methods, which are written ahead of the program, can reach it.
+    const { id } = local.kind.struct;
+    writer.modules.set(id, local.kind);
+    writer.prelude.push(`const $m${id} = [];`);
+    writer.lines.push(`$m${id}[0] = ${local.name};`);
+  }
+
+  return { ...env, locals: new Map(env.locals).set(stmt.name, local) };
 }
 
 /** The type a let gives, with the owned types of its value, which the value keeps. */

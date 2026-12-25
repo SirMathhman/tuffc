@@ -141,7 +141,13 @@ function dropsSeen(scope: Scope): Map<string, FunctionDef> {
 function memberScope(methods: readonly MethodDecl[], fields: ReadonlyMap<string, Binding>, typeArgs: Bindings, caller: Scope): Scope {
   // A method body sees no fns from outside, but the values it owns take the drops of their structs.
   const functions = dropsSeen(caller);
-  const members: Scope = { parent: undefined, bindings: fields, functions, typeArgs, run: caller.run };
+  // Each module that a method names is bound around the fields, so a field or param of the same name comes first.
+  const modules = new Map(methods.flatMap((method) => (method.modules ?? []).flatMap((touch): [string, Binding][] => {
+    const built = touch.direct ? caller.run.modules.get(touch.id) : undefined;
+    return built === undefined ? [] : [[touch.name, built]];
+  })));
+  const around: Scope = { parent: undefined, bindings: modules, functions: new Map(), typeArgs, run: caller.run };
+  const members: Scope = { parent: around, bindings: fields, functions, typeArgs, run: caller.run };
   for (const method of methods) {
     functions.set(method.name, { typeParams: [], params: method.params, returnType: method.returnType, body: method.body, scope: members, thisResult: method.thisResult === true });
   }

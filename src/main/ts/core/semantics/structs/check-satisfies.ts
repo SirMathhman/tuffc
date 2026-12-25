@@ -58,6 +58,7 @@ function satisfiesProblem(source: string, stmt: SatisfiesStatement): InterpretTu
 
 /** How a method differs from the one a contract asks for, or undefined when it fits. */
 function mismatch(found: MethodDecl, wanted: ContractMethod, bindings: Bindings): string | undefined {
+  if ((found.modules?.length ?? 0) > 0) return `"${wanted.name}" calls another module, which a call through the contract would not track`;
   if (found.mutates === true && !wanted.mutates) return `"${wanted.name}" changes the struct, but the contract does not take &mut this`;
   if (found.params.length !== wanted.params.length) return `"${wanted.name}" takes ${found.params.length} parameters, but the contract asks for ${wanted.params.length}`;
 

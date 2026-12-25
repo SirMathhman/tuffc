@@ -57,6 +57,21 @@ function fieldLocals(struct: StructKind, method: MethodDecl): Map<string, Local>
   return new Map(struct.struct.fields.map((field): [string, Local] => [field.name, { name: `self[${JSON.stringify(field.name)}]`, box: "self", key: JSON.stringify(field.name), kind: kindOfType(field.type), mutable: method.mutates === true && field.mutable }]));
 }
 
+/** The modules that a method's body names, as the names it sees. Undefined when one is not written yet. */
+function moduleLocals(writer: Writer, method: MethodDecl): Map<string, Local> | undefined {
+  const locals = new Map<string, Local>();
+  for (const touch of method.modules ?? []) {
+    if (!touch.direct) continue;
+
+    const kind = writer.modules.get(touch.id);
+    if (kind === undefined) return undefined;
+
+    locals.set(touch.name, { name: `$m${touch.id}[0]`, box: `$m${touch.id}`, key: "0", kind, mutable: true });
+  }
+
+  return locals;
+}
+
 /** Writes a method with the type parameters of its struct standing for the arguments of this instance of it. */
 export function methodFn(writer: Writer, drops: Drops, struct: StructKind, method: MethodDecl, expression: EmitExpression, takes = false): Fn | undefined {
   const { template, args } = struct.struct;
@@ -105,7 +120,11 @@ function writeMethod(writer: Writer, drops: Drops, struct: StructKind, method: M
 
   const start = writer.lines.length;
   writer.lines.push(`const ${fn.name} = (${["self", ...names].join(", ")}) => {`);
-  const locals = fieldLocals(struct, method);
+  const locals = moduleLocals(writer, method);
+  if (locals === undefined) return undefined;
+
+  for (const [name, local] of fieldLocals(struct, method)) locals.set(name, local);
+
   const siblings = new Map<string, Fn>();
   for (const [name, sibling] of reached) {
     const bound = fresh(writer, "f");

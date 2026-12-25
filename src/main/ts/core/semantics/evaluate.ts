@@ -9,7 +9,7 @@ import {
   echoInput,
 } from "../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../diagnostics/result.ts";
-import { aKind, isArrayKind, isParamKind, isSizedKind, kindName, ValueKind, literalKind } from "./types/base/kinds.ts";
+import { aKind, isArrayKind, isParamKind, isSizedKind, isStructKind, kindName, ValueKind, literalKind } from "./types/base/kinds.ts";
 import { applyBinary, applyNot, booleanValue, checked, isElements, isRefValue, isTyped, scalarOperands, shortCircuits, type Value, fitKind } from "./types/base/operate.ts";
 import { annotate, kindOfType, matchesType, typedLiteralKind } from "./types/type-test.ts";
 import { substitute } from "../syntax/types/instantiate.ts";
@@ -148,13 +148,17 @@ function runCarried(
       : evaluate(source, stmt.value, scope);
     return value.andThen((valueValue) => (annotation === undefined ? adoptLet(source, stmt, valueValue, scope) : annotate(source, annotation, valueValue)).andThen((given) => {
       const bindings = new Map(scope.bindings);
-      bindings.set(stmt.name, {
+      const binding: Binding = {
         mutable: stmt.mutable,
         out: stmt.out === true,
         hidden: stmt.captured === true,
         cell: toCell(given, annotation === undefined ? undefined : kindOfType(annotation)),
         owner: dropOwnerOf(scope, given),
-      });
+      };
+      bindings.set(stmt.name, binding);
+      const { kind } = binding.cell;
+      if (typeof kind !== "string" && isStructKind(kind) && kind.struct.module === true) scope.run.modules.set(kind.struct.id, binding);
+
       return ok({ ...scope, bindings });
     }));
   }

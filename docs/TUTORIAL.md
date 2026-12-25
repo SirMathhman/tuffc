@@ -608,7 +608,27 @@ MySingleton
 
 - A module's members must be `out fn`. A plain `fn` in a module is rejected.
 - The module's name is the value itself. It cannot be called, copied, assigned, or declared again, so read it through its members, such as `MySingleton.amount` or `MySingleton.increment()`, or take a reference with `&MySingleton`.
-- A member sees only the module's fields, the members declared before it or next to it, and its own parameters. It cannot call an outer fn or another module, so a member that calls `A.bump()` from `B` fails with `no binding named "A"`.
+- A member sees the module's fields, the members declared before it or next to it, its own parameters, and the modules declared before its module. It cannot call an outer fn.
+- A member may call the `out fn`s of an earlier module, including ones that change it, such as `A.bump()` from `B`. It uses that module in no other way: it cannot read its fields, take it as a value, call it inside a closure, call a method that gives a reference to it, or give it a reference to keep. A method that calls another module cannot be taken as a function value, and does not satisfy a contract.
+
+<!-- expect: 5 -->
+```tuff
+module A {
+  out let mut n = 0;
+  out fn bump() : Void => {
+    n = 5;
+  }
+}
+module B {
+  out fn b() : Void => {
+    A.bump();
+  }
+}
+B.b();
+A.n
+```
+
+Source modules do the same with paths: a member of `lib::B` calls `lib::A.a()`.
 - A `let` may take the fields and methods of a module with a pattern, and the module itself is never moved. `let { amount } = MySingleton;` copies each field by name, so a field must be `copy`: a number, a boolean, or a `copy` struct. An array or other struct is an error, and a borrowing pattern takes it instead.
 - `let &{ amount } = MySingleton;` binds a reference to every field, and `let &mut { amount } = MySingleton;` binds a writable one. Both forms also bind methods, which are function values that run on the module. A method value keeps the module borrowed, so writing the module while the method value is used later is an error. Calling a method value writes the module, as calling the method by name does, so a `&` reference into the module cannot be used after it, while a `&mut` reference sees the change. The module may be named by a path, as in `let { amount } = Foo::MySingleton;`.
 - The pattern names fields and methods in braces, so `let [a] = MySingleton;` is an error, and `&mut` takes only a module, so `let &mut { x } = p;` on a struct is an error.

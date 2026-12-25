@@ -6,7 +6,7 @@ import { signatureKey, type FnSignature } from "../../calls/signature/signature.
 import { isStructKind } from "../../types/base/kinds.ts";
 import { kindOfType } from "../../types/type-test.ts";
 import { borrowConflicts, EventKind } from "../state/borrow-conflicts.ts";
-import { declare, declareEntry, usable, type Flow, type OuterAccess, type Summary, withEffects, takenBefore } from "../state/flow.ts";
+import { declare, declareEntry, loansOf, usable, type Flow, type OuterAccess, type Summary, withEffects, takenBefore } from "../state/flow.ts";
 import { endValues, hasDrop, reachableFamilies, takenWithDrop, takenFamilies, takesOutside } from "../drops/drop-effects.ts";
 import { NO_LOANS } from "../state/loans.ts";
 import { walkBody, type Walk } from "../state/walk-yield.ts";
@@ -58,6 +58,10 @@ export function walkOutFn(source: string, stmt: OutFnStatement, flow: Flow, walk
       if (conflict !== undefined) return err(conflict);
 
       if ([...walked.result.keys()].some((owner) => owner >= mark)) return err(borrowedResult(source, stmt.name));
+
+      // A call of another module must not leave that module a reference to what this call ends.
+      const kept = (stmt.name === "drop" ? [] : [...walked.scope]).find(([, entry]) => entry.id < mark && entry.kind !== undefined && isStructKind(entry.kind) && entry.kind.struct.module === true && loansOf(walked, entry.id).size > loansOf(flow, entry.id).size);
+      if (kept !== undefined) return err(storedInModule(source, stmt.name, kept[0]));
 
       const gone = movedFields(walked, fields);
       const dropping = gone.find((field) => field.families.some((family) => hasDrop(walked, family)));
@@ -114,6 +118,17 @@ function withMethodEntry(flow: Flow, stmt: OutFnStatement, summary: Summary): Fl
 /** The fields that the body moved, each with the families of the drops its value may run. */
 function movedFields(body: Flow, fields: ReadonlyMap<number, string>): readonly MovedField[] {
   return [...fields].filter(([id]) => !usable(body, id)).map(([, name]) => ({ name, families: reachableFamilies(body.scope.get(name)?.kind) }));
+}
+
+function storedInModule(source: string, method: string, module: string): InterpretTuffError {
+  return interpretError(
+    InterpretTuffReason.ReferenceMisuse,
+    FILES.moves,
+    echoInput(source),
+    `the out fn "${echoInput(method)}" gives the module "${echoInput(module)}" a reference that it may keep`,
+    "the module outlives the call, and what the method passes may end with it or be changed while the module holds it.",
+    `pass "${echoInput(module)}" a value in "${echoInput(method)}", not a reference.`,
+  );
 }
 
 function borrowedResult(source: string, method: string): InterpretTuffError {

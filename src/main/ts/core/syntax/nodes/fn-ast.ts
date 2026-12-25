@@ -55,8 +55,22 @@ export interface OutFnStatementOf<Type, Value> {
   readonly returnType?: Type;
 }
 
+/** A module, declared earlier, that a module's method reaches by calling its out fns. */
+export interface ModuleTouch {
+  /** The name or path that the method, or one it calls, writes the module by. */
+  readonly name: string;
+  /** The id of the module's struct, which every name of the module shares. */
+  readonly id: number;
+  /** True when a call that is reached changes the module. */
+  readonly write: boolean;
+  /** True when the method's own body names the module, so it binds that name. */
+  readonly direct: boolean;
+}
+
 /** An out fn of a struct. Its body reads the struct's fields and its own params, and nothing else. */
 export interface MethodDeclOf<Type, Value> {
+  /** The other modules that a call of the method reaches. */
+  readonly modules?: readonly ModuleTouch[];
   readonly name: string;
   readonly private?: boolean;
   readonly thisResult?: boolean;

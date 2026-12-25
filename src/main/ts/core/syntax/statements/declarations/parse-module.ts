@@ -67,7 +67,7 @@ function moduleHeader(ctx: Context, pos: number): Step<ModuleHeader> {
     return problem(ctx, `${describe(ctx.source, open)}, where "{" is required after the name of a module`, "a module's declarations are in braces, and the token after the name is not an opening brace.");
   }
 
-  const struct: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: [], args: [], fields: [] };
+  const struct: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: [], args: [], fields: [], module: true };
   return parsed({ name: name.text, struct, modules: new Set(ctx.modules).add(name.text), open }, pos + 2);
 }
 

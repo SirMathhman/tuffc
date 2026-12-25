@@ -2,7 +2,7 @@
 
 As of 2026-12-25.
 
-Tuffc cannot self-host yet. Tuff has no recursive data types, no growable collections or owned strings, and no calls from one module into another. A compiler needs all of these. TypeScript can call the `out fn`s of a compiled entry module, so a small piece can be ported now.
+Tuffc cannot self-host yet. Tuff has no recursive data types and no growable collections or owned strings. A compiler needs all of these. TypeScript can call the `out fn`s of a compiled entry module, so a small piece can be ported now.
 
 The code to port is about 27,000 lines (1.4 MB) of TypeScript in `src/main/ts`. A linked Tuff program may be at most 65,536 characters.
 
@@ -24,7 +24,7 @@ In order of how much they stop.
 | Blocker | Today | To remove it |
 | --- | --- | --- |
 | No recursive data | "The struct Node cannot hold itself", directly or through a union. | Allow indirection, such as an owned box, for syntax trees and types. |
-| Modules are isolated | A module member cannot call another module, even by an imported name. Only the entry program can. | Let modules import each other's functions. |
+| Modules call only by full path | A member calls an earlier module's `out fn`s, such as `lib::A.a()`, but cannot import a name from it or read its values. | Let modules import each other's names. |
 | Source limit | 65,536 characters for the whole linked program. | Raise it, or compile modules one at a time. |
 | No growable collections | Array lengths are fixed at compile time. The TypeScript creates a `Map` or `Set` in over 300 places. | Add a list, map and set, in Tuff or through hosts. |
 | No owned string | `+` on text is refused, so output JavaScript cannot be built. | Add an owned `String` with append. |
@@ -55,7 +55,7 @@ A good first target is a leaf that uses only numbers and structs. The tokenizer 
 
 ## Basis
 
-Checked against commit `1356b64`, except the export of functions, which was added later:
+Checked against commit `1356b64`, except the export of functions and calls between modules, which were added later:
 
 - Small programs were run for recursive structs, cross-module calls, array lengths, text concatenation, host arguments and host handles.
 - `bun run tuffc` was run on the repo itself.

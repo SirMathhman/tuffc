@@ -99,14 +99,24 @@ export function methodResultLoans(expr: CallExpr, flow: Flow): Loans {
 
 /**
  * The flow with the receiver of a call to a Void out fn written, since the call changes the struct NAME holds. A write to a name
- * that a reference holds is a misuse, as an assignment to the name would be.
+ * that a reference holds is a misuse, as an assignment to the name would be. The modules that the method reaches are read or
+ * written too.
  */
 export function writtenReceiver(expr: CallExpr, flow: Flow): Flow {
   const name = expr.receiver;
   const held = name === undefined ? undefined : variableKind(kindsOf(flow), name);
   const method = held !== undefined && isStructKind(held) ? held.struct.methods?.find((candidate) => candidate.name === expr.name) : undefined;
-  if (name === undefined || method?.mutates !== true) return flow;
+  if (name === undefined || method === undefined) return flow;
 
   const entry = flow.scope.get(name);
-  return entry === undefined ? flow : withEvent(flow, accessAt(flow, name, entry.id, true, false));
+  const written = entry === undefined || method.mutates !== true ? flow : withEvent(flow, accessAt(flow, name, entry.id, true, false));
+  return (method.modules ?? []).reduce((current, touch) => {
+    const found = moduleEntry(current, touch.id);
+    return found === undefined ? current : withEvent(current, accessAt(current, found[0], found[1].id, touch.write, false));
+  }, written);
+}
+
+/** The name and entry of the module whose struct has the id, if the flow declares it. */
+export function moduleEntry(flow: Flow, id: number) {
+  return [...flow.scope].find(([, entry]) => entry.kind !== undefined && isStructKind(entry.kind) && entry.kind.struct.module === true && entry.kind.struct.id === id);
 }
