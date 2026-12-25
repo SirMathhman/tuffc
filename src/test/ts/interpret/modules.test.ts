@@ -176,3 +176,33 @@ test.each<[Record<string, string>, string]>([
 ])("a syntax error in the module set %p is placed at %p", (modules, position) => {
   expect(interpretAndCompileTuffModules("Main", modules)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(position) } });
 });
+
+const TYPES = "out struct Ok<T> { value : T }\nout struct Err<X> { error : X }\nout type Result<T, X> = Ok<T> | Err<X>;\nout type Id = I32;\nout copy struct P { x : I32 }\n";
+const USE = "fn make() : Result<I32, Bool> => Ok<I32> { value : 7I32 }; match (make()) { case Ok<I32> { value } => value; case Err<Bool> { error } => 0I32; }";
+
+test.each<[Record<string, string>, string, number]>([
+  [{ Types: TYPES }, `let { Result, Ok, Err } = Types; ${USE}`, 7],
+  [{ Types: TYPES }, `let &{ Result, Ok, Err } = Types; ${USE}`, 7],
+  [{ Types: TYPES }, "let x : Types::Id = 3I32; let p = Types::P { x : x }; p.x", 3],
+  [{ Types: TYPES }, "let { Id : Num } = Types; let x : Num = 3I32; x", 3],
+  [{ "a::Types": TYPES }, "let { Id } = a::Types; let x : Id = 4I32; x", 4],
+  [{ "a::Types": TYPES }, "let x : a::Types::Id = 4I32; x", 4],
+  [{ Types: `${TYPES}out fn get() => 5I32;` }, "let { Id, get } = Types; let x : Id = get(); x", 5],
+  [{ Types: TYPES, Lib: "let { Id } = Types;\nout fn get() : Id => 9I32;" }, "Lib.get()", 9],
+])("a module's types are taken by a pattern or a path: %#", (modules, Main, value) => {
+  expect(interpretAndCompileTuffModules("Main", { ...modules, Main }, {})).toEqual(ok(value));
+});
+
+test.each<[string, string]>([
+  ["let { Id } = Types; let { Id } = Types; 1", "is already declared"],
+  ["let { Nope } = Types; 1", "has no field or method named"],
+  ["let x : Id = 1I32; x", "no type named \"Id\""],
+])("a module's types are not taken: %p", (Main, cause) => {
+  const result = interpretAndCompileTuffModules("Main", { Types: TYPES, Main }, {});
+  expect(result.ok ? "" : result.error.message).toContain(cause);
+});
+
+test("a module cannot declare one name as a type and an out fn", () => {
+  const result = interpretAndCompileTuffModules("Main", { Types: `${TYPES}out fn Id() => 1;`, Main: "let { Id } = Types; 1" }, {});
+  expect(result.ok).toBe(false);
+});

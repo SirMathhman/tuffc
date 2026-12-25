@@ -12,6 +12,7 @@ import { parseOutFn } from "./fns/parse-out-fn.ts";
 import { declareMethods } from "./fns/members.ts";
 import { opensStruct, parseStructDeclaration } from "./parse-struct.ts";
 import { parseAlias } from "./parse-alias.ts";
+import { publishTypes, qualified } from "./module-types.ts";
 import { opensModule, parseModuleDeclaration } from "./parse-module.ts";
 
 /** The fix for a namespace that is not written as declarations in braces. */
@@ -86,11 +87,6 @@ export function parseNamespace(ctx: Context, pos: number): Step<Namespace> {
   const statement: NamespaceStatement = { kind: StatementKind.Namespace, name: name.text, statements: found.statements, functions: found.functions, modules: found.modules };
 
   return parsed({ statement, outer }, members.value.next);
-}
-
-/** The type with the path it is reached by as its display name, when it is a struct. Other types are returned as they are. */
-function qualified(type: TypeExpr, full: string): TypeExpr {
-  return type.kind === TypeKind.Struct ? { ...type, display: full } : type;
 }
 
 /** Parses declarations from pos through the "}". */
@@ -220,12 +216,25 @@ function parseModuleMember(members: Members, pos: number, out: boolean): Step<Me
   const declared = parseModuleDeclaration(members.inside, pos);
   if (!declared.ok) return declared;
 
-  const { name, struct, statements } = declared.value.node;
-  const inside: Context = { ...members.inside, types: new Map(members.inside.types).set(name, struct), modules: new Set(members.inside.modules).add(name) };
+  const { name, struct, statements, exports } = declared.value.node;
+  const holding: Context = { ...members.inside, types: new Map(members.inside.types).set(name, struct), modules: new Set(members.inside.modules).add(name) };
+  const inside = publishTypes(holding, name, exports);
   const next: Members = { ...members, inside, statements: [...members.statements, ...statements] };
   if (!out) return parsed(next, declared.value.next);
 
-  return parsed({ ...next, modules: [...members.modules, name], paths: new Set([...members.paths, name]) }, declared.value.next);
+  // The module's types are reached through it, so the namespace exports them with the module.
+  const types = new Map(members.types);
+  const aliasParams = new Map(members.aliasParams);
+  const paths = new Set([...members.paths, name]);
+  for (const [member, type] of exports.types) {
+    const path = memberPath(name, member);
+    types.set(path, type);
+    paths.add(path);
+    const params = exports.aliasParams.get(member);
+    if (params !== undefined) aliasParams.set(path, params);
+  }
+
+  return parsed({ ...next, modules: [...members.modules, name], types, aliasParams, paths }, declared.value.next);
 }
 
 /** Parses a namespace inside a namespace. Its out members are reached from outside only when it is marked out. */

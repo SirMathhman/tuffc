@@ -51,8 +51,8 @@ interface SiblingEdge {
 }
 
 /**
- * The names a source text may reach: each path token, and each identifier that a dot follows, unless a dot comes before it. So a
- * module at the top level is reached by its name, as in Lib.x.
+ * The names a source text may reach: each path token, each identifier that a dot follows, unless a dot comes before it, and the
+ * value of a pattern, after "} =". So a module at the top level is reached by its name, as in Lib.x or let { x } = Lib;.
  */
 function namesIn(tokens: readonly Token[]): readonly string[] {
   return tokens.flatMap((token, index) => {
@@ -60,7 +60,8 @@ function namesIn(tokens: readonly Token[]): readonly string[] {
 
     const before = tokens[index - 1];
     const after = tokens[index + 1];
-    const reaches = token.kind === TokenKind.Identifier && after?.kind === TokenKind.Dot && before?.kind !== TokenKind.Dot;
+    const taken = before?.kind === TokenKind.Equals && tokens[index - 2]?.kind === TokenKind.CloseBrace;
+    const reaches = token.kind === TokenKind.Identifier && before?.kind !== TokenKind.Dot && (after?.kind === TokenKind.Dot || taken);
 
     return reaches ? [token.text] : [];
   });

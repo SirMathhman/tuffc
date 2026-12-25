@@ -36,6 +36,7 @@ import {
 import { opensNamespace } from "./declarations/parse-namespace.ts";
 import { parseAfterAlias, parseAfterFn, parseAfterModuleOrExtern, parseAfterNamespace, parseAfterOutFn, parseAfterStruct } from "./declarations/dispatch.ts";
 import { opensStruct } from "./declarations/parse-struct.ts";
+import { opensModuleType, parseAfterModuleType, takeModuleTypes } from "./declarations/module-types.ts";
 import { opensModule } from "./declarations/parse-module.ts";
 import { opensExtern, opensImport } from "./declarations/parse-extern.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
@@ -291,12 +292,8 @@ export function parseBody(
   if (opensFnWord(ctx, pos)) return parseFnWord(ctx, opener, pos, statements, parseAfterFn, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isFnWord(ctx.tokens[pos + 1])) return parseAfterOutFn(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) return parseOutLet(ctx, opener, pos, statements);
-  if (token.kind === TokenKind.Identifier && token.text === "let") {
-    const stmt = parseLet(ctx, pos, opener);
-    if (!stmt.ok) return stmt;
-
-    return parseBody(ctx, opener, stmt.value.next, [...statements, ...[stmt.value.node].flat()]);
-  }
+  if (token.kind === TokenKind.Identifier && token.text === "let") return parseAfterLet(ctx, opener, pos, statements);
+  if (opensModuleType(ctx, opener, pos)) return parseAfterModuleType(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
     const stmt = parseAssign(ctx, pos, STATEMENT_SEMICOLON_FIX);
     if (!stmt.ok) return stmt;
@@ -351,6 +348,20 @@ function isFnWord(token: Token | undefined): boolean {
 /** Whether a token is the word let. */
 function isLetWord(token: Token | undefined): boolean {
   return token?.kind === TokenKind.Identifier && token.text === "let";
+}
+
+/** Parses a let and then the rest of the sequence. A pattern on a module may name types, which the rest of the sequence sees. */
+function parseAfterLet(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]): Step<Body> {
+  const stmt = parseLet(ctx, pos, opener);
+  if (!stmt.ok) return stmt;
+
+  const node = stmt.value.node;
+  if (!("kind" in node)) return parseBody(ctx, opener, stmt.value.next, [...statements, ...node]);
+
+  const taken = takeModuleTypes(ctx, node, pos);
+  if (!taken.ok) return taken;
+
+  return parseBody(taken.value.ctx, opener, stmt.value.next, [...statements, ...taken.value.statements]);
 }
 
 /** Parses "out let ...": a let whose name is a field of the struct that the fn of its body returns. */

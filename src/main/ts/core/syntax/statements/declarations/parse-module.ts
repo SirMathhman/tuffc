@@ -5,8 +5,10 @@ import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../base/ast.ts";
 import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
+import type { ModuleTypes } from "../../base/parse-base.ts";
 import { markOut } from "./fns/parse-fn.ts";
 import { withPrivateMethods } from "./fns/members.ts";
+import { publishTypes } from "./module-types.ts";
 
 /** The fix for a module that is not written in full. */
 const MODULE_FIX = `write a module as module Name { out let mut amount = 0; out fn increment() => { amount += 1; Name.this }; }`;
@@ -38,6 +40,7 @@ export interface ModuleDeclaration {
   readonly name: string;
   readonly struct: StructType;
   readonly statements: readonly Statement[];
+  readonly exports: ModuleTypes;
 }
 
 /** The name, struct, and the module names in scope inside a module of this name, read from the tokens at pos. */
@@ -71,7 +74,12 @@ function moduleHeader(ctx: Context, pos: number): Step<ModuleHeader> {
  * The statements of a module: the fn that builds its struct from the body, and the let that holds the one value. The body
  * ends in marked, which is this when the body gives no value. A body that gives another value is an error.
  */
-function lowerModule(ctx: Context, name: string, struct: StructType, inner: readonly Statement[], result: Expr | undefined): Result<readonly Statement[], InterpretTuffError> {
+function lowerModule(ctx: Context, name: string, struct: StructType, inner: readonly Statement[], result: Expr | undefined, exports: ModuleTypes): Result<readonly Statement[], InterpretTuffError> {
+  const twice = inner.find((stmt) => stmt.kind === StatementKind.OutFn && exports.types.has(stmt.name));
+  if (twice?.kind === StatementKind.OutFn) {
+    return err(malformed(ctx.source, `module "${echoInput(name)}" declares "${echoInput(twice.name)}" as a type and as an out fn`, "a pattern takes a member of a module by its name, which must then mean one thing.", "rename the type or the out fn."));
+  }
+
   const marked: Expr | undefined = result === undefined || result.kind === ExprKind.Void ? { kind: ExprKind.ThisScope, out: true } : markOut(result);
   if (marked === undefined) {
     return err(malformed(ctx.source, `the body of module "${echoInput(name)}" ends in a value that is not this`, "a module is the struct that its body builds, so its body ends in this or in nothing.", MODULE_FIX));
@@ -93,16 +101,17 @@ export function parseModuleDeclaration(ctx: Context, pos: number): Step<ModuleDe
   if (!header.ok) return header;
 
   const { name, struct, modules, open } = header.value.node;
-  const block = parseExpression({ ...ctx, enclosing: struct, moduleBody: true, modules, voidBody: header.value.next }, header.value.next);
+  const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
+  const block = parseExpression({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.value.next }, header.value.next);
   if (!block.ok) return block;
 
+  // A body with no statements, such as one that declares only types, reads as its bare result.
   const body = block.value.node;
-  if (body.kind !== ExprKind.Block) return problem(ctx, `the body of module "${echoInput(name)}" is not a block`, "a module's declarations are in braces, which read as a block.");
-
-  const lowered = lowerModule(ctx, name, struct, body.statements, body.result);
+  const inner = body.kind === ExprKind.Block ? body : { statements: [], result: body };
+  const lowered = lowerModule(ctx, name, struct, inner.statements, inner.result, exports);
   if (!lowered.ok) return lowered;
 
-  return parsed({ name, struct, statements: lowered.value }, block.value.next);
+  return parsed({ name, struct, statements: lowered.value, exports }, block.value.next);
 }
 
 /**
@@ -117,13 +126,14 @@ export function parseModule(ctx: Context, opener: Token | undefined, pos: number
   // Inside the body, the module is the struct its fn builds, and its out fns take &mut NAME.this as the receiver. An empty
   // body is allowed, so the body's braces are marked as the Void body of a fn.
   const { name, struct, modules, open } = header.value.node;
-  const body = parseBody({ ...ctx, enclosing: struct, moduleBody: true, modules, voidBody: header.value.next }, open, header.value.next + 1, []);
+  const exports: ModuleTypes = { opener: open, types: new Map(), aliasParams: new Map() };
+  const body = parseBody({ ...ctx, enclosing: struct, moduleBody: true, moduleTypes: exports, modules, voidBody: header.value.next }, open, header.value.next + 1, []);
   if (!body.ok) return body;
 
   const { statements: inner, result } = body.value.node;
-  const lowered = lowerModule(ctx, name, struct, inner, result);
+  const lowered = lowerModule(ctx, name, struct, inner, result, exports);
   if (!lowered.ok) return lowered;
 
   const types = new Map(ctx.types).set(name, struct);
-  return parseBody({ ...ctx, types, modules }, opener, body.value.next + 1, [...statements, ...lowered.value]);
+  return parseBody(publishTypes({ ...ctx, types, modules }, name, exports), opener, body.value.next + 1, [...statements, ...lowered.value]);
 }

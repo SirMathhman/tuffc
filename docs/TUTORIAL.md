@@ -626,6 +626,28 @@ increment(2I32);
 *amount
 ```
 
+A module may also declare types, with `out struct`, `out copy struct`, and `out type`. A type is written as `Module::Name`, or taken by name with a pattern, where `&` and `&mut` apply only to the values beside it. Each name is taken on its own, so a union alias does not bring its members:
+
+<!-- expect: 7 -->
+```tuff
+module Results {
+  out struct Ok<T> { value : T }
+  out struct Err<X> { error : X }
+  out type Result<T, X> = Ok<T> | Err<X>;
+}
+
+let { Result, Ok, Err } = Results;
+
+fn make() : Result<I32, Bool> => Ok<I32> { value : 7I32 };
+
+match (make()) {
+  case Ok<I32> { value } => value;
+  case Err<Bool> { error } => 0I32;
+}
+```
+
+A source module, one file of a set, is read the same way. An owned type with a `drop` cannot be declared `out`.
+
 ## 13. Methods
 
 ### Out functions

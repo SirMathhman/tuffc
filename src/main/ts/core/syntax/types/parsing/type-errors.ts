@@ -52,7 +52,7 @@ export function undeclaredType(ctx: Context, word: string, pos: number): Interpr
   return malformed(
     ctx.source,
     missing,
-    "a type name must be declared by struct, type, or extern type, or be a type parameter, before the place that uses it. A type that another module declares cannot be used yet.",
+    "a type name must be declared by struct, type, or extern type, or be a type parameter, before the place that uses it. A type that a module declares out is written as Module::Name, or taken with let { Name } = Module;.",
     known === undefined ? declare : `write ${known}.`,
   );
 }

@@ -26,6 +26,14 @@ export interface Awaited {
   readonly param: LambdaParam | undefined;
 }
 
+/** The types that the body of one module declares out, which the parser adds to as it reads them. */
+export interface ModuleTypes {
+  /** The "{" of the module's body: only a declaration directly in that block is exported. */
+  readonly opener: Token;
+  readonly types: Map<string, TypeExpr>;
+  readonly aliasParams: Map<string, readonly string[]>;
+}
+
 /**
  * The tokens and source that every grammar rule reads from. parseBlock parses
  * a braced block at a position. It is passed in because expressions and blocks
@@ -73,6 +81,8 @@ export interface Context {
   readonly asyncName?: string;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
   readonly moduleBody?: boolean;
+  /** The types that the body of the module being read exports, which the parser adds to. */
+  readonly moduleTypes?: ModuleTypes;
   /**
    * Set for a module set, where every extern fn must be imported: each extern fn read is added to it with its library.
    */
