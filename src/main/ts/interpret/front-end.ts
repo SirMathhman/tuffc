@@ -89,8 +89,9 @@ function checkedTree(tuffSourceCode: string, tokens: Token[], required: NativeIm
     const deep = treeProblem(tuffSourceCode, tree);
     if (deep !== undefined) return err(deep);
 
-    return check(tuffSourceCode, tree, new Map([[ARGS, argsKind()]]), types).andThen((checked) => {
-      return checkMoves(tuffSourceCode, tree).andThen(() => {
+    const recorded: TypeTable = types ?? new Map();
+    return check(tuffSourceCode, tree, new Map([[ARGS, argsKind()]]), recorded).andThen((checked) => {
+      return checkMoves(tuffSourceCode, tree, recorded).andThen(() => {
         // The exit is checked last, so that a move or a borrow that the program breaks is reported as it is.
         const exit = exitProblem(tuffSourceCode, checked);
         if (exit !== undefined) return err(exit);

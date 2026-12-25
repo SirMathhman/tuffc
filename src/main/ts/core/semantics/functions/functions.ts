@@ -8,7 +8,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { checkReturnsDeclared, inFnBody, joinReturns, type SizeRecorder } from "./check-return.ts";
+import { outsideLoop, checkReturnsDeclared, inFnBody, joinReturns, type SizeRecorder } from "./check-return.ts";
 import { PATH_SEPARATOR } from "../../syntax/nodes/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/base/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "../types/base/kinds.ts";
@@ -266,7 +266,7 @@ export function checkFn(
     // fns' receivers the fields of every out let, including those declared after them.
     const second = stmt.thisResult === true ? inferKind(source, stmt.body, bindName(inside, FIRST_PASS_KEY, undefined)).map((first) => enclosed(inside, stmt, first)) : ok(inside);
 
-    const checked = inFnBody(stmt.thisResult !== true, () => second.andThen((scope) => inferKind(source, stmt.body, scope)));
+    const checked = inFnBody(stmt.thisResult !== true, () => second.andThen((scope) => inferKind(source, stmt.body, outsideLoop(scope))));
     const body = checked.value;
     return body.andThen((bodyValue) => {
       if (stmt.thisResult === true) {

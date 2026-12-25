@@ -13,7 +13,7 @@ import { mutOutKey, bindName, bindParams, DECLARED_RETURN_KEY, ENCLOSING_KEY, FI
 import { SCOPE_MARK, signatureKey } from "../calls/signature/signature.ts";
 import { isKindEntry, isSignature, type FnSignature, type InferKind, type NameKind, type NameKinds } from "../calls/signature/signature.ts";
 import { outFields, outProblem } from "../functions/this-scope.ts";
-import { checkReturnsDeclared, inFnBody, joinReturns } from "../functions/check-return.ts";
+import { checkReturnsDeclared, inFnBody, joinReturns, outsideLoop } from "../functions/check-return.ts";
 import { recordSized } from "../control/joined.ts";
 import { typeOfKind } from "../types/kind-type.ts";
 import { checkLiteralFits, kindOfType } from "../types/type-test.ts";
@@ -74,7 +74,7 @@ export function checkOutFn(
 
     if (stmt.thisResult === true) return checkStructOutFn(source, stmt, kinds, inside, inferKind);
 
-    const checked = inFnBody(true, () => inferKind(source, stmt.body, inside));
+    const checked = inFnBody(true, () => inferKind(source, stmt.body, outsideLoop(inside)));
     return checked.value.andThen((final) => {
       // A return gives the result too: a declared result checks each return, and an inferred one is the join of them all.
       const declared = stmt.returnType;

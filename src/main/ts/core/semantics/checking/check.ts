@@ -125,7 +125,7 @@ function checkStatement(
   if (stmt.kind === StatementKind.Block || stmt.kind === StatementKind.Namespace) return checkScoped(source, stmt, kinds, checkStatements);
   if (stmt.kind === StatementKind.For) return checkFor(source, stmt, kinds, inferKind, checkStatements);
   if (stmt.kind === StatementKind.While) {
-    return outsideLoop(() => checkCondition(source, stmt.condition, kinds, "while", inferKind)).andThen(() => inLoop(() => checkStatements(source, stmt.body, new Map(kinds))).map(() => kinds));
+    return checkCondition(source, stmt.condition, outsideLoop(kinds), "while", inferKind).andThen(() => checkStatements(source, stmt.body, inLoop(kinds)).map(() => kinds));
   }
   if (stmt.kind === StatementKind.If) {
     return checkStatementIf(source, stmt, kinds, inferKind, checkStatements).map(() => kindsAfterIf(stmt, kinds));
@@ -406,14 +406,19 @@ function checkMatch(
   });
 }
 
-/** The kind of an expression, or undefined when it is not known before running. The move check uses it. */
+/**
+ * The kind of an expression, or undefined when it is not known before running. The move check uses it. The check has accepted
+ * the expression, so a query of it that fails is a bug, which is reported: a missing kind would turn move checks off.
+ */
 export function kindOf(
   source: string,
   expr: Expr,
   kinds: NameKinds,
-): Kind | undefined {
-  const kind = asQuery(() => inferKind(source, expr, kinds));
-  return kind.orElse(undefined);
+): Result<Kind | undefined, InterpretTuffError> {
+  return asQuery(() => inferKind(source, expr, kinds)).match<Result<Kind | undefined, InterpretTuffError>>(
+    (kind) => ok(kind),
+    (error) => err(interpretError(InterpretTuffReason.InternalError, FILES.check, echoInput(source), `the borrow check could not find the kind of an expression that the check accepted, since ${error.cause}`, "the borrow check reads a kind by checking the expression again, and without it moves cannot be checked.", "report the source as a bug in tuffc.")),
+  );
 }
 
 /**

@@ -5,7 +5,9 @@ import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTu
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { ExprKind, type Expr, type ReturnStatement } from "../../syntax/base/ast.ts";
 import { joinKinds, typeMismatch } from "../arrays/kind-lengths.ts";
-import type { InferKind, NameKinds } from "../calls/signature/signature.ts";
+import type { InferKind, NameKind, NameKinds } from "../calls/signature/signature.ts";
+import { LOOP_KEY } from "../calls/signature/name-keys.ts";
+import { isQuery } from "../state/query.ts";
 import { aKind, compatibleKinds, joinKind, structUnion, type Kind } from "../types/base/kinds.ts";
 
 /** One return: its value, and the kind of that value, undefined when it is not known before running. */
@@ -26,33 +28,23 @@ interface ReturnFrame {
 /** The fn bodies being checked, innermost last. */
 const frames: ReturnFrame[] = [];
 
-/** How many loop bodies hold the statement being checked, in the fn body being checked. */
-let loops = 0;
-
-/** Checks what a break inside sees as held by this many loops. */
-function holdingLoops<T>(count: number, run: () => T): T {
-  const outer = loops;
-  loops = count;
-  try {
-    return run();
-  } finally {
-    loops = outer;
-  }
+/** The names a loop body is checked with, which mark it as one a break may leave. */
+export function inLoop(kinds: NameKinds): Map<string, NameKind> {
+  return new Map(kinds).set(LOOP_KEY, undefined);
 }
 
-/** Checks a loop body, which a break may leave. */
-export function inLoop<T>(run: () => T): T {
-  return holdingLoops(loops + 1, run);
-}
+/** The names that what is no part of the body of the loops around it is checked with: a fn body, or a loop's condition or iterable. */
+export function outsideLoop(kinds: NameKinds): Map<string, NameKind> {
+  const outside = new Map(kinds);
+  outside.delete(LOOP_KEY);
 
-/** Checks what is no part of the body of the loops around it: a loop's condition or iterable. */
-export function outsideLoop<T>(run: () => T): T {
-  return holdingLoops(0, run);
+  return outside;
 }
 
 /** Checks a break: the body of a loop must hold it. */
 export function checkBreak(source: string, kinds: NameKinds): Result<NameKinds, InterpretTuffError> {
-  if (loops > 0) return ok(kinds);
+  // A query repeats a check that passed, with names that carry no marks, so it accepts what the check accepted.
+  if (isQuery() || kinds.has(LOOP_KEY)) return ok(kinds);
 
   return err(
     interpretError(
@@ -77,7 +69,7 @@ export function inFnBody<T>(allowed: boolean, run: () => T): InFn<T> {
   const frame: ReturnFrame = { allowed, returns: [] };
   frames.push(frame);
   try {
-    return { value: holdingLoops(0, run), returns: frame.returns };
+    return { value: run(), returns: frame.returns };
   } finally {
     frames.pop();
   }
@@ -87,6 +79,8 @@ export function inFnBody<T>(allowed: boolean, run: () => T): InFn<T> {
 export function checkReturn(source: string, stmt: ReturnStatement, kinds: NameKinds, inferKind: InferKind): Result<NameKinds, InterpretTuffError> {
   const value = inferKind(source, stmt.value, kinds);
   return value.andThen((valueValue) => {
+    if (isQuery()) return ok(kinds);
+
     const frame = frames[frames.length - 1];
     if (frame === undefined || !frame.allowed) {
       const cause = frame === undefined ? `"return" is not inside a function body` : `"return" is inside a closure or a function that ends in this`;

@@ -35,3 +35,33 @@ test.each<[string, InterpretTuffReason]>([
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.error.reason).toBe(reason);
 });
+
+const HELD = DROP + "let w = W { f : 1 };\n";
+
+test.each<[string]>([
+  [DROP + "while (true) { let v = { if (false) break; W { f : 1 } }; let a = v; let b = v; break; } c"],
+  [DROP + "fn g() : I32 => { let v = { if (false) return 1; W { f : 1 } }; let a = v; let b = v; 0 }; g(); c"],
+  [HELD + "fn g() => { if (true) { 1; } let v = w; 0 }; g(); g(); c"],
+  [HELD + "fn g() => { let n = match (1) { case _ => 0; }; let v = w; n }; g(); g(); c"],
+  [HELD + "fn g() => { while (false) { } let v = w; 0 }; g(); g(); c"],
+  [HELD + "fn g() => { let n = { if (false) yield 1; 0 }; let v = w; n }; g(); g(); c"],
+  [HELD + "fn g() => { while (true) { break; } let v = w; 0 }; g(); g(); c"],
+])("a value is not taken twice: %p", (input) => {
+  const result = outcomeOf(interpretAndCompileTuff(input));
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.error.reason).toBe(InterpretTuffReason.UseAfterMove);
+});
+
+test.each<[string]>([
+  ["let mut i = 0; let w = W { f : 1 }; while (i < 3) { let n = if (i == 2) { let v = w; break; 0 } else 0; i += 1; } i"],
+  ["let mut i = 0; let w = W { f : 1 }; while (i < 3) { let n = match (i) { case 2 => { let v = w; break; 0 }; case _ => 0; }; i += 1; } i"],
+])("a branch that breaks keeps its moves to itself: %p", (input) => {
+  expect(outcomeOf(interpretAndCompileTuff("struct W { f : I32 } " + input))).toEqual({ ok: true, value: 2 });
+});
+
+test("an operand that may not run does not end the path by breaking", () => {
+  const input = DROP + "let w = W { f : 1 }; while (true) { let skip = true || { break; true }; let a = w; let b = w; break; } c";
+  const result = outcomeOf(interpretAndCompileTuff(input));
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.error.reason).toBe(InterpretTuffReason.UseAfterMove);
+});

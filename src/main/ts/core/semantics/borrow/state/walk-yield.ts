@@ -32,7 +32,7 @@ export function withBreaks(flow: Flow, walk: (entry: Flow) => Result<Flow, Inter
     const rest = exits.filter((exit) => !isBreak(exit));
     const joined = joinExits(entry, { ...looped, exits: rest }, exits.filter(isBreak));
 
-    return { ...joined, fnStart: looped.fnStart, exits: [...rest, ...(flow.exits ?? []).filter(isBreak)] };
+    return { ...joined, exits: [...rest, ...(flow.exits ?? []).filter(isBreak)] };
   });
 }
 

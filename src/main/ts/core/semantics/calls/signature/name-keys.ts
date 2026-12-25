@@ -64,6 +64,9 @@ export const CLOSURE_KEY = " closure body";
 /** Set in the names of an out fn body. It starts with a space. */
 export const METHOD_KEY = " method body";
 
+/** The key that marks the body of a loop, which a break may leave. */
+export const LOOP_KEY = " loop body";
+
 /** The key that marks a fn that is called before its return type is known. It has a space, so no name equals it. */
 export function recursionKey(name: string): string {
   return `recursion ${name}`;

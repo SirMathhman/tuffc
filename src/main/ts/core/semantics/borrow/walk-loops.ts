@@ -18,7 +18,7 @@ export interface LoopWalk {
   readonly expr: Walk;
   readonly statements: (source: string, statements: readonly Statement[], flow: Flow) => Result<Flow, InterpretTuffError>;
   readonly close: (source: string, outer: Flow, inner: Flow) => Result<Flow, InterpretTuffError>;
-  readonly kindOf: (source: string, expr: Expr, flow: Flow) => Kind | undefined;
+  readonly kindOf: (source: string, expr: Expr, flow: Flow) => Result<Kind | undefined, InterpretTuffError>;
 }
 
 type Walked = Result<Flow, InterpretTuffError>;
@@ -69,18 +69,20 @@ export function walkFor(source: string, stmt: ForStatement, flow: Flow, walk: Lo
       const holder = borrowedValue.next;
       const borrowing: Flow = { ...withHolder(borrowedValue, holder, LOOP_BORROWER, borrowedValue.result), next: holder + 1 };
 
-      const elementKind = arrayOf(walk.kindOf(source, stmt.iterable, flow))?.element;
-      const elementLoans = loansOfKind(elementKind, contents.result);
+      return walk.kindOf(source, stmt.iterable, flow).andThen((iterated) => {
+        const elementKind = arrayOf(iterated)?.element;
+        const elementLoans = loansOfKind(elementKind, contents.result);
 
-      const run = (entry: Flow): Walked => {
-        const bound = declare(entry, stmt.name, elementKind, elementLoans);
-        return walk.statements(source, stmt.body, asViews(bound, [stmt.name])).andThen((inner) => {
-          const used = withEvent(withResult(inner, NO_LOANS), { kind: EventKind.Use, id: holder });
-          return walk.close(source, entry, used);
-        });
-      };
+        const run = (entry: Flow): Walked => {
+          const bound = declare(entry, stmt.name, elementKind, elementLoans);
+          return walk.statements(source, stmt.body, asViews(bound, [stmt.name])).andThen((inner) => {
+            const used = withEvent(withResult(inner, NO_LOANS), { kind: EventKind.Use, id: holder });
+            return walk.close(source, entry, used);
+          });
+        };
 
-      return withBreaks(borrowing, (start) => untilSettled(start, run, start.next)).andThen((looped) => (temporary ? endValues(source, looped, reachableFamilies(walk.kindOf(source, stmt.iterable, flow))) : ok(looped)).andThen((ended) => walk.close(source, flow, withResult(ended, NO_LOANS))));
+        return withBreaks(borrowing, (start) => untilSettled(start, run, start.next)).andThen((looped) => (temporary ? endValues(source, looped, reachableFamilies(iterated)) : ok(looped)).andThen((ended) => walk.close(source, flow, withResult(ended, NO_LOANS))));
+      });
     });
   });
 }

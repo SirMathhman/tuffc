@@ -4,7 +4,7 @@ import { FILES, type InterpretTuffError } from "../../diagnostics/diagnostic.ts"
 import { ok, type Result } from "../../diagnostics/result.ts";
 import { boundNames, borrowedSubject } from "../control/patterns.ts";
 import { armKind } from "../control/match.ts";
-import { type Flow, asViews, declare, merge, withResult } from "./state/flow.ts";
+import { type Flow, asViews, declare, withResult } from "./state/flow.ts";
 import { NO_LOANS, loansOfKind } from "./state/loans.ts";
 import { endValues, reachableFamilies, restFamilies } from "./drops/drop-effects.ts";
 import { pendingDrop, replayDrops, replayOnExits } from "./drops/drop-points.ts";
@@ -31,12 +31,12 @@ export function sibling(split: Flow, earlier: Flow | undefined): Flow {
 export function endBlock(walk: BranchWalk, source: string, outer: Flow, inner: Flow): Result<Flow, InterpretTuffError> {
   const yields = (inner.exits ?? []).filter((exit) => exit.origin?.kind === StatementKind.Yield);
   const passing = (inner.exits ?? []).filter((exit) => exit.origin?.kind !== StatementKind.Yield);
-  return walk.close(source, outer, joinExits(outer, inner, yields)).map((closed) => ({ ...closed, exits: passing, unreachable: false }));
+  return walk.close(source, outer, joinExits(outer, inner, yields)).map((closed) => ({ ...closed, exits: passing, unreachable: inner.unreachable === true && yields.length === 0 }));
 }
 
 /** Walks an if-expression: the condition, then both branches, whose effects join. */
 export function walkIf(walk: BranchWalk, source: string, expr: IfExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
-  return walk.expr(source, expr.condition, flow, false).andThen((condition) => walk.expr(source, expr.thenBranch, condition, moving).andThen((thenFlow) => walk.expr(source, expr.elseBranch, sibling(condition, thenFlow), moving).map((elseFlow) => merge(condition, thenFlow, elseFlow))));
+  return walk.expr(source, expr.condition, flow, false).andThen((condition) => walk.expr(source, expr.thenBranch, condition, moving).andThen((thenFlow) => walk.expr(source, expr.elseBranch, sibling(condition, thenFlow), moving).map((elseFlow) => joinPaths(condition, thenFlow, elseFlow))));
 }
 
 /** Walks if (condition) branch [else branch]. Either branch may run, so their effects join. */
@@ -51,16 +51,15 @@ export function walkIfStatement(walk: BranchWalk, source: string, stmt: IfStatem
 export function walkMatch(walk: BranchWalk, source: string, expr: MatchExpr, flow: Flow, moving: boolean): Result<Flow, InterpretTuffError> {
   const moves = expr.arms.some((arm) => arm.shape !== undefined && arm.shape.borrowed !== true);
   const value = walk.expr(source, expr.scrutinee, flow, moves);
-  return value.andThen((valueValue) => {
-    const scrutinee = walk.kindOf(source, expr.scrutinee, flow);
+  return value.andThen((valueValue) => walk.kindOf(source, expr.scrutinee, flow).andThen((scrutinee) => {
     let joined: Flow | undefined;
     return eachResult(expr.arms, (arm) => {
       return walkArm(walk, source, arm, expr.scrutinee, scrutinee, valueValue, sibling(valueValue, joined), moving, moves).andThen((armFlow) => {
-        joined = joined === undefined ? armFlow : merge(valueValue, joined, armFlow);
+        joined = joined === undefined ? armFlow : joinPaths(valueValue, joined, armFlow);
         return ok(undefined);
       });
     }).map(() => joined ?? valueValue);
-  });
+  }));
 }
 
 /**

@@ -58,9 +58,9 @@ test("a temporary at the end of a program is refused without showing its interna
   expect(result.error.message).not.toContain("receiver 4");
 });
 
-test("a program that ends with a reference to a temporary is a type mismatch", () => {
+test("a program that ends with a reference to a temporary is a reference misuse", () => {
   expect(outcomeOf(interpretAndCompileTuff(`${COUNTER}\nCounter().increment().increment()`))).toMatchObject({
     ok: false,
-    error: { reason: InterpretTuffReason.TypeMismatch },
+    error: { reason: InterpretTuffReason.ReferenceMisuse },
   });
 });

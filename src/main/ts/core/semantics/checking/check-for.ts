@@ -17,7 +17,7 @@ export function checkFor(
   inferKind: InferKind,
   checkStatements: (source: string, statements: readonly Statement[], kinds: NameKinds) => Result<NameKinds, InterpretTuffError>,
 ): Result<NameKinds, InterpretTuffError> {
-  return outsideLoop(() => inferKind(source, stmt.iterable, kinds)).andThen((iterable) => {
+  return inferKind(source, stmt.iterable, outsideLoop(kinds)).andThen((iterable) => {
     const array = arrayOf(iterable);
     if (array === undefined) {
       return err(
@@ -32,6 +32,6 @@ export function checkFor(
       );
     }
 
-    return inLoop(() => checkStatements(source, stmt.body, bindName(new Map(kinds), stmt.name, array.element, false, false))).map(() => kinds);
+    return checkStatements(source, stmt.body, bindName(inLoop(kinds), stmt.name, array.element, false, false)).map(() => kinds);
   });
 }

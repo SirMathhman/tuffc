@@ -3,6 +3,7 @@ import type { BreakStatement, NamespaceStatement, ReturnStatement, YieldStatemen
 import { FnMode } from "../../../syntax/nodes/ast-kinds.ts";
 import { exportedMembers } from "../../state/export-members.ts";
 import { mutOutKey, outKey } from "../../functions/functions.ts";
+import type { TypeTable } from "../../state/query.ts";
 import { SCOPE_MARK } from "../../calls/signature/signature.ts";
 import { signatureKey, type FnSignature, type NameKind, type NameKinds } from "../../calls/signature/signature.ts";
 import { isAggregate, isFnKind, isRefKind, isStructKind, movesOnRead, type Kind } from "../../types/base/kinds.ts";
@@ -104,6 +105,8 @@ export interface Flow {
   readonly result: Loans;
   /** The id of the first binding declared in the fn whose body is being walked; undefined at the top level. */
   readonly fnStart?: number;
+  /** The kind of each expression, as the check found it. */
+  readonly types?: TypeTable;
   /** The flows of the paths that yields left their blocks by, from each yield on: the block's end joins them, so what they did reaches it. */
   readonly exits?: readonly Flow[];
   /** Set on the flow of an exit: the statement that made it. A return leaves the fn body and a break its loop, not only the braced block. */
@@ -361,6 +364,8 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
     events: [...a.events, ...b.events.slice(base.events.length)],
     result: unionLoans([a.result, b.result]),
     exits: unionExits(a, b),
+    fnStart: a.fnStart,
+    types: a.types,
     ownedDrops: new Map([...(a.ownedDrops ?? []), ...(b.ownedDrops ?? [])]),
     effects: [...(b.effects ?? [])].reduce((joined, [name, effects]) => withEffects({ ...joined }, name, effects), a).effects,
     surely: new Set([...(a.surely ?? [])].filter((id) => b.surely?.has(id) === true)),
