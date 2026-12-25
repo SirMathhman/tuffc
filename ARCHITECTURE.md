@@ -361,10 +361,11 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - A declared fn and a closure are values of one kind: parameter types, result, and mode. One code path runs both, with the type arguments of the scope that defined them, which replace parameters in a closure's parameter and result types too.
 - The mode comes from what the body does, including through the fns it calls. A declared fn that writes an outer name is `&mut`.
 - A function value borrows the outer names it uses for as long as it lives, so the borrow checker sees the loans at every holder, whatever path the call takes.
+- A function type may give `Void`, as `() => Void` does. A function value whose annotated result is a sized type has each result fitted to that type by the checker's decision, so both backends refuse or accept the same results.
 
 #### Closures
 
-- A closure body is checked where it is written, by the same rules as a fn body.
+- A closure body is checked where it is written, by the same rules as a fn body. A braced body with no final expression gives `Void`, as a braced fn body does.
 - A closure parameter written without a type takes it from the function type of the parameter the closure is passed to. The call check reads such arguments after the others, so these may give the callee's type parameters first, repeating while a closure gives a type another one needs, and records the types for the run. Where nothing gives a type, the check rejects the closure.
 - `_` as a value is a placeholder. The innermost call argument that holds one, and is more than the `_` itself, is a closure with one parameter for each, so `f(o.map(_ + 1))` maps inside `f`. The parser decides this from the parsed tree, so a `_` that is a wildcard, a field, or a declared name is not one. The parameters have names no source can write, and messages call them `_`. No later pass knows about the form.
 
@@ -897,6 +898,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Give an untyped closure parameter its type from a `let` annotation, or from the parameter types of a call of a function value.
 - Give an untyped closure in a branch or block of an argument its type, `f(if (c) x => x else y => y)`.
 - Let a closure use `return`, and let a body that ends in `this` return early with a struct.
+- Fit each result of a fn or closure to its annotated sized result in the checker, so `fn g() => 300; let h : &() => U8 = g; h()` is refused by a diagnostic, not a backend-mismatch.
 - Make a closure that moves a captured array or struct a FnOnce value, and stop a closure from outliving the names it borrows, since it can be returned now.
 - Call any expression that gives a function, such as `pick()()`, `(f)(1)`, and `a[0](x)`.
 - Use a generic or receiver fn as a value, with its type arguments or receiver given.
@@ -1068,6 +1070,7 @@ The checker should report each of these, with the reason and message the run giv
 - Make `InterpretTuffError` a discriminated union on `reason`.
 - Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
+- Read the word `Void` in a fn result, a contract method, a function type, and a closure body through one helper, not a copy of the token test in each parser.
 - Hold what the checker knows of a name, its refinements and lengths, in one typed record with one operation that ends each fact when the name is written or shadowed.
 - Carry the `mut` mark into the kinds the borrow pass reads, so the write checks need no `isQuery` guard. Today the pass rebuilds kinds without it.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.
