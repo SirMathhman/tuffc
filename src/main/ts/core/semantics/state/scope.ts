@@ -1,3 +1,4 @@
+import type { Boundary, HostFns } from "./boundary.ts";
 import { soleMember } from "../types/base/plain.ts";
 import { droppedBy, structDropKey } from "../types/drop-keys.ts";
 import {
@@ -158,18 +159,13 @@ export interface DropOwner {
   readonly scope: Scope;
 }
 
-/** The host functions a run may call, by the name of the extern fn that calls each one. */
-export type HostFns = Readonly<Record<string, (...args: readonly unknown[]) => unknown>>;
 
-/** Throws, so that an error goes out through the JavaScript of a host. The caller of the run gives it, since only it may. */
-export type Unwind = (thrown: unknown) => never;
+export type { HostFns };
 
 /** What every scope of one run shares. */
 export interface RunState {
-  /** The host functions of the run. */
-  readonly hosts: HostFns;
-  /** Set for a run that has hosts, whose calls of Tuff functions may fail. */
-  readonly unwind?: Unwind;
+  /** The hosts of the run, or undefined for a run that has none. */
+  readonly boundary?: Boundary;
   /** The drop of each owned type declared so far, by its chain entry. A value may reach a fn that its drop was declared after. */
   readonly drops: Map<string, FunctionDef>;
   /** The bodies of the fns named after drop. Such a fn ends the value it takes, so its parameters are not dropped. */
@@ -210,13 +206,13 @@ export interface ReturnSlot {
   value: Value | undefined;
 }
 
-export function rootScope(hosts: HostFns = {}, unwind?: Unwind): Scope {
+export function rootScope(boundary?: Boundary): Scope {
   return {
     parent: undefined,
     bindings: new Map(),
     functions: new Map(),
     typeArgs: new Map(),
-    run: { hosts, unwind, drops: new Map(), consumers: new Set() },
+    run: { boundary, drops: new Map(), consumers: new Set() },
   };
 }
 

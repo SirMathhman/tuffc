@@ -16,9 +16,9 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Interpreter:** the function from source text to a value, which walks the syntax tree.
 - **Compiler:** the second function from source text to a value. It emits plain JavaScript from the syntax tree and the kinds the check recorded, and runs it.
 - **Entry point:** `interpretTuff` takes the source, the host functions, and the program's arguments. It runs the interpreter and the compiler, and returns a value only when both agree.
-- **Replay:** the compiled run is given what each call of a host function returned during the interpreter's run, as a snapshot taken at the return, so a host function runs once.
+- **Replay:** the compiled run is given what each call of a host function returned during the interpreter's run, as a snapshot taken at the return, so a host function runs once. It also makes the calls of its functions that the host made, in the same order.
 - **Public entry:** the module that exports the public API and nothing else.
-- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and tuffc throws nothing of its own. Only what a host throws, and exhaustion of the machine, reach the caller as throws. A boolean value becomes 1 or 0, and a char its byte.
+- **Result:** `{ ok: true, value }` or `{ ok: false, error }`. Every stage and the public entry return one, and tuffc throws nothing of its own. Only what a host throws, exhaustion of the machine, and the diagnostic of a function that a host calls after the run has ended reach the caller as throws. A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Position:** where in a source a diagnostic arose, written `line L, column C`, both counted from 1.
 - **Snippet:** the line at a position, with carets under the token there.
@@ -94,6 +94,9 @@ Lint enforces the last three.
 - Every program the front end accepts is compiled, or refused with a diagnostic. It is never run by the interpreter alone.
 - The front end runs once, and both sides read the tree it gives.
 - A host function runs once for each call. A replayed call of another fn or with other arguments is a mismatch.
+- A function that crosses is replayed both ways. The two runs number each one in the order it crosses, so a number names the same function in both. What a callback or a host throws, caught by a host or not, is replayed as a throw.
+- A handle of an extern type is compared by which one it is, in every direction, and is never copied.
+- Only calls made before the program ends are compared.
 - A replayed result is what the host returned at that call, whatever the host or the program changes later.
 - A fault inside tuffc, in either run, is an `internal-error`, never a throw. One predicate tells exhaustion of the machine, by its message and not by `RangeError` alone, from every other error.
 - Seeded tests generate programs, order-sensitive drops included, and fail on any `backend-mismatch`.
@@ -452,18 +455,19 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 
 ### Extern fns
 
-- An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since a host gets values and copies, never a place, and what it returns is new.
+- An extern fn is a fn whose body is a host call, `ExprKind.Host`. Its checks, borrows, and calls are those of any fn with its declared types. The host call holds no loans, since a host gets values, copies, and functions, never a place. A closure given to a host borrows what it reads, as any argument closure does.
 - A module takes only an imported extern fn, which its out fns call as a private method.
 - Host functions come from the map given to `interpretTuff`, or from the native libraries of a module set. The map travels in the run state, so every scope of a run reaches it, method bodies included.
-- A compiled file binds each host function once, by import, and an extern fn is that function itself. Only one that must drop an argument after the call, or convert text, is written as a fn around it.
-- What a host throws is not caught, by either backend.
+- A compiled file binds each host function once, by import, and an extern fn is that function itself. Only one that must drop an argument after the call, or convert text, is written as a fn around it. A function crosses as it is.
+- What a host throws is not caught, by either backend. A Tuff function that a host called and that fails throws the diagnostic through the host.
+- What the interpreter needs to cross a function, the way to throw and the report of the signature being called, comes to the run state from the driver together with the hosts.
 - The interpreter holds values of its own, so it converts them, and it reports a missing host function. Compiled code is not run for such a program.
 
 #### What crosses to a host
 
-- Numbers, booleans, Void, extern types, and structs and arrays of these cross by value, and a parameter may also be `&Str` or `&[&Str]`. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build. It also rejects `&mut Str`, `Str[L]` by value, and text as a part of a struct or array. A result is text only as `&global Str`, and a plain `&Str` result is refused by a message that names the keyword. `global` written anywhere else is refused by a message that says where it belongs.
+- Numbers, booleans, Void, extern types, and structs and arrays of these cross by value, and a parameter may also be `&Str` or `&[&Str]`. The parser rejects any other type in an extern signature, a field of a struct included, and the struct of a fn, whose private state only its fn can build. It also rejects `&mut Str`, `Str[L]` by value, and text as a part of a struct or array. A function type of any mode may also cross, its parameters and result being types that cross by value or function types again, but not as a field or an element. A result is text only as `&global Str`, and a plain `&Str` result is refused by a message that names the keyword. `global` written anywhere else is refused by a message that says where it belongs.
 - The refusal of a type names the parameter or the return, follows the type through its elements and fields to the part that cannot cross, says so when that part is the struct of a fn, and gives the declaration's position. One walk of the type both decides and describes, so the two cannot disagree. Names and types in it are cut as every echoed text is.
-- The declared signature is trusted. Nothing checks a call, and the only conversions are of text, a `&Str` argument and a `&global Str` result, so compiled code holds each value as JS does: a number, a `bigint`, a boolean, an array, or an object of a struct's fields. A wrong result has no defined behavior.
+- The declared signature is trusted. Nothing checks a call, and the only conversions in compiled code are of text, a `&Str` argument and a `&global Str` result, so compiled code holds each value as JS does: a number, a `bigint`, a boolean, an array, or an object of a struct's fields. A wrong result has no defined behavior.
 
 #### Text across a host
 
@@ -524,7 +528,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/index.ts`: public entry. Re-exports only.
 - `src/main/ts/cli/`: the command. `main.ts` prints and exits, and `tuffc.ts` reads the project, writes the compiled file, and runs the program. A project with no native libraries needs no folder for them.
 - `src/main/ts/interpret/emit-modules.ts`: writes the text of a compiled file.
-- `src/main/ts/interpret/replay.ts`: records the host calls of the interpreter's run and replays them to the compiled run.
+- `src/main/ts/interpret/replay.ts`: records each call that crosses in the interpreter's run, to a host and back, and replays them to the compiled run.
 - `src/main/ts/interpret/run-program.ts`: the number the interpreter's final value gives, and the compiling and running of the JavaScript.
 - `src/main/ts/interpret/native-transpile.ts`: turns a library's TypeScript into its script. It alone imports the TypeScript compiler, and the runtime never imports it.
 - `src/main/ts/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. Every run and every compiled file starts here.
@@ -708,7 +712,9 @@ The target replaces the text with linked trees, so positions and names stay thos
 #### Hosts and bounds
 
 - `calls/host/host.ts`: runs an extern fn's host call.
-- `calls/host/convert.ts`: converts the interpreter's values to those a host holds, and back, with no checks.
+- `calls/host/convert.ts`: converts the interpreter's values to those a host holds, and back, with no checks, functions included.
+- `calls/host/shape.ts`: where the functions are in a signature, which the replay reads.
+- `state/boundary.ts`: what a driver gives a run with its hosts: the host functions, the way to throw through one, and the recording of each call.
 - `calls/type-bounds.ts`: checks the type arguments of a call against the bounds of its type parameters, and reports a receiver mismatch with those arguments given.
 - `calls/call-errors.ts`: diagnostics of a call, shared by checking and running.
 - `calls/lambda-params.ts`: the types of closure parameters, written or taken from the callee, which checking records and running reads.
@@ -870,6 +876,8 @@ Two package scripts are limited in time. `bun run test` runs the tests in parall
 
 ### Extern fns
 
+- **Outlived captures:** a host may keep a function it was given. A closure borrows what it reads, so a later call can read a value that was since moved or dropped. Nothing checks this.
+- **Late callbacks:** a call made after the program ends runs only in the interpreter and is not compared.
 - **Synchronous hosts:** a host function runs to its end. A `Promise` is a wrong result, and a host that never returns hangs the run.
 - **Kept values:** a host that keeps a struct or array and changes it later shares it with a compiled run, but not with the interpreter, which holds a converted copy, so the two can disagree.
 - **Lossy text:** texts that differ only in bytes that are not UTF-8 can give one JS string, so a host cannot recover the bytes. Each call decodes the whole text again, so it costs its length.
@@ -1048,7 +1056,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 
 #### Extern fns
 
-- Pass a function to a host.
+- Make a function that an extern fn takes by value own what it captures, or refuse a host that keeps one past a captured value.
 - Pass chars and unions to a host.
 - Make `global` part of a type, written in the result of a fn, method, or out fn and in a struct field, so global text can be passed on wherever it outlives its use.
 - Let a host return global text inside a struct or array.

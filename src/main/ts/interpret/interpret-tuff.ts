@@ -11,6 +11,7 @@ import { evaluate } from "../core/semantics/evaluate.ts";
 import type { TypeTable } from "../core/semantics/state/query.ts";
 import { ARGS, frontEnd } from "./front-end.ts";
 import { rootScope, toCell, type HostFns } from "../core/semantics/state/scope.ts";
+import type { Boundary } from "../core/semantics/state/boundary.ts";
 import { argsValue } from "../core/semantics/arrays/text.ts";
 import { linkSourceModules } from "./source-modules.ts";
 import type { NativeImport } from "../core/syntax/base/parse-base.ts";
@@ -42,13 +43,16 @@ function runBoth(tuffSourceCode: string, tree: Expr, types: TypeTable, hosts: Ho
   const calls = recording(hosts);
   let interpreted: Result<number, TuffError>;
   try {
-    interpreted = interpret(tuffSourceCode, tree, calls.recorded, args);
+    interpreted = interpret(tuffSourceCode, tree, calls.boundary, args);
   } catch (thrown) {
     // Running out of stack or memory is no fault of the program, and what a host throws is its own, so neither is caught.
-    if (exhausted(thrown) || calls.threw()) return pass(thrown);
+    if (exhausted(thrown) || calls.threw(thrown)) return pass(thrown);
 
     return err(thrownError(tuffSourceCode, thrown));
   }
+  // A host may catch the error of a missing host that its callback needed, which the run still fails for.
+  const missing = calls.missing();
+  if (missing !== undefined) return err(missing);
   // A compiled program does not check that it has its hosts, so it is not run without one.
   if (!interpreted.ok && interpreted.error.reason === InterpretTuffReason.HostFailure) return interpreted;
 
@@ -99,8 +103,8 @@ function runWithNatives(source: string, tree: Expr, types: TypeTable, imports: r
   return runBoth(source, tree, types, hosts.value, []);
 }
 
-function interpret(tuffSourceCode: string, tree: Expr, hosts: HostFns, args: readonly string[]): Result<number, TuffError> {
-  const scope = { ...rootScope(hosts, pass), bindings: new Map([[ARGS, { mutable: false, cell: toCell(argsValue(args)) }]]) };
+function interpret(tuffSourceCode: string, tree: Expr, boundary: Boundary, args: readonly string[]): Result<number, TuffError> {
+  const scope = { ...rootScope(boundary), bindings: new Map([[ARGS, { mutable: false, cell: toCell(argsValue(args)) }]]) };
   const value = evaluate(tuffSourceCode, tree, scope);
 
   return value.ok ? toResult(tuffSourceCode, value.value) : value;

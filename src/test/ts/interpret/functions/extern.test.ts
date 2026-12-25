@@ -270,3 +270,38 @@ test.each<[string, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
   if (!result.ok) expect(result.error.cause).toContain(named);
 });
+
+const handleHosts: HostFns = {
+  give: (f) => (typeof f === "function" ? f({ id: 7 }) : 0),
+  use: (h) => Reflect.get(Object(h), "id"),
+};
+
+test.each([
+  "extern type H; extern fn give(f : (H) => I32) : I32; extern fn use(h : H) : I32; give((h) => use(h))",
+  "extern type H; extern fn give(f : (H) => H) : H; extern fn use(h : H) : I32; use(give((h) => h))",
+])("interpretTuff(%p) keeps a handle that a callback is given", (input) => {
+  expect(interpretAndCompileTuff(input, handleHosts)).toEqual(ok(7));
+});
+
+const swallowing: HostFns = {
+  swallow: (f) => { try { if (typeof f === "function") f(1); } catch { return 9; } return 0; },
+  boom: () => { throw new Error("boom"); },
+};
+
+test("a host that catches what its callback throws gives one result in both backends", () => {
+  const source = "extern fn swallow(f : (I32) => I32) : I32; extern fn boom() : I32; swallow((x) => boom())";
+  expect(interpretAndCompileTuff(source, swallowing)).toEqual(ok(9));
+});
+
+test("a missing host that a callback needs stays a host failure", () => {
+  const source = "extern fn swallow(f : (I32) => I32) : I32; extern fn absent() : I32; swallow((x) => absent())";
+  expect(interpretAndCompileTuff(source, swallowing)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
+});
+
+test("a function that fails after the run throws its diagnostic", () => {
+  let kept: unknown;
+  const hosts: HostFns = { store: (f) => { kept = f; } };
+  const source = "extern fn store(f : () => I32) : Void; extern fn absent() : I32; store(() => absent()); 1";
+  expect(interpretAndCompileTuff(source, hosts)).toEqual(ok(1));
+  expect(() => { if (typeof kept === "function") kept(); }).toThrow(expect.objectContaining({ reason: InterpretTuffReason.HostFailure }));
+});

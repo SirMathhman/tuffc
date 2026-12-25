@@ -1,10 +1,9 @@
 // Records the calls of extern fns that the interpreter makes, and gives the compiled run hosts that replay them, so that a host
 // function runs once although the program runs twice.
-import type { HostFns } from "../core/semantics/state/scope.ts";
-import { handles } from "../core/semantics/calls/host/convert.ts";
-import { signatures, type FnShape, type Shape } from "../core/semantics/calls/host/shape.ts";
-
-type HostFn = HostFns[string];
+import type { Boundary, FnShape, HostFn, HostFns, Shape } from "../core/semantics/state/boundary.ts";
+import type { InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
+import { pass } from "../runtime/trap.ts";
+import { handles, isCallbackFailure } from "../core/semantics/calls/host/convert.ts";
 
 /** One call of a function of the host: an extern fn's, or one that a host gave. */
 interface Call {
@@ -15,25 +14,36 @@ interface Call {
   readonly callbacks: Callback[];
   /** What the call returned: the value itself until it is copied, which the next call or the replay does. */
   returned: unknown;
+  /** What the call threw, whether or not anything caught it. */
+  threw?: Thrown;
+}
+
+/** A value that was thrown. */
+interface Thrown {
+  readonly value: unknown;
 }
 
 /** One call that a host made of a Tuff function: which function, what it gave, and what it got. */
 interface Callback {
   readonly id: number;
-  readonly args: readonly unknown[];
+  /** What the function was given: the values themselves until they are copied, once the interpreter has read them. */
+  args: readonly unknown[];
   returned: string;
+  threw?: Thrown;
 }
 
 /** The hosts of the two runs. */
 export interface Recording {
-  /** The host functions, each recording its calls. */
-  readonly recorded: HostFns;
   /** Stand-ins that give each call what the recorded one gave. */
   readonly replayed: HostFns;
+  /** What the interpreter's run needs to call the hosts, each of whose calls is recorded. */
+  readonly boundary: Boundary;
+  /** The error of the first call that needed a host the run was not given. */
+  missing(): InterpretTuffError | undefined;
   /** Whether the replayed run has made the calls that were recorded: the same ones, with the same arguments, and no fewer. */
   matched(): boolean;
-  /** Whether a recorded call has not returned, so what is thrown is the host's own. */
-  threw(): boolean;
+  /** Whether a recorded call threw this value, so it is the host's own. */
+  threw(thrown: unknown): boolean;
 }
 
 const identities = new WeakMap<object, number>();
@@ -113,15 +123,18 @@ function apply(fn: unknown, args: readonly unknown[]): unknown {
 /** The calls that the interpreter's run has made of each function of the host, in order, for the compiled run to read. */
 interface Log {
   of(key: string): Call[];
-  /** Copies the last result, before the host runs again and may change it. */
+  /** Makes the copies still due, before the host runs again and may change what they copy. */
   copy(): void;
-  /** Notes the call whose result is copied next: after the interpreter has read it, which says which of its parts are handles. */
-  returned(call: Call): void;
+  /**
+   * Leaves a copy to be made at the next copy: after the interpreter has read the values, which says which of their parts
+   * are handles.
+   */
+  later(copy: () => void): void;
 }
 
 function newLog(): Log {
   const logs = new Map<string, Call[]>();
-  let uncopied: Call | undefined;
+  let due: (() => void)[] = [];
   return {
     of(key) {
       const found = logs.get(key) ?? [];
@@ -129,22 +142,22 @@ function newLog(): Log {
       return found;
     },
     copy() {
-      if (uncopied !== undefined) uncopied.returned = snapshot(uncopied.returned);
-
-      uncopied = undefined;
+      const copies = due;
+      due = [];
+      for (const copy of copies) copy();
     },
-    returned(call) {
-      uncopied = call;
+    later(copy) {
+      due = [...due, copy];
     },
   };
 }
 
 /** The side of the interpreter's run: it records each call that crosses, in either direction. */
 interface Recorder {
-  /** The recorded form of the host function of an extern fn. */
-  extern(name: string, host: HostFn): HostFn;
+  /** The recorded form of one call of the host function of an extern fn, whose signature has this shape. */
+  extern(name: string, host: HostFn, shape: FnShape | undefined): HostFn;
   readonly order: readonly string[];
-  threw(): boolean;
+  threw(thrown: unknown): boolean;
 }
 
 // Each function that crosses takes the next number. The two runs cross the same ones in the same order, so a number names the
@@ -153,25 +166,35 @@ function recorder(log: Log): Recorder {
   const order: string[] = [];
   // The host calls that have not returned, the innermost last.
   const running: Call[] = [];
+  const thrownByHosts = new Set<unknown>();
   let crossed = 0;
 
   /** The recorded form of a function of the host. */
-  const hostSide = (key: string, fn: HostFn, shape: () => FnShape | undefined): HostFn => (...args) => {
-    const signature = shape();
+  const hostSide = (key: string, fn: HostFn, signature: FnShape | undefined): HostFn => (...args) => {
     log.copy();
     order.push(key);
     const passed = args.map((arg, index) => tuffSide(arg, signature?.params[index]));
     const call: Call = { shape: signature, args: written(dataOf(args, signature)), callbacks: [], returned: undefined };
     log.of(key).push(call);
     running.push(call);
-    const returned = fn(...passed);
-    running.pop();
+    let returned: unknown;
+    try {
+      returned = fn(...passed);
+    } catch (thrown) {
+      call.threw = { value: thrown };
+      thrownByHosts.add(thrown);
+      return pass(thrown);
+    } finally {
+      running.pop();
+    }
     const result = signature?.result;
-    if (crosses(returned, result)) return hostSide(`#${++crossed}`, (...next) => apply(returned, next), () => result);
+    if (crosses(returned, result)) return hostSide(`#${++crossed}`, (...next) => apply(returned, next), result);
 
     // A host may change what it returned later, so the compiled run is given what it returned at this call.
     call.returned = returned;
-    log.returned(call);
+    log.later(() => {
+      call.returned = snapshot(call.returned);
+    });
     return returned;
   };
 
@@ -184,24 +207,28 @@ function recorder(log: Log): Recorder {
       log.copy();
       const passed = args.map((arg, index) => {
         const param = shape.params[index];
-        return crosses(arg, param) ? hostSide(`#${++crossed}`, (...next) => apply(arg, next), () => param) : arg;
+        return crosses(arg, param) ? hostSide(`#${++crossed}`, (...next) => apply(arg, next), param) : arg;
       });
-      const event: Callback = { id, args: dataOf(args, shape).map(snapshot), returned: "" };
+      const event: Callback = { id, args: dataOf(args, shape), returned: "" };
       running.at(-1)?.callbacks.push(event);
-      const returned = apply(value, passed);
+      log.later(() => {
+        event.args = event.args.map(snapshot);
+      });
+      let returned: unknown;
+      try {
+        returned = apply(value, passed);
+      } catch (thrown) {
+        event.threw = { value: thrown };
+        return pass(thrown);
+      } finally {
+        log.copy();
+      }
       event.returned = written([data(returned, shape.result)]);
       return tuffSide(returned, shape.result);
     };
   };
 
-  return {
-    extern(name, host) {
-      const wrapper: HostFn = (...args) => hostSide(name, host, () => signatures.get(wrapper))(...args);
-      return wrapper;
-    },
-    order,
-    threw: () => running.length > 0,
-  };
+  return { extern: hostSide, order, threw: (thrown) => thrownByHosts.has(thrown) };
 }
 
 /** The side of the compiled run: stand-ins that give what was recorded, and call what they are given as the host did. */
@@ -237,23 +264,32 @@ function replayer(log: Log): Replayer {
     const call = log.of(key)[index];
     args.forEach((arg, at) => register(arg, call?.shape?.params[at]));
     diverged ||= call === undefined || call.args !== written(dataOf(args, call.shape));
-    for (const event of call?.callbacks ?? []) replayCallback(event);
+    let failed: Thrown | undefined;
+    for (const event of call?.callbacks ?? []) failed = replayCallback(event) ?? failed;
+    // A callback's error that went out through the host goes out again, as the compiled run raised it.
+    if (call?.threw !== undefined) return pass(isCallbackFailure(call.threw.value) && failed !== undefined ? failed.value : call.threw.value);
 
     return typeof call?.shape?.result === "object" ? standIn(`#${++crossed}`) : call?.returned;
   };
 
-  /** Calls the compiled run's function as the host called the interpreter's. */
-  const replayCallback = (event: Callback): void => {
+  /** Calls the compiled run's function as the host called the interpreter's, and gives what it threw where that one threw. */
+  const replayCallback = (event: Callback): Thrown | undefined => {
     const target = registry.get(event.id);
     if (target === undefined) {
       diverged = true;
-      return;
+      return undefined;
     }
 
     const args = event.args.map((arg, index) => (typeof target.shape.params[index] === "object" ? standIn(`#${++crossed}`) : snapshot(arg)));
-    const returned = apply(target.fn, args);
-    diverged ||= event.returned !== written([data(returned, target.shape.result)]);
+    let returned: unknown;
+    try {
+      returned = apply(target.fn, args);
+    } catch (thrown) {
+      return event.threw === undefined ? pass(thrown) : { value: thrown };
+    }
+    diverged ||= event.threw !== undefined || event.returned !== written([data(returned, target.shape.result)]);
     register(returned, target.shape.result);
+    return undefined;
   };
 
   return { standIn, made, diverged: () => diverged };
@@ -263,8 +299,21 @@ export function recording(given: HostFns): Recording {
   const log = newLog();
   const run = recorder(log);
   const replay = replayer(log);
-  const recorded = wrapped(given, (name, host) => run.extern(name, host));
   const replayed = wrapped(given, (name) => replay.standIn(name));
+  // The name of each host function read, which its recorded calls are kept under.
+  const names = new WeakMap<HostFn, string>();
+  let missing: InterpretTuffError | undefined;
+  const boundary: Boundary = {
+    hosts: wrapped(given, (name, host) => {
+      names.set(host, name);
+      return host;
+    }),
+    unwind: pass,
+    crossing: (host, shape) => run.extern(names.get(host) ?? "", host, shape),
+    missing: (error) => {
+      missing ??= error;
+    },
+  };
 
-  return { recorded, replayed, matched: () => !replay.diverged() && replay.made.join() === run.order.join(), threw: () => run.threw() };
+  return { replayed, boundary, missing: () => missing, matched: () => !replay.diverged() && replay.made.join() === run.order.join(), threw: run.threw };
 }
