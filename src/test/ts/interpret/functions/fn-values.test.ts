@@ -22,6 +22,9 @@ test.each<[string, number]>([
   ["fn hi() : Void => {}; let f : &() => Void = () => { hi(); }; f(); 1", 1],
   ["let mut total : I32 = 0; let f : &mut () => Void = () => { total = plusI32(total, 1I32); }; f(); f(); total", 2],
   ["let f : &() => I32 = () => 3; f()", 3],
+  ["fn hi() : Void => {}; let f = () : Void => { hi(); }; f(); 1", 1],
+  ["fn run(f : (I32) => Void) : Void => { f(1); }; run(x => {}); 2", 2],
+  ["fn hi() : Void => {}; fn run(f : () => Void) : Void => { f(); }; run(() : Void => { hi(); }); 2", 2],
 ])("interpretTuff(%p) is ok with %p", (input, value) => {
   expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
 });

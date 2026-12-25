@@ -3,7 +3,7 @@
 import { locate } from "../../diagnostics/locate.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type LambdaExpr, type LambdaParam, type TypeExpr } from "../base/ast.ts";
-import { RESERVED, describe, fail, parsed, type Context, type Step } from "../base/parse-base.ts";
+import { RESERVED, describe, fail, parsed, voidResult, type Context, type Step } from "../base/parse-base.ts";
 import { parseType } from "../types/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
@@ -32,7 +32,7 @@ export function parseNamedLambda(ctx: Context, pos: number, parseExpression: Exp
   const name = ctx.tokens[pos];
   if (name?.kind !== TokenKind.Identifier) return fail(ctx, `${describe(ctx.source, name)}, where a parameter name is required in a closure`, "a closure is its parameter, then =>, then the value of its body.");
 
-  const body = parseExpression(ctx, pos + 2);
+  const body = parseClosureBody(ctx, pos + 2, parseExpression);
   if (!body.ok) return body;
 
   const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: [{ name: name.text }], body: body.value.node };
@@ -47,7 +47,7 @@ export function parseLambda(ctx: Context, pos: number, parseExpression: Expressi
   let next = params.value.next;
   let result: TypeExpr | undefined;
   if (ctx.tokens[next]?.kind === TokenKind.Colon) {
-    const written = parseType(ctx, next + 1);
+    const written = voidResult(ctx, next + 1) ?? parseType(ctx, next + 1);
     if (!written.ok) return written;
 
     result = written.value.node;
@@ -59,13 +59,38 @@ export function parseLambda(ctx: Context, pos: number, parseExpression: Expressi
     return fail(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the parameters of a closure`, "a closure is its parameters, then =>, then the value of its body.");
   }
 
-  // As in a Void fn, a braced body may end in no expression: the closure then gives Void.
-  const braced = ctx.tokens[next + 1]?.kind === TokenKind.OpenBrace;
-  const body = parseExpression(braced ? { ...ctx, voidBody: next + 1 } : ctx, next + 1);
+  const body = parseClosureBody(ctx, next + 1, parseExpression);
   if (!body.ok) return body;
 
   const lambda: LambdaExpr = { kind: ExprKind.Lambda, params: params.value.node, result, body: body.value.node };
   return parsed(lambda, body.value.next);
+}
+
+/** Parses the body of a closure at pos. As in a Void fn, a braced body may end in no expression: the closure then gives Void. */
+function parseClosureBody(ctx: Context, pos: number, parseExpression: ExpressionParser): Step<Expr> {
+  const braced = ctx.tokens[pos]?.kind === TokenKind.OpenBrace;
+  return parseExpression(braced ? { ...ctx, voidBody: pos } : ctx, pos);
+}
+
+/** What may follow the "}" of a braced body that is the whole body of a closure. */
+const BODY_FOLLOWERS: ReadonlySet<TokenKind> = new Set([TokenKind.CloseParen, TokenKind.Comma, TokenKind.CloseBracket, TokenKind.CloseBrace, TokenKind.Semicolon]);
+
+/** The position of the "}" that ends the braced closure body opening at pos, or undefined when the "{" is not such a body. */
+export function closureBodyEnd(ctx: Context, pos: number): number | undefined {
+  if (ctx.tokens[pos - 1]?.kind !== TokenKind.FatArrow) return undefined;
+
+  let depth = 0;
+  for (let at = pos; at < ctx.tokens.length; at += 1) {
+    const kind = ctx.tokens[at]?.kind;
+    if (kind === TokenKind.OpenBrace) depth += 1;
+    if (kind === TokenKind.CloseBrace) depth -= 1;
+    if (depth > 0) continue;
+
+    const follower = ctx.tokens[at + 1]?.kind;
+    return follower === undefined || BODY_FOLLOWERS.has(follower) ? at : undefined;
+  }
+
+  return undefined;
 }
 
 /** Parses the parameters from pos, after the "(", through the ")". */

@@ -5,7 +5,7 @@ import { StatementKind, TypeKind, type Contract, type ContractMethod, type Contr
 import { parseContractRef, parseType } from "../../../types/parse-type.ts";
 import { bindTypes, substitute, type Bindings } from "../../../types/instantiate.ts";
 import { sameType } from "../../../types/same-type.ts";
-import { RESERVED, describe, malformed, parsed, type Context, type Step } from "../../../base/parse-base.ts";
+import { RESERVED, describe, malformed, parsed, voidResult, type Context, type Step } from "../../../base/parse-base.ts";
 import { parseBoundedTypeParams, parseTypeParams } from "./parse-type-params.ts";
 
 const CONTRACT_FIX = `write a contract as contract List<T> { fn add(&mut this, element : T) : Bool; fn size() : USize; }`;
@@ -69,8 +69,7 @@ function parseMethod(ctx: Context, pos: number): Step<ContractMethod> {
     return problem(ctx, `${describe(ctx.source, ctx.tokens[params.value.next])}, where ":" and a return type are required`, "a contract method has no body to take a type from, so it writes its return type.");
   }
 
-  const voidType = wordAt(ctx, params.value.next + 1) === "Void";
-  const result = voidType ? parsed<TypeExpr>({ kind: TypeKind.Void }, params.value.next + 2) : parseType(ctx, params.value.next + 1);
+  const result = voidResult(ctx, params.value.next + 1) ?? parseType(ctx, params.value.next + 1);
   if (!result.ok) return result;
   if (ctx.tokens[result.value.next]?.kind !== TokenKind.Semicolon) {
     return problem(ctx, `${describe(ctx.source, ctx.tokens[result.value.next])}, where ";" is required after a contract method`, "a contract method is only a signature, which a semicolon ends.");

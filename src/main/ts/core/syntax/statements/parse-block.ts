@@ -8,6 +8,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../base/ast.ts";
 import { parseType } from "../types/parse-type.ts";
+import { closureBodyEnd } from "../forms/parse-lambda.ts";
 import { parseRefinement } from "../types/parse-refinement.ts";
 import {
   RESERVED,
@@ -401,13 +402,28 @@ function parseIndexStart(
   return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
 }
 
+/** Whether the tokens from pos to end hold a block expression. */
+function holdsBlock(ctx: Context, start: number, end: number): boolean {
+  for (let pos = start; pos < end; pos += 1) {
+    if (ctx.tokens[pos]?.kind !== TokenKind.OpenBrace || opensStructLiteral(ctx, pos)) continue;
+
+    const bodyEnd = closureBodyEnd(ctx, pos);
+    if (bodyEnd === undefined) return true;
+
+    pos = bodyEnd;
+  }
+
+  return false;
+}
+
 /**
  * Ends a sequence at an expression that starts at start: a ";" makes it an
  * expression statement, anything else makes it the final expression. An
  * expression with a "{" anywhere in its tokens contains a block expression,
  * and a block expression cannot be a statement, so a ";" after one is
- * malformed. Blocks with no statements are stored as their bare expression,
- * so the tokens are checked rather than the tree.
+ * malformed. The braced body of a closure is not a block expression. Blocks
+ * with no statements are stored as their bare expression, so the tokens are
+ * checked rather than the tree.
  */
 function finishBody(
   ctx: Context,
@@ -420,10 +436,7 @@ function finishBody(
 
   const next = ctx.tokens[expr.value.next];
   if (next?.kind === TokenKind.Semicolon) {
-    const containsBlock = ctx.tokens
-      .slice(start, expr.value.next)
-      .some((token, index) => token.kind === TokenKind.OpenBrace && !opensStructLiteral(ctx, start + index));
-    if (containsBlock) {
+    if (holdsBlock(ctx, start, expr.value.next)) {
       return err(
         malformed(
           ctx.source,

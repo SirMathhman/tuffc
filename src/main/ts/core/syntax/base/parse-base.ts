@@ -121,6 +121,12 @@ export function parsed<T>(node: T, next: number): Step<T> {
   return ok({ node, next });
 }
 
+/** The Void result written at pos, if any. Void is a word of a result, not a type name, so parseType does not read it. */
+export function voidResult(ctx: Context, pos: number): Step<TypeExpr> | undefined {
+  const word = ctx.tokens[pos];
+  return word?.kind === TokenKind.Identifier && word.text === "Void" ? parsed<TypeExpr>({ kind: TypeKind.Void }, pos + 1) : undefined;
+}
+
 export function fail<T>(ctx: Context, cause: string, why: string): Step<T> {
   return err(malformed(ctx.source, cause, why));
 }
