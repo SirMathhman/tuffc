@@ -39,9 +39,9 @@ function onFiles<T>(path: string, action: () => T): Result<T, InterpretTuffError
 }
 
 /** The text of each file in folder that ends in extension, by the name that nameOf gives its path from folder. */
-function readTexts(folder: string, extension: string, deep: boolean, nameOf: (path: string) => string): Result<Natives, InterpretTuffError> {
+function readTexts(folder: string, extension: string, nameOf: (path: string) => string): Result<Natives, InterpretTuffError> {
   return onFiles(folder, () => {
-    const found = readdirSync(folder, { recursive: deep, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(extension));
+    const found = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(extension));
     return Object.fromEntries(
       found.map((entry) => {
         const path = join(entry.parentPath, entry.name);
@@ -49,6 +49,11 @@ function readTexts(folder: string, extension: string, deep: boolean, nameOf: (pa
       }),
     );
   });
+}
+
+/** The name of the module or library at a path from its folder, such as cli::tuffc for cli/tuffc. */
+function pathName(path: string): string {
+  return path.split(/[\\/]/).join(PATH_SEPARATOR);
 }
 
 /** The specifier that a file in folder imports target by. */
@@ -61,7 +66,7 @@ function specifierFrom(folder: string, target: string): string {
 function writeCompiled(root: string, entry: string, modules: Natives, natives: Natives): Result<string, InterpretTuffError> {
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
-  const libraries = Object.fromEntries(Object.keys(natives).map((name) => [name, specifierFrom(dirname(file), join(root, NATIVE_FOLDER, `${name}${NATIVE_EXTENSION}`))]));
+  const libraries = Object.fromEntries(Object.keys(natives).map((name) => [name, specifierFrom(dirname(file), join(root, NATIVE_FOLDER, `${name.split(PATH_SEPARATOR).join("/")}${NATIVE_EXTENSION}`))]));
   const code = emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives);
   if (!code.ok) return code;
 
@@ -115,12 +120,12 @@ export async function tuffc(root: string, args: readonly string[]): Promise<Comm
 
   const names = args.filter((arg) => !arg.startsWith("--"));
   const entry = names[0] ?? DEFAULT_ENTRY;
-  const modules = readTexts(join(root, TUFF_FOLDER), TUFF_EXTENSION, true, (path) => path.split(/[\\/]/).join(PATH_SEPARATOR));
+  const modules = readTexts(join(root, TUFF_FOLDER), TUFF_EXTENSION, pathName);
   if (!modules.ok) return failed(modules.error);
 
-  // A library is a file at the top of the folder. The folders there hold the compiler. A project may have none.
+  // A library is any file under the folder, named by its path. A project may have none.
   const folder = join(root, NATIVE_FOLDER);
-  const natives: Result<Natives, InterpretTuffError> = existsSync(folder) ? readTexts(folder, NATIVE_EXTENSION, false, (path) => path) : ok({});
+  const natives: Result<Natives, InterpretTuffError> = existsSync(folder) ? readTexts(folder, NATIVE_EXTENSION, pathName) : ok({});
   if (!natives.ok) return failed(natives.error);
 
   const written = writeCompiled(root, entry, modules.value, natives.value);

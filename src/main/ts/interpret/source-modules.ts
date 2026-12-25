@@ -61,13 +61,19 @@ function closesLetPattern(tokens: readonly Token[], pos: number): boolean {
   return before?.kind === TokenKind.Ampersand || (before?.kind === TokenKind.Identifier && (before.text === "let" || before.text === "mut"));
 }
 
+/** Whether the path at index follows extern, so it names a native library, such as cli::tuffc, and no source module. */
+function namesLibrary(tokens: readonly Token[], index: number): boolean {
+  const before = tokens[index - 1];
+  return before?.kind === TokenKind.Identifier && before.text === "extern";
+}
+
 /**
  * The names a source text may reach: each path token, each identifier that a dot follows, unless a dot comes before it, and the
  * value of a let pattern. So a module at the top level is reached by its name, as in Lib.x or let { x } = Lib;.
  */
 function namesIn(tokens: readonly Token[]): readonly string[] {
   return tokens.flatMap((token, index) => {
-    if (token.kind === TokenKind.Path) return [token.text];
+    if (token.kind === TokenKind.Path) return namesLibrary(tokens, index) ? [] : [token.text];
 
     const before = tokens[index - 1];
     const after = tokens[index + 1];
@@ -248,7 +254,7 @@ function linkedSource(name: string, source: string, names: ModuleNames): Result<
   const tokens = tokenize(source);
   if (!tokens.ok) return err(relabel(tokens.error, name));
 
-  const edits = tokens.value.flatMap((token) => (token.kind === TokenKind.Path && namesReachedBy(token.text, names).length > 0 ? [token] : []));
+  const edits = tokens.value.flatMap((token, index) => (token.kind === TokenKind.Path && !namesLibrary(tokens.value, index) && namesReachedBy(token.text, names).length > 0 ? [token] : []));
 
   // A shorter path is padded with spaces, so each later column of the line stays where it was.
   const shorter = (token: PathToken): string => {

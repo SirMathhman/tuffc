@@ -337,3 +337,8 @@ test("a parenthesized literal type holds its value", () => {
   const index = "let { extern Flag } = extern lib; if (Flag { ok : true }.ok) { 1 } else { 0 }";
   expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(1));
 });
+
+test("a module may import a library that has its own path", () => {
+  const modules = { "a::b": "let { extern get } = extern a::b; extern fn get() : I32; out fn g() => get();", Index: "a::b.g()" };
+  expect(interpretAndCompileTuffModules("Index", modules, { "a::b": "export function get() { return 5; }" })).toEqual(ok(5));
+});

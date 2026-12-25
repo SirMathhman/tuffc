@@ -41,6 +41,15 @@ test("tuffc runs Main and writes JavaScript that gives the same result", async (
   expect(runFile(root, "out/Main.js")).toEqual([0, "100"]);
 });
 
+test("tuffc imports a native library in a folder by its path", async () => {
+  const root = project({
+    "src/main/tuff/Main.tuff": "let { extern base } = extern cli::lib;\nextern fn base() : I32;\nbase()",
+    "src/main/ts/cli/lib.ts": "export function base(): number { return 7; }",
+  });
+  expect(await tuffc(root, [])).toEqual({ exitCode: 0, lines: ["wrote out/Main.js", "7"] });
+  expect(runFile(root, "out/Main.js")).toEqual([0, "7"]);
+});
+
 test("tuffc takes the name of another entry module", async () => {
   const root = project({ ...EXAMPLE, "src/main/tuff/app/Start.tuff": "7" });
   expect(await tuffc(root, ["app::Start"])).toEqual({ exitCode: 0, lines: ["wrote out/app/Start.js", "7"] });

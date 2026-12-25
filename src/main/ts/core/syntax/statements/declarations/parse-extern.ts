@@ -73,7 +73,7 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
   }
 
   const library = ctx.tokens[at + 3];
-  if (ctx.tokens[at]?.kind !== TokenKind.CloseBrace || ctx.tokens[at + 1]?.kind !== TokenKind.Equals || !isWord(ctx.tokens[at + 2], "extern") || library?.kind !== TokenKind.Identifier || ctx.tokens[at + 4]?.kind !== TokenKind.Semicolon) {
+  if (ctx.tokens[at]?.kind !== TokenKind.CloseBrace || ctx.tokens[at + 1]?.kind !== TokenKind.Equals || !isWord(ctx.tokens[at + 2], "extern") || (library?.kind !== TokenKind.Identifier && library?.kind !== TokenKind.Path) || ctx.tokens[at + 4]?.kind !== TokenKind.Semicolon) {
     return badImport(ctx, `the import at ${locateToken(ctx, pos)} does not end in "} = extern LIBRARY;"`, "an import names one native library after its list, and ends with a semicolon.");
   }
 
