@@ -1,31 +1,41 @@
-// The entry point of the tuffc command, run in the root of a project.
-let { extern tuffc } = extern tuffc;
+/*
+async fn doSomething() => 1U8;
+async fn doSomethingElse() => 2U8;
 
-struct Promise<T> {
-  await : T
+async fn getSum() => {
+  let doSomethingResult = await doSomething();
+  let doSomethingElseResult = await doSomethingElse();
+  doSomethingResult + doSomethingElse;
 }
 
-struct CommandResult {
-  exitCode: I32,
-  lines: &global [&global Str]
-}
-
-extern fn tuffc(root: &Str, args: &[&Str]): Promise<CommandResult>;
-
-fn main() => {
-  let cwd = process.cwd();
-  let args = process.argv.slice(2);
-
-  let { exitCode, lines } = tuffc(cwd, args).await;
-
-  for ( line in lines) { 
-    if (exitCode === 0) console.log(line);
-    else console.error(line);
-  }
-
-  process.exitCode = exitCode;
-}
-
-main().catch(e => {
-  // TODO: 
+let mut result : U32 = 0;
+getSum(param => {
+  result = param;
 });
+
+result
+*/
+
+fn doSomething(onReturn : (U32) => Void) => {
+  onReturn(1);
+}
+
+fn doSomethingElse(onReturn : (U32) => Void) => {
+  onReturn(2);
+}
+
+fn getSum(onReturn : (U32) => Void) => {
+  doSomething(doSomethingResult => {
+    doSomethingElse((doSomethingElseResult : U32) : Void => {
+      if (doSomethingResult <= U32::MAX - doSomethingElseResult)
+        onReturn(doSomethingResult + doSomethingElseResult);
+    });
+  });
+}
+
+let mut result : U32 = 0;
+getSum(param => {
+  result = param;
+});
+
+result

@@ -1,0 +1,31 @@
+// The entry point of the tuffc command, run in the root of a project.
+let { extern tuffc } = extern tuffc;
+
+struct Promise<T> {
+  await : T
+}
+
+struct CommandResult {
+  exitCode: I32,
+  lines: &global [&global Str]
+}
+
+extern fn tuffc(root: &Str, args: &[&Str]): Promise<CommandResult>;
+
+fn main() => {
+  let cwd = process.cwd();
+  let args = process.argv.slice(2);
+
+  let { exitCode, lines } = tuffc(cwd, args).await;
+
+  for ( line in lines) { 
+    if (exitCode === 0) console.log(line);
+    else console.error(line);
+  }
+
+  process.exitCode = exitCode;
+}
+
+main().catch(e => {
+  // TODO: 
+});
