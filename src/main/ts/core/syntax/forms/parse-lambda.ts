@@ -69,7 +69,7 @@ export function parseLambda(ctx: Context, pos: number, parseExpression: Expressi
 /** Parses the body of a closure at pos. As in a Void fn, a braced body may end in no expression: the closure then gives Void. */
 function parseClosureBody(ctx: Context, pos: number, parseExpression: ExpressionParser): Step<Expr> {
   const close = closingBrace(ctx.tokens, pos);
-  const body = parseExpression({ ...ctx, asyncName: undefined, ...(ctx.tokens[pos]?.kind === TokenKind.OpenBrace ? { voidBody: pos } : {}) }, pos);
+  const body = parseExpression({ ...ctx, asyncName: undefined, awaitAt: undefined, ...(ctx.tokens[pos]?.kind === TokenKind.OpenBrace ? { voidBody: pos } : {}) }, pos);
   // The braces are the closure's own only when they hold the whole body, not when they start a longer one.
   if (body.ok && close === body.value.next - 1) ctx.closureBodies.add(pos);
 

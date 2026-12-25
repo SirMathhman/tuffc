@@ -7,26 +7,26 @@ const FNS = "async fn one() : U8 => 1U8; async fn two() : U8 => { 2U8 } async fn
 
 test.each<[string, number]>([
   ["let mut r : U8 = 0U8; one(x => { r = x; }); r", 1],
-  ["async fn f() : U8 => { let a = await one(); let b : U8 = await two(); if (a <= U8::MAX - b) { a + b } else { 0U8 } } let mut r : U8 = 0U8; f(x => { r = x; }); r", 3],
-  ["async fn f() : Void => { await hi(); await hi(); } let mut n = 0; f(() => { n = 7; }); n", 7],
-  ["async fn id<T>(v : T) : T => v; async fn f() : U8 => { let a = await id(4U8); a } let mut r : U8 = 0U8; f(x => { r = x; }); r", 4],
-  ["fn cps(k : (U8) => Void) : Void => { k(5U8); }; async fn f() : U8 => { let a = await cps(); a } let mut r : U8 = 0U8; f(x => { r = x; }); r", 5],
+  ["async fn f() : U8 => { let a = one().await; let b : U8 = two().await; if (a <= U8::MAX - b) { a + b } else { 0U8 } } let mut r : U8 = 0U8; f(x => { r = x; }); r", 3],
+  ["async fn f() : Void => { hi().await; hi().await; } let mut n = 0; f(() => { n = 7; }); n", 7],
+  ["async fn id<T>(v : T) : T => v; async fn f() : U8 => { let a = id(4U8).await; a } let mut r : U8 = 0U8; f(x => { r = x; }); r", 4],
+  ["fn cps(k : (U8) => Void) : Void => { k(5U8); }; async fn f() : U8 => { let a = cps().await; a } let mut r : U8 = 0U8; f(x => { r = x; }); r", 5],
 ])("interpretTuff(%p) is ok with %p", (input, value) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
 });
 
 test.each<[string, string]>([
-  ["let x = await one(); x", "not a statement of an async fn's body"],
-  ["async fn f() : U8 => { 1U8 + await one() } 1", "not a statement of an async fn's body"],
-  ["async fn f() : U8 => { if (true) { await hi(); } 1U8 } 1", "not a statement of an async fn's body"],
-  ["async fn f() : U8 => { let a = await one(); a; } 1", "has no final expression"],
+  ["let x = one().await; x", "not a statement of an async fn's body"],
+  ["async fn f() : U8 => { 1U8 + one().await } 1", "not a statement of an async fn's body"],
+  ["async fn f() : U8 => { if (true) { hi().await; } 1U8 } 1", "not a statement of an async fn's body"],
+  ["async fn f() : U8 => { let a = one().await; a; } 1", "has no final expression"],
   ["async fn f() : Void => 1U8; 1", "its result is Void"],
   ["async fn f() => 1U8; 1", "has no written result type"],
   ["async fn f() : U8 1U8; 1", 'where "=>" is required'],
   ["async fn f() : U8 => 1U8 1", 'where ";" is required'],
-  ["async fn f() : U8 => { let mut a = await one(); a } 1", "where a name is required"],
-  ["async fn f() : U8 => { let a = await one; a } 1", "is not a call"],
-  ["async fn f() : U8 => { let a = await one() a } 1", "after an await"],
+  ["async fn f() : U8 => { let mut a = one().await; a } 1", "where a name is required"],
+  ["async fn f() : U8 => { let a = one.await; a } 1", "is not a call"],
+  ["async fn f() : U8 => { let a = one().await a } 1", "after an await"],
 ])("interpretTuff(%p) is malformed: %p", (input, cause) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining(cause) } });
 });
@@ -38,10 +38,10 @@ function messageOf(input: string): string {
 
 test.each<string>([
   "async fn f() : U8 => { let x = 1U8; return x; x } 1",
-  "async fn f() : U8 => { await hi(); return 1U8; 1U8 } 1",
+  "async fn f() : U8 => { hi().await; return 1U8; 1U8 } 1",
   "async fn f() : U8 => { if (true) { return 1U8; } 1U8 } 1",
   "async fn f() : Void => { return 1U8; } 1",
-  "async fn f() : Void => { await hi(); return 1U8; } 1",
+  "async fn f() : Void => { hi().await; return 1U8; } 1",
   "async fn f() : Void => { if (true) { return 1U8; } } 1",
 ])("interpretTuff(%p) refuses return in an async body (reviewer-provided)", (input) => {
   expect(messageOf(input)).toContain("async fn");
@@ -52,9 +52,9 @@ test("a return in a plain fn inside an async fn is valid (reviewer-provided)", (
 });
 
 test.each<[string, string]>([
-  ["async fn f() : U8 => { let a : U8 != 0 = await one(); a } 1", "given a refinement"],
-  ["async fn f() : U8 => { let [a, b] = await one(); a } 1", "bound by a pattern"],
-  ["async fn f() : U8 => { await hi(); 1U8 } + 1U8; 1", '"await"'],
+  ["async fn f() : U8 => { let a : U8 != 0 = one().await; a } 1", "given a refinement"],
+  ["async fn f() : U8 => { let [a, b] = one().await; a } 1", "bound by a pattern"],
+  ["async fn f() : U8 => { hi().await; 1U8 } + 1U8; 1", '"await"'],
   ["async fn f() : Bool => 1U8; 1", "async fn f"],
   ["out async fn f() : U8 => 1U8; 1", "async"],
   ["async out fn f() : U8 => 1U8; 1", "async"],
@@ -67,22 +67,22 @@ test("the continuation is named without a token number (reviewer-provided)", () 
 });
 
 test.each<[string, number]>([
-  ["async fn f() : U8 => { async fn g() : U8 => { let a = await one(); a } let b = await g(); b } let mut r : U8 = 0U8; f(x => { r = x; }); r", 1],
-  ["async fn f() : U8 => { let mut t = 0U8; await hi(); t = 9U8; t } let mut r : U8 = 0U8; f(x => { r = x; }); r", 9],
-  ["async fn f() : U8 => { let a = [4U8, 5U8]; await hi(); a[1] } let mut r : U8 = 0U8; f(x => { r = x; }); r", 5],
+  ["async fn f() : U8 => { async fn g() : U8 => { let a = one().await; a } let b = g().await; b } let mut r : U8 = 0U8; f(x => { r = x; }); r", 1],
+  ["async fn f() : U8 => { let mut t = 0U8; hi().await; t = 9U8; t } let mut r : U8 = 0U8; f(x => { r = x; }); r", 9],
+  ["async fn f() : U8 => { let a = [4U8, 5U8]; hi().await; a[1] } let mut r : U8 = 0U8; f(x => { r = x; }); r", 5],
 ])("interpretTuff(%p) is ok with %p (reviewer-provided)", (input, value) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
 });
 
 test.each<string>([
-  "async fn f() : U8 => { await one(); 1U8 } 1",
-  "async fn f() : Void => { let a = await hi(); } 1",
+  "async fn f() : U8 => { one().await; 1U8 } 1",
+  "async fn f() : Void => { let a = hi().await; } 1",
 ])("interpretTuff(%p) is a type mismatch (reviewer-provided)", (input) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
 });
 
 test("a module of a module set calls its own async fn (reviewer-provided)", () => {
-  const modules = { Main: "async fn one() : U8 => 1U8; async fn two() : U8 => { let a = await one(); a } let mut r : U8 = 0U8; two(x => { r = x; }); r" };
+  const modules = { Main: "async fn one() : U8 => 1U8; async fn two() : U8 => { let a = one().await; a } let mut r : U8 = 0U8; two(x => { r = x; }); r" };
   expect(interpretAndCompileTuffModules("Main", modules, {})).toEqual(ok(1));
 });
 
@@ -115,7 +115,7 @@ test("a plain fn sees the result of an async fn that itself awaits (reviewer-pro
     async fn base() : U8 => 5U8;
 
     async fn inner() : U8 => {
-      let v = await base();
+      let v = base().await;
       v
     }
 
@@ -152,4 +152,11 @@ test("a plain fn sees only what the callback wrote before the callee returned (r
   `;
 
   expect(interpretAndCompileTuff(program)).toEqual(ok(0));
+});
+
+test.each<[string, string]>([
+  ["async fn f() : U8 => { let a = await one(); a } 1", "written before the call"],
+  ["struct P { await : U8 } 1", 'the field "await"'],
+])("interpretTuff(%p) is refused with %p", (input, cause) => {
+  expect(messageOf(input)).toContain(cause);
 });

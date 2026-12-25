@@ -954,7 +954,7 @@ func(3, 4)
 async fn one() : U8 => 1U8;
 
 async fn next() : U8 => {
-  let x : U8 = await one();
+  let x : U8 = one().await;
   if (x <= U8::MAX - 1U8) { x + 1U8 } else { x }
 }
 
@@ -965,11 +965,12 @@ next(value => {
 result
 ```
 
-`async fn next() : U8` means `fn next(callback : (U8) => Void) : Void`, and `let x = await one(); rest` means `one(x => { rest })`. Nothing runs at the same time as anything else: the callback runs when the function it was given to calls it, and code after the call to an async function runs after that.
+`async fn next() : U8` means `fn next(callback : (U8) => Void) : Void`, and `let x = one().await; rest` means `one(x => { rest })`. Nothing runs at the same time as anything else: the callback runs when the function it was given to calls it, and code after the call to an async function runs after that.
 
 - The result type must be written. An async `Void` function takes a `() => Void` callback and has a braced body.
-- `await` is a whole statement of the async function's own body, `let x = await f();` or `await f();`. It cannot stand inside an expression, an `if`, a loop, or a closure.
-- `await f();` is for a `Void` result. To ignore a value, bind it to a name.
+- `await` is a whole statement of the async function's own body, `let x = f().await;` or `f().await;`. It cannot stand inside an expression, an `if`, a loop, or a closure.
+- `.await` follows the call it waits for, so no field may be named `await`.
+- `f().await;` is for a `Void` result. To ignore a value, bind it to a name.
 - Any function whose last parameter is a callback can be awaited.
 - A `return` cannot be used in an async function, and a method cannot be async.
 

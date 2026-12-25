@@ -60,6 +60,8 @@ export interface Context {
   readonly awaits: Map<Statement, Awaited>;
   /** The token position of the "{" that opens the body of the async fn being read, whose own statements may await. */
   readonly asyncBlock?: number;
+  /** The token position of the "." of the ".await" that ends the await statement being read, the one place it may stand. */
+  readonly awaitAt?: number;
   /** The name of the async fn whose body is being read, outside the fns and closures inside it. */
   readonly asyncName?: string;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
@@ -153,7 +155,7 @@ export function closingBrace(tokens: readonly Token[], pos: number): number | un
 }
 
 /** Where await may stand, which each misuse of it is told. */
-const AWAIT_PLACE = `write it as a statement of an async fn's own braced body, either let x = await f(); or await f();`;
+const AWAIT_PLACE = `write it as a statement of an async fn's own braced body, either let x = f().await; or f().await;`;
 
 /** The error for an await that stands anywhere but as a statement of an async fn's body. pos is the await word. */
 export function misplacedAwait<T>(ctx: Context, pos: number): Step<T> {
@@ -172,10 +174,34 @@ function wordAt(ctx: Context, pos: number): string | undefined {
   return token?.kind === TokenKind.Identifier ? token.text : undefined;
 }
 
-/** Whether a name or a path follows the await word at pos, as the call it waits for does. */
-export function opensAwaited(ctx: Context, pos: number): boolean {
+/** Whether a name or a path follows the await word at pos, as in "await f()", where the call comes before ".await". */
+export function opensPrefixAwait(ctx: Context, pos: number): boolean {
   const next = ctx.tokens[pos + 1]?.kind;
   return wordAt(ctx, pos) === "await" && (next === TokenKind.Identifier || next === TokenKind.Path);
+}
+
+/** The error for "await" written before what it waits for. */
+export function prefixAwait<T>(ctx: Context, pos: number): Step<T> {
+  return err(malformed(ctx.source, `"await" at ${locateToken(ctx, pos)} is written before the call it waits for`, "await is written after the call, as a suffix.", AWAIT_PLACE));
+}
+
+/** Whether ".await" starts at pos. */
+export function opensAwaitSuffix(ctx: Context, pos: number): boolean {
+  return ctx.tokens[pos]?.kind === TokenKind.Dot && wordAt(ctx, pos + 1) === "await";
+}
+
+/** The position of the "." of the first ".await" outside any brackets, from pos to the ";" or the bracket that ends what starts there. */
+export function awaitSuffix(ctx: Context, pos: number): number | undefined {
+  let depth = 0;
+  for (let at = pos; at < ctx.tokens.length; at += 1) {
+    const kind = ctx.tokens[at]?.kind;
+    if (kind === TokenKind.OpenParen || kind === TokenKind.OpenBracket || kind === TokenKind.OpenBrace) depth += 1;
+    if (kind === TokenKind.CloseParen || kind === TokenKind.CloseBracket || kind === TokenKind.CloseBrace) depth -= 1;
+    if (depth < 0 || (depth === 0 && kind === TokenKind.Semicolon)) return undefined;
+    if (depth === 0 && opensAwaitSuffix(ctx, at)) return at;
+  }
+
+  return undefined;
 }
 
 /** The Void result written at pos, if any. Void is a word of a result, not a type name, so parseType does not read it. */

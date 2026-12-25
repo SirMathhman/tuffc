@@ -1,5 +1,5 @@
 // async and await, which are written away as they are parsed, into continuation-passing fns. "async fn f() : T" takes one more
-// parameter, a continuation (T) => Void, which its result is given to. "let x = await g(); rest" calls g with a closure of x
+// parameter, a continuation (T) => Void, which its result is given to. "let x = g().await; rest" calls g with a closure of x
 // that runs the rest. No later pass knows about either word.
 import { locate } from "../../../../diagnostics/locate.ts";
 import { echoInput } from "../../../../diagnostics/diagnostic.ts";
@@ -7,7 +7,7 @@ import { err } from "../../../../diagnostics/result.ts";
 import { TokenKind, type IdentifierToken, type Token } from "../../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type CallExpr, type Expr, type FnParam, type LambdaExpr, type LambdaParam, type Statement, type TypeExpr } from "../../../base/ast.ts";
 import { FnMode } from "../../../nodes/ast-kinds.ts";
-import { blockNode, closingBrace, describe, locateToken, malformed, misplacedAwait, parsed, type Context, type Step } from "../../../base/parse-base.ts";
+import { RESERVED, awaitSuffix, blockNode, closingBrace, describe, locateToken, malformed, misplacedAwait, parsed, type Context, type Step } from "../../../base/parse-base.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
 type ExpressionParser = (ctx: Context, pos: number) => Step<Expr>;
@@ -17,25 +17,40 @@ const NOTHING: Expr = { kind: ExprKind.Void };
 /** Parses the statements from pos, as parseBody does in parse-block.ts. Passed in so the two modules do not import each other. */
 type BodyParser = (ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]) => Step<Body>;
 
+/** Where an await statement starts, and the "." of its ".await". */
+export interface AwaitPlace {
+  readonly start: number;
+  readonly dot: number;
+}
+
 /**
- * Parses the call that an await at word waits for, through its ";", in the block that opener opens. It gives the call as an
- * expression statement, and records it, with the parameter it binds, for continuationStatements to split the body at.
+ * Parses the statement "call.await;" at its place, in the block that opener opens. It gives the call as an expression statement,
+ * and records it, with the parameter it binds, for continuationStatements to split the body at.
  */
-export function parseAwait(ctx: Context, opener: Token | undefined, word: number, param: LambdaParam | undefined, parseExpression: ExpressionParser): Step<Statement> {
+export function parseAwait(ctx: Context, opener: Token | undefined, place: AwaitPlace, param: LambdaParam | undefined, parseExpression: ExpressionParser): Step<Statement> {
+  const word = place.dot + 1;
   if (opener === undefined || ctx.tokens[ctx.asyncBlock ?? -1] !== opener) return misplacedAwait(ctx, word);
 
-  const call = parseExpression(ctx, word + 1);
+  const call = parseExpression({ ...ctx, awaitAt: place.dot }, place.start);
   if (!call.ok) return call;
+  if (call.value.next !== place.dot) return misplacedAwait(ctx, word);
   if (call.value.node.kind !== ExprKind.Call) {
-    return err(malformed(ctx.source, `the value awaited at ${locateToken(ctx, word)} is not a call`, "await passes the rest of the body to the fn it calls, as that fn's last argument.", "await a call, such as let x = await f();"));
+    return err(malformed(ctx.source, `the value awaited at ${locateToken(ctx, word)} is not a call`, "await passes the rest of the body to the fn it calls, as that fn's last argument.", "await a call, such as let x = f().await;"));
   }
-  if (ctx.tokens[call.value.next]?.kind !== TokenKind.Semicolon) {
-    return err(malformed(ctx.source, `${describe(ctx.source, ctx.tokens[call.value.next])}, where ";" is required after an await`, "await is a statement of its own, and its call cannot be a part of a larger expression.", "end the statement after the call, and use the bound name in the next one, such as let x = await f(); x + 1"));
+  if (ctx.tokens[word + 1]?.kind !== TokenKind.Semicolon) {
+    return err(malformed(ctx.source, `${describe(ctx.source, ctx.tokens[word + 1])}, where ";" is required after an await`, "await ends a statement of its own, and its call cannot be a part of a larger expression.", "end the statement after .await, and use the bound name in the next one, such as let x = f().await; x + 1"));
   }
 
   const statement: Statement = { kind: StatementKind.Expression, value: call.value.node };
   ctx.awaits.set(statement, { word, call: call.value.node, param });
-  return parsed(statement, call.value.next + 1);
+  return parsed(statement, word + 2);
+}
+
+/** Whether the statement at pos is "call.await;". A keyword other than this starts a statement of its own kind. */
+export function opensAwaitStatement(ctx: Context, pos: number): boolean {
+  const token = ctx.tokens[pos];
+  const named = token?.kind === TokenKind.Path || (token?.kind === TokenKind.Identifier && (token.text === "this" || !RESERVED.has(token.text)));
+  return named && awaitSuffix(ctx, pos) !== undefined;
 }
 
 /** Parses "fn ..." and then the rest of the sequence, as parseAfterFn does in dispatch.ts, which imports this module's folder. */
@@ -43,7 +58,7 @@ type FnParser = (ctx: Context, opener: Token | undefined, pos: number, statement
 
 /** Parses an await statement at pos, and then the rest of the sequence. */
 export function parseAfterAwait(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseExpression: ExpressionParser, parseBody: BodyParser): Step<Body> {
-  const awaited = parseAwait(ctx, opener, pos, undefined, parseExpression);
+  const awaited = parseAwait(ctx, opener, { start: pos, dot: awaitSuffix(ctx, pos) ?? pos }, undefined, parseExpression);
   if (!awaited.ok) return awaited;
 
   return parseBody(ctx, opener, awaited.value.next, [...statements, awaited.value.node]);

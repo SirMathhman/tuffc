@@ -25,7 +25,9 @@ import {
   RESERVED,
   isFieldName,
   misplacedAwait,
-  opensAwaited,
+  opensAwaitSuffix,
+  opensPrefixAwait,
+  prefixAwait,
   type Parsed,
   type Step,
 } from "../base/parse-base.ts";
@@ -75,6 +77,12 @@ function continueAccess(ctx: Context, first: Parsed<Expr>): Step<Expr> {
   let next = first.next;
   const holds: Statement[] = [];
   while (ctx.tokens[next]?.kind === TokenKind.OpenBracket || ctx.tokens[next]?.kind === TokenKind.Dot) {
+    if (opensAwaitSuffix(ctx, next)) {
+      if (next === ctx.awaitAt) break;
+
+      return misplacedAwait(ctx, next + 1);
+    }
+
     if (ctx.tokens[next]?.kind === TokenKind.Dot) {
       const called = callOnValue(ctx, node, next, parseCallElements);
       if (called !== undefined) {
@@ -186,7 +194,7 @@ function parsePrimary(ctx: Context, pos: number, suffixes: boolean): Step<Expr> 
   if (token.kind === TokenKind.OpenBracket) return typeReceiverOperand(ctx, pos) ?? parseArray(ctx, token, pos, parseExpression);
   if (token.kind === TokenKind.OpenBrace) return ctx.parseBlock(ctx, pos);
   if (token.kind === TokenKind.Path) return parsePathOperand(ctx, token, pos);
-  if (opensAwaited(ctx, pos)) return misplacedAwait(ctx, pos);
+  if (opensPrefixAwait(ctx, pos)) return prefixAwait(ctx, pos);
   if (opensNamedLambda(ctx, pos)) return parseNamedLambda(ctx, pos, parseExpression);
   if (token.kind === TokenKind.Identifier) {
     // A "_" value is a parameter of the call argument that holds it, read under a name no source can write.
