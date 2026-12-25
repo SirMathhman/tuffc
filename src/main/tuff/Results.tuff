@@ -6,4 +6,4 @@ out struct Err<X> {
   error : X
 }
 
-out type Result<T, X> = Ok<T> | Err<X>;
+out type Result<T, X> = Ok<T> | Err<X>;h

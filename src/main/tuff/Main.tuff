@@ -1,4 +1,5 @@
 let { extern toFuture } = extern nativeLib;
+let &{ Result } = Results;
 
 extern type Promise<T>;
 extern type JSError;
