@@ -1,7 +1,7 @@
 import { locateToken } from "../../base/parse-base.ts";
 import { locate } from "../../../diagnostics/locate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
-import { err } from "../../../diagnostics/result.ts";
+import { err, ok } from "../../../diagnostics/result.ts";
 import { describe, malformed, moduleName, parsed, RESERVED, voidResult, type Context, type Step } from "../../base/parse-base.ts";
 import { Operator, TokenKind, type IdentifierToken, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType, type TypeExpr } from "../../base/ast.ts";
@@ -58,14 +58,15 @@ function badImport<T>(ctx: Context, cause: string, why: string): Step<T> {
  */
 export function parseImport(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
   const names: IdentifierToken[] = [];
+  // The "extern" before each name, which an error about the name points from.
+  const words: (Token | undefined)[] = [];
   let at = pos + 2;
   let more = true;
   while (more) {
     const name = ctx.tokens[at + 1];
-    if (!isWord(ctx.tokens[at], "extern") || name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
-      return badImport(ctx, `${describe(ctx.source, ctx.tokens[at])}, where "extern" and a name are required in an import`, "an import lists each native name after the word extern, and this part of the list is not one.");
-    }
+    if (!isWord(ctx.tokens[at], "extern") || name?.kind !== TokenKind.Identifier) return unlisted(ctx, ctx.tokens[at]);
 
+    words.push(ctx.tokens[at]);
     names.push(name);
     more = ctx.tokens[at + 2]?.kind === TokenKind.Comma;
     at += more ? 3 : 2;
@@ -76,15 +77,46 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
     return badImport(ctx, `the import at ${locateToken(ctx, pos)} does not end in "} = extern LIBRARY;"`, "an import names one native library after its list, and ends with a semicolon.");
   }
 
+  const listed = names.map((name) => name.text);
+  const repeated = names.find((name, index) => listed.indexOf(name.text) !== index);
+  if (repeated !== undefined) return importedTwice(ctx, repeated);
+
+  const structs = ctx.imported?.of(library.text, listed) ?? ok(new Map<string, StructType>());
+  if (!structs.ok) return structs;
+
+  // A reserved word is refused after the types are read, so that an interface that takes one says why.
+  const reserved = names.findIndex((name) => RESERVED.has(name.text));
+  if (reserved !== -1) return unlisted(ctx, words[reserved]);
+
   const imports = new Map(ctx.imports);
+  const types = new Map(ctx.types);
   for (const name of names) {
-    if (imports.has(name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported twice`, "a name stands for one function of one library.");
+    const struct = structs.value.get(name.text);
+    if (struct !== undefined) {
+      // A block may import a type again that a block around it imported.
+      const earlier = types.get(name.text);
+      if (earlier !== undefined && earlier !== struct) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported as a type, but the name is already declared`, "a name names one struct or alias in scope, and this name already does.");
+
+      types.set(name.text, struct);
+      continue;
+    }
+
+    if (imports.has(name.text)) return importedTwice(ctx, name);
     if (!declaredAfter(ctx, at + 5, name.text)) return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported with no extern fn that gives its signature`, "a native function has no Tuff types, so its extern fn must follow the import in the same block. A name that needs none is one of an exported interface of the library.");
 
     imports.set(name.text, library.text);
   }
 
-  return parseBody({ ...ctx, imports }, opener, at + 5, statements);
+  return parseBody({ ...ctx, imports, types }, opener, at + 5, statements);
+}
+
+/** The error for a part of an import's list that is not the word extern and a name. */
+function unlisted<T>(ctx: Context, word: Token | undefined): Step<T> {
+  return badImport(ctx, `${describe(ctx.source, word)}, where "extern" and a name are required in an import`, "an import lists each native name after the word extern, and this part of the list is not one.");
+}
+
+function importedTwice<T>(ctx: Context, name: IdentifierToken): Step<T> {
+  return badImport(ctx, `"${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is imported twice`, "a name stands for one function or type of one library.");
 }
 
 const PASSABLE_FIX = "use only those types in the parameters and the return type, write &Str and &[&Str] only as parameters, and write text results as &global Str; a reference, a function held in a struct or array, or the struct of a fn cannot cross to the host.";

@@ -42,6 +42,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Linked program:** the one source text made of the reached modules and then the entry's source.
 - **Native library:** TypeScript the caller gives under a name, run as a CommonJS module. Its `module.exports` is the host object of its functions.
 - **Native import:** `let { extern get } = extern nativeLib;`, which takes the function `get` from a library. An `extern fn get` after it in the same block gives the Tuff signature. The host name is `nativeLib::get`.
+- **Imported type:** `let { extern Container } = extern nativeLib;`, where `Container` is an exported interface of the library. It is a struct with the interface's fields, and needs no declaration.
 
 ### Values
 
@@ -130,7 +131,11 @@ Lint enforces the last three.
 - The only TypeScript run is what the caller of `interpretAndCompileTuffModules` gives as libraries, or the libraries of the project the command runs in, which a compiled file carries with it. No text from a module set is, and a module can name only a library that was given.
 - A program that does not pass the front end runs no library.
 - Every import is resolved before the program starts, and each library is run once for each call.
-- In a module set, every extern fn takes its function from a native import in scope. The import comes first, and each imported name has a signature. The parser alone decides this.
+- In a module set, every extern fn takes its function from a native import in scope. The import comes first, and each imported function has a signature. The parser alone decides this.
+- An imported interface is one struct type for the whole program, however many modules and blocks import it. Its name is in scope only where it is imported.
+- Importing never changes the program text, so every position in a diagnostic is one of the source the caller gave.
+- An interface that no struct can hold is refused by a diagnostic that names the library, the interface, and the part: a field whose type has no Tuff form, a name that Tuff cannot write, a second declaration of the interface, or nesting past the limit.
+- Reading a library for its types runs none of it.
 - For the interpreter, `module.exports` is the host object. Only its own functions are taken, and each is called with it as `this`. A compiled file instead imports each function by name from the library's file, with no loader of its own.
 - A library that the interpreter cannot parse, run, or take an export from is a diagnostic.
 
@@ -530,7 +535,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/interpret/emit-modules.ts`: writes the text of a compiled file.
 - `src/main/ts/interpret/replay.ts`: records each call that crosses in the interpreter's run, to a host and back, and replays them to the compiled run.
 - `src/main/ts/interpret/run-program.ts`: the number the interpreter's final value gives, and the compiling and running of the JavaScript.
-- `src/main/ts/interpret/native-transpile.ts`: turns a library's TypeScript into its script. It alone imports the TypeScript compiler, and the runtime never imports it.
+- `src/main/ts/interpret/native-transpile.ts`: turns a library's TypeScript into its script, and reads its exported interfaces. It alone imports the TypeScript compiler, and the runtime never imports it.
+- `src/main/ts/interpret/native-types.ts`: builds the struct types that a program imports from the libraries, and hands them to the parser with the program. It gets the reader of interfaces passed in, so it does not import the TypeScript compiler.
 - `src/main/ts/interpret/front-end.ts`: tokenize, parse, check, and the move and borrow check, with the limits on source and arguments. Every run and every compiled file starts here.
 - `src/main/ts/interpret/interpret-tuff.ts`: the run of the interpreter and of the compiler, and the comparison of the two.
 - `src/main/ts/interpret/source-modules.ts`: links the entry module and the modules it reaches into one source text. It uses only the tokenizer and diagnostics, and `interpret-tuff.ts` runs what it returns.
@@ -1119,6 +1125,8 @@ The checker should report each of these, with the reason and message the run giv
 - Let a source module name a sibling without its folders, or decide that full paths are required.
 - Give `interpretAndCompileTuffModules` the arguments that `interpretTuff` takes.
 - Let a native library import other libraries the caller gives.
+- Import a type alias, a union, and an interface with a literal field such as `ok : true`, so `Ok` and `Err` of a library can be used together.
+- Import an interface that a library exports by an `export { ... }` statement.
 - Name the source module in every diagnostic that arises in one.
 - Decide whether one namespace can span several source modules.
 

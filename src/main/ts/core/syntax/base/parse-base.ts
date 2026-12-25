@@ -1,5 +1,5 @@
 import { locate } from "../../diagnostics/locate.ts";
-import type { Contract } from "./ast.ts";
+import type { Contract, StructType } from "./ast.ts";
 import {
   FILES,
   InterpretTuffReason,
@@ -10,7 +10,7 @@ import {
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import { Operator, TokenKind, type IdentifierToken, type PathToken, type Token } from "./tokenize.ts";
 import { PATH_SEPARATOR, Suffix } from "../nodes/ast-kinds.ts";
-import { ExprKind, TypeKind, type CallExpr, type Expr, type LambdaParam, type Statement, type StructType, type TypeExpr } from "./ast.ts";
+import { ExprKind, TypeKind, type CallExpr, type Expr, type LambdaParam, type Statement, type TypeExpr } from "./ast.ts";
 
 /** One function that a source imports from a native library. */
 export interface NativeImport {
@@ -87,6 +87,8 @@ export interface Context {
    * Set for a module set, where every extern fn must be imported: each extern fn read is added to it with its library.
    */
   readonly required?: NativeImport[];
+  /** The types that the native libraries give, for a module set. */
+  readonly imported?: ImportedTypes;
   /** The native library that each imported name comes from, by the name. */
   readonly imports?: ReadonlyMap<string, string>;
   /** The names of the modules declared so far, each the one value of its module. */
@@ -95,6 +97,12 @@ export interface Context {
   readonly methodPaths?: ReadonlySet<string>;
   /** The paths of the out fns that change their struct. Such a method is called on a value, and has no path to read as one. */
   readonly mutatingPaths?: ReadonlySet<string>;
+}
+
+/** The types that native libraries give a program that imports them. */
+export interface ImportedTypes {
+  /** The structs of the names that are interfaces of the library, or why one of them cannot be a struct. */
+  of(library: string, names: readonly string[]): Result<ReadonlyMap<string, StructType>, InterpretTuffError>;
 }
 
 /**

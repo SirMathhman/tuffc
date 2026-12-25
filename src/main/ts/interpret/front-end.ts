@@ -9,7 +9,7 @@ import { checkMoves } from "../core/semantics/borrow/moves.ts";
 import { ARGS, argsKind } from "../core/semantics/types/base/kinds.ts";
 import type { Expr } from "../core/syntax/base/ast.ts";
 import { parse } from "../core/syntax/parse.ts";
-import type { NativeImport } from "../core/syntax/base/parse-base.ts";
+import type { ImportedTypes, NativeImport } from "../core/syntax/base/parse-base.ts";
 import { bracketProblem, thrownError, treeProblem } from "../core/syntax/base/nesting.ts";
 import { tokenize, type Token } from "../core/syntax/base/tokenize.ts";
 
@@ -40,7 +40,7 @@ function argsProblem(tuffSourceCode: string, args: readonly string[]): TuffError
  * Tokenizes, parses, and checks the source. required is given for a module set, and receives the extern fns that it imports.
  * types, when given, receives the type of each expression.
  */
-export function frontEnd(tuffSourceCode: string, args: readonly string[], required?: NativeImport[], types?: TypeTable): Result<Expr, TuffError> {
+export function frontEnd(tuffSourceCode: string, args: readonly string[], required?: NativeImport[], types?: TypeTable, imported?: ImportedTypes): Result<Expr, TuffError> {
   if (tuffSourceCode.length > MAX_SOURCE_LENGTH) {
     return err(
       interpretError(
@@ -76,7 +76,7 @@ export function frontEnd(tuffSourceCode: string, args: readonly string[], requir
   if (deep !== undefined) return err(deep);
 
   try {
-    return checkedTree(tuffSourceCode, tokens.value, required, types);
+    return checkedTree(tuffSourceCode, tokens.value, required, types, imported);
   } catch (thrown) {
     // A run of prefixes, such as !!!!x, nests without brackets, and can overflow before the tree can be measured.
     return err(thrownError(tuffSourceCode, thrown));
@@ -84,8 +84,8 @@ export function frontEnd(tuffSourceCode: string, args: readonly string[], requir
 }
 
 /** Parses the tokens and checks the tree, whose depth is limited before the checks walk it. */
-function checkedTree(tuffSourceCode: string, tokens: Token[], required: NativeImport[] | undefined, types: TypeTable | undefined): Result<Expr, TuffError> {
-  const tree = parse(tuffSourceCode, tokens, required);
+function checkedTree(tuffSourceCode: string, tokens: Token[], required: NativeImport[] | undefined, types: TypeTable | undefined, imported: ImportedTypes | undefined): Result<Expr, TuffError> {
+  const tree = parse(tuffSourceCode, tokens, required, imported);
   if (!tree.ok) return tree;
 
   const deep = treeProblem(tuffSourceCode, tree.value);

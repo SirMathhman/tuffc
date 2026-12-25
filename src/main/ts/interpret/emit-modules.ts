@@ -11,7 +11,7 @@ import { frontEnd } from "./front-end.ts";
 import { restated } from "./interpret-tuff.ts";
 import { noLibrary, type Natives } from "./native-libraries.ts";
 import { interfacesOf } from "./native-transpile.ts";
-import { importTypes } from "./native-types.ts";
+import { importedTypes } from "./native-types.ts";
 import { PATH_SEPARATOR } from "../core/syntax/nodes/ast-kinds.ts";
 import { mismatch, refused } from "./run-program.ts";
 import { linkSourceModules } from "./source-modules.ts";
@@ -51,13 +51,10 @@ export function emitTuffModules(entry: string, modules: Readonly<Record<string, 
   const linked = linkSourceModules(entry, modules);
   if (!linked.ok) return linked;
 
-  const typed = importTypes(linked.value, natives, interfacesOf);
-  if (!typed.ok) return typed;
-
-  const source = typed.value;
+  const source = linked.value;
   const imports: NativeImport[] = [];
   const types: TypeTable = new Map();
-  const tree = frontEnd(source, [], imports, types);
+  const tree = frontEnd(source, [], imports, types, importedTypes(natives, interfacesOf));
   if (!tree.ok) return restated(entry, tree);
 
   const missing = imports.find(({ library }) => !Object.hasOwn(libraries, library));

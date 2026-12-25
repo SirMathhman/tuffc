@@ -271,3 +271,43 @@ test.each<[string, string]>([
   expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
   if (!result.ok) expect(result.error.cause).toContain(part);
 });
+
+const lib = "export interface Ok<T> { value : T }";
+const imp = "let { extern Ok } = extern lib; ";
+
+test("two modules that import an interface share one struct", () => {
+  const modules = { A: `${imp}out fn get() => Ok<I32> { value : 1 };`, Index: `${imp}let x : Ok<I32> = A.get(); x.value` };
+  expect(interpretAndCompileTuffModules("Index", modules, { lib })).toEqual(ok(1));
+});
+
+test("an interface may be imported again in an inner block", () => {
+  const index = `${imp}fn f() : I32 => { ${imp}Ok<I32> { value : 1 }.value } f()`;
+  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(1));
+});
+
+test.each<[string, string]>([
+  ["let {\n extern Ok\n} = extern lib;\nlet a = ;\n1", "line 4, column 9"],
+  [`${imp}let a = ; 1`, "line 1, column 41"],
+  ["let { extern Ok, extern Ok } = extern lib; 1", "is imported twice"],
+])("interpretTuff(%p) reports %p", (index, part) => {
+  const result = interpretAndCompileTuffModules("Index", { Index: index }, { lib });
+  expect(result.ok ? "" : result.error.cause).toContain(part);
+});
+
+test.each<[string, string, string]>([
+  ["A", "export interface A { x: boolean } export interface A { y: boolean }", "declared more than once"],
+  ["A", "export interface A { type: boolean }", '"type"'],
+  ["A", "export interface A { $x: boolean }", '"$x"'],
+  ["Bool", "export interface Bool { a: boolean }", '"Bool"'],
+  ["A", "export interface A<U8> { a: U8 }", '"U8"'],
+  ["A", `export interface A { x: ${"(".repeat(20000)}boolean${")".repeat(20000)} }`, "nest"],
+  ["P", "export interface P { o: O } export interface O { v: boolean }", "import"],
+  ["P, extern Q", "export interface P { q: Q } export interface Q { p: P }", "hold"],
+])("an import of %s from a library that no struct can hold is refused", (names, lib, part) => {
+  const result = interpretAndCompileTuffModules("Index", { Index: `let { extern ${names} } = extern lib; 1` }, { lib });
+  expect(result).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.HostFailure } });
+  if (result.ok) return;
+
+  expect(result.error.cause).toContain('native library "lib"');
+  expect(result.error.cause).toContain(part);
+});

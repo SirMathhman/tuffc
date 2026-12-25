@@ -1,133 +1,75 @@
-// Gives a program the types that it imports from native libraries. An imported interface is written into the program as the
-// struct with the same fields, so every later stage reads it as a struct that the program declares.
+// Gives the parser the types that a program imports from native libraries. An imported interface is one struct with the same
+// fields, built once however many modules import it, so every later stage reads it as a struct that the program declares.
 import type { InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
-import { TokenKind, tokenize, type Token } from "../core/syntax/base/tokenize.ts";
+import { TypeKind, type FieldDecl, type StructType } from "../core/syntax/base/ast.ts";
+import type { ImportedTypes } from "../core/syntax/base/parse-base.ts";
 import type { Natives } from "./native-libraries.ts";
 
-/** An interface of a library, as the Tuff struct that stands for it. */
+/** An interface of a library, from which its struct is built once the structs that it names are. */
 export interface NativeType {
-  readonly declaration: string;
-  /** The other interfaces that its fields name, which must be declared before it. */
+  readonly params: readonly string[];
+  /** The other interfaces that its fields name. */
   readonly uses: readonly string[];
+  fields(structs: ReadonlyMap<string, StructType>): readonly FieldDecl[];
+  /** The error for this interface, when an import cannot give it what it names. */
+  refused(part: string): InterpretTuffError;
 }
 
-/** The exported interfaces of a library by name, each as a struct or as why it cannot be one. */
+/** The exported interfaces of a library by name, each as a type or as why it cannot be one. */
 export type NativeTypes = ReadonlyMap<string, Result<NativeType, InterpretTuffError>>;
 
 /** Reads the exported interfaces of a library. Passed in, so this module does not import the TypeScript compiler. */
-export type TypesOf = (library: string, text: string) => NativeTypes;
+export type TypesOf = (library: string, text: string) => Result<NativeTypes, InterpretTuffError>;
 
-/** One "extern NAME" of an import. */
-interface Imported {
-  readonly name: string;
-}
+/** The types that the libraries give a program. A library is read, not run, and an import of one not given finds none. */
+export function importedTypes(natives: Natives, typesOf: TypesOf): ImportedTypes {
+  const read = new Map<string, Result<NativeTypes, InterpretTuffError>>();
+  const built = new Map<string, StructType>();
+  // An imported struct has no position in the program, so it takes a number that no declared struct has.
+  let lastId = 0;
 
-/** An import "let { extern NAME, ... } = extern LIBRARY ;", which takes the text from start up to end. */
-interface Import {
-  readonly start: number;
-  readonly end: number;
-  readonly names: readonly Imported[];
-  readonly library: string;
-}
-
-function isWord(token: Token | undefined, text: string): boolean {
-  return token?.kind === TokenKind.Identifier && token.text === text;
-}
-
-/** The import whose "let" is at pos, or undefined when the tokens there are none. The parser reports a malformed one. */
-function importAt(tokens: readonly Token[], pos: number): Import | undefined {
-  const first = tokens[pos];
-  if (first === undefined || !isWord(first, "let") || tokens[pos + 1]?.kind !== TokenKind.OpenBrace) return undefined;
-
-  const names: Imported[] = [];
-  let at = pos + 2;
-  for (;;) {
-    const name = tokens[at + 1];
-    if (!isWord(tokens[at], "extern") || name?.kind !== TokenKind.Identifier) return undefined;
-
-    names.push({ name: name.text });
-
-    if (tokens[at + 2]?.kind !== TokenKind.Comma) break;
-
-    at += 3;
-  }
-
-  const [close, equals, extern, library, semicolon] = tokens.slice(at + 2, at + 7);
-  if (close?.kind !== TokenKind.CloseBrace || equals?.kind !== TokenKind.Equals || !isWord(extern, "extern")) return undefined;
-  if (library?.kind !== TokenKind.Identifier || semicolon?.kind !== TokenKind.Semicolon) return undefined;
-
-  return { start: first.index, end: semicolon.index + 1, names, library: library.text };
-}
-
-/** The structs of the imported types, each after the ones its fields name. */
-function declarations(names: readonly string[], types: NativeTypes): Result<readonly string[], InterpretTuffError> {
-  const written = new Map<string, string>();
-  const open = new Set<string>();
-  const write = (name: string): InterpretTuffError | undefined => {
-    const type = types.get(name);
-    // A struct that names one already being written is left for the parser, which refuses the order.
-    if (type === undefined || written.has(name) || open.has(name)) return undefined;
-    if (!type.ok) return type.error;
-
-    open.add(name);
-    for (const used of type.value.uses.filter((other) => names.includes(other))) {
-      const failed = write(used);
-      if (failed !== undefined) return failed;
-    }
-
-    written.set(name, type.value.declaration);
-
-    return undefined;
+  const libraryTypes = (library: string): Result<NativeTypes, InterpretTuffError> => {
+    const text = Object.hasOwn(natives, library) ? natives[library] : undefined;
+    const types = read.get(library) ?? (text === undefined ? ok(new Map()) : typesOf(library, text));
+    read.set(library, types);
+    return types;
   };
 
-  for (const name of names) {
-    const failed = write(name);
-    if (failed !== undefined) return err(failed);
-  }
+  return {
+    of(library, names) {
+      const types = libraryTypes(library);
+      if (!types.ok) return types;
 
-  return ok([...written.values()]);
-}
+      const structs = new Map<string, StructType>();
+      const open = new Set<string>();
+      const build = (name: string, type: NativeType): InterpretTuffError | undefined => {
+        if (structs.has(name)) return undefined;
+        if (open.has(name)) return type.refused(`it and the interfaces that its fields name hold each other, so no value of them could be built`);
 
-/** The text that stands for an import: the structs of its types, and an import of what is left, which is its functions. */
-function rewritten(found: Import, types: NativeTypes): Result<string, InterpretTuffError> {
-  const names = found.names.map(({ name }) => name);
-  const structs = declarations(names.filter((name) => types.has(name)), types);
-  if (!structs.ok) return structs;
+        open.add(name);
+        for (const used of type.uses) {
+          if (!names.includes(used)) return type.refused(`a field of it names "${used}", so add extern ${used} to the import list`);
 
-  const functions = names.filter((name) => !types.has(name)).map((name) => `extern ${name}`);
-  const rest = functions.length === 0 ? [] : [`let { ${functions.join(", ")} } = extern ${found.library};`];
+          const other = types.value.get(used);
+          const failed = other === undefined ? undefined : other.ok ? build(used, other.value) : other.error;
+          if (failed !== undefined) return failed;
+        }
 
-  return ok([...structs.value, ...rest].join(" "));
-}
+        const key = `${library} ${name}`;
+        const struct = built.get(key) ?? { kind: TypeKind.Struct, name, id: --lastId, params: type.params, args: [], fields: type.fields(structs) };
+        built.set(key, struct);
+        structs.set(name, struct);
+        return undefined;
+      };
 
-/**
- * The program with each import of an interface replaced by its struct. A library is read, not run. An import of a library that
- * is not given is left as it is, for the run to report.
- */
-export function importTypes(source: string, natives: Natives, typesOf: TypesOf): Result<string, InterpretTuffError> {
-  const tokens = tokenize(source);
-  // A source that does not tokenize is reported by the front end.
-  if (!tokens.ok) return ok(source);
+      for (const name of names) {
+        const type = types.value.get(name);
+        const failed = type === undefined ? undefined : type.ok ? build(name, type.value) : type.error;
+        if (failed !== undefined) return err(failed);
+      }
 
-  const read = new Map<string, NativeTypes>();
-  let result = "";
-  let copied = 0;
-  for (const [pos] of tokens.value.entries()) {
-    const found = importAt(tokens.value, pos);
-    const text = found === undefined || !Object.hasOwn(natives, found.library) ? undefined : natives[found.library];
-    if (found === undefined || text === undefined) continue;
-
-    const types = read.get(found.library) ?? typesOf(found.library, text);
-    read.set(found.library, types);
-    if (!found.names.some(({ name }) => types.has(name))) continue;
-
-    const written = rewritten(found, types);
-    if (!written.ok) return written;
-
-    result += source.slice(copied, found.start) + written.value;
-    copied = found.end;
-  }
-
-  return ok(result + source.slice(copied));
+      return ok(structs);
+    },
+  };
 }
