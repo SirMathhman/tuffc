@@ -326,3 +326,14 @@ test.each<[string, string, string]>([
   expect(result.error.cause).toContain('native library "lib"');
   expect(result.error.cause).toContain(part);
 });
+
+test("the reason for a refused field names the literal types that work", () => {
+  const result = interpretAndCompileTuffModules("Index", { Index: "let { extern Bad } = extern lib; 1" }, { lib: "export interface Bad { ok: 1 }" });
+  expect(result.ok ? "" : result.error.why).toContain("true or false");
+});
+
+test("a parenthesized literal type holds its value", () => {
+  const lib = "export interface Flag { ok: ((true)) }";
+  const index = "let { extern Flag } = extern lib; if (Flag { ok : true }.ok) { 1 } else { 0 }";
+  expect(interpretAndCompileTuffModules("Index", { Index: index }, { lib })).toEqual(ok(1));
+});

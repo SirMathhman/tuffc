@@ -42,7 +42,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Linked program:** the one source text made of the reached modules and then the entry's source.
 - **Native library:** TypeScript the caller gives under a name, run as a CommonJS module. Its `module.exports` is the host object of its functions.
 - **Native import:** `let { extern get } = extern nativeLib;`, which takes the function `get` from a library. An `extern fn get` after it in the same block gives the Tuff signature. The host name is `nativeLib::get`.
-- **Imported type:** `let { extern Container } = extern nativeLib;`, where `Container` is an exported interface of the library. It is a struct with the interface's fields, and needs no declaration.
+- **Imported type:** `let { extern Container } = extern nativeLib;`, where `Container` is an exported interface of the library. It is a struct with the interface's fields, and needs no declaration. A field of the type `true` or `false` is a `Bool` that takes only that value.
 
 ### Values
 
@@ -133,6 +133,7 @@ Lint enforces the last three.
 - Every import is resolved before the program starts, and each library is run once for each call.
 - In a module set, every extern fn takes its function from a native import in scope. The import comes first, and each imported function has a signature. The parser alone decides this.
 - An imported interface is one struct type for the whole program, however many modules and blocks import it. Its name is in scope only where it is imported.
+- A field that takes one value holds it in every struct that Tuff builds: the literal writes that value itself, nothing assigns the field, and a type argument does not change it. A struct that a host returns is trusted, like every host value.
 - Importing never changes the program text, so every position in a diagnostic is one of the source the caller gave.
 - An interface that no struct can hold is refused by a diagnostic that names the library, the interface, and the part: a field whose type has no Tuff form, a name that Tuff cannot write, a second declaration of the interface, or nesting past the limit.
 - Reading a library for its types runs none of it.
@@ -1125,7 +1126,7 @@ The checker should report each of these, with the reason and message the run giv
 - Let a source module name a sibling without its folders, or decide that full paths are required.
 - Give `interpretAndCompileTuffModules` the arguments that `interpretTuff` takes.
 - Let a native library import other libraries the caller gives.
-- Import a type alias, a union, and an interface with a literal field such as `ok : true`, so `Ok` and `Err` of a library can be used together.
+- Import a type alias and a union, so `Ok` and `Err` of a library can be one `Result`, told apart by the value of their `ok` field.
 - Import an interface that a library exports by an `export { ... }` statement.
 - Name the source module in every diagnostic that arises in one.
 - Decide whether one namespace can span several source modules.

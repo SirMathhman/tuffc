@@ -20,7 +20,7 @@ export function transpileNative(library: string, source: string): Result<string,
   return err(failure(library, `the native library "${echoInput(library)}" does not parse: ${ts.flattenDiagnosticMessageText(problem.messageText, " ")}`, nativeWhy, nativeFix(library)));
 }
 
-const TYPE_WHY = "an imported interface becomes a struct, whose fields must be types that Tuff reads the same way: a type parameter, boolean, another exported interface of the library, or a function type of these.";
+const TYPE_WHY = "an imported interface becomes a struct, whose fields must be types that Tuff reads the same way: a type parameter, boolean, the literal type true or false, another exported interface of the library, or a function type of these.";
 
 /** The names that Tuff reads as its own types, so no struct or type parameter can take them. */
 const BUILT_IN: ReadonlySet<string> = new Set([...NUMBER_SUFFIXES, "Bool", "Char", "Void", TEXT_NAME]);
@@ -107,10 +107,14 @@ interface BuiltField {
 
 /** The value of the type true or false, or undefined when the type is another. */
 function booleanLiteral(node: ts.TypeNode): boolean | undefined {
-  if (!ts.isLiteralTypeNode(node)) return undefined;
-  if (node.literal.kind === ts.SyntaxKind.TrueKeyword) return true;
+  // A loop, since parentheses may nest deeply.
+  let type = node;
+  while (ts.isParenthesizedTypeNode(type)) type = type.type;
 
-  return node.literal.kind === ts.SyntaxKind.FalseKeyword ? false : undefined;
+  if (!ts.isLiteralTypeNode(type)) return undefined;
+  if (type.literal.kind === ts.SyntaxKind.TrueKeyword) return true;
+
+  return type.literal.kind === ts.SyntaxKind.FalseKeyword ? false : undefined;
 }
 
 /** The fields that stand for the members of an interface, or the part of one that none stands for. */
