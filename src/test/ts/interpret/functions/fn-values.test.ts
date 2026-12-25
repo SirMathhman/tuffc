@@ -68,3 +68,27 @@ test("interpretTuff rejects a closure with a repeated parameter (reviewer-provid
 test("interpretTuff says what a called name holds when it is not a function (reviewer-provided)", () => {
   expect(interpretAndCompileTuff("let f = 5; f()")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch, cause: expect.stringContaining("a number") } });
 });
+
+const RUN = "fn hi() : Void => {}; fn run(f : () => Void) : Void => { f(); }; fn t(f : () => I32) : I32 => f(); ";
+
+test.each<[string, number]>([
+  [`${RUN}t(if (true) () => { 1 } else () => { 2 }); 9`, 9],
+  [`${RUN}run(if (true) () : Void => { hi(); } else () : Void => { }); 1`, 1],
+  [`${RUN}run(() => { run(() => { hi(); }); }); 1`, 1],
+  [`${RUN}let a = [() => { hi(); }]; 1`, 1],
+  [`${RUN}() => { hi(); }; 1`, 1],
+])("interpretTuff(%p) takes a closure's braces as no block, giving %p (reviewer-provided)", (input, value) => {
+  expect(interpretAndCompileTuff(guarded(input))).toEqual(ok(value));
+});
+
+test.each<string>([`${RUN}t(() => { 1 } + 1); 1`, "{ 1 } * 2; 3"])("interpretTuff(%p) still refuses a block in a statement (reviewer-provided)", (input) => {
+  expect(interpretAndCompileTuff(guarded(input))).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});
+
+test.each<[string, string]>([
+  ["fn hi() : Void => {}; let f = () : Void => 3; f(); 1", "its result type is Void"],
+  ["fn hi() : Void => {}; let f : &() => U8 = () => { hi(); }; 1", "=> Void"],
+])("interpretTuff(%p) spells the type as %p (reviewer-provided)", (input, spelled) => {
+  const result = interpretAndCompileTuff(input);
+  expect(result.ok ? "" : result.error.message).toContain(spelled);
+});

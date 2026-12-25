@@ -7,7 +7,7 @@
     "test" : "bun test --coverage --coverage-reporter=lcov",
     "tuffc": "bun src/main/ts/cli/main.ts",
     "typecheck": "bun check",
-    "lint": "bun run lint:eslint && bun run lint:circular && bun run lint:folders",
+    "lint": "bun run lint:eslint && bun run lint:circular && bun run lint:folders && bun run typecheck",
     "lint:eslint": "eslint -c tuffc.eslint.config.js --max-warnings 0 .",
     "lint:circular": "bun scripts/diagram.ts --check",
     "lint:folders": "bun scripts/folder-limits.ts",

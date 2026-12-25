@@ -46,6 +46,8 @@ export interface Context {
   readonly contracts?: ReadonlyMap<string, Contract>;
   /** The token index of the body's "{" of a fn that returns Void, whose block may end in no expression. */
   readonly voidBody?: number;
+  /** The token position of each "{" that opens the whole body of a closure, which the parser adds to as it reads closures. */
+  readonly closureBodies: Set<number>;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
   readonly moduleBody?: boolean;
   /**
@@ -119,6 +121,21 @@ export function describe(source: string, token: Token | undefined): string {
 
 export function parsed<T>(node: T, next: number): Step<T> {
   return ok({ node, next });
+}
+
+/** The position of the "}" that closes the "{" at pos, or undefined when no "{" is there or nothing closes it. */
+export function closingBrace(tokens: readonly Token[], pos: number): number | undefined {
+  if (tokens[pos]?.kind !== TokenKind.OpenBrace) return undefined;
+
+  let depth = 0;
+  for (let at = pos; at < tokens.length; at += 1) {
+    const kind = tokens[at]?.kind;
+    if (kind === TokenKind.OpenBrace) depth += 1;
+    if (kind === TokenKind.CloseBrace) depth -= 1;
+    if (depth === 0) return at;
+  }
+
+  return undefined;
 }
 
 /** The Void result written at pos, if any. Void is a word of a result, not a type name, so parseType does not read it. */

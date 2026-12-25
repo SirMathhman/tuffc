@@ -366,6 +366,7 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 #### Closures
 
 - A closure body is checked where it is written, by the same rules as a fn body. A braced body with no final expression gives `Void`, as a braced fn body does.
+- A closure may write `Void` as its result. A braced body that is the whole body of a closure is not a block expression, so a statement may hold it, wherever the closure stands: `run(() => { hi(); });`. The parser records each such brace as it reads the closure, and no rule guesses it again from the tokens around it.
 - A closure parameter written without a type takes it from the function type of the parameter the closure is passed to. The call check reads such arguments after the others, so these may give the callee's type parameters first, repeating while a closure gives a type another one needs, and records the types for the run. Where nothing gives a type, the check rejects the closure.
 - `_` as a value is a placeholder. The innermost call argument that holds one, and is more than the `_` itself, is a closure with one parameter for each, so `f(o.map(_ + 1))` maps inside `f`. The parser decides this from the parsed tree, so a `_` that is a wildcard, a field, or a declared name is not one. The parameters have names no source can write, and messages call them `_`. No later pass knows about the form.
 
@@ -549,7 +550,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types with their ranges (`SUFFIX_RANGES`), `sizedBound` for `TYPE::MAX` and `TYPE::MIN`, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
 - `forms/parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Suffixes live here.
-- `parse-base.ts`: parser context and error helpers.
+- `parse-base.ts`: parser context, error helpers, and the token tests that several rules share: the `Void` result word, which every fn, out fn, extern fn, contract method, function type, and closure result reads through it, and the brace that closes another. A diagnostic spells the type `Void`, as source does.
 - `nesting.ts`: the nesting limit, on tokens and on the tree, without recursion.
 - `access.ts`: the path of an assignment or read, shared with the checks.
 
@@ -568,7 +569,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 ### Syntax: statements and types
 
-- `statements/`: blocks, `if`, `while`, and `for`.
+- `statements/`: blocks, `if`, `while`, and `for`. `finish-body.ts` ends a sequence at an expression, as a statement or the final value.
 - `statements/simple/`: assignments, `yield`, and `return`.
 - `statements/declarations/`: `fn`, `extern fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
@@ -743,6 +744,8 @@ The example project the command runs is `src/main/tuff/`, with its library in `s
 
 Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/` grouped by language feature, and a feature with many files split into subfolders, such as `src/test/ts/interpret/structs/methods/`, lint-rule tests in `src/test/ts/config/`, and script tests in `src/test/ts/scripts/`. Production modules never sit beside tests or import from `src/test/ts/`.
 
+`bun run lint` includes the type check, so a change that lints also type-checks.
+
 ## Potential Problems
 
 ### Statements and blocks
@@ -750,7 +753,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 - **Operator surprises:** the [tutorial](docs/TUTORIAL.md#15-when-something-goes-wrong) lists common mistakes. The diagnostic for each must say the way out.
 - **Unrun branches:** a static error that only the evaluator finds is silent in a branch that does not run. The checks of `*` run before the run, so `*x` on a number is refused even in a branch that does not run.
 - **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
-- **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions.
+- **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions. The check skips the braces the parser recorded as closure bodies.
 - **Stack depth:** the interpreter takes more stack for each call than compiled code does, so it runs out sooner.
 - **Comment openers:** `/*` and `//` open a comment wherever they stand outside quotes, so a division by a dereference needs a space, `a / *r`. Written `a /*r`, it starts a comment, which a later `*/` can close without any error.
 
@@ -1058,7 +1061,7 @@ The checker should report each of these, with the reason and message the run giv
 - Decide whether `&mut` is exclusive, and enforce it.
 - Decide whether a shape case should read its subject without moving it, as a pattern test does.
 - Accept a nested block ending in bare `this` as the last value of a fn body, `{ let y = 2U8; this }`. Only `{ this }` works today.
-- Accept a Void body that ends in a Void call, `{ g() }`.
+- Accept a Void body that ends in a Void call, `{ g() }`, and a closure whose bare body is one, `() => g()`.
 - Let `Counter().increment().amount` pass the borrow check. The walker does not know the kind of that field, so it keeps the loans.
 
 ### Nonfunctional Requirements
@@ -1070,7 +1073,6 @@ The checker should report each of these, with the reason and message the run giv
 - Make `InterpretTuffError` a discriminated union on `reason`.
 - Carry a return as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
-- Read the word `Void` in a fn result, a contract method, a function type, and a closure body through one helper, not a copy of the token test in each parser.
 - Hold what the checker knows of a name, its refinements and lengths, in one typed record with one operation that ends each fact when the name is written or shadowed.
 - Carry the `mut` mark into the kinds the borrow pass reads, so the write checks need no `isQuery` guard. Today the pass rebuilds kinds without it.
 - Build every struct type through one constructor, so a rebuilt type cannot drop a property of its declaration.

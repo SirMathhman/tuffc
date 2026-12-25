@@ -63,7 +63,7 @@ export function parse(
   tokens: Token[],
   required?: NativeImport[],
 ): Result<Expr, InterpretTuffError> {
-  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set(), required };
+  const ctx: Context = { source, tokens, parseBlock: parseBraced, types: new Map(), aliasParams: new Map(), paths: new Set(), namespaces: new Set(), modules: new Set(), required, closureBodies: new Set() };
   const body = parseBody(ctx, undefined, 0, []);
   if (!body.ok) return err(body.error);
 

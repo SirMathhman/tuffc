@@ -6,7 +6,7 @@ import { TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type TypeExpr } from "../../base/ast.ts";
 import { parseType } from "../../types/parse-type.ts";
 import { isObjectType } from "../../types/object-type.ts";
-import { moduleName } from "../../base/parse-base.ts";
+import { closingBrace, moduleName, voidResult } from "../../base/parse-base.ts";
 import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
 import { expectSemicolon } from "../simple/parse-assign.ts";
 import { isReceiver, parseParams, parseThisFn, problem } from "./parse-fn.ts";
@@ -135,7 +135,8 @@ function outReturn(ctx: Context, pos: number): Step<TypeExpr> {
   const dot = ctx.tokens[pos + 3];
   const self = ctx.tokens[pos + 4];
   const word = ctx.tokens[pos];
-  if (word?.kind === TokenKind.Identifier && word.text === "Void") return parsed({ kind: TypeKind.Void }, pos + 1);
+  const nothing = voidResult(ctx, pos);
+  if (nothing !== undefined) return nothing;
 
   const reference = word?.kind === TokenKind.Ampersand && mut?.kind === TokenKind.Identifier && mut.text === "mut";
   const ofEnclosing = enclosing !== undefined && struct?.kind === TokenKind.Identifier && struct.text === enclosing.name;
@@ -147,23 +148,12 @@ function outReturn(ctx: Context, pos: number): Step<TypeExpr> {
 
 /** Whether the braces that open at pos end in this, so the body builds a struct. */
 function endsInThis(ctx: Context, pos: number): boolean {
-  if (ctx.tokens[pos]?.kind !== TokenKind.OpenBrace) return false;
+  const close = closingBrace(ctx.tokens, pos);
+  if (close === undefined) return false;
 
-  let depth = 0;
-  for (let at = pos; at < ctx.tokens.length; at++) {
-    const kind = ctx.tokens[at]?.kind;
-    if (kind === TokenKind.OpenBrace) depth += 1;
-    if (kind !== TokenKind.CloseBrace) continue;
-
-    depth -= 1;
-    if (depth > 0) continue;
-
-    const last = ctx.tokens[at - 1];
-    // NAME.this is a receiver, not a bare this.
-    return last?.kind === TokenKind.Identifier && last.text === "this" && ctx.tokens[at - 2]?.kind !== TokenKind.Dot;
-  }
-
-  return false;
+  const last = ctx.tokens[close - 1];
+  // NAME.this is a receiver, not a bare this.
+  return last?.kind === TokenKind.Identifier && last.text === "this" && ctx.tokens[close - 2]?.kind !== TokenKind.Dot;
 }
 
 /** Parses an out fn whose body ends in this, a method that builds a struct of its own. pos is the arrow. */

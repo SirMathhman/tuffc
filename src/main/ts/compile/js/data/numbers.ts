@@ -55,7 +55,7 @@ export function convert(writer: Writer, value: Emitted, wanted: Kind, consumed =
 }
 
 /** The JavaScript that fits a plain number to a sized type, which the number must lie within. */
-function fitText(js: string, wanted: string): string {
+function fitText(js: string, wanted: ValueKind): string {
   return BIG.has(wanted) ? `$.fitBig(BigInt(${js}), "${wanted}")` : `$.fit(${js}, "${wanted}")`;
 }
 

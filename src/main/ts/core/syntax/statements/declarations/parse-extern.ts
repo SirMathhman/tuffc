@@ -2,13 +2,13 @@ import { locateToken } from "../../base/parse-base.ts";
 import { locate } from "../../../diagnostics/locate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err } from "../../../diagnostics/result.ts";
-import { describe, malformed, moduleName, parsed, RESERVED, type Context, type Step } from "../../base/parse-base.ts";
+import { describe, malformed, moduleName, parsed, RESERVED, voidResult, type Context, type Step } from "../../base/parse-base.ts";
 import { TokenKind, type IdentifierToken, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../../base/ast.ts";
 import { PATH_SEPARATOR } from "../../nodes/ast-kinds.ts";
 import { globalTextType, parseType } from "../../types/parse-type.ts";
 import { typeName } from "../../types/type-name.ts";
-import { opensVoid, parseParams } from "./parse-fn.ts";
+import { parseParams } from "./parse-fn.ts";
 
 /** The return type of a Void extern fn. */
 const VOID_TYPE: TypeExpr = { kind: TypeKind.Void };
@@ -185,9 +185,8 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
     return err(malformed(ctx.source, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters of an extern fn`, "an extern fn states its return type after its parameters, and the colon is missing.", `write the return type after a colon, such as extern fn ${name.text}() : I32;.`));
   }
 
-  // Void is a word in a return type, not a type name.
   const globalResult = globalTextType(ctx, params.value.next + 1);
-  const returned = globalResult ?? (opensVoid(ctx, params.value.next + 1) ? parsed(VOID_TYPE, params.value.next + 2) : parseType(ctx, params.value.next + 1));
+  const returned = globalResult ?? voidResult(ctx, params.value.next + 1) ?? parseType(ctx, params.value.next + 1);
   if (!returned.ok) return returned;
 
   if (globalResult === undefined && hostText(returned.value.node)) {

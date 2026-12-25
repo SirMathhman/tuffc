@@ -3,7 +3,7 @@
 import { locate } from "../../diagnostics/locate.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { ExprKind, type Expr, type LambdaExpr, type LambdaParam, type TypeExpr } from "../base/ast.ts";
-import { RESERVED, describe, fail, parsed, voidResult, type Context, type Step } from "../base/parse-base.ts";
+import { RESERVED, closingBrace, describe, fail, parsed, voidResult, type Context, type Step } from "../base/parse-base.ts";
 import { parseType } from "../types/parse-type.ts";
 
 /** Parses a whole expression, as parseExpression does in parse-expr.ts. Passed in so the two modules do not import each other. */
@@ -68,29 +68,12 @@ export function parseLambda(ctx: Context, pos: number, parseExpression: Expressi
 
 /** Parses the body of a closure at pos. As in a Void fn, a braced body may end in no expression: the closure then gives Void. */
 function parseClosureBody(ctx: Context, pos: number, parseExpression: ExpressionParser): Step<Expr> {
-  const braced = ctx.tokens[pos]?.kind === TokenKind.OpenBrace;
-  return parseExpression(braced ? { ...ctx, voidBody: pos } : ctx, pos);
-}
+  const close = closingBrace(ctx.tokens, pos);
+  const body = parseExpression(ctx.tokens[pos]?.kind === TokenKind.OpenBrace ? { ...ctx, voidBody: pos } : ctx, pos);
+  // The braces are the closure's own only when they hold the whole body, not when they start a longer one.
+  if (body.ok && close === body.value.next - 1) ctx.closureBodies.add(pos);
 
-/** What may follow the "}" of a braced body that is the whole body of a closure. */
-const BODY_FOLLOWERS: ReadonlySet<TokenKind> = new Set([TokenKind.CloseParen, TokenKind.Comma, TokenKind.CloseBracket, TokenKind.CloseBrace, TokenKind.Semicolon]);
-
-/** The position of the "}" that ends the braced closure body opening at pos, or undefined when the "{" is not such a body. */
-export function closureBodyEnd(ctx: Context, pos: number): number | undefined {
-  if (ctx.tokens[pos - 1]?.kind !== TokenKind.FatArrow) return undefined;
-
-  let depth = 0;
-  for (let at = pos; at < ctx.tokens.length; at += 1) {
-    const kind = ctx.tokens[at]?.kind;
-    if (kind === TokenKind.OpenBrace) depth += 1;
-    if (kind === TokenKind.CloseBrace) depth -= 1;
-    if (depth > 0) continue;
-
-    const follower = ctx.tokens[at + 1]?.kind;
-    return follower === undefined || BODY_FOLLOWERS.has(follower) ? at : undefined;
-  }
-
-  return undefined;
+  return body;
 }
 
 /** Parses the parameters from pos, after the "(", through the ")". */

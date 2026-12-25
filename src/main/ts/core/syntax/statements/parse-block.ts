@@ -8,7 +8,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../base/ast.ts";
 import { parseType } from "../types/parse-type.ts";
-import { closureBodyEnd } from "../forms/parse-lambda.ts";
+import { finishBody } from "./finish-body.ts";
 import { parseRefinement } from "../types/parse-refinement.ts";
 import {
   RESERVED,
@@ -24,7 +24,6 @@ import {
   type Step,
 } from "../forms/parse-expr.ts";
 import {
-  COMPOUND_VALUE_FIX,
   STATEMENT_SEMICOLON_FIX,
   expectSemicolon,
   isAssignOperator,
@@ -37,7 +36,6 @@ import { parseAfterAlias, parseAfterFn, parseAfterModuleOrExtern, parseAfterName
 import { opensStruct } from "./declarations/parse-struct.ts";
 import { opensModule } from "./declarations/parse-module.ts";
 import { opensExtern, opensImport } from "./declarations/parse-extern.ts";
-import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { ifExpression, ifStatement, parseIfParts } from "./parse-if.ts";
 import { parseWhile } from "./parse-while.ts";
 import { parseFor } from "./parse-for.ts";
@@ -212,6 +210,7 @@ function parseLeadingIf(
     statements,
     pos,
     value.ok ? continueExpression(ctx, value.value) : value,
+    parseBody,
   );
 }
 
@@ -317,10 +316,10 @@ export function parseBody(
       node: blockNode(inner.statements, inner.result),
       next: end,
     });
-    return finishBody(ctx, opener, statements, pos, expr);
+    return finishBody(ctx, opener, statements, pos, expr, parseBody);
   }
 
-  return finishBody(ctx, opener, statements, pos, parseExpression(ctx, pos));
+  return finishBody(ctx, opener, statements, pos, parseExpression(ctx, pos), parseBody);
 }
 
 /** Whether a token is the word fn. */
@@ -361,7 +360,7 @@ function parseDerefStart(
 
   const node = target.value.node;
   if (node.kind !== ExprKind.Deref || !isAssignOperator(ctx.tokens[target.value.next])) {
-    return finishBody(ctx, opener, statements, pos, continueExpression(ctx, target.value));
+    return finishBody(ctx, opener, statements, pos, continueExpression(ctx, target.value), parseBody);
   }
 
   const stmt = parseAssignDeref(ctx, { node, next: target.value.next }, STATEMENT_SEMICOLON_FIX);
@@ -393,86 +392,11 @@ function parseIndexStart(
     );
   }
   if (ctx.tokens[target.value.next]?.kind !== TokenKind.Equals) {
-    return finishBody(ctx, opener, statements, pos, target);
+    return finishBody(ctx, opener, statements, pos, target, parseBody);
   }
 
   const stmt = parseAssignElement(ctx, target.value, STATEMENT_SEMICOLON_FIX);
   if (!stmt.ok) return stmt;
 
   return parseBody(ctx, opener, stmt.value.next, [...statements, stmt.value.node]);
-}
-
-/** Whether the tokens from pos to end hold a block expression. */
-function holdsBlock(ctx: Context, start: number, end: number): boolean {
-  for (let pos = start; pos < end; pos += 1) {
-    if (ctx.tokens[pos]?.kind !== TokenKind.OpenBrace || opensStructLiteral(ctx, pos)) continue;
-
-    const bodyEnd = closureBodyEnd(ctx, pos);
-    if (bodyEnd === undefined) return true;
-
-    pos = bodyEnd;
-  }
-
-  return false;
-}
-
-/**
- * Ends a sequence at an expression that starts at start: a ";" makes it an
- * expression statement, anything else makes it the final expression. An
- * expression with a "{" anywhere in its tokens contains a block expression,
- * and a block expression cannot be a statement, so a ";" after one is
- * malformed. The braced body of a closure is not a block expression. Blocks
- * with no statements are stored as their bare expression, so the tokens are
- * checked rather than the tree.
- */
-function finishBody(
-  ctx: Context,
-  opener: Token | undefined,
-  statements: readonly Statement[],
-  start: number,
-  expr: Step<Expr>,
-): Step<Body> {
-  if (!expr.ok) return expr;
-
-  const next = ctx.tokens[expr.value.next];
-  if (next?.kind === TokenKind.Semicolon) {
-    if (holdsBlock(ctx, start, expr.value.next)) {
-      return err(
-        malformed(
-          ctx.source,
-          `found ";" at ${locate(ctx.source, next.index)}, but a statement cannot contain a block expression`,
-          "a block used as a statement is already complete, so a semicolon after it has nothing to end.",
-          `remove the ";" after the block expression, or use the block as an operand, such as { 1 } * 1`,
-        ),
-      );
-    }
-
-    return parseBody(ctx, opener, expr.value.next + 1, [
-      ...statements,
-      { kind: StatementKind.Expression, value: expr.value.node },
-    ]);
-  }
-  if (next?.kind === TokenKind.CompoundAssign) {
-    return err(
-      malformed(
-        ctx.source,
-        `${describe(ctx.source, next)}, where ";" or the end of the block is required`,
-        "a statement must end at a semicolon, or be the final value at the end of the block.",
-        COMPOUND_VALUE_FIX,
-      ),
-    );
-  }
-  if (opener !== undefined) {
-    if (next?.kind !== TokenKind.CloseBrace) {
-      return fail(ctx, `${describe(ctx.source, next)}, where "}" is required`, "the block was opened and must close after its final expression.");
-    }
-  } else if (next !== undefined) {
-    return fail(
-      ctx,
-      `${describe(ctx.source, next)}, where an operator or end of input is required`,
-      "two values in a row cannot be read as one expression, so an operator or the end of the input must come between them.",
-    );
-  }
-
-  return parsed({ statements, result: expr.value.node }, expr.value.next);
 }

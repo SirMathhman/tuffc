@@ -404,6 +404,8 @@ export function structUnion(a: Kind, b: Kind): Kind | undefined {
 
 /** The name of a type without its article, such as number or array of number. */
 export function kindName(kind: Kind): string {
+  // Void is written with a capital, as in source, and takes no article.
+  if (kind === ValueKind.Void) return "Void";
   if (isScalarKind(kind)) return kind;
   if (isParamKind(kind)) return kind.param;
   if (isStructKind(kind)) return typeName(kind.struct);
@@ -434,6 +436,7 @@ function fnName(kind: FnKind): string {
 
 /** The name of a type with its article, such as a number or an array of number. */
 export function aKind(kind: Kind): string {
+  if (kind === ValueKind.Void) return "Void";
   if (isScalarKind(kind)) return `a ${kind}`;
   if (isObjectKind(kind)) return `a ${kindName(kind)}`;
   if (isParamKind(kind)) return `the type parameter ${kind.param}`;

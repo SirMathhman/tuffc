@@ -1,6 +1,6 @@
 import { locate } from "../../../diagnostics/locate.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
-import { blockNode, moduleName } from "../../base/parse-base.ts";
+import { blockNode, moduleName, voidResult } from "../../base/parse-base.ts";
 import { err, ok } from "../../../diagnostics/result.ts";
 import { Operator, TokenKind } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../base/ast.ts";
@@ -19,13 +19,6 @@ const FN_FIX = `write a function as fn name(x: I32) : I32 => x;`;
 
 export function problem<T>(ctx: Context, cause: string, why: string): Step<T> {
   return err(malformed(ctx.source, cause, why, FN_FIX));
-}
-
-/** Whether the token at pos is Void, which is a word in a return type and not a type name. */
-export function opensVoid(ctx: Context, pos: number): boolean {
-  const word = ctx.tokens[pos];
-
-  return word?.kind === TokenKind.Identifier && word.text === "Void";
 }
 
 /**
@@ -72,7 +65,7 @@ export function parseFn(ctx: Context, pos: number): Step<Statement> {
     return problem(ctx, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters`, "a function states its return type after the parameters, and the colon is missing.");
   }
 
-  if (opensVoid(ctx, params.value.next + 1)) {
+  if (voidResult(ctx, params.value.next + 1) !== undefined) {
     return withBounds(ctx, parseVoidFn(inside, name.text, typeParams.value.node.names, params.value.node, params.value.next + 2), typeParams.value.node.bounds);
   }
 
