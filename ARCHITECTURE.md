@@ -370,6 +370,15 @@ The evaluator keeps its own range test only to report a proof that was wrong, as
 - A closure parameter written without a type takes it from the function type of the parameter the closure is passed to. The call check reads such arguments after the others, so these may give the callee's type parameters first, repeating while a closure gives a type another one needs, and records the types for the run. Where nothing gives a type, the check rejects the closure.
 - `_` as a value is a placeholder. The innermost call argument that holds one, and is more than the `_` itself, is a closure with one parameter for each, so `f(o.map(_ + 1))` maps inside `f`. The parser decides this from the parsed tree, so a `_` that is a wildcard, a field, or a declared name is not one. The parameters have names no source can write, and messages call them `_`. No later pass knows about the form.
 
+#### Async functions
+
+- `async fn` and `await` are syntax over continuation-passing fns. The parser writes them away, and no later pass knows about either word.
+- `async fn f() : T` is a `Void` fn with one more parameter, a continuation that takes a `T` and is called once. `let x = await g(); rest` passes `g` a closure of `x` that runs `rest`. Any fn whose last parameter is a callback can be awaited.
+- The result type is written. `await` is a whole statement of the async body itself, so the parser can split the body there. A body that records an await and cannot be split is refused.
+- A `return` in an async fn is refused by the parser, in its own words.
+- Names the parser makes read as descriptions, such as `async fn f` for the continuation of that fn, since a diagnostic may show them.
+- Plain code calls an async fn with its continuation written out. Nothing runs concurrently.
+
 ### Method values
 
 - A method sees its own parameters, the fields of its struct, and the methods declared before it.
@@ -550,7 +559,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `ast-kinds.ts`: the kind enums, the list of suffixes that name sized types with their ranges (`SUFFIX_RANGES`), `sizedBound` for `TYPE::MAX` and `TYPE::MIN`, pattern parts, and the path separator, which import nothing.
 - `parse.ts`: parser entry point.
 - `forms/parse-expr.ts`: one grammar rule per function, with precedence encoded in the rules. Suffixes live here.
-- `parse-base.ts`: parser context, error helpers, and the token tests that several rules share: the `Void` result word, which every fn, out fn, extern fn, contract method, function type, and closure result reads through it, and the brace that closes another. A diagnostic spells the type `Void`, as source does.
+- `parse-base.ts`: parser context, error helpers, the test for an `await` word and the error for a misplaced one, and the token tests that several rules share: the `Void` result word, which every fn, out fn, extern fn, contract method, function type, and closure result reads through it, and the brace that closes another. A diagnostic spells the type `Void`, as source does.
 - `nesting.ts`: the nesting limit, on tokens and on the tree, without recursion.
 - `access.ts`: the path of an assignment or read, shared with the checks.
 
@@ -565,6 +574,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `parse-array.ts`: `[element, ...]` and `[value; length]`.
 - `parse-contract-object.ts`: `List<I32>(value)`.
 - `parse-lambda.ts`: closures, with or without parameter types.
+- `operators/`: the binary operator levels, `is` included, given the operand parser of `parse-expr.ts`.
 - `parse-if.ts`: the if expression, given the operand parsers of `parse-expr.ts` so the two do not import each other. The condition of an `if` and the errors about it are read here for both forms.
 
 ### Syntax: statements and types
@@ -573,13 +583,14 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `statements/simple/`: assignments, `yield`, and `return`.
 - `statements/declarations/`: `fn`, `extern fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
+- `statements/declarations/fns/`: `fn`, `out fn` and its receiver, and `parse-async.ts`, which rewrites an async body into nested closures.
 - `statements/declarations/members.ts`: the members of a struct-fn that its methods use, which become private fields and methods, and the function value each method has under its path. That value calls the method on its receiver.
 
 #### Names and types
 
 - `names.ts`: the names a tree of syntax reads, shared by the parser and the semantic passes.
 - `scan-receiver.ts`: the tokens of a written receiver, `&mut NAME.this` or `this` alone, shared by types and `out fn`.
-- `statements/declarations/parse-out-receiver.ts`: the receiver of an `out fn`.
+- `statements/declarations/fns/parse-out-receiver.ts`: the receiver of an `out fn`.
 - `types/parse-type.ts`: every type form.
 - `types/instantiate.ts`: replaces a generic struct's parameters with arguments.
 - `types/object-type.ts`: the type of a contract object.
@@ -755,6 +766,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 - **Statement or expression if:** an `if` that starts a statement is a statement when each branch is one: a block with no final expression, an assignment, `yield`, `return`, an expression ended by `;`, or another such `if`, so `else if` chains. The `;` tells a bare statement from a bare value, so an else branch takes one only after a statement then-branch. A bare expression statement follows the same rules as any other, so it cannot contain a block expression. A `let` in a bare branch is malformed, and an `else` binds to the nearest `if`. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions. The check skips the braces the parser recorded as closure bodies.
 - **Stack depth:** the interpreter takes more stack for each call than compiled code does, so it runs out sooner.
+- **Async bodies are closures:** what follows an `await` is a closure, so capture, borrow, and move rules apply to it. A callee whose callback only reads cannot be awaited before a write of an outer name. A type error at an await is reported in terms of the callback, and each await adds a level of nesting and of stack.
 - **Comment openers:** `/*` and `//` open a comment wherever they stand outside quotes, so a division by a dereference needs a space, `a / *r`. Written `a /*r`, it starts a comment, which a later `*/` can close without any error.
 
 ### Source modules
@@ -978,6 +990,12 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Combine the refinements of one name, so `>= 5` and `<= 5` give `== 5`.
 - Allow a refinement on a `mut` let or field, checking every write of it.
 - Refine a Char.
+
+#### Async functions
+
+- Let `return` in an async fn give its value to the continuation.
+- Let a method, an out fn of a namespace or module, and a closure be async, so a module can export one.
+- Allow `await` in a branch, loop, or nested block, by splitting the body there too.
 
 #### Extern fns
 

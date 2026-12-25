@@ -1,14 +1,14 @@
 // An out fn declaration: a method of the struct that the fn whose body holds it returns.
-import { locate } from "../../../diagnostics/locate.ts";
-import { echoInput } from "../../../diagnostics/diagnostic.ts";
-import { err, ok } from "../../../diagnostics/result.ts";
-import { TokenKind, type Token } from "../../base/tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type TypeExpr } from "../../base/ast.ts";
-import { parseType } from "../../types/parse-type.ts";
-import { isObjectType } from "../../types/object-type.ts";
-import { closingBrace, moduleName, voidResult } from "../../base/parse-base.ts";
-import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
-import { expectSemicolon } from "../simple/parse-assign.ts";
+import { locate } from "../../../../diagnostics/locate.ts";
+import { echoInput } from "../../../../diagnostics/diagnostic.ts";
+import { err, ok } from "../../../../diagnostics/result.ts";
+import { TokenKind, type Token } from "../../../base/tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type Statement, type TypeExpr } from "../../../base/ast.ts";
+import { parseType } from "../../../types/parse-type.ts";
+import { isObjectType } from "../../../types/object-type.ts";
+import { closingBrace, moduleName, voidResult } from "../../../base/parse-base.ts";
+import { RESERVED, describe, parseExpression, parsed, type Context, type Step } from "../../../forms/parse-expr.ts";
+import { expectSemicolon } from "../../simple/parse-assign.ts";
 import { isReceiver, parseParams, parseThisFn, problem } from "./parse-fn.ts";
 import { changesStruct } from "./members.ts";
 

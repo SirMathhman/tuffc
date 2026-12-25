@@ -20,6 +20,8 @@ export interface NativeImport {
 
 /** The call that an await statement waits for, and the parameter that binds its value, if it binds one. */
 export interface Awaited {
+  /** The token position of the await word. */
+  readonly word: number;
   readonly call: CallExpr;
   readonly param: LambdaParam | undefined;
 }
@@ -58,6 +60,8 @@ export interface Context {
   readonly awaits: Map<Statement, Awaited>;
   /** The token position of the "{" that opens the body of the async fn being read, whose own statements may await. */
   readonly asyncBlock?: number;
+  /** The name of the async fn whose body is being read, outside the fns and closures inside it. */
+  readonly asyncName?: string;
   /** Set while the body of a module is read: an out fn with no receiver then takes &mut NAME.this, where NAME is the module. */
   readonly moduleBody?: boolean;
   /**
@@ -146,6 +150,32 @@ export function closingBrace(tokens: readonly Token[], pos: number): number | un
   }
 
   return undefined;
+}
+
+/** Where await may stand, which each misuse of it is told. */
+const AWAIT_PLACE = `write it as a statement of an async fn's own braced body, either let x = await f(); or await f();`;
+
+/** The error for an await that stands anywhere but as a statement of an async fn's body. pos is the await word. */
+export function misplacedAwait<T>(ctx: Context, pos: number): Step<T> {
+  return err(
+    malformed(
+      ctx.source,
+      `"await" at ${locateToken(ctx, pos)} is not a statement of an async fn's body`,
+      "await runs the rest of the body later, as a closure, which only a statement of the body itself can be split at.",
+      AWAIT_PLACE,
+    ),
+  );
+}
+
+function wordAt(ctx: Context, pos: number): string | undefined {
+  const token = ctx.tokens[pos];
+  return token?.kind === TokenKind.Identifier ? token.text : undefined;
+}
+
+/** Whether a name or a path follows the await word at pos, as the call it waits for does. */
+export function opensAwaited(ctx: Context, pos: number): boolean {
+  const next = ctx.tokens[pos + 1]?.kind;
+  return wordAt(ctx, pos) === "await" && (next === TokenKind.Identifier || next === TokenKind.Path);
 }
 
 /** The Void result written at pos, if any. Void is a word of a result, not a type name, so parseType does not read it. */

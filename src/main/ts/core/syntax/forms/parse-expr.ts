@@ -24,6 +24,8 @@ import {
   moduleName,
   RESERVED,
   isFieldName,
+  misplacedAwait,
+  opensAwaited,
   type Parsed,
   type Step,
 } from "../base/parse-base.ts";
@@ -33,8 +35,8 @@ import { placeholderName } from "../nodes/ast-kinds.ts";
 import { opensLambda, opensNamedLambda, parseLambda, parseNamedLambda } from "./parse-lambda.ts";
 import { opensPattern, parseIsPattern, withTestValue } from "./match/parse-pattern.ts";
 import { parseIf } from "./parse-if.ts";
-import { misplacedAwait, opensAwaited } from "./parse-async.ts";
 import { parseArray } from "./parse-array.ts";
+import { continueOr } from "./operators/logic.ts";
 import { contractObjectOperand } from "./parse-contract-object.ts";
 
 export { describe, fail, malformed, parsed, type Context, type Parsed, type Step } from "../base/parse-base.ts";
@@ -292,181 +294,6 @@ function parseParenthesized(
 }
 
 /** Parses "if operand operand else operand". The "if" is at pos. */
-/* The operators of each precedence level, from the tightest to the loosest. */
-const TERM_OPERATORS = [Operator.Times, Operator.Divide];
-const SUM_OPERATORS = [Operator.Plus, Operator.Minus];
-const ORDERING_OPERATORS = [
-  Operator.Less,
-  Operator.Greater,
-  Operator.LessEqual,
-  Operator.GreaterEqual,
-];
-const EQUALITY_OPERATORS = [Operator.Equal, Operator.NotEqual];
-const AND_OPERATORS = [Operator.And];
-const OR_OPERATORS = [Operator.Or];
-
-/**
- * Continues one precedence level after its left operand. Each right operand is
- * parsed by parseRight, the next tighter level. Operators associate to the left.
- */
-function continueLevel(
-  ctx: Context,
-  first: Parsed<Expr>,
-  operators: readonly Operator[],
-  parseRight: (ctx: Context, pos: number) => Step<Expr>,
-): Step<Expr> {
-  let node = first.node;
-  let next = first.next;
-  let token = ctx.tokens[next];
-  while (token?.kind === TokenKind.Operator && operators.includes(token.op)) {
-    const right = parseRight(ctx, next + 1);
-    if (!right.ok) return right;
-
-    node = {
-      kind: ExprKind.Binary,
-      op: token.op,
-      left: node,
-      right: right.value.node,
-    };
-    next = right.value.next;
-    token = ctx.tokens[next];
-  }
-
-  return parsed(node, next);
-}
-
-/** Continues * and / after an operand that has already been parsed. */
-function continueTerm(ctx: Context, first: Parsed<Expr>): Step<Expr> {
-  return continueLevel(ctx, first, TERM_OPERATORS, parseOperand);
-}
-
-/** Parses * and / over operands. */
-function parseTerm(ctx: Context, pos: number): Step<Expr> {
-  const first = parseOperand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueTerm(ctx, first.value);
-}
-
-/** Continues + and - after an operand that has already been parsed. */
-function continueSum(ctx: Context, first: Parsed<Expr>): Step<Expr> {
-  const left = continueTerm(ctx, first);
-  if (!left.ok) return left;
-
-  return continueLevel(ctx, left.value, SUM_OPERATORS, parseTerm);
-}
-
-/** Parses + and - over terms. */
-function parseSum(ctx: Context, pos: number): Step<Expr> {
-  const first = parseOperand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueSum(ctx, first.value);
-}
-
-/** Continues < > <= >= after an operand that has already been parsed. */
-function continueOrdering(ctx: Context, first: Parsed<Expr>): Step<Expr> {
-  const left = continueSum(ctx, first);
-  if (!left.ok) return left;
-
-  return continueLevel(ctx, left.value, ORDERING_OPERATORS, parseSum);
-}
-
-/** Parses < > <= >= over sums. */
-function parseOrdering(ctx: Context, pos: number): Step<Expr> {
-  const first = parseOperand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueOrdering(ctx, first.value);
-}
-
-/** Continues == != and "is" after an operand that has already been parsed. */
-function continueEquality(ctx: Context, first: Parsed<Expr>): Step<Expr> {
-  const left = continueOrdering(ctx, first);
-  if (!left.ok) return left;
-
-  return continueEqualityFrom(ctx, left.value);
-}
-
-function isIsWord(token: Token | undefined): boolean {
-  return token?.kind === TokenKind.Identifier && token.text === "is";
-}
-
-/**
- * The context that reads the type after "is": the name of the enclosing fn without a return type is its struct inside its own
- * body, so a method can test Wrapper.this is Wrapper.
- */
-function withEnclosingType(ctx: Context): Context {
-  const enclosing = ctx.enclosing;
-  if (enclosing === undefined || ctx.types.has(enclosing.name)) return ctx;
-
-  return { ...ctx, types: new Map(ctx.types).set(enclosing.name, enclosing) };
-}
-
-/**
- * Applies one == != or "is" to the left operand, then the next one. "is" takes a type on
- * its right; == and != take an ordering. Operators associate to the left.
- */
-function continueEqualityFrom(ctx: Context, left: Parsed<Expr>): Step<Expr> {
-  const token = ctx.tokens[left.next];
-  if (isIsWord(token) && opensPattern(ctx, left.next + 1)) {
-    const test = parseIsPattern(ctx, left.node, left.next + 1);
-    if (!test.ok) return test;
-
-    return continueEqualityFrom(ctx, test.value);
-  }
-  if (isIsWord(token)) {
-    // The type may be written as a receiver is, such as Wrapper.this or &mut Wrapper.this.
-    const typed = withEnclosingType(ctx);
-    const type = receiverType(typed, left.next + 1) ?? parseType(typed, left.next + 1);
-    if (!type.ok) return type;
-
-    // An is test may name a refinement, such as != 0 in I32 != 0, which then tests the value against it.
-    const refined = parseRefinement(typed, type.value.next, type.value.node, "the end of the is test", true);
-    if (!refined.ok) return refined;
-
-    return continueEqualityFrom(ctx, {
-      node: { kind: ExprKind.Is, operand: left.node, type: refined.value.node },
-      next: refined.value.next,
-    });
-  }
-  if (token?.kind === TokenKind.Operator && EQUALITY_OPERATORS.includes(token.op)) {
-    const right = parseOrdering(ctx, left.next + 1);
-    if (!right.ok) return right;
-
-    return continueEqualityFrom(ctx, {
-      node: { kind: ExprKind.Binary, op: token.op, left: left.node, right: right.value.node },
-      next: right.value.next,
-    });
-  }
-
-  return parsed(left.node, left.next);
-}
-
-/** Parses == and != over orderings. */
-function parseEquality(ctx: Context, pos: number): Step<Expr> {
-  const first = parseOperand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueEquality(ctx, first.value);
-}
-
-/** Continues && after an operand that has already been parsed. */
-function continueAnd(ctx: Context, first: Parsed<Expr>): Step<Expr> {
-  const left = continueEquality(ctx, first);
-  if (!left.ok) return left;
-
-  return continueLevel(ctx, left.value, AND_OPERATORS, parseEquality);
-}
-
-/** Parses && over equalities. */
-function parseAnd(ctx: Context, pos: number): Step<Expr> {
-  const first = parseOperand(ctx, pos);
-  if (!first.ok) return first;
-
-  return continueAnd(ctx, first.value);
-}
-
 /** Parses a whole expression. || binds loosest. */
 export function parseExpression(ctx: Context, pos: number): Step<Expr> {
   if (ctx.tokens[pos]?.kind === TokenKind.Ampersand) return parseRef(ctx, pos, RESERVED, parseExpression);
@@ -478,13 +305,7 @@ export function parseExpression(ctx: Context, pos: number): Step<Expr> {
 }
 
 /** Continues an expression after an operand that has already been parsed. */
-export function continueExpression(
-  ctx: Context,
-  first: Parsed<Expr>,
-): Step<Expr> {
-  const left = continueAnd(ctx, first);
-  if (!left.ok) return left;
-
-  return continueLevel(ctx, left.value, OR_OPERATORS, parseAnd);
+export function continueExpression(ctx: Context, first: Parsed<Expr>): Step<Expr> {
+  return continueOr(ctx, first, parseOperand);
 }
 

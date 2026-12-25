@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
+import { interpretAndCompileTuff, interpretAndCompileTuffModules } from "../../../../main/ts/interpret/interpret-tuff.ts";
 import { InterpretTuffReason } from "../../../../main/ts/core/diagnostics/diagnostic.ts";
 import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
 
@@ -30,3 +30,59 @@ test.each<[string, string]>([
 ])("interpretTuff(%p) is malformed: %p", (input, cause) => {
   expect(interpretAndCompileTuff(`${FNS}${input}`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression, cause: expect.stringContaining(cause) } });
 });
+
+function messageOf(input: string): string {
+  const result = interpretAndCompileTuff(`${FNS}${input}`);
+  return result.ok ? "" : result.error.message;
+}
+
+test.each<string>([
+  "async fn f() : U8 => { let x = 1U8; return x; x } 1",
+  "async fn f() : U8 => { await hi(); return 1U8; 1U8 } 1",
+  "async fn f() : U8 => { if (true) { return 1U8; } 1U8 } 1",
+  "async fn f() : Void => { return 1U8; } 1",
+  "async fn f() : Void => { await hi(); return 1U8; } 1",
+  "async fn f() : Void => { if (true) { return 1U8; } } 1",
+])("interpretTuff(%p) refuses return in an async body (reviewer-provided)", (input) => {
+  expect(messageOf(input)).toContain("async fn");
+});
+
+test("a return in a plain fn inside an async fn is valid (reviewer-provided)", () => {
+  expect(messageOf("async fn f() : U8 => { fn g() : U8 => { return 1U8; 0U8 } g() } 1")).toBe("");
+});
+
+test.each<[string, string]>([
+  ["async fn f() : U8 => { let a : U8 != 0 = await one(); a } 1", "given a refinement"],
+  ["async fn f() : U8 => { let [a, b] = await one(); a } 1", "bound by a pattern"],
+  ["async fn f() : U8 => { await hi(); 1U8 } + 1U8; 1", '"await"'],
+  ["async fn f() : Bool => 1U8; 1", "async fn f"],
+  ["out async fn f() : U8 => 1U8; 1", "async"],
+  ["async out fn f() : U8 => 1U8; 1", "async"],
+])("interpretTuff(%p) is refused with %p (reviewer-provided)", (input, cause) => {
+  expect(messageOf(input)).toContain(cause);
+});
+
+test("the continuation is named without a token number (reviewer-provided)", () => {
+  expect(messageOf("async fn f() : Bool => 1U8; 1")).not.toMatch(/async return \d/);
+});
+
+test.each<[string, number]>([
+  ["async fn f() : U8 => { async fn g() : U8 => { let a = await one(); a } let b = await g(); b } let mut r : U8 = 0U8; f(x => { r = x; }); r", 1],
+  ["async fn f() : U8 => { let mut t = 0U8; await hi(); t = 9U8; t } let mut r : U8 = 0U8; f(x => { r = x; }); r", 9],
+  ["async fn f() : U8 => { let a = [4U8, 5U8]; await hi(); a[1] } let mut r : U8 = 0U8; f(x => { r = x; }); r", 5],
+])("interpretTuff(%p) is ok with %p (reviewer-provided)", (input, value) => {
+  expect(interpretAndCompileTuff(`${FNS}${input}`)).toEqual(ok(value));
+});
+
+test.each<string>([
+  "async fn f() : U8 => { await one(); 1U8 } 1",
+  "async fn f() : Void => { let a = await hi(); } 1",
+])("interpretTuff(%p) is a type mismatch (reviewer-provided)", (input) => {
+  expect(interpretAndCompileTuff(`${FNS}${input}`)).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.TypeMismatch } });
+});
+
+test("a module of a module set calls its own async fn (reviewer-provided)", () => {
+  const modules = { Main: "async fn one() : U8 => 1U8; async fn two() : U8 => { let a = await one(); a } let mut r : U8 = 0U8; two(x => { r = x; }); r" };
+  expect(interpretAndCompileTuffModules("Main", modules, {})).toEqual(ok(1));
+});
+

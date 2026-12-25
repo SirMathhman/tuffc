@@ -7,9 +7,9 @@ import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement
 import type { Context, Step } from "../../forms/parse-expr.ts";
 import { malformed } from "../../base/parse-base.ts";
 import { err } from "../../../diagnostics/result.ts";
-import { parseFn } from "./parse-fn.ts";
-import { parseOutFn } from "./parse-out-fn.ts";
-import { declareMethods } from "./members.ts";
+import { parseFn } from "./fns/parse-fn.ts";
+import { parseOutFn } from "./fns/parse-out-fn.ts";
+import { declareMethods } from "./fns/members.ts";
 import { parseAlias, type DropDecl } from "./parse-alias.ts";
 import { opensSatisfies, parseContract, parseSatisfies } from "./generics/parse-contract.ts";
 import { parseStructDeclaration } from "./parse-struct.ts";
@@ -92,7 +92,7 @@ export function parseAfterFn(
 
 /** Parses "out fn ..." and then the rest of the sequence. pos is the out word. */
 export function parseAfterOutFn(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
-  const declared = parseOutFn(ctx, pos + 1);
+  const declared = parseOutFn({ ...ctx, asyncName: undefined }, pos + 1);
   if (!declared.ok) return declared;
 
   return parseBody(ctx, opener, declared.value.next, [...statements, declared.value.node]);

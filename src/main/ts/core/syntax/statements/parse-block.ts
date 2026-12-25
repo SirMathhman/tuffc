@@ -1,4 +1,4 @@
-import { locateToken } from "../base/parse-base.ts";
+import { locateToken, opensAwaited } from "../base/parse-base.ts";
 import { locate } from "../../diagnostics/locate.ts";
 import { typeReceiverOperand } from "../forms/receiver-name.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
@@ -8,7 +8,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { TokenKind, Operator, type Token } from "../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Pattern, type Statement, type TypeExpr } from "../base/ast.ts";
 import { parseType } from "../types/parse-type.ts";
-import { opensAwaitStatement, parseAfterAwait } from "../forms/parse-async.ts";
+import { opensFnWord, parseAfterAwait, parseAwait, parseFnWord } from "./declarations/fns/parse-async.ts";
 import { finishBody } from "./finish-body.ts";
 import { parseRefinement } from "../types/parse-refinement.ts";
 import {
@@ -68,6 +68,10 @@ function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Stat
     return parsed({ kind: StatementKind.LetPattern, pattern: module, value: { kind: ExprKind.Identifier, name: named.text, alias: false } }, moduleSemi.value);
   }
 
+  if (opensAwaited(ctx, pattern.value.next + 1)) {
+    return err(malformed(ctx.source, `the await at ${locateToken(ctx, pattern.value.next + 1)} is bound by a pattern, where a name is required`, "the awaited value is the parameter of a closure, which takes one plain name.", "bind a name, and take it apart in the next statement, such as let x = await f(); let [a, b] = x;"));
+  }
+
   const value = parseExpression(ctx, pattern.value.next + 1);
   if (!value.ok) return value;
 
@@ -82,7 +86,7 @@ function parseLetPattern(ctx: Context, pos: number, mutable: boolean): Step<Stat
 }
 
 /** Parses "let [mut] NAME [: TYPE] = expression ;". The "let" is at pos. */
-function parseLet(ctx: Context, pos: number): Step<Statement> {
+function parseLet(ctx: Context, pos: number, blockOpener?: Token): Step<Statement> {
   let p = pos + 1;
   let mutable = false;
   const maybeMut = ctx.tokens[p];
@@ -130,6 +134,15 @@ function parseLet(ctx: Context, pos: number): Step<Statement> {
   const eq = ctx.tokens[eqPos];
   if (eq?.kind !== TokenKind.Equals) {
     return fail(ctx, `${describe(ctx.source, eq)}, where "=" is required`, "a let binds its value with =, and the = is missing after the name or the type.");
+  }
+
+  if (opensAwaited(ctx, eqPos + 1)) {
+    const refinement = annotation?.kind === TypeKind.Sized && annotation.refinement !== undefined;
+    if (mutable || refinement) {
+      return err(malformed(ctx.source, `the await bound to "${echoInput(nameTok.text)}" at ${locate(ctx.source, nameTok.index)} is ${mutable ? "declared mut" : "given a refinement"}, where a name is required without either`, "the awaited value is the parameter of a closure, which cannot be mut or refined.", "bind a plain name, and copy it into a mut or refined let after it, such as let x = await f(); let mut y = x;"));
+    }
+
+    return parseAwait(ctx, blockOpener, eqPos + 1, { name: nameTok.text, type: annotation }, parseExpression);
   }
 
   const value = parseExpression(ctx, eqPos + 1);
@@ -264,13 +277,12 @@ export function parseBody(
   if (token.kind === TokenKind.Identifier && (token.text === "while" || token.text === "for" || token.text === "yield" || token.text === "return")) {
     return parseLeadingKeyword(ctx, opener, statements, pos);
   }
-  if (token.kind === TokenKind.Identifier && token.text === "fn") return parseAfterFn(ctx, opener, pos, statements, parseBody);
-  if (token.kind === TokenKind.Identifier && token.text === "async" && isFnWord(ctx.tokens[pos + 1])) return parseAfterFn(ctx, opener, pos + 1, statements, parseBody, true);
-  if (opensAwaitStatement(ctx, pos)) return parseAfterAwait(ctx, opener, pos, statements, parseExpression, parseBody);
+  if (opensFnWord(ctx, pos)) return parseFnWord(ctx, opener, pos, statements, parseAfterFn, parseBody);
+  if (opensAwaited(ctx, pos)) return parseAfterAwait(ctx, opener, pos, statements, parseExpression, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isFnWord(ctx.tokens[pos + 1])) return parseAfterOutFn(ctx, opener, pos, statements, parseBody);
   if (token.kind === TokenKind.Identifier && token.text === "out" && isLetWord(ctx.tokens[pos + 1])) return parseOutLet(ctx, opener, pos, statements);
   if (token.kind === TokenKind.Identifier && token.text === "let") {
-    const stmt = parseLet(ctx, pos);
+    const stmt = parseLet(ctx, pos, opener);
     if (!stmt.ok) return stmt;
 
     return parseBody(ctx, opener, stmt.value.next, [

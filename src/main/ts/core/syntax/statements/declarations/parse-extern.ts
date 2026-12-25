@@ -8,7 +8,7 @@ import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement
 import { PATH_SEPARATOR } from "../../nodes/ast-kinds.ts";
 import { globalTextType, parseType } from "../../types/parse-type.ts";
 import { typeName } from "../../types/type-name.ts";
-import { parseParams } from "./parse-fn.ts";
+import { parseParams } from "./fns/parse-fn.ts";
 
 /** The return type of a Void extern fn. */
 const VOID_TYPE: TypeExpr = { kind: TypeKind.Void };

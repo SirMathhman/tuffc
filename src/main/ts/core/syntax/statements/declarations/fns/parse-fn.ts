@@ -1,17 +1,17 @@
-import { locate } from "../../../diagnostics/locate.ts";
-import { echoInput } from "../../../diagnostics/diagnostic.ts";
-import { blockNode, moduleName, voidResult } from "../../base/parse-base.ts";
-import { err, ok } from "../../../diagnostics/result.ts";
-import { Operator, TokenKind } from "../../base/tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../base/ast.ts";
-import type { Token } from "../../base/tokenize.ts";
-import { parseType } from "../../types/parse-type.ts";
-import { parseRefinement } from "../../types/parse-refinement.ts";
-import { receiverNameOf } from "../../forms/receiver-name.ts";
-import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
-import { parseAsyncBody } from "../../forms/parse-async.ts";
-import { expectSemicolon } from "../simple/parse-assign.ts";
-import { parseBoundedTypeParams } from "./generics/parse-type-params.ts";
+import { locate } from "../../../../diagnostics/locate.ts";
+import { echoInput } from "../../../../diagnostics/diagnostic.ts";
+import { blockNode, moduleName, voidResult } from "../../../base/parse-base.ts";
+import { err, ok } from "../../../../diagnostics/result.ts";
+import { Operator, TokenKind } from "../../../base/tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Expr, type FnParam, type ReturnTypeExpr, type Statement, type StructType, type TypeBound, type TypeExpr } from "../../../base/ast.ts";
+import type { Token } from "../../../base/tokenize.ts";
+import { parseType } from "../../../types/parse-type.ts";
+import { parseRefinement } from "../../../types/parse-refinement.ts";
+import { receiverNameOf } from "../../../forms/receiver-name.ts";
+import { RESERVED, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../../forms/parse-expr.ts";
+import { parseAsyncBody } from "./parse-async.ts";
+import { expectSemicolon } from "../../simple/parse-assign.ts";
+import { parseBoundedTypeParams } from "../generics/parse-type-params.ts";
 import { structMembers } from "./members.ts";
 import { parseOutReceiver } from "./parse-out-receiver.ts";
 
@@ -47,7 +47,7 @@ export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<S
   const types = new Map(ctx.types);
   for (const param of typeParams.value.node.names) types.set(param, { kind: TypeKind.Param, name: param, bound: typeParams.value.node.bounds.find((bound) => bound.name === param)?.bound, contract: typeParams.value.node.bounds.find((bound) => bound.name === param)?.contract });
 
-  const inside: Context = { ...ctx, types };
+  const inside: Context = { ...ctx, types, asyncName: undefined };
 
   const params = parseParams(inside, typeParams.value.next + 1, false);
   if (!params.ok) return params;

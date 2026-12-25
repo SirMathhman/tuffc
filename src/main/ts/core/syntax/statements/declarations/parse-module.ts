@@ -5,8 +5,8 @@ import { echoInput } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, type Token } from "../../base/tokenize.ts";
 import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType } from "../../base/ast.ts";
 import { RESERVED, blockNode, describe, malformed, parseExpression, parsed, type Context, type Step } from "../../forms/parse-expr.ts";
-import { markOut } from "./parse-fn.ts";
-import { withPrivateMethods } from "./members.ts";
+import { markOut } from "./fns/parse-fn.ts";
+import { withPrivateMethods } from "./fns/members.ts";
 
 /** The fix for a module that is not written in full. */
 const MODULE_FIX = `write a module as module Name { out let mut amount = 0; out fn increment() => { amount += 1; Name.this }; }`;
