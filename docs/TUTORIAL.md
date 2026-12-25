@@ -1057,9 +1057,24 @@ add(2I32, 3I32)
 interpretTuff(source, { add: (a, b) => Number(a) + Number(b) }) // gives the value 5
 ```
 
-- Parameters and the return type are numbers, booleans, and structs and arrays of these, all passed by value. A parameter may also be `&Str`, which the host receives as a JS string, or `&[&Str]`, which the host receives as a JS array of strings. Any other reference, a function type, or the struct of a fn is an error, also as a field of a struct. Text is returned only as `&global Str`, which lives for the whole run: `extern fn name() : &global Str;`. Any other text result is an error.
+- Parameters and the return type are numbers, booleans, extern types, and structs and arrays of these, all passed by value. A parameter may also be `&Str`, which the host receives as a JS string, or `&[&Str]`, which the host receives as a JS array of strings. Any other reference, a function type, or the struct of a fn is an error, also as a field of a struct. Text is returned only as `&global Str`, which lives for the whole run: `extern fn name() : &global Str;`. Any other text result is an error.
 - `Void` is written only as the return type, such as `extern fn log() : Void;`. What the host returns is ignored.
 - A module cannot declare an extern fn. Declare it outside the module.
+
+### Extern types
+
+`extern type Name;` declares a type whose values only a host builds and reads, such as a handle or a promise. It may take type parameters, as in `extern type Promise<T>;`. An extern fn returns a value of the type and takes it back:
+
+```text
+extern type Handle;
+extern fn open() : Handle;
+extern fn read(handle : Handle) : I32;
+read(open())
+```
+
+A value of an extern type moves like a struct, so passing it to a fn leaves its name empty. It has no fields, no literal, and no drop, and `==` refuses it unless you write `fn eq` for it.
+
+An extern fn may have type parameters, as in `extern fn resolve<T>(value : T) : Promise<T>;`. Each call checks that the types it gives them are ones a host can pass. Inside a generic fn, a type parameter of that fn is passed only as an argument of an extern type, such as `Promise<U>`.
 
 ### The signature is trusted
 
@@ -1071,6 +1086,7 @@ Nothing is checked, wrapped, or converted between a compiled file and a host fun
 | `U8`, `U16`, `U32`, `I8`, `I16`, `I32` | `number` |
 | `U64`, `I64`, `USize`, `ISize` | `bigint` |
 | an array | an array of the declared length |
+| an extern type | whatever the host gave, unchanged |
 | a struct | a plain object with exactly its fields, each its own property |
 | a `&Str` parameter | a `string`, decoded from its bytes as UTF-8 |
 | a `&[&Str]` parameter | an array of `string`, each decoded from its bytes as UTF-8 as a `&Str` is |

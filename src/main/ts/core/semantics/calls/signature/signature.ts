@@ -1,7 +1,7 @@
 import type { Range } from "../../types/base/plain.ts";
 import { type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { type Result } from "../../../diagnostics/result.ts";
-import { type Expr, type FnStatement, type MethodDecl, type Refinement, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../../syntax/base/ast.ts";
+import { ExprKind, type Expr, type FnStatement, type MethodDecl, type Refinement, type ReturnTypeExpr, type TypeExpr, type LetStatement, type TypeBound } from "../../../syntax/base/ast.ts";
 import { plainKey } from "./name-keys.ts";
 import { collectWrites, outerWrites } from "../../state/writes.ts";
 import { type Kind } from "../../types/base/kinds.ts";
@@ -23,6 +23,8 @@ export interface FnSignature {
   readonly method?: MethodDecl;
   /** The kind of the body, for a method whose return type is inferred. Undefined when it is not known before running. */
   readonly inferred?: Kind;
+  /** Set for an extern fn, whose type arguments must be types that a host can pass. */
+  readonly host?: boolean;
 }
 
 /** What the checker holds for a name: the kind of a variable, or the signature of a function. */
@@ -90,7 +92,7 @@ export function signatureOf(stmt: FnStatement, kinds: NameKinds, inferred?: Kind
     }
   }
 
-  return { typeParams: stmt.typeParams, typeBounds: stmt.typeBounds, params: stmt.params.map((param) => param.type), receiver: stmt.params[0]?.name.endsWith(".this") === true, result: stmt.returnType, assigns: written, outerAssigns: outer, inferred };
+  return { typeParams: stmt.typeParams, typeBounds: stmt.typeBounds, params: stmt.params.map((param) => param.type), receiver: stmt.params[0]?.name.endsWith(".this") === true, result: stmt.returnType, assigns: written, outerAssigns: outer, inferred, host: stmt.body.kind === ExprKind.Host };
 }
 
 export function isSignature(entry: NameKind): entry is FnSignature {

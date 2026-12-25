@@ -1,3 +1,4 @@
+import { echoInput } from "../../diagnostics/diagnostic.ts";
 import { ownedName } from "../types/owned-chain.ts";
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind } from "../base/tokenize.ts";
@@ -84,6 +85,7 @@ function example(type: StructType): string {
 /** Parses "NAME { field : expression, ... }", which gives every field of the struct once. The name is at pos. */
 export function parseStructLiteral(ctx: Context, name: string, pos: number, expression: ExpressionParser): Step<Expr> {
   const declared = plainType(ctx, name);
+  if (declared?.kind === TypeKind.Struct && declared.opaque === true) return builtByHost(ctx, name);
   if (declared?.kind === TypeKind.Struct && declared.owned?.[0] !== undefined && ownedName(declared.owned[0]) === name) return ownedLiteral(ctx, name, declared);
   if (isAlias(ctx, name)) return aliasLiteral(ctx, name, declared);
 
@@ -116,6 +118,7 @@ export function parseGenericLiteral(ctx: Context, name: string, pos: number, exp
   if (isAlias(ctx, name)) return aliasLiteral(ctx, name, plainType(ctx, name));
 
   const generic = plainType(ctx, name);
+  if (generic?.kind === TypeKind.Struct && generic.opaque === true) return builtByHost(ctx, name);
   if (generic?.kind !== TypeKind.Struct || generic.params.length === 0) {
     return problem(
       ctx,
@@ -187,4 +190,9 @@ function parseFieldValues(
   if (next?.kind === TokenKind.CloseBrace) return parsed(fields, value.value.next + 1);
 
   return problem(ctx, `${describe(ctx.source, next)}, where "," or "}" is required after a field`, "the literal has no comma or closing brace after this field.", fix);
+}
+
+/** The error for a literal of an extern type, whose values only a host builds. */
+function builtByHost<T>(ctx: Context, name: string): Step<T> {
+  return err(malformed(ctx.source, `a literal builds "${echoInput(name)}", which is an extern type`, "an extern type has no fields, and only the host knows what its value holds.", `get the value from an extern fn that returns it, such as extern fn make() : ${echoInput(name)};.`));
 }

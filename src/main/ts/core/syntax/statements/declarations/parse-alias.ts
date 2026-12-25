@@ -104,7 +104,7 @@ export function parseAlias(ctx: Context, pos: number): Step<AliasDecl> {
 
 /** The base type with the entry added to its chain. Only a struct or an array moves, so only they can have a drop of their own. */
 function asOwnedType(ctx: Context, name: string, entry: string, base: TypeExpr): Step<TypeExpr> {
-  if ((base.kind === TypeKind.Struct && base.copy !== true) || (base.kind === TypeKind.Array && base.slice !== true)) {
+  if ((base.kind === TypeKind.Struct && base.copy !== true && base.opaque !== true) || (base.kind === TypeKind.Array && base.slice !== true)) {
     return parsed({ ...base, owned: [entry, ...(base.owned ?? [])] }, 0);
   }
 

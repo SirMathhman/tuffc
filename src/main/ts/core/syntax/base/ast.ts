@@ -270,6 +270,8 @@ export interface ContractObjectExpr {
  */
 export interface StructType {
   readonly kind: TypeKind.Struct;
+  /** True for an extern type, which has no fields and which only a host builds. */
+  readonly opaque?: boolean;
   readonly name: string;
   /** The name a message shows, when it is not the name: a struct of a namespace shows its path, such as Foo::P. */
   readonly display?: string;

@@ -50,7 +50,7 @@ export function toCell(value: Value, declared?: Kind): MutableCell {
 
   const elements = value.elements.map((element, index) => toCell(element, elementKind(value.kind, index)));
 
-  return { kind: value.kind, elements, slot: ownedChainOf(declared ?? value.kind) };
+  return { kind: value.kind, elements, slot: ownedChainOf(declared ?? value.kind), ...("host" in value ? { host: value.host } : {}) };
 }
 
 /** The declared kind of an element or field of an array or struct, which a union can give. */
@@ -88,7 +88,7 @@ export function valueOf(cell: MutableCell): Value {
   if (isRefCell(cell)) return { kind: cell.kind, target: cell.target };
   if (isFnCell(cell)) return { kind: cell.kind, call: cell.call };
 
-  return { kind: cell.kind, elements: cell.elements.map(valueOf) };
+  return { kind: cell.kind, elements: cell.elements.map(valueOf), ...("host" in cell ? { host: cell.host } : {}) };
 }
 
 /** The problem with storing a plain number in a sized cell when it does not fit the cell's type. */

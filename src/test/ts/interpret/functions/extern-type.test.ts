@@ -1,0 +1,45 @@
+import { expect, test } from "bun:test";
+import { interpretAndCompileTuff } from "../../../../main/ts/interpret/interpret-tuff.ts";
+import { ok } from "../../../../main/ts/core/diagnostics/result.ts";
+
+const HANDLE = "extern type H; extern fn make() : H; extern fn read(h : H) : I32; ";
+const BOXED = "extern type P<T>; extern fn box<T>(x : T) : P<T>; extern fn open<T>(p : P<T>) : T; ";
+
+/** Hosts whose values are class instances, which only the host can read. */
+const hosts = {
+  make: () => new Map([["v", 7]]),
+  read: (map: Map<string, number>) => map.get("v"),
+  box: (value: unknown) => new Set([value]),
+  open: (set: Set<unknown>) => [...set][0],
+  id: (value: unknown) => value,
+};
+
+test.each<[string, number]>([
+  [HANDLE + "read(make())", 7],
+  [HANDLE + "let a = make(); let b = a; read(b)", 7],
+  [HANDLE + "struct S { h : H } let s = S { h : make() }; read(s.h)", 7],
+  [HANDLE + "let a = [make(), make()]; let [x, y] = a; read(x)", 7],
+  [HANDLE + "fn pass(h : H) : H => h; read(pass(make()))", 7],
+  [BOXED + "open<I32>(box<I32>(5))", 5],
+  [BOXED + "open(box(5I32))", 5],
+  [BOXED + "fn keep<U>(p : P<U>) : P<U> => p; open(keep(box(5I32)))", 5],
+  ["extern fn id<T>(x : T) : T; struct S { a : I32 } let s = id(S { a : 3 }); s.a", 3],
+])("an extern type: interpretTuff(%p) returns %p", (input, expected) => {
+  expect(interpretAndCompileTuff(input, hosts)).toEqual(ok(expected));
+});
+
+test.each<[string, string]>([
+  [HANDLE + "let a = make(); let b = a; read(a)", "was moved"],
+  [HANDLE + "let a = make(); let b = make(); a == b", "extern type"],
+  [HANDLE + "H {}", "extern type"],
+  [BOXED + "P<I32> {}", "extern type"],
+  [BOXED + "let p : P<I32> = box(5I32); let q : P<Bool> = p; 1", "P<Bool>"],
+  [HANDLE + "fn drop(H.this) : Void => {}; 1", "cannot have a drop"],
+  ["extern type H; type O = H drop f; 1", "not a struct that moves"],
+  ["extern type H; extern type H; 1", "already declared"],
+  ["extern type H 1", "where \";\" is required"],
+  ["extern fn id<T>(x : T) : T; let x = 1; let r = id(&x); 1", "a host cannot pass"],
+  ["extern fn id<T>(x : T) : T; fn w<U>(x : U) : U => id(x); w(1)", "a host cannot pass"],
+])("an extern type: interpretTuff(%p) is refused", (input, cause) => {
+  expect(interpretAndCompileTuff(input, hosts)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(cause) } });
+});

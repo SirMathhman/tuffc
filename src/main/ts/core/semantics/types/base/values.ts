@@ -19,6 +19,8 @@ export interface ArrayValue {
 export interface StructValue {
   readonly kind: StructKind;
   readonly elements: readonly Value[];
+  /** The JS value of an extern type, which only a host reads. */
+  readonly host?: unknown;
 }
 
 /** The storage of one number or boolean. */
@@ -37,6 +39,8 @@ export interface AggregateCell {
   /** Changes only in the owned type it is, when a value of a more specific one is stored. */
   kind: ArrayKind | StructKind;
   elements: MutableCell[];
+  /** The JS value of an extern type, which only a host reads. */
+  readonly host?: unknown;
   /** Set for a part that a move has taken out of its array or struct, which then no longer drops it. */
   gone?: boolean;
   /** The owned types of the place the cell is, which a value stored in it takes. */

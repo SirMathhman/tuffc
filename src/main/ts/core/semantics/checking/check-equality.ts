@@ -144,6 +144,10 @@ export function checkEquality(
     return err(uncompared(source, expr.op, struct, `the fn eq in scope is not fn eq(&${struct}.this, other : &${struct})`, `give fn eq the form (&${struct}.this, other : &${struct}), or rename it.`));
   }
 
+  if (left.struct.opaque === true && state !== EqState.Fits) {
+    return err(uncompared(source, expr.op, struct, "it is an extern type, whose values only the host knows", `write fn eq(&${struct}.this, other : &${struct}), which may call an extern fn.`));
+  }
+
   const built: Built = state === EqState.Fits
     ? { expr: eqCall(l.name, r.name, struct) }
     : compareFields(l, r, left.struct, kinds, { remaining: MAX_COMPARED_FIELDS });

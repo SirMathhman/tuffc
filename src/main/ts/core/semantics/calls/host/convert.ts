@@ -17,6 +17,8 @@ export function toJs(value: Value): unknown {
   }
   if (!("elements" in value)) return undefined;
 
+  if ("host" in value) return value.host;
+
   const parts = value.elements.map(toJs);
   if (!isStructKind(value.kind)) return parts;
 
@@ -29,6 +31,7 @@ export function fromJs(kind: Kind, js: unknown): Value {
   if (kind === ValueKind.Boolean) return booleanValue(js === true);
   if (isScalarKind(kind)) return { kind, value: typeof js === "bigint" ? js : BigInt(Number(js)) };
   if (isArrayKind(kind)) return { kind, elements: Array.isArray(js) ? js.map((element: unknown) => fromJs(kind.element, element)) : [] };
+  if (isStructKind(kind) && kind.struct.opaque === true) return { kind, elements: [], host: js };
   if (isStructKind(kind)) return { kind, elements: kind.struct.fields.map((field) => fromJs(kindOfType(field.type), Reflect.get(Object(js), field.name))) };
 
   // The parser lets no other type cross.

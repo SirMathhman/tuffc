@@ -4,6 +4,7 @@ import type { HostExpr } from "../../../syntax/base/ast.ts";
 import { hostedText } from "../../arrays/text.ts";
 import { lookup, valueOf, type Scope } from "../../state/scope.ts";
 import { kindOfType } from "../../types/type-test.ts";
+import { substitute } from "../../../syntax/types/instantiate.ts";
 import { isTyped, type Value } from "../../types/base/values.ts";
 import { fromJs, toJs } from "./convert.ts";
 
@@ -55,5 +56,5 @@ export function evaluateHost(source: string, expr: HostExpr, scope: Scope): Resu
   }
 
   const returned: unknown = Reflect.apply(host, undefined, args);
-  return ok(expr.global ? hostedText(returned) : fromJs(kindOfType(expr.returnType), returned));
+  return ok(expr.global ? hostedText(returned) : fromJs(kindOfType(substitute(expr.returnType, scope.typeArgs)), returned));
 }

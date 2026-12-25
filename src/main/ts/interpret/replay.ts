@@ -22,11 +22,26 @@ export interface Recording {
   threw(): boolean;
 }
 
-/** The JSON of arguments, the same for objects with the same fields in any order. A bigint is written as its digits and n. */
+const identities = new WeakMap<object, number>();
+let identified = 0;
+
+/** What stands for a value that is compared by which one it is, such as a handle of an extern type. */
+function identity(value: object): string {
+  const known = identities.get(value) ?? ++identified;
+  identities.set(value, known);
+  return `#${known}`;
+}
+
+/**
+ * The JSON of arguments, the same for objects with the same fields in any order. A bigint is written as its digits and n, and a
+ * function or an object of a class, which may hold anything, is written as which one it is.
+ */
 function written(args: readonly unknown[]): string {
   return JSON.stringify(args, (_, value: unknown) => {
     if (typeof value === "bigint") return `${value}n`;
+    if (typeof value === "function") return identity(value);
     if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+    if (Object.getPrototypeOf(value) !== Object.prototype) return identity(value);
 
     return Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1)));
   });

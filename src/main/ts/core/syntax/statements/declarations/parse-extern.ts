@@ -3,11 +3,12 @@ import { locate } from "../../../diagnostics/locate.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { err } from "../../../diagnostics/result.ts";
 import { describe, malformed, moduleName, parsed, RESERVED, voidResult, type Context, type Step } from "../../base/parse-base.ts";
-import { TokenKind, type IdentifierToken, type Token } from "../../base/tokenize.ts";
-import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type TypeExpr } from "../../base/ast.ts";
+import { Operator, TokenKind, type IdentifierToken, type Token } from "../../base/tokenize.ts";
+import { ExprKind, StatementKind, TypeKind, type Body, type Expr, type Statement, type StructType, type TypeExpr } from "../../base/ast.ts";
 import { PATH_SEPARATOR } from "../../nodes/ast-kinds.ts";
 import { globalTextType, parseType } from "../../types/parse-type.ts";
-import { typeName } from "../../types/type-name.ts";
+import { PASSABLE_WHY, hostText, hostTextList, refusedPart } from "../../types/host-types.ts";
+import { parseBoundedTypeParams, parseTypeParams } from "./generics/parse-type-params.ts";
 import { parseParams } from "./fns/parse-fn.ts";
 
 /** The return type of a Void extern fn. */
@@ -15,12 +16,12 @@ const VOID_TYPE: TypeExpr = { kind: TypeKind.Void };
 
 type BodyParser = (ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[]) => Step<Body>;
 
-/** Whether the tokens at pos start an extern fn: the word extern followed by the word fn. */
+/** Whether the tokens at pos start an extern fn or an extern type: the word extern followed by the word fn or type. */
 export function opensExtern(ctx: Context, pos: number): boolean {
   const word = ctx.tokens[pos];
   const next = ctx.tokens[pos + 1];
 
-  return word?.kind === TokenKind.Identifier && word.text === "extern" && next?.kind === TokenKind.Identifier && next.text === "fn";
+  return word?.kind === TokenKind.Identifier && word.text === "extern" && next?.kind === TokenKind.Identifier && (next.text === "fn" || next.text === "type");
 }
 
 /** Whether the tokens at pos start a native import: "let {" followed by the word extern. */
@@ -86,48 +87,7 @@ export function parseImport(ctx: Context, opener: Token | undefined, pos: number
   return parseBody({ ...ctx, imports }, opener, at + 5, statements);
 }
 
-/** The part of a type that a host cannot pass, named as it is written. Each name is cut as every echoed name is. */
-function shown(type: TypeExpr): string {
-  return echoInput(typeName(type));
-}
-
-/**
- * The part of a type that a host cannot pass, or undefined when a host can pass the whole type: a number, a boolean, Void, or a
- * struct or array of these, all by value. The struct of a fn is not one, since only its fn can build its private state. A struct or
- * array names the refused part inside it, down to the field or element that is refused.
- */
-function refusedPart(type: TypeExpr): string | undefined {
-  if (type.kind === TypeKind.Sized || type.kind === TypeKind.Bool || type.kind === TypeKind.Void) return undefined;
-  if (type.kind === TypeKind.Struct) {
-    if (type.satisfied !== undefined) return `${shown(type)}, the struct of a fn`;
-
-    const refused = type.fields.flatMap((field) => {
-      const part = refusedPart(field.type);
-      return part === undefined ? [] : [`${shown(type)}, whose field "${echoInput(field.name)}" is ${part}`];
-    });
-    return refused[0];
-  }
-  if (type.kind === TypeKind.Array && type.slice !== true && type.text !== true) {
-    const part = refusedPart(type.element);
-    return part === undefined ? undefined : `${shown(type)}, whose elements are ${part}`;
-  }
-
-  return shown(type);
-}
-
-/** What an extern fn may pass to a host, for a refusal of a type it may not. */
-const PASSABLE_WHY = "an extern fn passes numbers, booleans, Void, and structs and arrays of these by value, takes &Str and &[&Str] as parameters, and returns text only as &global Str. This type, or a field of it, is none of these.";
 const PASSABLE_FIX = "use only those types in the parameters and the return type, write &Str and &[&Str] only as parameters, and write text results as &global Str; a reference, a function type, or the struct of a fn cannot cross to the host.";
-
-/** Whether a parameter type is &Str, which a host is given as a JS string. */
-function hostText(type: TypeExpr): boolean {
-  return type.kind === TypeKind.Ref && type.writable !== true && type.referent.kind === TypeKind.Array && type.referent.text === true && type.referent.slice === true;
-}
-
-/** Whether a type is &[&Str], a shared reference to a slice of &Str: a host is given it as a JS array of strings. */
-function hostTextList(type: TypeExpr): boolean {
-  return type.kind === TypeKind.Ref && type.writable !== true && type.referent.kind === TypeKind.Array && type.referent.slice === true && type.referent.text !== true && hostText(type.referent.element);
-}
 
 /** The error for an extern fn of a module set that no import gives a library. */
 function unimported(ctx: Context, name: string): InterpretTuffError {
@@ -145,9 +105,11 @@ function unimported(ctx: Context, name: string): InterpretTuffError {
 
 /**
  * Parses "extern fn NAME(params) : TYPE ;" and then the rest of the sequence. The extern is a fn with no body: its body calls the
- * host function NAME, which interpretTuff is given, with the parameters. The "extern" is at pos.
+ * host function NAME, which interpretTuff is given, with the parameters. The "extern" is at pos. An extern type is read here too.
  */
 export function parseExtern(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
+  if (isWord(ctx.tokens[pos + 1], "type")) return parseExternType(ctx, opener, pos, statements, parseBody);
+
   const declared = ctx.tokens[pos + 2];
   const library = declared?.kind === TokenKind.Identifier ? ctx.imports?.get(declared.text) : undefined;
   if (ctx.moduleBody === true && library === undefined && ctx.required === undefined) {
@@ -169,12 +131,26 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
     ctx.required.push({ name: name.text, library });
   }
 
-  const open = ctx.tokens[pos + 3];
+  const generic = opensTypeParams(ctx, pos + 3) ? parseBoundedTypeParams(ctx, pos + 4, { names: [], bounds: [] }) : parsed({ names: [], bounds: [] }, pos + 3);
+  if (!generic.ok) return generic;
+
+  const { names: typeParams, bounds: typeBounds } = generic.value.node;
+  // Inside the signature, each parameter names a type parameter, which every call replaces with its argument.
+  const types = new Map(ctx.types);
+  for (const param of typeParams) {
+    const bounded = typeBounds.find((each) => each.name === param);
+    types.set(param, { kind: TypeKind.Param, name: param, bound: bounded?.bound, contract: bounded?.contract });
+  }
+
+  const signature: Context = { ...ctx, types };
+  const openAt = generic.value.next;
+
+  const open = ctx.tokens[openAt];
   if (open?.kind !== TokenKind.OpenParen) {
     return err(malformed(ctx.source, `${describe(ctx.source, open)}, where "(" is required after the name of an extern fn`, "an extern fn's parameters are a parenthesized list, and the token after the name is not an opening parenthesis.", `write the parameters in parentheses, such as extern fn ${name.text}() : I32;.`));
   }
 
-  const params = parseParams(ctx, pos + 4, false);
+  const params = parseParams(signature, openAt + 1, false);
   if (!params.ok) return params;
   if (params.value.node.some((param) => param.out === true)) {
     return err(malformed(ctx.source, `"out" is written before a parameter of the extern fn "${name.text}"`, "out makes a parameter a field of the struct its fn returns, and an extern fn returns what its host gives.", `remove "out", such as extern fn ${name.text}(x : I32) : I32;.`));
@@ -185,8 +161,8 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
     return err(malformed(ctx.source, `${describe(ctx.source, colon)}, where ":" and the return type are required after the parameters of an extern fn`, "an extern fn states its return type after its parameters, and the colon is missing.", `write the return type after a colon, such as extern fn ${name.text}() : I32;.`));
   }
 
-  const globalResult = globalTextType(ctx, params.value.next + 1);
-  const returned = globalResult ?? voidResult(ctx, params.value.next + 1) ?? parseType(ctx, params.value.next + 1);
+  const globalResult = globalTextType(signature, params.value.next + 1);
+  const returned = globalResult ?? voidResult(signature, params.value.next + 1) ?? parseType(signature, params.value.next + 1);
   if (!returned.ok) return returned;
 
   if (globalResult === undefined && hostText(returned.value.node)) {
@@ -194,14 +170,14 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   }
 
   const failing = params.value.node.flatMap((param) => {
-    const part = hostText(param.type) || hostTextList(param.type) ? undefined : refusedPart(param.type);
+    const part = hostText(param.type) || hostTextList(param.type) ? undefined : refusedPart(param.type, true);
     return part === undefined ? [] : [{ name: param.name, part }];
   })[0];
   if (failing !== undefined) {
     return err(malformed(ctx.source, `the parameter "${echoInput(failing.name)}" of the extern fn "${echoInput(name.text)}" has the type ${failing.part}, which is a type that a host cannot pass, in the declaration at ${locate(ctx.source, name.index)}`, PASSABLE_WHY, PASSABLE_FIX));
   }
 
-  const returnedPart = globalResult === undefined ? refusedPart(returned.value.node) : undefined;
+  const returnedPart = globalResult === undefined ? refusedPart(returned.value.node, true) : undefined;
   if (returnedPart !== undefined) {
     return err(malformed(ctx.source, `the extern fn "${echoInput(name.text)}" returns ${returnedPart}, which is a type that a host cannot pass, in the declaration at ${locate(ctx.source, name.index)}`, PASSABLE_WHY, PASSABLE_FIX));
   }
@@ -214,7 +190,39 @@ export function parseExtern(ctx: Context, opener: Token | undefined, pos: number
   const texts = params.value.node.filter((param) => hostText(param.type)).map((param) => param.name);
   const lists = params.value.node.filter((param) => hostTextList(param.type)).map((param) => param.name);
   const body: Expr = { kind: ExprKind.Host, name: library === undefined ? name.text : `${library}${PATH_SEPARATOR}${name.text}`, params: params.value.node.map((param) => param.name), texts, lists, global: globalResult !== undefined, returnType: returned.value.node };
-  const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams: [], params: params.value.node, returnType: returned.value.node, body };
+  const fn: Statement = { kind: StatementKind.Fn, name: name.text, typeParams, typeBounds, params: params.value.node, returnType: returned.value.node, body };
 
   return parseBody(ctx, opener, returned.value.next + 1, [...statements, fn]);
+}
+
+/** Whether the "<" of a type parameter list is at pos. */
+function opensTypeParams(ctx: Context, pos: number): boolean {
+  const token = ctx.tokens[pos];
+  return token?.kind === TokenKind.Operator && token.op === Operator.Less;
+}
+
+/**
+ * Parses "extern type NAME ;" or "extern type NAME<T, ...> ;" and then the rest of the sequence. The type is a struct that only a
+ * host builds: it has no fields, so it moves like any struct, and it leaves no statement behind. The "extern" is at pos.
+ */
+function parseExternType(ctx: Context, opener: Token | undefined, pos: number, statements: readonly Statement[], parseBody: BodyParser): Step<Body> {
+  const name = ctx.tokens[pos + 2];
+  const fix = "write the declaration as extern type Name; or extern type Name<T>;, with a name that is not used yet.";
+  if (name?.kind !== TokenKind.Identifier || RESERVED.has(name.text)) {
+    return err(malformed(ctx.source, `${describe(ctx.source, name)}, where a name is required after "extern type"`, "an extern type is declared by a plain name, and the token after type is not one.", fix));
+  }
+  if (ctx.types.has(name.text) || ctx.modules.has(name.text)) {
+    return err(malformed(ctx.source, `the name "${echoInput(name.text)}" at ${locate(ctx.source, name.index)} is already declared`, "a name names one type or module in scope, and this name already does.", fix));
+  }
+
+  const params = opensTypeParams(ctx, pos + 3) ? parseTypeParams(ctx, pos + 4, []) : parsed<readonly string[]>([], pos + 3);
+  if (!params.ok) return params;
+
+  const semi = ctx.tokens[params.value.next];
+  if (semi?.kind !== TokenKind.Semicolon) {
+    return err(malformed(ctx.source, `${describe(ctx.source, semi)}, where ";" is required after an extern type`, "an extern type has no fields, so its declaration ends with a semicolon.", fix));
+  }
+
+  const type: StructType = { kind: TypeKind.Struct, name: name.text, id: name.index, params: params.value.node, args: [], fields: [], opaque: true };
+  return parseBody({ ...ctx, types: new Map(ctx.types).set(name.text, type) }, opener, params.value.next + 1, statements);
 }

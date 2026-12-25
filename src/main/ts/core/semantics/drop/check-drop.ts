@@ -48,6 +48,15 @@ export function dropProblem(source: string, stmt: FnStatement, result: Kind | un
     );
   }
 
+  if (receiver.type.kind === TypeKind.Struct && receiver.type.opaque === true) {
+    return typeMismatch(
+      source,
+      `the extern type "${echoInput(dropped)}" cannot have a drop yet`,
+      "a drop ends a value that the program builds, and only the host builds and ends a value of an extern type.",
+      `remove this fn, and end the value with an extern fn that takes a ${echoInput(dropped)}.`,
+    );
+  }
+
   if (receiver.type.kind === TypeKind.Struct && receiver.type.copy === true) {
     return typeMismatch(
       source,

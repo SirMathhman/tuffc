@@ -8,7 +8,8 @@ import { holdsWritable } from "../types/shared-view.ts";
 import type { StructType } from "../../syntax/base/ast.ts";
 import { MEMBER_KEY, MUTATING_KEY, mutableKey } from "./signature/name-keys.ts";
 import { argumentLengthMismatch, typeMismatch, unseenLength, unseenLengthError } from "../arrays/kind-lengths.ts";
-import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
+import { bindTypes, substitute, type Bindings } from "../../syntax/types/instantiate.ts";
+import { PASSABLE_WHY, hostText, hostTextList, refusedPart } from "../../syntax/types/host-types.ts";
 import { mutatingWithoutMut, mutatingInShared, unseenSibling, sharedObject, sharedCopy, writableResult, arityMismatch, noMethod, notAFunction, writtenDrop, typeArityMismatch, unknownFunction } from "./call-errors.ts";
 import { modeOfWrites } from "../state/writes.ts";
 import { plainCall, takesReceiver } from "./receiver-call.ts";
@@ -219,6 +220,16 @@ function inferCall(source: string, expr: CallExpr, signature: FnSignature, kinds
   return ok(given);
 }
 
+/** The error for a call of a generic extern fn whose type arguments give a parameter or result a type that a host cannot pass. */
+function unpassableArgument(source: string, name: string, signature: FnSignature, typeArgs: Bindings): InterpretTuffError | undefined {
+  // A &Str parameter is converted where it is written, so only the other types are what the arguments make them.
+  const declared = [...signature.params.filter((param) => !hostText(param) && !hostTextList(param)), signature.result];
+  const part = declared.flatMap((type) => (type.kind === TypeKind.Inferred || type.kind === TypeKind.Ref ? [] : (refusedPart(substitute(type, typeArgs)) ?? [])))[0];
+  if (part === undefined) return undefined;
+
+  return typeMismatch(source, `the call of the extern fn "${echoInput(name)}" passes the type ${part}, which a host cannot pass`, PASSABLE_WHY, `call ${echoInput(name)} with a type argument that is a number, a boolean, an extern type, or a struct or array of these.`);
+}
+
 /** Checks the arguments of a call against its signature, and gives the call's result kind. */
 function checkSignedCall(
   source: string,
@@ -244,6 +255,9 @@ function checkSignedCall(
 
   // Each parameter and the result are seen with the call's type arguments in place of the type parameters.
   const typeArgs = bindTypes(signature.typeParams, given);
+  const unpassable = signature.host === true ? unpassableArgument(source, expr.name, signature, typeArgs) : undefined;
+  if (unpassable !== undefined) return err(unpassable);
+
   for (const [index, parameter] of signature.params.entries()) {
     const argument = expr.args[index];
     if (argument === undefined) continue;

@@ -30,6 +30,7 @@ export function instantiate(template: StructType, args: readonly TypeExpr[]): St
     params: [],
     args,
     copy: template.copy,
+    opaque: template.opaque,
     template,
     satisfied: template.satisfied,
     fields: template.fields.map((field) => ({ ...field, type: substitute(field.type, bindings) })),
