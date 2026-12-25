@@ -5,7 +5,7 @@ import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { NUMBER_SUFFIXES, Operator, TokenKind, type Token } from "../base/tokenize.ts";
 import { FnMode, TEXT_NAME } from "../nodes/ast-kinds.ts";
 import { TypeKind, type Contract, type LengthType, type StructType, type TypeExpr } from "../base/ast.ts";
-import { describe, fail, isNameToken, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
+import { describe, fail, isNameToken, locateToken, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { echoInput } from "../../diagnostics/diagnostic.ts";
 import { declaredType, groupedArrow, parseFnType, type FnParts } from "./fn-type.ts";
 import { bindTypes, instantiate, substitute } from "./instantiate.ts";
@@ -307,6 +307,18 @@ function builtInType(ctx: Context, pos: number): Step<TypeExpr> | undefined {
   return token.text === TEXT_NAME ? parseTextType(ctx, pos + 1) : undefined;
 }
 
+/** The error for a name at pos that is read as a type and that no type declaration in scope gives. */
+function undeclaredType(ctx: Context, word: string, pos: number): InterpretTuffError {
+  const name = echoInput(word);
+
+  return malformed(
+    ctx.source,
+    `no type named "${name}" is declared before its use at ${locateToken(ctx, pos)}, where a type is required`,
+    "a type name must be declared by struct, type, or extern type, or be a type parameter, before the place that uses it. A type that another module declares cannot be used yet.",
+    `declare "${name}" above this use, such as struct ${name} { ... } or type ${name} = ...;, or correct the spelling.`,
+  );
+}
+
 /** Parses one type that is not a union: a sized type, Bool, a reference, an array, an alias, or a struct. */
 function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   const token = ctx.tokens[pos];
@@ -342,6 +354,7 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   if (asType !== undefined) return err(asType);
   if (named !== undefined) return parsed(named, pos + 1);
   if (word !== undefined && ctx.contracts?.has(word) === true) return parseObjectType(ctx, pos, false);
+  if (word !== undefined) return err(undeclaredType(ctx, word, pos));
   if (token?.kind !== TokenKind.OpenBracket) {
     return err(
       malformed(

@@ -65,3 +65,10 @@ test("an alias keeps its type, so a different sized type is a mismatch", () => {
     error: { reason: InterpretTuffReason.TypeMismatch },
   });
 });
+
+test.each<[string, string]>([
+  ["fn f(x : Nope) : I32 => 1; 1", "Nope"],
+  ["extern type P<T>; extern type E; fn f(x : P<Result<I32, E>>) : I32 => 1; 1", "Result"],
+])("interpretTuff(%p) names the undeclared type %p", (input, name) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { cause: expect.stringContaining(`no type named "${name}" is declared`) } });
+});
