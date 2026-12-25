@@ -1035,7 +1035,6 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let a method call itself through its receiver by name, as `NAME.f()`, which does not resolve inside a method today.
 - Count the depth of recursion and report a fixed limit as a diagnostic, instead of the host's stack error.
 - Allow recursive data through indirection, such as an owned box, so syntax trees can be written.
-- Define the meaning of a name repeated within a run, `fn f ... fn g ... fn f`, and test that it is the same in every pass.
 
 #### Language
 
