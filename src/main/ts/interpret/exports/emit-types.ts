@@ -3,40 +3,21 @@
 import { echoInput, FILES, InterpretTuffReason, interpretError, type InterpretTuffError } from "../../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../core/diagnostics/result.ts";
 import { allResults } from "../../core/diagnostics/result-loops.ts";
-import { BIG, isArrayKind, isStructKind, ValueKind, type Kind } from "../../core/semantics/types/base/kinds.ts";
-import { kindOfType } from "../../core/semantics/types/type-test.ts";
-import type { StructType } from "../../core/syntax/base/ast.ts";
+import type { StructType, TypeExpr } from "../../core/syntax/base/ast.ts";
 import type { ModuleTypes } from "../../core/syntax/base/parse-base.ts";
 import { TypeKind } from "../../core/syntax/nodes/ast-kinds.ts";
+import { ShapeKind } from "../../runtime/boundary.ts";
+import { shapeOfType, tsType, type ShapeRules } from "../../compile/js/items/shapes.ts";
 
-/** The sized types that hold up to 32 bits, and plain numbers, which are JavaScript numbers. */
-const NUMBER_KINDS: ReadonlySet<ValueKind> = new Set([ValueKind.Number, ValueKind.U8, ValueKind.U16, ValueKind.U32, ValueKind.I8, ValueKind.I16, ValueKind.I32]);
-
-/** The TypeScript type of a value of a plain kind, or undefined when TypeScript has no type for it. */
-export function scalarType(kind: ValueKind): string | undefined {
-  if (kind === ValueKind.Boolean) return "boolean";
-  if (BIG.has(kind)) return "bigint";
-
-  return NUMBER_KINDS.has(kind) ? "number" : undefined;
-}
-
-/**
- * The TypeScript type of a value of a kind, given the ids of the structs that the module declares. A struct is matched by its id,
- * which is unique to its declaration, so a struct of another module with the same name is not declared as this module's. Undefined
- * when TypeScript has no type for the kind: a reference, a slice, a union, a char, a fn, or a struct the module does not declare.
- */
-export function typeOf(kind: Kind, declared: ReadonlyMap<number, string>): string | undefined {
-  if (typeof kind === "string") return scalarType(kind);
-  if (isArrayKind(kind)) {
-    // A slice is a view of part of an array, which a plain object or array does not hold.
-    if (kind.slice === true) return undefined;
-
-    const element = typeOf(kind.element, declared);
-    return element === undefined ? undefined : `${element}[]`;
-  }
-  if (isStructKind(kind)) return declared.get(kind.struct.id);
-
-  return undefined;
+/** The TypeScript type of a field's declared type, given the ids of the structs that the module declares. A struct is matched
+ * by its id, which is unique to its declaration, so a struct of another module with the same name is not declared as this
+ * module's. Undefined when TypeScript has no type for it. */
+function fieldType(type: TypeExpr, declared: ReadonlyMap<number, string>): string | undefined {
+  const rules: ShapeRules = { owned: true, struct: (struct) => (declared.has(struct.id) ? ok({ kind: ShapeKind.Struct, id: struct.id, name: struct.name, fields: [] }) : err({})) };
+  return shapeOfType(type, rules).match<string | undefined>(
+    (shape) => tsType(shape, declared),
+    () => undefined,
+  );
 }
 
 /** The error for a field whose type has no TypeScript declaration yet. */
@@ -54,7 +35,7 @@ function unsupported(module: string, struct: string, field: string): InterpretTu
 /** The interface of one struct, with a line for each of its fields. */
 function interfaceOf(module: string, struct: StructType, declared: ReadonlyMap<number, string>): Result<string, InterpretTuffError> {
   return allResults(struct.fields, (field) => {
-    const type = typeOf(kindOfType(field.type), declared);
+    const type = fieldType(field.type, declared);
     return type === undefined ? err(unsupported(module, struct.name, field.name)) : ok(`  ${field.name}: ${type};`);
   }).map((lines) => (lines.length === 0 ? `export interface ${struct.name} {}` : `export interface ${struct.name} {\n${lines.join("\n")}\n}`));
 }

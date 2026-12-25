@@ -2,6 +2,7 @@
 import { InterpretTuffReason } from "../core/diagnostics/reason.ts";
 import { newMachine, type Machine } from "./machine.ts";
 import { isTrap, pass, raise } from "./trap.ts";
+import { take, type Shape } from "./boundary.ts";
 import type { Hosts } from "./hosts.ts";
 
 /** A compiled program: its body, which takes the checks it calls and gives the number the program ends with. */
@@ -12,11 +13,24 @@ export interface Loading extends Machine {
   readonly exports?: Exports;
 }
 
-/** A fn that a compiled file exports. */
-export type ExportedFn = (...args: readonly unknown[]) => unknown;
+/** A fn as TypeScript calls it. */
+export type ExportedCall = (...args: readonly unknown[]) => unknown;
+
+/** A parameter of an exported fn: its name, and the shape its argument is checked against. */
+export interface ParamShape {
+  readonly name: string;
+  readonly shape: Shape;
+}
+
+/** A fn that a program keeps for TypeScript, with its signature. A fn that gives Void has no result shape. */
+export interface Exported {
+  readonly call: ExportedCall;
+  readonly params: readonly ParamShape[];
+  readonly result?: Shape;
+}
 
 /** The fns that a program keeps for TypeScript, by name. */
-export type Exports = Record<string, ExportedFn>;
+export type Exports = Record<string, Exported>;
 
 /** A run that ends with a number. */
 export interface Finished {
@@ -50,25 +64,27 @@ export function execute(entry: string, program: Compiled, args: readonly string[
 
 /**
  * The exported fns of a compiled file, without running its program. A failed check, in the load or in a call, is thrown as an
- * Error that holds the diagnostic.
+ * Error that holds the diagnostic and its reason.
  */
-export function load(entry: string, program: Compiled): Exports {
-  const exports: Exports = {};
+export function load(entry: string, program: Compiled): Record<string, ExportedCall> {
+  // No prototype, so a fn of any name is kept as a property of its own.
+  const exports: Exports = Object.create(null);
   const outcome = execute(entry, program, [], {}, exports);
-  if (!outcome.ok) return raise(outcome.message);
+  if (!outcome.ok) return raise(outcome.message, outcome.reason);
 
-  return Object.fromEntries(Object.entries(exports).map(([name, fn]) => [name, checked(entry, fn)]));
+  return Object.fromEntries(Object.entries(exports).map(([name, exported]) => [name, checked(entry, name, exported)]));
 }
 
-/** The fn, with a failed check in a call of it thrown as an Error. */
-function checked(entry: string, fn: ExportedFn): ExportedFn {
+/** The fn behind its boundary: each argument checked and copied, the result copied, and a failed check thrown as an Error. */
+function checked(entry: string, name: string, { call, params, result }: Exported): ExportedCall {
   return (...args) => {
     try {
-      return fn(...args);
+      const value = call(...params.map((param, index) => take(args[index], param.shape, param.name)));
+      return result === undefined ? undefined : structuredClone(value);
     } catch (thrown) {
       if (!isTrap(thrown)) return pass(thrown);
 
-      return raise(failed(entry, thrown.reason, thrown.cause, thrown.why, thrown.fix).message);
+      return raise(failed(entry, thrown.reason, `in a call of the exported fn "${name}", ${thrown.cause}`, thrown.why, thrown.fix).message, thrown.reason);
     }
   };
 }

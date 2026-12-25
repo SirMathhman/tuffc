@@ -2,70 +2,67 @@
 import { echoInput, FILES, InterpretTuffReason, interpretError, type InterpretTuffError } from "../../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../core/diagnostics/result.ts";
 import { allResults } from "../../core/diagnostics/result-loops.ts";
-import { isArrayKind, isStructKind, ValueKind, type Kind } from "../../core/semantics/types/base/kinds.ts";
-import { kindOfType } from "../../core/semantics/types/type-test.ts";
-import type { StructType } from "../../core/syntax/base/ast.ts";
-import type { ExportedFn } from "../../compile/js/emit.ts";
-import { typeOf } from "./emit-types.ts";
+import { ShapeKind, type Shape, type StructShape } from "../../runtime/boundary.ts";
+import type { ExportedSignature } from "../../compile/js/items/exports.ts";
+import { tsType } from "../../compile/js/items/shapes.ts";
 
-/** Adds each struct that a value of the kind holds, at any depth, by its id. */
-function collect(kind: Kind, structs: Map<number, StructType>): void {
-  if (typeof kind === "string") return;
-  if (isArrayKind(kind)) {
-    collect(kind.element, structs);
+/** The words that TypeScript takes as no name of a parameter. */
+const RESERVED_WORDS: ReadonlySet<string> = new Set("arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield".split(" "));
+
+/** The words that TypeScript takes as no name of an interface. */
+const RESERVED_TYPES: ReadonlySet<string> = new Set([...RESERVED_WORDS, ..."any bigint boolean never number object string symbol undefined unknown".split(" ")]);
+
+/** A module that exports this name is taken for a promise, so importing it would wait on it. */
+const THENABLE = "then";
+
+/** Adds each struct that a value of the shape holds, at any depth, by its id. */
+function collect(shape: Shape, structs: Map<number, StructShape>): void {
+  if (shape.kind === ShapeKind.Array) {
+    collect(shape.element, structs);
     return;
   }
-  if (!isStructKind(kind) || structs.has(kind.struct.id)) return;
+  if (shape.kind !== ShapeKind.Struct || structs.has(shape.id)) return;
 
-  structs.set(kind.struct.id, kind.struct);
-  for (const field of kind.struct.fields) collect(kindOfType(field.type), structs);
+  structs.set(shape.id, shape);
+  for (const field of shape.fields) collect(field.shape, structs);
 }
 
 function refused(entry: string, cause: string, fix: string): InterpretTuffError {
-  const why = "TypeScript passes and receives plain values, so an exported fn takes and gives only numbers, booleans, owned arrays, and structs of these with public fields.";
+  const why = "the .d.ts file must be valid TypeScript that names each export and struct exactly.";
   return interpretError(InterpretTuffReason.Export, FILES.interpretTuff, echoInput(entry), cause, why, fix);
 }
 
-/** Why a struct has no interface, or undefined when it has one. */
-function structProblem(struct: StructType, structs: readonly StructType[]): string | undefined {
-  if (struct.opaque === true) return "is an extern type";
-  if (struct.template !== undefined || struct.params.length > 0) return "is generic";
-  if (struct.fields.some((field) => field.hidden === true)) return "has a private field";
+/** Why a struct cannot be an interface, or undefined when it can. */
+function nameProblem(struct: StructShape, structs: readonly StructShape[]): string | undefined {
+  if (RESERVED_TYPES.has(struct.name)) return "is named as a word that TypeScript reserves";
 
   return structs.some((other) => other.id !== struct.id && other.name === struct.name) ? "has the name of another struct in an exported signature" : undefined;
 }
 
-function interfaceOf(entry: string, struct: StructType, structs: readonly StructType[], names: ReadonlyMap<number, string>): Result<string, InterpretTuffError> {
-  const problem = structProblem(struct, structs);
-  if (problem !== undefined) return err(refused(entry, `the struct "${struct.name}" in an exported signature of "${entry}" ${problem}`, `give the exported fn a plain struct in place of "${struct.name}", with a name no other struct in a signature has.`));
+function interfaceOf(entry: string, struct: StructShape, structs: readonly StructShape[], names: ReadonlyMap<number, string>): Result<string, InterpretTuffError> {
+  const problem = nameProblem(struct, structs);
+  if (problem !== undefined) return err(refused(entry, `the struct "${struct.name}" in an exported signature of "${entry}" ${problem}`, `rename the struct "${struct.name}".`));
 
-  return allResults(struct.fields, (field) => {
-    const type = typeOf(kindOfType(field.type), names);
-    return type === undefined ? err(refused(entry, `the field "${field.name}" of the struct "${struct.name}" in an exported signature of "${entry}" has a type that TypeScript cannot hold`, `change the type of the field "${field.name}", or stop exporting the fn that uses "${struct.name}".`)) : ok(`  ${field.name}: ${type};`);
-  }).map((lines) => `export interface ${struct.name} {\n${lines.join("\n")}\n}`);
+  const lines = struct.fields.map((field) => `  ${field.name}: ${field.must ?? tsType(field.shape, names)};`);
+  return ok(`export interface ${struct.name} {\n${lines.join("\n")}\n}`);
 }
 
 /** The declaration of one exported fn, as a constant, so that a name TypeScript reserves can still be exported. */
-function fnOf(entry: string, fn: ExportedFn, index: number, names: ReadonlyMap<number, string>): Result<string, InterpretTuffError> {
-  const { kinds, name } = fn;
-  if (kinds === undefined) return err(refused(entry, `the exported fn "${name}" of "${entry}" is generic`, `write "${name}" without type parameters, or remove its "out".`));
+function fnOf(entry: string, fn: ExportedSignature, index: number, names: ReadonlyMap<number, string>): Result<string, InterpretTuffError> {
+  if (fn.name === THENABLE) return err(refused(entry, `the exported fn "${fn.name}" of "${entry}" would make the compiled file a promise, so importing it would never end`, `rename the fn "${fn.name}".`));
 
-  const params = kinds.params.map((kind) => typeOf(kind, names));
-  const result = kinds.result === ValueKind.Void ? "void" : typeOf(kinds.result, names);
-  const bad = params.findIndex((type) => type === undefined);
-  if (bad !== -1) return err(refused(entry, `the parameter "${fn.params[bad]}" of the exported fn "${name}" of "${entry}" has a type that TypeScript cannot pass`, `change the type of "${fn.params[bad]}", or remove the "out" of "${name}".`));
-  if (result === undefined) return err(refused(entry, `the result of the exported fn "${name}" of "${entry}" has a type that TypeScript cannot receive`, `change the result type of "${name}", or remove its "out".`));
-
-  const written = params.map((type, at) => `${fn.params[at]}: ${type}`).join(", ");
-  return ok(`declare const $${index}: (${written}) => ${result};\nexport { $${index} as ${name} };`);
+  // A parameter's name is only a label, so a reserved one takes a $, which no Tuff name has.
+  const written = fn.params.map((param) => `${RESERVED_WORDS.has(param.name) ? `${param.name}$` : param.name}: ${tsType(param.shape, names)}`).join(", ");
+  const result = fn.result === undefined ? "void" : tsType(fn.result, names);
+  return ok(`declare const $${index}: (${written}) => ${result};\nexport { $${index} as ${fn.name} };`);
 }
 
-/** The text of the .d.ts file of the compiled entry module, or why one of its exported fns cannot be exported. */
-export function emitExportDeclarations(entry: string, fns: readonly ExportedFn[]): Result<string, InterpretTuffError> {
-  const found = new Map<number, StructType>();
-  for (const { kinds } of fns) {
-    if (kinds === undefined) continue;
-    for (const kind of [...kinds.params, kinds.result]) collect(kind, found);
+/** The text of the .d.ts file of the compiled entry module, or why one of its exported fns cannot be declared. */
+export function emitExportDeclarations(entry: string, fns: readonly ExportedSignature[]): Result<string, InterpretTuffError> {
+  const found = new Map<number, StructShape>();
+  for (const { params, result } of fns) {
+    for (const param of params) collect(param.shape, found);
+    if (result !== undefined) collect(result, found);
   }
 
   const structs = [...found.values()];

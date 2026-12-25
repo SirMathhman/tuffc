@@ -21,8 +21,8 @@ export function isTrap(thrown: unknown): thrown is Trap {
 }
 
 /** Throws a diagnostic to the TypeScript that loaded a compiled file or called a fn it exports. */
-export function raise(message: string): never {
-  throw new Error(message);
+export function raise(message: string, reason: InterpretTuffReason): never {
+  throw Object.assign(new Error(message), { reason });
 }
 
 /** Rethrows what is neither a failed check nor a fault of tuffc, so it goes on to the caller. */

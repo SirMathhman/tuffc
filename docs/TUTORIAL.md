@@ -1118,10 +1118,10 @@ import { swap } from "../out/Main.js";
 swap({ x: 1, y: 2 }); // { x: 2, y: 1 }
 ```
 
-- An `out fn` comes before the first top-level `let`, and its name is declared once. Fns declared beside it may stay private.
-- Parameters and the result are numbers, booleans, arrays, and structs of these, with the JS values of [the table below](#the-signature-is-trusted). The result may be `Void`. A generic fn, a generic struct, and a struct with a private field are refused.
-- Importing the file sets up its modules and fns, and runs no statement of the entry that follows them. Run directly, the file runs the whole program.
-- The signature is trusted: nothing checks what TypeScript passes.
+- Only declarations come before an `out fn`, in the entry and in every module it reaches: no `let` and no statement that runs. Its name is declared once. Fns declared beside it may stay private.
+- Parameters and the result are numbers, booleans, arrays, and structs of these, with the JS values of [the table below](#the-signature-is-trusted). The result may be `Void`. A generic fn, a generic struct, a struct with a private field, a type with a drop, a struct named as a word TypeScript reserves, and a fn named `then` are refused.
+- Importing the file runs no statement of the program and calls no host function. Run directly, the file runs the program once.
+- Each argument is checked against its declared type, including its refinement, and copied, so the caller's value never changes. The result is a copy too. A failed check is thrown as an `Error` whose `reason` names it.
 
 ## 14. Extern fns
 

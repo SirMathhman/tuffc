@@ -1,6 +1,6 @@
 // The tuffc command: reads the Tuff modules and native libraries of a project, writes the compiled JavaScript of the entry
 // module to out, and runs the module.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { FILES, InterpretTuffReason, echoInput, interpretError, thrownText, type InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
@@ -91,16 +91,28 @@ function compileEntry(root: string, entry: string, modules: Natives, natives: Na
   const path = `${OUT_FOLDER}/${entry.split(PATH_SEPARATOR).join("/")}.js`;
   const file = join(root, path);
   const libraries = Object.fromEntries(Object.keys(natives).map((name) => [name, specifierFrom(dirname(file), join(root, NATIVE_FOLDER, `${name.split(PATH_SEPARATOR).join("/")}${NATIVE_EXTENSION}`))]));
-  let declaration: Written | undefined;
-  const declare = (text: string): void => {
-    declaration = { path: `${path.slice(0, -".js".length)}.d.ts`, text };
-  };
-  return emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives, exported, declare).map((text) => ({ path, text, declaration }));
+  return emitTuffModules(entry, modules, libraries, specifierFrom(dirname(file), RUNTIME), natives, exported).map(({ code, declaration }) => ({
+    path,
+    text: code,
+    declaration: declaration === undefined ? undefined : { path: declarationPath(path), text: declaration },
+  }));
 }
 
 /** The path, from root, of the TypeScript declarations of the module of this name. */
 function typesPath(name: string): string {
   return `${OUT_FOLDER}/${TYPES_FOLDER}/${name.split(PATH_SEPARATOR).join("/")}${TYPES_EXTENSION}`;
+}
+
+/** The path of the .d.ts file beside the compiled file at path. */
+function declarationPath(path: string): string {
+  return `${path.slice(0, -".js".length)}.d.ts`;
+}
+
+/** Writes the compiled file, after removing a .d.ts file that an earlier compile left beside it when this one has none. */
+function writeCompiled(root: string, program: Compiled): Result<string, InterpretTuffError> {
+  const stale = declarationPath(program.path);
+  const removed = program.declaration === undefined ? onFiles(stale, () => rmSync(join(root, stale), { force: true })) : ok(undefined);
+  return removed.andThen(() => writeText(root, program));
 }
 
 /** Writes the text to the path from root, and gives the path back. */
@@ -187,7 +199,7 @@ async function writeProject(root: string, args: readonly string[], entry: string
   const written = declared.andThen((typeFiles) =>
     compiled.andThen((program) => {
       const beside = program.declaration === undefined ? [] : [program.declaration];
-      return allResults([...typeFiles, ...beside], (file) => writeText(root, file)).andThen((typePaths) => writeText(root, program).map((path) => ({ path, typePaths })));
+      return allResults([...typeFiles, ...beside], (file) => writeText(root, file)).andThen((typePaths) => writeCompiled(root, program).map((path) => ({ path, typePaths })));
     }),
   );
   return written.match<CommandResult | Promise<CommandResult>>(

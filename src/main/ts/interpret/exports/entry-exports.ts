@@ -27,12 +27,6 @@ function isWord(token: Token | undefined, word: string): boolean {
   return token?.kind === TokenKind.Identifier && token.text === word;
 }
 
-/** Whether the "let" at index names a value, as in let x or let mut x, rather than taking names by a pattern. */
-function namesValue(tokens: readonly Token[], index: number): boolean {
-  const next = isWord(tokens[index + 1], "mut") ? tokens[index + 2] : tokens[index + 1];
-  return next?.kind === TokenKind.Identifier;
-}
-
 function exportError(entry: string, cause: string, why: string, fix: string): InterpretTuffError {
   return interpretError(InterpretTuffReason.Export, FILES.interpretTuff, echoInput(entry), cause, why, fix);
 }
@@ -47,10 +41,8 @@ export function entryExports(entry: string, source: string): Result<EntrySource,
       const marks: Token[] = [];
       const exports: string[] = [];
       const declared = new Map<string, number>();
-      let bound = false;
       for (const index of topTokens(tokens)) {
         const token = tokens[index];
-        if (isWord(token, "let") && namesValue(tokens, index)) bound = true;
         if (!isWord(token, "fn")) continue;
 
         const name = tokens[index + 1];
@@ -59,10 +51,6 @@ export function entryExports(entry: string, source: string): Result<EntrySource,
         declared.set(name.text, (declared.get(name.text) ?? 0) + 1);
         const out = tokens[index - 1];
         if (out === undefined || !isWord(out, "out")) continue;
-
-        if (bound) {
-          return err(exportError(entry, `the out fn "${echoInput(name.text)}" of the entry module "${echoInput(entry)}" comes after a top-level let`, "TypeScript calls an exported fn without running the program, so a value that a let holds would not exist.", `move "out fn ${echoInput(name.text)}" above the first top-level let, and pass it the values it needs as parameters.`));
-        }
 
         marks.push(out);
         exports.push(name.text);

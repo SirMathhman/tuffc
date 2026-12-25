@@ -18,7 +18,7 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Entry point:** `interpretTuff` takes the source, the host functions, and the program's arguments. It runs the interpreter and the compiler, and returns a value only when both agree.
 - **Replay:** the compiled run is given what each call of a host function returned during the interpreter's run, as a snapshot taken at the return, so a host function runs once. It also makes the calls of its functions that the host made, in the same order.
 - **Public entry:** the module that exports the public API and nothing else.
-- **Result:** a value or an error, as one TypeScript interface with no key that tells the two apart, so that a `.tuff` file can name it. It is read through its methods: `andThen`, `map`, `mapErr`, `match`, `ifPresent`, `ifPresentOrElse`, `ifErr`, `orElse`, `isOk` and `isErr`. Every stage and the public entry return one, and tuffc throws nothing of its own. Only what a host throws, exhaustion of the machine, and the diagnostic of a function that a host calls after the run has ended reach the caller as throws. A boolean value becomes 1 or 0, and a char its byte.
+- **Result:** a value or an error, as one TypeScript interface with no key that tells the two apart, so that a `.tuff` file can name it. It is read through its methods: `andThen`, `map`, `mapErr`, `match`, `ifPresent`, `ifPresentOrElse`, `ifErr`, `orElse`, `isOk` and `isErr`. Every stage and the public entry return one, and tuffc throws nothing of its own. Only what a host throws, exhaustion of the machine, and the diagnostic of a function that a host calls after the run has ended reach the caller as throws, as does the diagnostic of a fn that a compiled file [exports](#exports-to-typescript). A boolean value becomes 1 or 0, and a char its byte.
 - **Diagnostic:** an error value with four parts: what the error is, its context (input and location), why it occurred, and how to fix it. It is the only way the interpreter reports failure.
 - **Position:** where in a source a diagnostic arose, written `line L, column C`, both counted from 1.
 - **Snippet:** the line at a position, with carets under the token there.
@@ -29,8 +29,9 @@ Tuffc is an interpreter and a compiler for the Tuff language. The language itsel
 - **Project:** Tuff modules under `src/main/tuff`, where `a/B.tuff` is the module `a::B`, and native libraries as the `.ts` files anywhere under `src/main/ts`, where `cli/tuffc.ts` is the library `cli::tuffc`.
 - **Compiled file:** the JavaScript the command writes under `out/`. It holds the compiled program and the scripts of the libraries it imports.
 - **Bundle:** what `--bundle` writes beside a compiled file: that file and everything it imports, so it runs without the project.
+- **TypeScript export:** an `out fn` at the top level of the entry module, which the compiled file gives as an ES export. It is not the [export](#source-modules) of a source module. See [Exports to TypeScript](#exports-to-typescript).
 - **Runtime:** `runtime/`, the only part of tuffc a compiled file imports: the checks the program calls and its run.
-- **Declaration:** the TypeScript file that `--types` writes under `out/types/` for the structs a module declares with `out struct`, as `out/types/Geo.ts` for `Geo` and `out/types/a/B.ts` for `a::B`. Each struct is an `export interface`. See [Type declarations](#type-declarations).
+- **Declaration:** a TypeScript file that describes what crosses to TypeScript: the `.d.ts` beside a compiled file with exports, and what `--types` writes under `out/types/` for the structs a module declares with `out struct`, as `out/types/Geo.ts` for `Geo` and `out/types/a/B.ts` for `a::B`. Each struct is an `export interface`. See [Type declarations](#type-declarations).
 
 ### Source modules
 
@@ -157,6 +158,30 @@ Lint enforces the last three.
 - Any other field, such as a reference, slice, union, char, fn, or a struct of another module, is refused by a `type-declaration` diagnostic that names the module, the struct, and the field. A generic struct is refused as a whole. No file is written for a refused module.
 - A declared number is a JavaScript number at run time, and a declared bigint a bigint, because compiled code keeps each sized value in range with the same kind the declaration names.
 - A struct with a private field is refused, since a TypeScript value built to the interface would lack a field that the struct's methods read.
+
+### Exports to TypeScript
+
+![How a call from TypeScript reaches an exported fn](diagrams/exports.svg)
+
+A compiled file is a program when run and a library when imported. TypeScript is not checked by Tuff, so each exported fn is a trust boundary: what the checker proved about its parameters holds only if the boundary establishes it.
+
+- Only the `out fn`s at the top level of the entry module are exported, under their own names.
+- Every exported signature is one that TypeScript can hold and the boundary can check: numbers, booleans, Void results, and structs and arrays of these.
+- An entry that cannot be exported exactly is refused, and no file is written.
+- The files a compile writes agree: a `.d.ts` stands beside a compiled file only when that compile exports fns.
+
+#### Loading
+
+- Importing a compiled file runs no statement of the program and calls no host function. Only declarations stand ahead of the last exported fn, in the entry and in every module it reaches, and anything else is refused.
+- A file run as a program runs the program once, and loads nothing first.
+
+#### Values at the boundary
+
+- Each argument is checked against its declared type before the fn runs: shape, range, whole number, `bigint` for 64 bits, array length, and refinement.
+- An aggregate is copied on the way in, so the fn owns its value and never changes the caller's. No result shares a value that a later call reads.
+- A type that carries a drop, at any depth, is refused, since TypeScript would run no drop.
+- A failed check is an `Error` that holds the diagnostic and its reason, and names the fn and the argument.
+- A declaration is valid TypeScript for every entry that compiles. A name TypeScript reserves is renamed where only a label, and refused where it cannot be.
 
 ### Limits
 
@@ -297,7 +322,7 @@ Lint enforces the last three.
 - The folded bound is in the range of its base type, wherever it is written, checked even where no value ever reaches it. A term or a partial sum may leave the range.
 - An `is` test with a refinement is true only when the value has the type and satisfies the comparison.
 - A refinement written where none is allowed gets a diagnostic that says so.
-- The run checks the value again wherever it annotates it: at a let, at a parameter, and at a field of a struct literal. A host's result is not checked. Compiled code checks at the same places, and neither side reads what the checker tracked.
+- The run checks the value again wherever it annotates it: at a let, at a parameter, and at a field of a struct literal. A host's result is not checked. Compiled code checks at the same places, and neither side reads what the checker tracked. A compiled fn does not check a parameter again, since every Tuff call of it is proven, so a call from TypeScript is checked at the [boundary](#values-at-the-boundary).
 - A kind query of the borrow check reports no refinement problem. It has no tracked refinements, and a failed query would leave a kind unknown, which turns move checks off.
 
 #### Refined parameters
@@ -552,7 +577,8 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/index.ts`: public entry. Re-exports only.
 - `src/main/ts/cli/`: the command. `main.ts` prints and exits, and `tuffc.ts` reads the project, writes the compiled file, and runs the program. A project with no native libraries needs no folder for them.
 - `src/main/ts/interpret/emit-modules.ts`: writes the text of a compiled file.
-- `src/main/ts/interpret/emit-types.ts`: writes the declarations of the structs of the modules a run reaches. It links and checks the program with a collector of each module's exports, reads the kinds the check records, and imports only the sized-type sets from `core/`. It runs no program.
+- `src/main/ts/interpret/exports/`: what crosses to TypeScript. `entry-exports.ts` finds the exported fns of the entry, `declarations.ts` writes the `.d.ts` of a compiled file, and `emit-types.ts` writes those of `--types`. Both writers, and the boundary of a call, read the form of a type from `compile/js/items/shapes.ts`. None runs a program.
+- `exports/emit-types.ts`: writes the declarations of the structs of the modules a run reaches. It links and checks the program with a collector of each module's exports, and takes each field's TypeScript form from the shape of its declared type. It runs no program.
 - `src/main/ts/interpret/replay.ts`: records each call that crosses in the interpreter's run, to a host and back, and replays them to the compiled run.
 - `src/main/ts/interpret/run-program.ts`: the number the interpreter's final value gives, and the compiling and running of the JavaScript.
 - `src/main/ts/interpret/native-transpile.ts`: turns a library's TypeScript into its script, and reads its exported interfaces. It alone imports the TypeScript compiler, and the runtime never imports it.
@@ -565,7 +591,7 @@ Regenerate it with `bun run diagram`, or keep it current with `bun run diagram:w
 - `src/main/ts/interpret/`: the interpreter driver, which runs the checked tree.
 - `src/main/ts/compile/js/`: the compiler, which emits typed JavaScript from the tree and the recorded kinds. It imports `core/`, and the reasons from `core/diagnostics/`.
 - `src/main/ts/runtime/`: what a compiled program calls, and its run.
-- `src/main/ts/core/semantics/state/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds; only the compiler and the declarations of `emit-types.ts` do.
+- `src/main/ts/core/semantics/state/query.ts`: what the check records beside its result, such as the kind of each expression for a compiler that emits typed JavaScript. The interpreter does not read the kinds; only the compiler and the declarations of `interpret/exports/` do.
 - `scripts/`: developer tooling. It draws the module graph, and with `--check` fails on any import cycle between files or folders. Nothing in `src/main/ts/` imports it. `time-limit.ts` runs a command under a limit, stops every process it started once past it, and reports a command it cannot run.
 
 ### Source modules
@@ -595,10 +621,10 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `emit.ts`: the program, and why one is refused.
 - `expressions.ts`, `statements.ts`: dispatch on the kind of an expression or statement.
 - `data/`: numbers, arrays and structs, references and slices, patterns and `match`, unions and `is`.
-- `items/`: fns and closures, generic instances, methods and bare `this`, contract objects, extern fns, and module patterns.
+- `items/`: fns and closures, generic instances, methods and bare `this`, contract objects, extern fns, module patterns, the exports of an entry, and the shapes of the types that cross to TypeScript.
 - `base/`: the writer's state, the kinds compiled code holds, the kinds inside a generic instance, drops, and union tags.
 
-`runtime/` holds `run.ts`, which gives the outcome of a run; `machine.ts`, the checks of a program's own values; `views.ts`, slices, text, and the conversions of text at the host boundary; `hosts.ts`, the types of host functions; and `trap.ts`, the one place that throws.
+`runtime/` holds `run.ts`, which gives the outcome of a run; `machine.ts`, the checks of a program's own values; `views.ts`, slices, text, and the conversions of text at the host boundary; `boundary.ts`, the checks and copies of a call from TypeScript, written from the declared types; `hosts.ts`, the types of host functions; and `trap.ts`, the one place that throws.
 
 #### How compiled code holds values
 
@@ -872,6 +898,13 @@ Two package scripts are limited in time. `bun run test` runs the tests in parall
 - **Tied to one runtime:** a compiled file imports tuffc by a relative path, so moving it, or changing the compiler, ends its use until it is compiled again. A bundle carries its runtime, and is not updated with the compiler.
 - **Embedded libraries:** a compiled file carries the text of its libraries, and anyone who edits the file changes what runs.
 - **Bun only:** the runtime and the written file assume Bun.
+
+### Exports to TypeScript
+
+- **Cost of a call:** checks and copies cost the size of the values, on every call.
+- **Load order:** an entry cannot export a fn that reads a `let`, so shared state is passed as parameters or rebuilt on each call.
+- **Libraries at import:** importing a compiled file imports its libraries, whose top level runs.
+- **Two boundaries:** hosts and exports both cross to TypeScript, but hosts are trusted and callers of exports are not.
 
 ### Native libraries
 
@@ -1158,6 +1191,14 @@ The checker should report each of these, with the reason and message the run giv
 - Report every module's errors with its file path and line.
 - Write the declarations of the generic struct instances that a module names.
 
+#### Exports to TypeScript
+
+- Export the fns of other modules that the entry names.
+- Pass text, unions, and extern handles through an exported fn.
+- Offer each exported fn also in a form that returns a Result, so a caller need not catch.
+- Let an exported fn read the values of top-level lets, built once at load.
+- Export generic fns for chosen type arguments.
+
 #### Source modules
 
 - Parse each source module on its own and link the trees, so modules need no text wrapping.
@@ -1211,6 +1252,7 @@ The checker should report each of these, with the reason and message the run giv
 
 ##### Tooling and tests
 
+- Type-check every generated `.d.ts` in the tests, over generated names and types, and call each export with values outside its declared types.
 - Enforce nesting-depth limits by lint.
 - Attack each proof with generated programs: every access the checker accepts must run without an internal fault. Negative, boundary, shadowed, and reassigned cases are generated, not only written by hand.
 - Let test programs add sized values without a helper that returns 0 on overflow, so a test that overflows fails rather than passing with a wrong value.
@@ -1223,6 +1265,7 @@ The checker should report each of these, with the reason and message the run giv
 
 #### Performance
 
+- Skip the copy of an argument that the fn provably never changes or keeps.
 - Key array drop families by element type and length, so one array drop does not make unrelated arrays conflict.
 - Compare struct values directly at run time instead of expanding every field into syntax.
 - Iterate an array in place. A `for` loop copies it first, though the borrow rules forbid changing it.
@@ -1254,7 +1297,8 @@ The checker should report each of these, with the reason and message the run giv
 - **Projects and compiled files:** running the command in a project, or running a compiled file, is running that author's TypeScript. Treat either from someone else as a program, not as data.
 - **Reach from source:** a module set can call any function it imports from a given library, with any values of the signature it declares. A library given to untrusted modules must export only what is safe for them.
 - **Missing controls:** there is no isolation, time limit, memory limit, or size limit, and the public entry takes libraries without a separate opt-in. The target runs them in a separate process or worker, with only the rights and time the caller grants.
-- **Declared shapes:** a declaration is a promise to TypeScript callers, and a value they pass in is not checked against it. A caller that builds a struct from a declaration can pass any value its fields name. The target checks each value at the boundary, as in the trusted-shape note above.
+- **Declared shapes:** a `--types` declaration is a promise to TypeScript code, and a value built from it is not checked. A call of an exported fn is checked, as [Values at the boundary](#values-at-the-boundary) says.
+- **Callers of exports:** their values may come from a network client. The boundary reads only a value's own fields, and takes an array only at its declared length.
 
 ##### Diagnostics and tests
 

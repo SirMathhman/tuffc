@@ -28,7 +28,7 @@ import { first } from "../out/Main.js";
 first([3, 4]); // 3
 ```
 
-The command writes `out/<Entry>.d.ts` beside the compiled file, so the import is typed. Importing the file does not run the program. An `out fn` comes before the first top-level `let`, so it uses only its parameters and other fns. It takes and gives numbers, booleans, arrays, and structs of these, and may give `Void`. Nothing checks what TypeScript passes, so pass only values of the declared Tuff types: whole numbers in range, and arrays of the declared length. A failed check in a call is thrown as an `Error`.
+The command writes `out/<Entry>.d.ts` beside the compiled file, so the import is typed. Importing the file does not run the program. Only declarations come before an `out fn`, so it uses its parameters and other fns, and no top-level `let`. It takes and gives numbers, booleans, arrays, and structs of these, and may give `Void`. Each argument is checked against its declared Tuff type and copied, and a failed check is thrown as an `Error`.
 
 Running a project, or a compiled file, runs its TypeScript with full access to your machine, so run only code you trust.
 

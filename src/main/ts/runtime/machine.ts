@@ -6,7 +6,7 @@ import { fail } from "./trap.ts";
 import type { Hosts } from "./hosts.ts";
 
 /** The smallest and largest value of each sized type held as a number. */
-const RANGES: ReadonlyMap<string, readonly [number, number]> = new Map([
+export const RANGES: ReadonlyMap<string, readonly [number, number]> = new Map([
   ["u8", [0, 255]],
   ["u16", [0, 65535]],
   ["u32", [0, 4294967295]],
@@ -16,7 +16,7 @@ const RANGES: ReadonlyMap<string, readonly [number, number]> = new Map([
 ]);
 
 /** The smallest and largest value of each sized type held as a bigint. */
-const BIG_RANGES: ReadonlyMap<string, readonly [bigint, bigint]> = new Map([
+export const BIG_RANGES: ReadonlyMap<string, readonly [bigint, bigint]> = new Map([
   ["u64", [0n, 18446744073709551615n]],
   ["i64", [-9223372036854775808n, 9223372036854775807n]],
   ["usize", [0n, 18446744073709551615n]],

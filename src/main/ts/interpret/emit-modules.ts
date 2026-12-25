@@ -1,7 +1,8 @@
 // Writes the JavaScript file of a module set, which runs on runtime/ alone.
 import type { InterpretTuffError } from "../core/diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../core/diagnostics/result.ts";
-import { emitProgram, type ExportedFn, type Library } from "../compile/js/emit.ts";
+import { emitProgram } from "../compile/js/emit.ts";
+import type { ExportedSignature, Library } from "../compile/js/items/exports.ts";
 import { emitExportDeclarations } from "./exports/declarations.ts";
 import { hostName } from "../compile/js/items/externs.ts";
 import type { TypeTable } from "../core/semantics/state/query.ts";
@@ -34,7 +35,7 @@ ${body}
   // No Tuff name has a $, so the names here meet none of the program's. An export alias may be any word, reserved ones too.
   const exported = exports.map((name, index) => `const $e${index} = $exports[${JSON.stringify(name)}];\nexport { $e${index} as ${name} };\n`);
   return `${header}const $program = ${program};
-const $exports = load(${JSON.stringify(entry)}, $program);
+const $exports = import.meta.main ? {} : load(${JSON.stringify(entry)}, $program);
 ${exported.join("")}if (import.meta.main) run(${JSON.stringify(entry)}, $program);
 `;
 }
@@ -53,39 +54,39 @@ function bodyOf(source: string, tree: Expr, types: TypeTable, library: Library |
 /** The specifier that the compiled file imports each native library by, by the library's name. */
 export type Libraries = Readonly<Record<string, string>>;
 
+/** The text of the JavaScript file of a module set, and of the .d.ts file beside it when its entry exports fns. */
+export interface EmittedModules {
+  readonly code: string;
+  readonly declaration?: string;
+}
+
 /**
- * The text of the JavaScript file for the module that modules holds under the name entry. natives holds the text of the native
- * libraries, which is read for the types that the program imports. No native library is run. exported, when given, receives the types
- * that each module the program reaches declares, by the module's name, so the same pass can also declare them. declare, when
- * given, receives the text of the .d.ts file of an entry that exports fns.
+ * The files of the module that modules holds under the name entry. natives holds the text of the native libraries, which is
+ * read for the types that the program imports. No native library is run. exported, when given, receives the types that each
+ * module the program reaches declares, by the module's name, so the same pass can also declare them.
  */
-export function emitTuffModules(entry: string, modules: Readonly<Record<string, string>>, libraries: Libraries, runtime: string, natives: Natives = {}, exported?: Map<string, ModuleTypes>, declare?: (text: string) => void): Result<string, InterpretTuffError> {
+export function emitTuffModules(entry: string, modules: Readonly<Record<string, string>>, libraries: Libraries, runtime: string, natives: Natives = {}, exported?: Map<string, ModuleTypes>): Result<EmittedModules, InterpretTuffError> {
   return linkSourceModules(entry, modules).andThen(({ source, exports }) => {
     const imports: NativeImport[] = [];
     const types: TypeTable = new Map();
     const tree = frontEnd(source, [], imports, types, importedTypes(natives, interfacesOf), exported);
-    return tree.match<Result<string, InterpretTuffError>>(
+    return tree.match<Result<EmittedModules, InterpretTuffError>>(
       (treeValue) => {
         const missing = imports.find(({ library }) => !Object.hasOwn(libraries, library));
         if (missing !== undefined) return err(noLibrary(missing.library));
 
-        let fns: readonly ExportedFn[] = [];
+        let fns: readonly ExportedSignature[] = [];
         const library: Library | undefined = exports.length === 0 ? undefined : { names: exports, declare: (found) => (fns = found) };
         const body = bodyOf(source, treeValue, types, library);
-        return body.match(
+        return body.match<Result<EmittedModules, InterpretTuffError>>(
           (bodyValue) => {
-            const file = fileOf(entry, bodyValue, runtime, imports, libraries, exports);
-            if (library === undefined) return ok(file);
-
-            return emitExportDeclarations(entry, fns).map((text) => {
-              declare?.(text);
-              return file;
-            });
+            const code = fileOf(entry, bodyValue, runtime, imports, libraries, exports);
+            return library === undefined ? ok({ code }) : emitExportDeclarations(entry, fns).map((declaration) => ({ code, declaration }));
           },
-          (error) => restated<string>(entry, err(error)),
+          (error) => restated<EmittedModules>(entry, err(error)),
         );
       },
-      (error) => restated<string>(entry, err(error)),
+      (error) => restated<EmittedModules>(entry, err(error)),
     );
   });
 }
