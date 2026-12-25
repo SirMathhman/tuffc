@@ -91,3 +91,28 @@ test("a bare statement branch beside a value branch is malformed", () => {
     error: { reason: InterpretTuffReason.MalformedExpression },
   });
 });
+
+const RUN = `${BUMP}fn run(f : () => Void) : Void => { f(); }; `;
+
+test("a bare branch may not hold a block expression (reviewer-provided)", () => {
+  expect(interpretAndCompileTuff("if (true) ({ 1 }); 1")).toMatchObject({ ok: false, error: { reason: InterpretTuffReason.MalformedExpression } });
+});
+
+test.each<[string, number]>([
+  [`${RUN}if (true) run(() => { bump(); }); x`, 1],
+  [`${BUMP}if (false) bump(); else if (true) bump(); x`, 1],
+  [`${BUMP}if (false) { bump(); } else if (true) { bump(); } x`, 1],
+  [`${BUMP}if (false) { x = 3; } else if (true) x = 2; x`, 2],
+  [`${BUMP}if (true) if (false) bump(); else x = 2; x`, 2],
+  ["let v = if (false) 1 else if (true) 2 else 3; v", 2],
+])("interpretTuff(%p) is ok with %p (reviewer-provided)", (input, expected) => {
+  expect(interpretAndCompileTuff(input)).toEqual(ok(expected));
+});
+
+test.each<string>([`${BUMP}if (true) bump() x`, `${BUMP}{ if (true) bump() } x`])("interpretTuff(%p) suggests ; (reviewer-provided)", (input) => {
+  expect(interpretAndCompileTuff(input)).toMatchObject({ ok: false, error: { fix: expect.stringContaining('";"') } });
+});
+
+test("a compound assignment to an element in a bare branch is named (reviewer-provided)", () => {
+  expect(interpretAndCompileTuff("let mut a = [1]; if (true) a[0] += 1; 1")).toMatchObject({ ok: false, error: { cause: expect.stringContaining("compound assignment") } });
+});

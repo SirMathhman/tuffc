@@ -25,6 +25,7 @@ import {
 } from "../forms/parse-expr.ts";
 import {
   STATEMENT_SEMICOLON_FIX,
+  compoundTargetError,
   expectSemicolon,
   isAssignOperator,
   parseAssign,
@@ -203,7 +204,7 @@ function parseLeadingIf(
     return parseBody(ctx, opener, parts.value.next, [...statements, statement]);
   }
 
-  const value = ifExpression(ctx, parts.value);
+  const value = ifExpression(ctx, parts.value, true);
   return finishBody(
     ctx,
     opener,
@@ -382,14 +383,7 @@ function parseIndexStart(
   const target = parseExpression(ctx, pos);
   if (!target.ok) return target;
   if (ctx.tokens[target.value.next]?.kind === TokenKind.CompoundAssign) {
-    return err(
-      malformed(
-        ctx.source,
-        `found a compound assignment operator at ${locateToken(ctx, target.value.next)}, where "=" is required after ${target.value.node.kind === ExprKind.Field ? "a field" : "an array element"}`,
-        "a compound operator reads its target and then writes it, and only a name is supported for that.",
-        "compound assignment works on names only, so write the element as a plain assignment, such as a[0] = a[0] + 1;",
-      ),
-    );
+    return err(compoundTargetError(ctx, target.value.next, target.value.node));
   }
   if (ctx.tokens[target.value.next]?.kind !== TokenKind.Equals) {
     return finishBody(ctx, opener, statements, pos, target, parseBody);

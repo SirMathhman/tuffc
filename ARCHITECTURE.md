@@ -565,11 +565,11 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `parse-array.ts`: `[element, ...]` and `[value; length]`.
 - `parse-contract-object.ts`: `List<I32>(value)`.
 - `parse-lambda.ts`: closures, with or without parameter types.
-- `parse-if.ts`: the if expression, given the operand parsers of `parse-expr.ts` so the two do not import each other.
+- `parse-if.ts`: the if expression, given the operand parsers of `parse-expr.ts` so the two do not import each other. The condition of an `if` and the errors about it are read here for both forms.
 
 ### Syntax: statements and types
 
-- `statements/`: blocks, `if`, `while`, and `for`. `finish-body.ts` ends a sequence at an expression, as a statement or the final value.
+- `statements/`: blocks, `if`, `while`, and `for`. `finish-body.ts` ends a sequence at an expression, as a statement or the final value, and holds the rule that a statement cannot contain a block, which bare `if` branches share.
 - `statements/simple/`: assignments, `yield`, and `return`.
 - `statements/declarations/`: `fn`, `extern fn`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
@@ -752,7 +752,7 @@ Tests live in `src/test/ts/`, with interpreter tests in `src/test/ts/interpret/`
 
 - **Operator surprises:** the [tutorial](docs/TUTORIAL.md#15-when-something-goes-wrong) lists common mistakes. The diagnostic for each must say the way out.
 - **Unrun branches:** a static error that only the evaluator finds is silent in a branch that does not run. The checks of `*` run before the run, so `*x` on a number is refused even in a branch that does not run.
-- **Statement or expression if:** an `if` that starts a statement is a statement only when braced branches have no final expression and bare branches are assignments. A `let` in a bare branch is malformed. Each branch is parsed once, so parse time stays linear.
+- **Statement or expression if:** an `if` that starts a statement is a statement when each branch is one: a block with no final expression, an assignment, `yield`, `return`, an expression ended by `;`, or another such `if`, so `else if` chains. The `;` tells a bare statement from a bare value, so an else branch takes one only after a statement then-branch. A bare expression statement follows the same rules as any other, so it cannot contain a block expression. A `let` in a bare branch is malformed, and an `else` binds to the nearest `if`. Each branch is parsed once, so parse time stays linear.
 - **Leading-brace scan:** whether a leading brace starts a statement or expression depends on what precedes its `}`. A `;` after a block is checked on tokens, since empty-statement blocks are stored as bare expressions. The check skips the braces the parser recorded as closure bodies.
 - **Stack depth:** the interpreter takes more stack for each call than compiled code does, so it runs out sooner.
 - **Comment openers:** `/*` and `//` open a comment wherever they stand outside quotes, so a division by a dereference needs a space, `a / *r`. Written `a /*r`, it starts a comment, which a later `*/` can close without any error.

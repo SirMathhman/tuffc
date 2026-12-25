@@ -10,8 +10,10 @@ import {
   type IfStatement,
   type Statement,
 } from "../base/ast.ts";
-import { blockNode, describe, malformed, parseExpression, parseOperand, parseValueOperand, parsed, type Context, type Step } from "../forms/parse-expr.ts";
-import { isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./simple/parse-assign.ts";
+import { blockNode, describe, malformed, parseExpression, parseOperand, parseValueOperand, parsed, continueExpression, type Context, type Parsed, type Step } from "../forms/parse-expr.ts";
+import { compoundTargetError, isAssignOperator, parseAssign, parseAssignDeref, parseAssignElement } from "./simple/parse-assign.ts";
+import { blockInStatement } from "./finish-body.ts";
+import { parseIfHead } from "../forms/parse-if.ts";
 import { parseYield } from "./simple/parse-yield.ts";
 import { parseReturn } from "./simple/parse-return.ts";
 import { withTestBinding, withTestValue } from "../forms/match/parse-pattern.ts";
@@ -30,7 +32,7 @@ const BRANCH_SEMICOLON_FIX = `put ";" after the assignment in a bare branch, as 
 /** How one branch of an if was written. */
 enum BranchKind {
   Block = "block",
-  Assign = "assign",
+  Statement = "statement",
   Value = "value",
 }
 
@@ -43,8 +45,8 @@ interface BlockBranch {
 }
 
 /** A bare branch that is one statement: an assignment, a yield, a return, or, in an if that starts a statement, an expression ended by ";". */
-interface AssignBranch {
-  readonly kind: BranchKind.Assign;
+interface StatementBranch {
+  readonly kind: BranchKind.Statement;
   readonly index: number;
   readonly stmt: Statement;
   readonly next: number;
@@ -59,7 +61,7 @@ interface ValueBranch {
 }
 
 /** One parsed branch of an if. Each token is parsed once, whichever form the if takes. */
-type Branch = BlockBranch | AssignBranch | ValueBranch;
+type Branch = BlockBranch | StatementBranch | ValueBranch;
 
 /** Parses one branch of an if that starts at pos. When statement is set, an expression followed by ";" is a statement. */
 function parseBranch(
@@ -89,24 +91,25 @@ function parseBranch(
       next: body.value.next + 1,
     });
   }
+  if (statement && token?.kind === TokenKind.Identifier && token.text === "if") return parseNestedIf(ctx, pos, parseBlockBody, whole);
   if (token?.kind === TokenKind.Identifier && token.text === "yield") {
     const stmt = parseYield(ctx, pos);
     if (!stmt.ok) return stmt;
 
-    return ok({ kind: BranchKind.Assign, index: token.index, stmt: stmt.value.node, next: stmt.value.next });
+    return ok({ kind: BranchKind.Statement, index: token.index, stmt: stmt.value.node, next: stmt.value.next });
   }
   if (token?.kind === TokenKind.Identifier && token.text === "return") {
     const stmt = parseReturn(ctx, pos);
     if (!stmt.ok) return stmt;
 
-    return ok({ kind: BranchKind.Assign, index: token.index, stmt: stmt.value.node, next: stmt.value.next });
+    return ok({ kind: BranchKind.Statement, index: token.index, stmt: stmt.value.node, next: stmt.value.next });
   }
   if (token?.kind === TokenKind.Identifier && isAssignOperator(ctx.tokens[pos + 1])) {
     const stmt = parseAssign(ctx, pos, BRANCH_SEMICOLON_FIX);
     if (!stmt.ok) return stmt;
 
     return ok({
-      kind: BranchKind.Assign,
+      kind: BranchKind.Statement,
       index: token?.index ?? ctx.source.length,
       stmt: stmt.value.node,
       next: stmt.value.next,
@@ -122,7 +125,7 @@ function parseBranch(
     if (!stmt.ok) return stmt;
 
     return ok({
-      kind: BranchKind.Assign,
+      kind: BranchKind.Statement,
       index: token?.index ?? ctx.source.length,
       stmt: stmt.value.node,
       next: stmt.value.next,
@@ -134,21 +137,14 @@ function parseBranch(
     if (!stmt.ok) return stmt;
 
     return ok({
-      kind: BranchKind.Assign,
+      kind: BranchKind.Statement,
       index: token?.index ?? ctx.source.length,
       stmt: stmt.value.node,
       next: stmt.value.next,
     });
   }
 
-  if (statement && ctx.tokens[expr.value.next]?.kind === TokenKind.Semicolon) {
-    return ok({
-      kind: BranchKind.Assign,
-      index: token?.index ?? ctx.source.length,
-      stmt: { kind: StatementKind.Expression, value: expr.value.node },
-      next: expr.value.next + 1,
-    });
-  }
+  if (statement && ctx.tokens[expr.value.next]?.kind === TokenKind.Semicolon) return expressionBranch(ctx, pos, expr.value);
 
   return ok({
     kind: BranchKind.Value,
@@ -156,6 +152,43 @@ function parseBranch(
     expr: expr.value.node,
     next: expr.value.next,
   });
+}
+
+/** A bare branch that is the expression parsed from pos and ended by the ";" after it. */
+function expressionBranch(ctx: Context, pos: number, expr: Parsed<Expr>): Result<Branch, InterpretTuffError> {
+  const refused = blockInStatement(ctx, pos, expr.next);
+  if (refused !== undefined) return err(refused);
+
+  return ok({
+    kind: BranchKind.Statement,
+    index: ctx.tokens[pos]?.index ?? ctx.source.length,
+    stmt: { kind: StatementKind.Expression, value: expr.node },
+    next: expr.next + 1,
+  });
+}
+
+/**
+ * Parses a branch that is itself an if, in an if that starts a statement: a statement if, as in an else if chain, or an
+ * if-expression, which a ";" makes a statement.
+ */
+function parseNestedIf(ctx: Context, pos: number, parseBlockBody: BlockParser, whole: boolean): Result<Branch, InterpretTuffError> {
+  const parts = parseIfParts(ctx, pos, parseBlockBody, true);
+  if (!parts.ok) return parts;
+
+  const index = ctx.tokens[pos]?.index ?? ctx.source.length;
+  const statement = ifStatement(parts.value);
+  if (statement !== undefined) return ok({ kind: BranchKind.Statement, index, stmt: statement, next: parts.value.next });
+
+  const value = ifExpression(ctx, parts.value, true);
+  if (!value.ok) return value;
+
+  const continued = continueExpression(ctx, value.value);
+  if (!continued.ok) return continued;
+  if (ctx.tokens[continued.value.next]?.kind === TokenKind.Semicolon) return expressionBranch(ctx, pos, continued.value);
+
+  // Without a ";" the branch is a value, which ends where a branch of its kind ends.
+  const taken = whole ? continued.value : value.value;
+  return ok({ kind: BranchKind.Value, index, expr: taken.node, next: taken.next });
 }
 
 /** The parts of an if, each parsed once. next is the position after its last branch. */
@@ -172,41 +205,26 @@ interface IfParts {
  * whole if-expression.
  */
 export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockParser, leading = false): Result<IfParts, InterpretTuffError> {
-  const condition = parseOperand(ctx, pos + 1, false);
-  if (!condition.ok) return condition;
+  const head = parseIfHead(ctx, pos, parseOperand, (at, wrapped) => parseBranch(ctx, at, parseBlockBody, leading, wrapped));
+  if (!head.ok) return head;
 
-  // After a condition in parentheses, the then branch is a whole expression, since else ends it.
-  const wrapped = ctx.tokens[pos + 1]?.kind === TokenKind.OpenParen;
-  const thenBranch = parseBranch(ctx, condition.value.next, parseBlockBody, leading, wrapped);
-  if (!thenBranch.ok) {
-    if (wrapped) return thenBranch;
-
-    return err(
-      malformed(
-        ctx.source,
-        `${thenBranch.error.cause}${thenBranch.error.snippet}`,
-        "the condition runs straight into the then branch, so the parser cannot tell where the condition ends.",
-        `wrap the condition in parentheses, such as if (1 < 2) 2 else 3`,
-      ),
-    );
-  }
-
-  const elseWord = ctx.tokens[thenBranch.value.next];
+  const { condition, thenBranch } = head.value;
+  const elseWord = ctx.tokens[thenBranch.next];
   if (elseWord?.kind !== TokenKind.Identifier || elseWord.text !== "else") {
     return ok({
-      condition: condition.value.node,
-      thenBranch: thenBranch.value,
+      condition,
+      thenBranch,
       elseBranch: undefined,
-      next: thenBranch.value.next,
+      next: thenBranch.next,
     });
   }
 
-  const elseBranch = parseBranch(ctx, thenBranch.value.next + 1, parseBlockBody, leading && statementsOf(thenBranch.value) !== undefined);
+  const elseBranch = parseBranch(ctx, thenBranch.next + 1, parseBlockBody, leading && statementsOf(thenBranch) !== undefined);
   if (!elseBranch.ok) return elseBranch;
 
   return ok({
-    condition: condition.value.node,
-    thenBranch: thenBranch.value,
+    condition,
+    thenBranch,
     elseBranch: elseBranch.value,
     next: elseBranch.value.next,
   });
@@ -214,7 +232,7 @@ export function parseIfParts(ctx: Context, pos: number, parseBlockBody: BlockPar
 
 /** The statements of a branch that is a statement, or undefined when it has a value. */
 function statementsOf(branch: Branch): readonly Statement[] | undefined {
-  if (branch.kind === BranchKind.Assign) return [branch.stmt];
+  if (branch.kind === BranchKind.Statement) return [branch.stmt];
   if (branch.kind === BranchKind.Block && branch.body.result === undefined) {
     return branch.body.statements;
   }
@@ -249,7 +267,7 @@ export function ifStatement(parts: IfParts): IfStatement | undefined {
 /** The value of a branch, for the expression form of an if. */
 function branchValue(ctx: Context, branch: Branch): Result<Expr, InterpretTuffError> {
   if (branch.kind === BranchKind.Value) return ok(branch.expr);
-  if (branch.kind === BranchKind.Assign && branch.stmt.kind === StatementKind.Expression) {
+  if (branch.kind === BranchKind.Statement && branch.stmt.kind === StatementKind.Expression) {
     return err(
       malformed(
         ctx.source,
@@ -259,12 +277,12 @@ function branchValue(ctx: Context, branch: Branch): Result<Expr, InterpretTuffEr
       ),
     );
   }
-  if (branch.kind === BranchKind.Assign) {
+  if (branch.kind === BranchKind.Statement) {
     return err(
       malformed(
         ctx.source,
-        `found an assignment at ${locate(ctx.source, branch.index)}, where a value is required by the if-expression`,
-        "an if-expression takes its value from each branch, and an assignment yields none.",
+        `found a statement at ${locate(ctx.source, branch.index)}, where a value is required by the if-expression`,
+        "an if-expression takes its value from each branch, and a statement yields none.",
         `use braces with a final expression in each branch, such as if (c) { 2 } else { 3 }`,
       ),
     );
@@ -283,15 +301,24 @@ function branchValue(ctx: Context, branch: Branch): Result<Expr, InterpretTuffEr
   return ok(blockNode(branch.body.statements, branch.body.result));
 }
 
-/** The expression form of an if. Its value is the branch the condition selects. */
-export function ifExpression(ctx: Context, parts: IfParts): Step<Expr> {
+/**
+ * The expression form of an if. Its value is the branch the condition selects. leading is set for an if that starts a
+ * statement, which was perhaps meant as one, so its errors say how to make it one.
+ */
+export function ifExpression(ctx: Context, parts: IfParts, leading = false): Step<Expr> {
+  const last = parts.elseBranch ?? parts.thenBranch;
+  if (leading && last.kind === BranchKind.Value && ctx.tokens[parts.next]?.kind === TokenKind.CompoundAssign) {
+    return err(compoundTargetError(ctx, parts.next, last.expr));
+  }
   if (parts.elseBranch === undefined) {
     return err(
       malformed(
         ctx.source,
         `${describe(ctx.source, ctx.tokens[parts.next])}, where "else" is required after the then branch of "if"`,
         "an if without else has no value when its condition is false, so the parser requires else.",
-        `add "else" and a value after the then branch, such as if (true) 2 else 3`,
+        leading
+          ? `end the branch with ";" to make it a statement, such as if (c) f(); or add "else" to give the if a value`
+          : `add "else" and a value after the then branch, such as if (true) 2 else 3`,
       ),
     );
   }

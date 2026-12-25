@@ -1,6 +1,6 @@
 import { locate } from "../../../diagnostics/locate.ts";
 import { echoInput } from "../../../diagnostics/diagnostic.ts";
-import { moduleName } from "../../base/parse-base.ts";
+import { locateToken, moduleName } from "../../base/parse-base.ts";
 import { err, ok, type Result } from "../../../diagnostics/result.ts";
 import type { InterpretTuffError } from "../../../diagnostics/diagnostic.ts";
 import { TokenKind, type Token } from "../../base/tokenize.ts";
@@ -23,6 +23,16 @@ export const STATEMENT_SEMICOLON_FIX = `end the assignment with ";", such as x +
 
 /** The fix for a compound assignment used where a value is expected. */
 export const COMPOUND_VALUE_FIX = `compound assignments are statements, not values; write x -= 2; on its own line`;
+
+/** The error for a compound assignment at pos whose target is a part of a value, not a name. */
+export function compoundTargetError(ctx: Context, pos: number, target: Expr): InterpretTuffError {
+  return malformed(
+    ctx.source,
+    `found a compound assignment operator at ${locateToken(ctx, pos)}, where "=" is required after ${target.kind === ExprKind.Field ? "a field" : "an array element"}`,
+    "a compound operator reads its target and then writes it, and only a name is supported for that.",
+    "compound assignment works on names only, so write the element as a plain assignment, such as a[0] = a[0] + 1;",
+  );
+}
 
 /** Consumes ";" at pos and returns the position after it. */
 export function expectSemicolon(

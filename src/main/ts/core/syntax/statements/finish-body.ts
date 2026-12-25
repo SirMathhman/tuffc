@@ -1,9 +1,9 @@
 // Ends a sequence of statements at an expression, which a ";" makes a statement of its own.
-import { locate } from "../../diagnostics/locate.ts";
+import type { InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err } from "../../diagnostics/result.ts";
 import { TokenKind, type Token } from "../base/tokenize.ts";
 import { StatementKind, type Body, type Expr, type Statement } from "../base/ast.ts";
-import { closingBrace, describe, fail, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
+import { closingBrace, describe, fail, locateToken, malformed, parsed, type Context, type Step } from "../base/parse-base.ts";
 import { opensStructLiteral } from "../forms/parse-struct-literal.ts";
 import { COMPOUND_VALUE_FIX } from "./simple/parse-assign.ts";
 
@@ -22,6 +22,18 @@ function holdsBlock(ctx: Context, start: number, end: number): boolean {
   }
 
   return false;
+}
+
+/** The error for a statement, from start to its ";" at end, that holds a block expression, or undefined when it holds none. */
+export function blockInStatement(ctx: Context, start: number, end: number): InterpretTuffError | undefined {
+  if (!holdsBlock(ctx, start, end)) return undefined;
+
+  return malformed(
+    ctx.source,
+    `found ";" at ${locateToken(ctx, end)}, but a statement cannot contain a block expression`,
+    "a block used as a statement is already complete, so a semicolon after it has nothing to end.",
+    `remove the ";" after the block expression, or use the block as an operand, such as { 1 } * 1`,
+  );
 }
 
 /**
@@ -45,16 +57,8 @@ export function finishBody(
 
   const next = ctx.tokens[expr.value.next];
   if (next?.kind === TokenKind.Semicolon) {
-    if (holdsBlock(ctx, start, expr.value.next)) {
-      return err(
-        malformed(
-          ctx.source,
-          `found ";" at ${locate(ctx.source, next.index)}, but a statement cannot contain a block expression`,
-          "a block used as a statement is already complete, so a semicolon after it has nothing to end.",
-          `remove the ";" after the block expression, or use the block as an operand, such as { 1 } * 1`,
-        ),
-      );
-    }
+    const refused = blockInStatement(ctx, start, expr.value.next);
+    if (refused !== undefined) return err(refused);
 
     return parseBody(ctx, opener, expr.value.next + 1, [
       ...statements,
