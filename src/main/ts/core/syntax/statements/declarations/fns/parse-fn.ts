@@ -83,7 +83,7 @@ export function parseFn(ctx: Context, pos: number, asynchronous = false): Step<S
       }
 
       const returnType = parseType(inside, paramsValue.next + 1);
-      return returnType.andThen((returnTypeValue) => {
+      return returnType.andThen((returnTypeValue): Step<Statement> => {
         const arrow = ctx.tokens[returnTypeValue.next];
         if (arrow?.kind !== TokenKind.FatArrow) {
           return problem(ctx, `${describe(ctx.source, arrow)}, where "=>" is required after the return type`, "the body follows =>, and the arrow is missing after the return type.");
@@ -195,7 +195,7 @@ export function parseThisFn(ctx: Context, name: Token, typeParams: readonly stri
   const placeholder: StructType = typeParams.length === 0 ? template : { ...template, params: [], args: own, template };
   const opened = ctx.tokens[pos + 1]?.kind === TokenKind.OpenBrace ? pos + 1 : undefined;
   const body = parseExpression({ ...ctx, enclosing: placeholder, moduleBody: false, voidBody: opened }, pos + 1);
-  return body.andThen((bodyValue) => {
+  return body.andThen((bodyValue): Step<Statement> => {
     // What the methods of the body use becomes fields and methods of the struct.
     const block = bodyValue.node;
     const statements = block.kind === ExprKind.Block ? block.statements : [];

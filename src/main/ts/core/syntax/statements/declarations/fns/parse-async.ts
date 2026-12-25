@@ -99,7 +99,7 @@ export function parseAsyncBody(ctx: Context, header: AsyncHeader, parseExpressio
   const inside: Context = { ...ctx, asyncName: name.text, ...(close === undefined ? {} : { asyncBlock: open, voidBody: open }) };
   const earlier = ctx.awaits.size;
   const body = parseExpression(inside, open);
-  return body.andThen((bodyValue) => {
+  return body.andThen((bodyValue): Step<Statement> => {
     const braced = close === bodyValue.next - 1;
     // An await is only split out of a body that its braces hold whole, so one in a longer body would be lost.
     const lost = braced ? undefined : [...ctx.awaits.values()][earlier];

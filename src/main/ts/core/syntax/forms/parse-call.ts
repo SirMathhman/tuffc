@@ -72,7 +72,7 @@ function parseArgs(
   }
 
   const args = elements(ctx, open + 1);
-  return args.andThen((argsValue) => {
+  return args.andThen((argsValue): Step<Expr> => {
     const close = ctx.tokens[argsValue.next];
     if (close?.kind !== TokenKind.CloseParen) {
       return fail(ctx, `${describe(ctx.source, close)}, where "," or ")" is required after an argument`, "the argument list has no comma or closing parenthesis after this argument.");

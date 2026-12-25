@@ -1,8 +1,8 @@
-import { err, ok, type Result } from "./core/diagnostics/result";
+import { err, ok, type Result } from "./core/diagnostics/result.ts";
 
 type Future<T> = (accepts: (param: T) => void) => void;
 
-export function toFuture<T>(promise: Promise<T>): Future<Result<T, X>> {
+export function toFuture<T>(promise: Promise<T>): Future<Result<T, unknown>> {
   return (accept) => {
     promise
       .then((value) => {

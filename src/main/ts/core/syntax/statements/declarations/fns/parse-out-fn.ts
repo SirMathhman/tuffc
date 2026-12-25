@@ -86,7 +86,7 @@ function moduleReturn(ctx: Context, body: Expr): TypeExpr | undefined {
  * the token after the colon, which must be Void.
  */
 function parseVoidOutFn(ctx: Context, name: string, params: readonly FnParam[], pos: number): Step<Statement> {
-  return outReturn(ctx, pos).andThen((returned) => {
+  return outReturn(ctx, pos).andThen((returned): Step<Statement> => {
     const receiver = isReceiver(params) ? params[0] : undefined;
     if (returned.node.kind === TypeKind.Ref && !isObjectType(returned.node) && !(receiver?.type.kind === TypeKind.Ref && receiver.type.writable)) {
       return problem(ctx, `the out fn "${name}" returns &mut ${ctx.enclosing?.name ?? ""}.this, so its receiver must be &mut ${ctx.enclosing?.name ?? ""}.this`, "a reference to the struct can be returned only from a receiver that is itself a mutable reference to it.");

@@ -344,7 +344,7 @@ function parseSingleType(ctx: Context, pos: number): Step<TypeExpr> {
   }
 
   const element = parseType(ctx, pos + 1);
-  return element.andThen((elementValue) => {
+  return element.andThen((elementValue): Step<TypeExpr> => {
     const semicolon = ctx.tokens[elementValue.next];
     if (semicolon?.kind !== TokenKind.Semicolon) {
       return err(

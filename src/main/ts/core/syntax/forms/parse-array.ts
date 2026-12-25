@@ -20,7 +20,7 @@ export function parseArray(ctx: Context, opener: Token, pos: number, parseExpres
     if (ctx.tokens[first.next]?.kind === TokenKind.Semicolon) return parseRepeat(ctx, first.node, first.next + 1);
 
     const elements = parseList(ctx, pos + 1, parseExpression);
-    return elements.andThen((elementsValue) => {
+    return elements.andThen((elementsValue): Step<Expr> => {
       const close = ctx.tokens[elementsValue.next];
       if (close?.kind !== TokenKind.CloseBracket) {
         return fail(ctx, `${describe(ctx.source, close)}, where "," or "]" is required after an array element`, "the array has no comma or closing bracket after this element.");
