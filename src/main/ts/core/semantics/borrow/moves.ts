@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { FILES, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
+import { echoInput, FILES, interpretError, InterpretTuffReason, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import type { MatchArm } from "../../syntax/base/ast.ts";
 import { armKind } from "../control/match.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
@@ -54,7 +54,7 @@ import { walkOutFn } from "./methods/walk-method.ts";
 import { isRefKind, type Kind } from "../types/base/kinds.ts";
 import { walkDiscarded, walkLetPattern } from "./walk-patterns.ts";
 import { walkFor, walkWhile, type LoopWalk } from "./walk-loops.ts";
-import { walkLoopExit, walkYield } from "./state/walk-yield.ts";
+import { walkLoopExit, walkYield } from "./state/walk-exits.ts";
 import { endBlock, walkIf, walkIfStatement, walkMatch } from "./walk-branches.ts";
 import { declaredNames, lastUse } from "../drop/last-use.ts";
 import { accessChain, indexesOf, isFresh, isPlace } from "../../syntax/base/access.ts";
@@ -93,16 +93,20 @@ function plain(flow: Result<Flow, InterpretTuffError>): Result<Flow, InterpretTu
 
 /**
  * The kind of an expression at this point: the answer of a query, which reads the names as they are here. A query carries
- * none of the marks that the check's names do, so where it is refused, the kind that the check recorded is the answer.
+ * none of the marks that the check's names do, so where it is refused, or finds no kind, the kind that the check recorded
+ * is the answer. A refusal with nothing recorded is a bug, since the check has accepted the expression.
  */
 function kindAt(source: string, expr: Expr, flow: Flow): Result<Kind | undefined, InterpretTuffError> {
+  const recorded = flow.types?.get(expr);
   return kindOf(source, expr, kindsOf(flow)).match<Result<Kind | undefined, InterpretTuffError>>(
-    (kind) => ok(kind),
-    (error) => {
-      const recorded = flow.types?.get(expr);
-      return recorded === undefined ? err(error) : ok(recorded);
-    },
+    (kind) => ok(kind ?? recorded),
+    (error) => (recorded === undefined ? err(unknownKind(source, error)) : ok(recorded)),
   );
+}
+
+/** The error for an expression that the check accepted, and whose kind the borrow check cannot find. */
+function unknownKind(source: string, refusal: InterpretTuffError): InterpretTuffError {
+  return interpretError(InterpretTuffReason.InternalError, FILES.check, echoInput(source), `the borrow check could not find the kind of an expression that the check accepted, since ${refusal.cause}`, "the borrow check reads a kind by checking the expression again, and without it moves cannot be checked.", "report the source as a bug in tuffc.");
 }
 
 /** Ends the scope that began at outer. No reference to a name declared inside it may remain. */

@@ -30,7 +30,7 @@ import { checkFor } from "./check-for.ts";
 import { adoptionConflicts, adoptionCount } from "../state/adoption.ts";
 import { asQuery, recordKind, recordingInto, type TypeTable } from "../state/query.ts";
 import { blockKind, checkYield, inBlock } from "../control/check-yield.ts";
-import { checkReturn, checkLoopExit, inLoop, outsideLoop } from "../functions/check-return.ts";
+import { checkReturn, checkLoopExit, inLoop, outsideLoop } from "../functions/check-exits.ts";
 import { adoptAssigned, bindInferred } from "./plain-let.ts";
 import { recordSized } from "../control/joined.ts";
 import { localKind, outProblem, thisKind } from "../functions/this-scope.ts";
@@ -406,19 +406,13 @@ function checkMatch(
   });
 }
 
-/**
- * The kind of an expression, or undefined when it is not known before running. The move check uses it. The check has accepted
- * the expression, so a query of it that fails is a bug, which is reported: a missing kind would turn move checks off.
- */
+/** The kind of an expression, or undefined when it is not known before running, asked for by the move check as a query. */
 export function kindOf(
   source: string,
   expr: Expr,
   kinds: NameKinds,
 ): Result<Kind | undefined, InterpretTuffError> {
-  return asQuery(() => inferKind(source, expr, kinds)).match<Result<Kind | undefined, InterpretTuffError>>(
-    (kind) => ok(kind),
-    (error) => err(interpretError(InterpretTuffReason.InternalError, FILES.check, echoInput(source), `the borrow check could not find the kind of an expression that the check accepted, since ${error.cause}`, "the borrow check reads a kind by checking the expression again, and without it moves cannot be checked.", "report the source as a bug in tuffc.")),
-  );
+  return asQuery(() => inferKind(source, expr, kinds));
 }
 
 /**

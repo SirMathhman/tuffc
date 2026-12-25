@@ -2,7 +2,7 @@ import { toCell } from "../state/scope.ts";
 import { isFresh } from "../../syntax/base/access.ts";
 import { dropCell, invokeDrop } from "../drop/owner.ts";
 import { runFn } from "../calls/evaluate-call.ts";
-import { isLeaving } from "../types/returning.ts";
+import { isLeaving } from "../types/exit-signals.ts";
 import { dropRest } from "./patterns.ts";
 import {
   FILES,

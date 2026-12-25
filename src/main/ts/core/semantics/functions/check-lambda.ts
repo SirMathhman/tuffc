@@ -3,7 +3,7 @@ import { intoProblem } from "../types/type-test.ts";
 import { FILES, InterpretTuffReason, echoInput, interpretError, type InterpretTuffError } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
 import type { LambdaExpr } from "../../syntax/base/ast.ts";
-import { outsideLoop, inFnBody } from "./check-return.ts";
+import { outsideLoop, inFnBody } from "./check-exits.ts";
 import { bindName } from "./functions.ts";
 import { isKindEntry, isSignature, signatureKey, type InferKind, type NameKinds } from "../calls/signature/signature.ts";
 import { kindOfType } from "../types/type-test.ts";

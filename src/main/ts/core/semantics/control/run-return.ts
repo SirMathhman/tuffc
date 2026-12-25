@@ -4,7 +4,7 @@ import { FILES, InterpretTuffReason, echoInput, interpretError } from "../../dia
 import { err, type Result } from "../../diagnostics/result.ts";
 import type { ReturnStatement } from "../../syntax/base/ast.ts";
 import type { EvaluateExpr } from "../arrays/evaluate-array.ts";
-import { RETURNING } from "../types/returning.ts";
+import { RETURNING } from "../types/exit-signals.ts";
 import { sizedValue } from "./joined.ts";
 import type { Scope } from "../state/scope.ts";
 

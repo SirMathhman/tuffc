@@ -9,7 +9,7 @@ import { borrowConflicts, EventKind } from "../state/borrow-conflicts.ts";
 import { declare, declareEntry, loansOf, usable, type Flow, type OuterAccess, type Summary, withEffects, takenBefore } from "../state/flow.ts";
 import { endValues, hasDrop, reachableFamilies, takenWithDrop, takenFamilies, takesOutside } from "../drops/drop-effects.ts";
 import { NO_LOANS } from "../state/loans.ts";
-import { walkBody, type Walk } from "../state/walk-yield.ts";
+import { walkBody, type Walk } from "../state/walk-exits.ts";
 
 /** A field that a method body moved, and the families of its drops. */
 interface MovedField {

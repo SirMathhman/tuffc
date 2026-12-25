@@ -10,7 +10,7 @@ import type { BlockEnd, Completion } from "./completion.ts";
 import type { Value } from "../types/base/operate.ts";
 import { declaredNames, lastUse } from "./last-use.ts";
 import { invokeDrop, type RunFunction } from "./owner.ts";
-import { isLeaving } from "../types/returning.ts";
+import { isLeaving } from "../types/exit-signals.ts";
 import { type Turn, done, eachResult, goOn, loopResults } from "../../diagnostics/result-loops.ts";
 
 /** Runs one statement in a scope, which evaluate.ts gives: it carries on in a scope, or yields. */

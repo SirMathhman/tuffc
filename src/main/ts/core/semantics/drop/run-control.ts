@@ -2,7 +2,7 @@
 // completion. The evaluator and the block runner are passed in, so this module does not import the evaluator.
 import { isTemporary } from "../../syntax/base/access.ts";
 import { dropCell } from "./owner.ts";
-import { BREAKING, CONTINUING, isLeaving } from "../types/returning.ts";
+import { BREAKING, CONTINUING, isLeaving } from "../types/exit-signals.ts";
 import type { Kind } from "../types/base/kinds.ts";
 import { FILES, InterpretTuffReason, interpretError, type InterpretTuffError, echoInput } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";

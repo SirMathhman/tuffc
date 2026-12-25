@@ -1,4 +1,4 @@
-import { isLeaving } from "../types/returning.ts";
+import { isLeaving } from "../types/exit-signals.ts";
 import { movedReads } from "../types/move-reads.ts";
 import {
   FILES,

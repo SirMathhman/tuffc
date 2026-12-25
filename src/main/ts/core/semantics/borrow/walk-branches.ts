@@ -10,7 +10,7 @@ import { endValues, reachableFamilies, restFamilies } from "./drops/drop-effects
 import { pendingDrop, replayDrops, replayOnExits } from "./drops/drop-points.ts";
 import { isFresh } from "../../syntax/base/access.ts";
 import { walkRef } from "./walk-borrows.ts";
-import { joinExits, joinPaths } from "./state/walk-yield.ts";
+import { joinExits, joinPaths } from "./state/walk-exits.ts";
 import type { LoopWalk } from "./walk-loops.ts";
 import { ExprKind, StatementKind, type Expr, type IfExpr, type IfStatement, type MatchArm, type MatchExpr } from "../../syntax/base/ast.ts";
 import type { Kind } from "../types/base/kinds.ts";

@@ -44,7 +44,7 @@ import { evaluateCall, runFn } from "./calls/evaluate-call.ts";
 import { runBlock, type BlockRunner } from "./drop/run-block.ts";
 import { carryOn, completionOf, type Completion } from "./drop/completion.ts";
 import { runYield } from "./control/run-yield.ts";
-import { BREAKING, CONTINUING } from "./types/returning.ts";
+import { BREAKING, CONTINUING } from "./types/exit-signals.ts";
 import { runReturn } from "./control/run-return.ts";
 import { VOID_RESULT, conditionTruth, runFor, runIfStatement, runWhile, type ControlRun } from "./drop/run-control.ts";
 import { dropOwnerOf, dropCell } from "./drop/owner.ts";

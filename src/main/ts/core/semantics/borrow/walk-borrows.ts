@@ -9,7 +9,7 @@ import { bindTypes, substitute } from "../../syntax/types/instantiate.ts";
 import { plainCallOnHeld } from "../calls/check-call.ts";
 import { signatureKey, signatureOf, type FnSignature } from "../calls/signature/signature.ts";
 import { type Entry, type Flow, accessAt, asViews, declare, declareEntry, withEffects, FN_VALUE, type Effects, sameLoans, type Holder, kindsOf, loansOf, usable, withEvent, withHolder, withResult, storedIn, takenBefore } from "./state/flow.ts";
-import { walkBody, type Walk } from "./state/walk-yield.ts";
+import { walkBody, type Walk } from "./state/walk-exits.ts";
 import { kindOfType } from "../types/type-test.ts";
 import { eqStructOf, structEqKey } from "../state/struct-equality.ts";
 import { externalOwner, holdsMutRef, holdsRef, loansOfKind, unionLoans, NO_LOANS, type Loans } from "./state/loans.ts";

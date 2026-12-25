@@ -317,18 +317,20 @@ A module's out fn sees each module declared before its own, only as the receiver
 - The value is kept in a slot of the fn call, and the return gives a shared error value that unwinds through the evaluator. Each block on the way drops what it owns, last declared first, as a yield does, and a call whose argument returns drops the arguments it has already taken. Only the call takes the value, so no other pass sees the signal.
 - The checker gathers the returns of each body with the body's final value. A declared result checks each return against it, and an inferred one is the join of all of them, which must have one type.
 
-### Break
+### Break and continue
 
-- `break;` leaves the nearest `while` or `for` whose body holds it, from inside any blocks and operands, and takes no value and no label. A loop's condition or iterable is not its body, and the body of a fn or closure is apart from the loops around it.
-- It ends the run of the body as a yield ends a block: every value owned inside the loop body is dropped on the way, and a temporary array of the loop ends with it.
-- In the borrow checker a break is an exit that joins the flow after its loop, and never the next run of the body.
+- `break;` leaves the nearest `while` or `for` whose body holds it, and `continue;` ends that run of its body. Each acts from inside any blocks and operands, and takes no value and no label. A loop's condition or iterable is not its body, and the body of a fn or closure is apart from the loops around it.
+- Each ends the run of the body as a yield ends a block: every value owned inside the loop body is dropped on the way, and a temporary array of the loop ends with it.
+- After a `continue` a `while` tests its condition, and a `for` takes its next element.
+- In the borrow checker a break is an exit that joins the flow after its loop, and never the next run of the body. A continue is an exit that joins the end of the run, so it reaches the next run and, through that, the flow after the loop.
+- An `if` with no `else` whose then-branch ends in either word narrows the rest of its statement list.
 
 ### Exits and joins
 
-`yield`, `return`, and `break` differ only in where their paths end up.
+`yield`, `return`, `break`, and `continue` differ only in where their paths end up.
 
-- One join makes the flow after any two paths: statement and expression `if`, `match`, loops, and exits. It keeps everything a flow holds, the fn being walked included, and a path that has left adds nothing to what follows.
-- Whether a `break` may leave is known from the names the checker passes down, not from state beside them. A kind query carries no such marks, so it accepts the `break` and `return` that the check accepted.
+- One join makes the flow after any two paths: statement and expression `if`, `match`, loops, and exits. It is built in one place that names every part of a flow, so none can be left out, and a path that has left adds nothing to what follows.
+- Whether a `break` or `continue` may stand somewhere is known from the names the checker passes down, not from state beside them. A kind query carries no such marks, so it accepts the exits that the check accepted.
 - A kind query of the borrow check that is refused takes the kind the check recorded for the expression. With neither, it is an `internal-error`, so no rule is ever skipped for want of a kind.
 
 ### Adopted sized types
@@ -659,7 +661,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 
 #### How compiled code leaves
 
-- A `yield` is a labelled break out of the JavaScript block of its Tuff block, a `return` is a JavaScript `return`, and a `break` is a labelled break of its loop.
+- A `yield` is a labelled break out of the JavaScript block of its Tuff block, a `return` is a JavaScript `return`, and `break` and `continue` are the labelled statements of the same names.
 - Drop points are written on each way out. A name that owns a value has a flag, cleared when the value moves.
 - A failed check throws a trap, which only the run catches.
 
@@ -694,8 +696,8 @@ The target replaces the text with linked trees, so positions and names stay thos
 ### Syntax: statements and types
 
 - `statements/`: blocks, `if`, `while`, and `for`. `finish-body.ts` ends a sequence at an expression, as a statement or the final value, and holds the rule that a statement cannot contain a block, which bare `if` branches share.
-- `statements/simple/`: assignments, `yield`, `return`, and `break`.
-- `nodes/exit-ast.ts`: the nodes of `yield`, `return`, and `break`.
+- `statements/simple/`: assignments, `yield`, `return`, and, in `parse-loop-exit.ts`, `break` and `continue`.
+- `nodes/exit-ast.ts`: the nodes of `yield`, `return`, `break`, and `continue`.
 - `statements/declarations/`: `fn`, `extern fn`, `extern type`, `out fn`, `struct` and `copy struct`, `type`, `namespace`, and `module`. `module-types.ts` holds a module's exported types: reading `out struct` and `out type`, publishing them under paths for modules and namespaces alike, and taking them by a pattern. A this-fn or a fn with a return type that has a braced body, and an out fn of a module with a braced body, takes an optional `;`. A `Void` fn needs one.
 - `statements/declarations/generics/`: the `<T, ...>` list after a name, bounds included, and `contract` and `satisfies`. It imports nothing from `declarations/`.
 - `statements/declarations/fns/`: `fn`, `out fn` and its receiver, struct-fn members, and `parse-async.ts`, which rewrites an async body into nested closures.
@@ -718,7 +720,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 ### Semantics: core
 
 - `evaluate.ts`: tree and scope to a value. Does no parsing.
-- `check-return.ts`: the returns of each fn body, checked against its declared result or joined into an inferred one, and the loops that a `break` may leave. It sits at the root because `functions.ts` uses it, and a folder import back would close a cycle.
+- `check-exits.ts`: the returns of each fn body, checked against its declared result or joined into an inferred one, and the loops that `break` and `continue` act on. It sits at the root because `functions.ts` uses it, and a folder import back would close a cycle.
 - `export-members.ts`: the members a namespace exports under their paths, shared by checking, running, and the borrow checker.
 - `scope.ts`: bindings, functions, lookup, stores, and the run state.
 - `writes.ts`: the names a tree writes or refers to, and the mode of a fn that writes them. Shared by checking, running, and the borrow checker. Imports nothing from the checker.
@@ -731,7 +733,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `check.ts`: infers types in every branch.
 - `check-if.ts`: conditions and both forms of `if`.
 - `types/drop-keys.ts`: the name of each drop and drop family, shared by checking, running, and the borrow checker.
-- `types/returning.ts`: the signals of a `return` and a `break` as they unwind, told apart from a failure by each module that cleans up on the way out.
+- `types/exit-signals.ts`: the signals of a `return`, a `break`, and a `continue` as they unwind, told apart from a failure by each module that cleans up on the way out.
 - `plain-let.ts`: binds an unannotated `let` of a plain number, and records the sized type an assignment gives it.
 - `state/adoption.ts` (semantics): the record of each `let`'s adopted type, which the run reads when it creates the binding.
 - `state/query.ts` (semantics): marks a kind query, so the records of the check are not written during it.
@@ -861,7 +863,7 @@ The target replaces the text with linked trees, so positions and names stay thos
 - `held-params.ts`: the type parameters whose values a returned closure owns.
 - `walk-loops.ts`: `while` and `for`, over one shared fixed point.
 - `walk-branches.ts`: `if` and `match`, with the walks of the move check passed in, as loops receive them.
-- `walk-yield.ts`: a `yield`, `return`, or `break` on the move check's paths, the join of paths that one may leave, and the walk of a fn body to its end.
+- `walk-exits.ts`: a `yield`, `return`, `break`, or `continue` on the move check's paths, the join of paths that one may leave, and the walk of a fn body to its end.
 - `flow.ts`: the state at one point, with pure copy and join helpers.
 - `walk-patterns.ts`: let patterns and discarded values, with the walks of the move check passed in.
 - `summaries.ts`: what a function does to outer names and parameters, replayed at each call.
@@ -1008,7 +1010,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - **Borrowing patterns:** the subject cannot be written while a name is still used.
 - **Exclusivity is undecided:** `&mut x` can be written through while `&x` is still used later.
 - **Whole-array slices:** two ranges of one array are never told apart, so two that do not overlap cannot both be written.
-- **Exit signals:** a return and a break unwind as shared error values. A pass that rewraps an error would turn one into a diagnostic, so each pass must pass errors on unchanged.
+- **Exit signals:** a return, a break, and a continue unwind as shared error values. A pass that rewraps an error would turn one into a diagnostic, so each pass must pass errors on unchanged.
 - **Inferred results:** the borrow checker gives a fn with no declared result no result kind, so a call of it keeps the loans of its arguments, though the checker now gives it a type. `{ let p = P(3); P::g(&p) }` is a reference-misuse, though `P::g(&p) + 0I32` runs.
 
 ### Static and runtime split
@@ -1100,8 +1102,7 @@ Cells are garbage collected, so a hole in the checker would give a silently wron
 - Let `return;` leave a `Void` fn without a value.
 - Accept decimal numbers, the part of the full Tuff grammar still missing.
 - Return 64-bit results exactly, through a `bigint` or a typed result from the public entry.
-- Let a loop go on to its next run with `continue`, as a further way a statement completes.
-- Let `break` name an outer loop by a label.
+- Let `break` and `continue` name an outer loop by a label.
 - Let a block end without a final value when every path yields or returns, `{ yield 1; }`.
 - Let a method that builds a struct name the type parameters of its struct-fn.
 - Let a contract method say that it takes `this` by value.
@@ -1265,13 +1266,13 @@ The checker should report each of these, with the reason and message the run giv
 
 ##### Types and passes
 
+- Record the kind of every expression the borrow check asks about, so it reads each one and never infers it a second time.
 - Walk syntax trees through one typed visitor, so a pass that looks for names or calls cannot enter types or miss a kind of node.
 - Lower the modules a method calls into explicit hidden members of its module, so scopes, emitted code, and the borrow check need no table of modules by id.
 - Keep the per-statement state of each pass, including the recursion runs, in that pass's own state, not in module-level `WeakMap`s, so each stage's state is visible where it is made.
 
 - Make `InterpretTuffError` a discriminated union on `reason`.
-- Carry a return or a break as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
-- Give the flow of the borrow check one constructor for joins, which fails to type-check when a new field is left out.
+- Carry a return, a break, or a continue as a typed `Result` variant instead of a shared error value, so no pass can mistake it for a failure.
 - Give every `Kind` object a tag, so no code tells kinds apart by which properties they have.
 - Hold what the checker knows of a name, its refinements and lengths, in one typed record with one operation that ends each fact when the name is written or shadowed.
 - Carry the `mut` mark into the kinds the borrow pass reads, so the write checks need no `isQuery` guard. Today the pass rebuilds kinds without it.

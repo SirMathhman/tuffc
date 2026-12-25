@@ -46,7 +46,7 @@ export function withContinues(base: Flow, end: Flow): Flow {
  * Walks a loop with the flow it is entered with, and joins into the flow after it the paths that break out of it. The breaks
  * and continues of the loops around it are set aside while it is walked, and kept.
  */
-export function withBreaks(flow: Flow, walk: (entry: Flow) => Result<Flow, InterpretTuffError>): Result<Flow, InterpretTuffError> {
+export function withLoopExits(flow: Flow, walk: (entry: Flow) => Result<Flow, InterpretTuffError>): Result<Flow, InterpretTuffError> {
   const isOuter = (exit: Flow): boolean => isBreak(exit) || isContinue(exit);
   const entry: Flow = { ...flow, exits: flow.exits?.filter((exit) => !isOuter(exit)) };
   return walk(entry).map((looped) => {

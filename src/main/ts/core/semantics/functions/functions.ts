@@ -8,7 +8,7 @@ import {
   echoInput,
 } from "../../diagnostics/diagnostic.ts";
 import { err, ok, type Result } from "../../diagnostics/result.ts";
-import { outsideLoop, checkReturnsDeclared, inFnBody, joinReturns, type SizeRecorder } from "./check-return.ts";
+import { outsideLoop, checkReturnsDeclared, inFnBody, joinReturns, type SizeRecorder } from "./check-exits.ts";
 import { PATH_SEPARATOR } from "../../syntax/nodes/ast-kinds.ts";
 import { ExprKind, StatementKind, TypeKind, type CallExpr, type Expr, type FnParam, type FnStatement, type MethodDecl, type RefExpr, type ReturnTypeExpr, type Statement, type TypeExpr, type LetStatement, type TypeBound } from "../../syntax/base/ast.ts";
 import { compatibleKinds, isParamKind, isRefKind, isStructKind } from "../types/base/kinds.ts";

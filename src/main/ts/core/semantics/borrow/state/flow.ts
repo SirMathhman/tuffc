@@ -369,5 +369,8 @@ export function merge(base: Flow, a: Flow, b: Flow): Flow {
     ownedDrops: new Map([...(a.ownedDrops ?? []), ...(b.ownedDrops ?? [])]),
     effects: [...(b.effects ?? [])].reduce((joined, [name, effects]) => withEffects({ ...joined }, name, effects), a).effects,
     surely: new Set([...(a.surely ?? [])].filter((id) => b.surely?.has(id) === true)),
-  };
+    // A join is of paths that go on, so it is no exit, and it is reachable.
+    origin: undefined,
+    unreachable: undefined,
+  } satisfies Record<keyof Flow, unknown>;
 }

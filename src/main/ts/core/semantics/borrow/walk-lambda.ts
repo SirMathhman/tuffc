@@ -15,7 +15,7 @@ import { visitExpr } from "../../syntax/base/visit.ts";
 import { EventKind } from "./state/borrow-conflicts.ts";
 import { type Entry, type Flow, accessAt, asViews, declare, withEffects, withEvent, withResult, FN_VALUE, takenBefore } from "./state/flow.ts";
 import { NO_LOANS, unionLoans, type Loans } from "./state/loans.ts";
-import { walkBody, type Walk } from "./state/walk-yield.ts";
+import { walkBody, type Walk } from "./state/walk-exits.ts";
 import { eachResult, whenResult } from "../../diagnostics/result-loops.ts";
 
 /** The walks of the move check that a closure uses. They are passed in, so this module does not import the move check. */
